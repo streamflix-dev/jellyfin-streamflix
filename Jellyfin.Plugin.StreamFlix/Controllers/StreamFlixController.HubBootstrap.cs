@@ -11,6 +11,7 @@ using MediaBrowser.Controller;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.StreamFlix.Controllers;
 
@@ -798,6 +799,7 @@ public partial class StreamFlixController
         return string.Empty;
     }
 
+    [HttpGet("Admin/HealthCheck")]
     [HttpGet("AdminConfig/HealthCheck")]
     [AllowAnonymous]
     [Produces(MediaTypeNames.Application.Json)]
@@ -1069,6 +1071,28 @@ public partial class StreamFlixController
                 ? $"Cooperating cleanly alongside: {string.Join(", ", coPlugins)}."
                 : "No conflicting HTML/CSS rewriter plugins detected.");
 
+        // 11. Linked Non-Admin Profile Empty-Password Security Check (SF-HC-11)
+        var emptyPasswordUsers = StreamFlixStartupTask.FindEmptyPasswordLinkedUsers(config, _userManager);
+        if (emptyPasswordUsers.Count > 0)
+        {
+            var affectedLabels = emptyPasswordUsers
+                .Select(StreamFlixStartupTask.FormatEmptyPasswordProfileLabel)
+                .ToList();
+            AddCheck(
+                "warn",
+                "SF-HC-11",
+                "Linked Profile Password Security",
+                $"{emptyPasswordUsers.Count} linked non-admin Jellyfin user(s) have an empty password: {string.Join(", ", affectedLabels)}. Anyone reaching Jellyfin's native login can sign in without a password. Click \"Randomize Empty Passwords\" to assign random 256-bit passwords.");
+        }
+        else
+        {
+            AddCheck(
+                "ok",
+                "SF-HC-11",
+                "Linked Profile Password Security",
+                "All linked non-admin Jellyfin users have passwords set.");
+        }
+
         var repairableProfileCount = brokenProfiles.Count;
 
         var abiLabel =
@@ -1093,8 +1117,92 @@ public partial class StreamFlixController
             serverAbi = abiLabel,
             checkedAtUtc = DateTime.UtcNow.ToString("O"),
             repairableProfileCount,
+            emptyPasswordProfileCount = emptyPasswordUsers.Count,
+            emptyPasswordProfiles = ProjectEmptyPasswordProfiles(emptyPasswordUsers),
             summary = summaryText,
             checks,
+        });
+    }
+
+    [HttpPost("Admin/RandomizeEmptyPasswords")]
+    [HttpPost("AdminConfig/RandomizeEmptyPasswords")]
+    [AllowAnonymous]
+    [Produces(MediaTypeNames.Application.Json)]
+    public async Task<ActionResult<object>> RandomizeEmptyProfilePasswords()
+    {
+        SetNoStoreSecurityHeaders();
+        var config = Config;
+        var caller = await GetCallerAsync(config).ConfigureAwait(false);
+        if (!IsEffectiveActiveAdmin(caller))
+        {
+            return StatusCode(403, new
+            {
+                code = "admin_required",
+                errorCode = StreamFlixErrorCodes.AdminRequired,
+                message = "Only an active Jellyfin administrator can randomize empty profile passwords.",
+            });
+        }
+
+        var adminKey = caller.JellyfinUser?.Id.ToString("N") ?? "admin";
+        var rateKey = "admin_rand_pwd|" + StreamFlixSessionService.GetRateLimitClientKey(HttpContext) + "|" + adminKey;
+        if (!StreamFlixSessionService.TryConsumeRateWindow(rateKey, 10, TimeSpan.FromMinutes(5), out var retryAfter))
+        {
+            var secs = Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds));
+            Response.Headers["Retry-After"] = secs.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            return StatusCode(429, new
+            {
+                code = "rate_limited",
+                errorCode = StreamFlixErrorCodes.RateLimitedGeneric,
+                retryAfterSeconds = secs,
+                message = $"Too many password randomization requests. Please wait {secs} seconds.",
+            });
+        }
+
+        List<StreamFlixStartupTask.EmptyPasswordProfileInfo> randomized;
+        List<StreamFlixStartupTask.EmptyPasswordProfileInfo> failed;
+        List<StreamFlixStartupTask.EmptyPasswordProfileInfo> remainingEmpty;
+
+        await SyncLock.WaitAsync(HttpContext.RequestAborted).ConfigureAwait(false);
+        try
+        {
+            (randomized, failed) = await StreamFlixStartupTask
+                .RandomizeEmptyLinkedUserPasswordsAsync(config, _userManager, _logger)
+                .ConfigureAwait(false);
+            remainingEmpty = StreamFlixStartupTask.FindEmptyPasswordLinkedUsers(config, _userManager);
+        }
+        finally
+        {
+            SyncLock.Release();
+        }
+
+        if (randomized.Count > 0)
+        {
+            var sanitizedNames = randomized.Select(x => StreamFlixSessionService.SanitizeForLog(x.Username));
+            _logger.LogInformation(
+                "StreamFlix: administrator randomized empty passwords for {Count} linked non-admin Jellyfin user(s): {Users}.",
+                randomized.Count,
+                string.Join(", ", sanitizedNames));
+        }
+
+        var randomizedLabels = randomized.Select(StreamFlixStartupTask.FormatEmptyPasswordProfileLabel).ToList();
+        var msg = randomized.Count > 0
+            ? (failed.Count > 0
+                ? $"Assigned random 256-bit passwords to {randomized.Count} linked user(s); {failed.Count} could not be updated."
+                : $"Assigned random 256-bit passwords to {randomized.Count} linked Jellyfin user(s): {string.Join(", ", randomizedLabels)}.")
+            : (failed.Count > 0
+                ? $"Could not randomize passwords for {failed.Count} linked user(s)."
+                : "All linked non-admin Jellyfin users already have passwords set.");
+
+        return Ok(new
+        {
+            ok = failed.Count == 0,
+            randomizedCount = randomized.Count,
+            failedCount = failed.Count,
+            remainingEmptyPasswordCount = remainingEmpty.Count,
+            randomizedProfiles = ProjectEmptyPasswordProfiles(randomized),
+            failedProfiles = ProjectEmptyPasswordProfiles(failed),
+            emptyPasswordProfiles = ProjectEmptyPasswordProfiles(remainingEmpty),
+            message = msg,
         });
     }
 

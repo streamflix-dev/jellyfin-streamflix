@@ -94,6 +94,12 @@
                         <div class="bfx-callout red hide" id="StreamFlixOwnerWarning">
                             The <strong>Owner</strong> profile is linked to an administrator account without a PIN or account lock. Protect it in <strong>Manage Profiles</strong> so anyone signed into the household cannot open admin settings.
                         </div>
+                        <div class="bfx-callout hide" id="StreamFlixEmptyPwdWarning">
+                            <div class="bfx-callout-row">
+                                <div class="bfx-callout-copy" id="StreamFlixEmptyPwdSummary"></div>
+                                <button type="button" class="bfx-btn bfx-btn-sm bfx-btn-red" id="StreamFlixRandomizeEmptyPwdProfilesBtn">Randomize Empty Passwords</button>
+                            </div>
+                        </div>
                         <div class="bfx-profiles" id="StreamFlixProfilesGrid">
                             <div class="bfx-skeleton"></div><div class="bfx-skeleton"></div><div class="bfx-skeleton"></div>
                         </div>
@@ -1007,6 +1013,7 @@
                                     <div class="fieldDescription" style="margin:0;">Checks Zero-Flash injection &amp; Brotli compression, subpath/reverse-proxy HTTPS headers, OAuth/OIDC reachability, profile-to-Jellyfin user links, Skip Intro providers, and Seerr connectivity.</div>
                                 </div>
                                 <div class="bfx-row">
+                                    <button type="button" class="bfx-btn hide" id="StreamFlixRandomizeEmptyPwdHealthBtn">Randomize Empty Passwords</button>
                                     <button type="button" class="bfx-btn" id="StreamFlixRepairProfilesBtn">🔧 Repair Profile Links</button>
                                     <button type="button" class="bfx-btn bfx-btn-red" id="StreamFlixHealthCheckBtn">Run Health Check</button>
                                 </div>

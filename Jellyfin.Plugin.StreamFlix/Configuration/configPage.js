@@ -20,6 +20,8 @@
                 var navLibsTouched = false;
                 var heroLibrariesLoaded = false;
                 var reorderBusy = false;
+                var emptyPasswordProfiles = [];
+                var randomizePasswordsBusy = false;
                 var bundleLoadPromise = null;
                 var activeConfirmResolver = null;
                 var confirmOpenedAt = 0;
@@ -1328,6 +1330,7 @@
                         streamflixApi('POST', 'Profiles/Delete', { profileId: profileId, currentPin: '' })
                             .then(function (pub) {
                                 applyPublic(pub);
+                                refreshEmptyPasswordStatus();
                                 toast('Profile deleted');
                             })
                             .catch(function (err) {
@@ -1344,6 +1347,7 @@
                         if (typeof window.__STREAMFLIX_OPEN_PROFILE_EDITOR__ === 'function') {
                             window.__STREAMFLIX_OPEN_PROFILE_EDITOR__(profileId || null, function () {
                                 loadProfiles();
+                                refreshEmptyPasswordStatus();
                             });
                             return;
                         }
@@ -1792,6 +1796,74 @@
                     }
                 });
 
+                function syncEmptyPasswordRemediationUi(list) {
+                    if (Array.isArray(list)) {
+                        emptyPasswordProfiles = list.filter(function (x) { return x && (x.label || x.profileName || x.username); });
+                    }
+                    var count = emptyPasswordProfiles.length;
+                    var warnBox = $('#StreamFlixEmptyPwdWarning');
+                    var summaryEl = $('#StreamFlixEmptyPwdSummary');
+                    var healthBtn = $('#StreamFlixRandomizeEmptyPwdHealthBtn');
+                    if (warnBox) {
+                        warnBox.classList.toggle('hide', count === 0);
+                    }
+                    if (healthBtn) {
+                        healthBtn.classList.toggle('hide', count === 0);
+                    }
+                    if (summaryEl && count > 0) {
+                        var labels = emptyPasswordProfiles.map(function (x) {
+                            return x.label || x.profileName || x.username;
+                        });
+                        summaryEl.innerHTML = '<strong>' + count + ' linked non-admin Jellyfin user(s) have an empty password:</strong> '
+                            + esc(labels.join(', '))
+                            + '. Assign random 256-bit passwords to close native passwordless login without touching admin accounts or existing passwords.';
+                    } else if (summaryEl) {
+                        summaryEl.innerHTML = '';
+                    }
+                }
+
+                function refreshEmptyPasswordStatus() {
+                    streamflixApi('GET', 'AdminConfig').then(function (cfg) {
+                        syncEmptyPasswordRemediationUi(cfg && cfg.emptyPasswordProfiles);
+                    }).catch(function () {});
+                }
+
+                function setRandomizeEmptyPwdButtonsBusy(busy) {
+                    var btns = [
+                        $('#StreamFlixRandomizeEmptyPwdProfilesBtn'),
+                        $('#StreamFlixRandomizeEmptyPwdHealthBtn'),
+                        $('#StreamFlixRandomizeEmptyPwdInlineBtn')
+                    ];
+                    btns.forEach(function (b) {
+                        if (!b) {
+                            return;
+                        }
+                        b.disabled = Boolean(busy);
+                        b.textContent = busy ? 'Randomizing…' : 'Randomize Empty Passwords';
+                    });
+                }
+
+                function runRandomizeEmptyPasswords() {
+                    if (randomizePasswordsBusy) {
+                        return Promise.resolve(null);
+                    }
+                    randomizePasswordsBusy = true;
+                    setRandomizeEmptyPwdButtonsBusy(true);
+                    return streamflixApi('POST', 'Admin/RandomizeEmptyPasswords', {}).then(function (res) {
+                        randomizePasswordsBusy = false;
+                        setRandomizeEmptyPwdButtonsBusy(false);
+                        toast((res && res.message) || 'Passwordless linked users updated.');
+                        syncEmptyPasswordRemediationUi(res && res.emptyPasswordProfiles);
+                        loadProfiles();
+                        return runHealthCheckNow().then(function () { return res; });
+                    }).catch(function (err) {
+                        randomizePasswordsBusy = false;
+                        setRandomizeEmptyPwdButtonsBusy(false);
+                        toast((err && err.message) || 'Could not randomize empty passwords.');
+                        return null;
+                    });
+                }
+
                 function runHealthCheckNow() {
                     var btn = $('#StreamFlixHealthCheckBtn');
                     var panel = $('#StreamFlixHealthCheckPanel');
@@ -1799,10 +1871,22 @@
                     btn.textContent = 'Checking…';
                     panel.classList.remove('hide');
                     panel.innerHTML = '<div class="bfx-oauth-summary">Running 10-point StreamFlix 1.0 system &amp; proxy health check…</div>';
-                    return streamflixApi('GET', 'AdminConfig/HealthCheck').then(function (res) {
+                    return streamflixApi('GET', 'Admin/HealthCheck').then(function (res) {
                         btn.disabled = false;
                         btn.textContent = 'Run Health Check';
                         renderDiagnosticOutput(panel, res, 'Health check complete.');
+                        var emptyList = (res && Array.isArray(res.emptyPasswordProfiles)) ? res.emptyPasswordProfiles : [];
+                        syncEmptyPasswordRemediationUi(emptyList);
+                        if (emptyList.length > 0) {
+                            var bar = document.createElement('div');
+                            bar.className = 'bfx-hc-remediate-bar';
+                            bar.innerHTML = '<span>Assign random 256-bit passwords to the ' + emptyList.length + ' passwordless linked non-admin user(s) above.</span>'
+                                + '<button type="button" class="bfx-btn bfx-btn-sm bfx-btn-red" id="StreamFlixRandomizeEmptyPwdInlineBtn" data-randomize-empty-pwds="1">Randomize Empty Passwords</button>';
+                            panel.appendChild(bar);
+                            if (randomizePasswordsBusy) {
+                                setRandomizeEmptyPwdButtonsBusy(true);
+                            }
+                        }
                         return res;
                     }).catch(function (err) {
                         btn.disabled = false;
@@ -1813,6 +1897,19 @@
                 }
 
                 $('#StreamFlixHealthCheckBtn').addEventListener('click', runHealthCheckNow);
+                if ($('#StreamFlixRandomizeEmptyPwdProfilesBtn')) {
+                    $('#StreamFlixRandomizeEmptyPwdProfilesBtn').addEventListener('click', runRandomizeEmptyPasswords);
+                }
+                if ($('#StreamFlixRandomizeEmptyPwdHealthBtn')) {
+                    $('#StreamFlixRandomizeEmptyPwdHealthBtn').addEventListener('click', runRandomizeEmptyPasswords);
+                }
+                if ($('#StreamFlixHealthCheckPanel')) {
+                    $('#StreamFlixHealthCheckPanel').addEventListener('click', function (e) {
+                        if (e.target && e.target.closest && e.target.closest('[data-randomize-empty-pwds="1"]')) {
+                            runRandomizeEmptyPasswords();
+                        }
+                    });
+                }
 
                 $('#StreamFlixRepairProfilesBtn').addEventListener('click', function () {
                     var btn = $('#StreamFlixRepairProfilesBtn');
@@ -2327,6 +2424,7 @@
                     $('#SeerrAllowGuests').checked = Boolean(cfg.seerrAllowGuests);
                     $('#AllowSelfSignedSeerrCerts').checked = Boolean(cfg.allowSelfSignedSeerrCerts);
 
+                    syncEmptyPasswordRemediationUi(cfg.emptyPasswordProfiles);
                     syncSecretUi();
                     onAuthOrStatusChange();
                 }
@@ -2348,7 +2446,7 @@
                 });
 
                 $('#StreamFlixCopyServerDiagBtn').addEventListener('click', function () {
-                    streamflixApi('GET', 'AdminConfig/HealthCheck').then(function (res) {
+                    streamflixApi('GET', 'Admin/HealthCheck').then(function (res) {
                         var lines = [
                             '### StreamFlix Server Health Report',
                             '- **Version:** `' + ((res && res.version) || '1.0.0.0') + '`',

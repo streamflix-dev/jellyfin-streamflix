@@ -111,6 +111,10 @@
             #StreamFlixConfigPage .bfx-callout { border-left:3px solid #f5b041; background:rgba(245,176,65,.08); padding:10px 12px; border-radius:4px; font-size:.88em; margin:8px 0 12px; }
             #StreamFlixConfigPage .bfx-callout.red { border-left-color:#E50914; background:rgba(229,9,20,.08); }
             #StreamFlixConfigPage .bfx-callout.ok { border-left-color:#46d369; background:rgba(70,211,105,.08); }
+            #StreamFlixConfigPage .bfx-callout-row { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+            #StreamFlixConfigPage .bfx-callout-copy { flex:1 1 240px; min-width:0; line-height:1.45; overflow-wrap:anywhere; }
+            #StreamFlixConfigPage .bfx-hc-remediate-bar { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-top:10px; padding-top:10px; border-top:1px solid rgba(245,176,65,.28); font-size:.86em; }
+            #StreamFlixConfigPage .bfx-hc-remediate-bar > span { flex:1 1 220px; min-width:0; overflow-wrap:anywhere; }
             #StreamFlixConfigPage .bfx-uri { display:flex; align-items:center; gap:8px; margin:6px 0; }
             #StreamFlixConfigPage .bfx-uri code { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; background:rgba(0,0,0,.35); border:1px solid rgba(255,255,255,.1); padding:6px 10px; border-radius:5px; font-size:.85em; }
             #StreamFlixConfigPage .bfx-row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }

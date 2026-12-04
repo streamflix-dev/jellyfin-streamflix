@@ -2018,7 +2018,30 @@ console.log('[PASS] QtWebEngine CSS fallbacks, Flexbox gap polyfill, auto-closin
         assert.match(combinedJs, /clearCoWatchProfiles\(\)/, 'Household sign-out must clear tagged co-watch profiles');
         assert.match(css09, /\.bfx-cowatch-card\s*\{/, 'Co-watch modal card styles must exist in 09-kids-and-watch-together.css');
         assert.match(css09, /\.bfx-cowatch-av\s*\{[^}]*position:\s*relative;[^}]*overflow:\s*hidden;/, 'Co-watch profile avatar must clip custom avatar photos cleanly');
-        console.log('[PASS] 1.0 hardening audit (palette, Kids caches, #46 hover order, Admin portals, Error-Codes 1:1, wiki drift, security headers, icons, Seerr cards, co-watching & version parity) verified');
+
+        // 19. Empty-password linked profile Health Check warning & 1-click remediation invariants
+        const ctrlHubCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix', 'Controllers', 'StreamFlixController.HubBootstrap.cs'), 'utf8');
+        const ctrlMainCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix', 'Controllers', 'StreamFlixController.cs'), 'utf8');
+        assert.match(ctrlHubCs, /\[HttpGet\("Admin\/HealthCheck"\)\][\s\S]{0,120}\[HttpGet\("AdminConfig\/HealthCheck"\)\]/, 'HealthCheck must serve both /StreamFlix/Admin/HealthCheck and /StreamFlix/AdminConfig/HealthCheck');
+        assert.match(ctrlHubCs, /"SF-HC-11"[\s\S]{0,200}Linked Profile Password Security/, 'HealthCheck must include SF-HC-11 Linked Profile Password Security check');
+        assert.match(ctrlHubCs, /\[HttpPost\("Admin\/RandomizeEmptyPasswords"\)\]/, 'Admin empty-password remediation endpoint must exist at POST /StreamFlix/Admin/RandomizeEmptyPasswords');
+        assert.match(ctrlHubCs, /\[HttpPost\("AdminConfig\/RandomizeEmptyPasswords"\)\]/, 'Empty-password remediation endpoint must also exist at POST /StreamFlix/AdminConfig/RandomizeEmptyPasswords');
+        const clearSeerrHandler = (configJs.match(/\$\('#ClearSeerrApiKeyBtn'\)\.addEventListener\('click', function \(\) \{[\s\S]*?\n\s*\}\);/) || [''])[0];
+        assert.ok(clearSeerrHandler, '#ClearSeerrApiKeyBtn click handler must exist');
+        assert.doesNotMatch(clearSeerrHandler, /cfg\.emptyPasswordProfiles/, '#ClearSeerrApiKeyBtn click handler must not reference out-of-scope cfg.emptyPasswordProfiles');
+        assert.match(ctrlHubCs, /RandomizeEmptyProfilePasswords\(\)[\s\S]{0,350}SetNoStoreSecurityHeaders\(\);/, 'RandomizeEmptyProfilePasswords must send no-store security headers');
+        assert.match(ctrlHubCs, /RandomizeEmptyProfilePasswords\(\)[\s\S]{0,550}IsEffectiveActiveAdmin\(caller\)/, 'RandomizeEmptyProfilePasswords must require an effective active admin');
+        assert.match(ctrlHubCs, /RandomizeEmptyProfilePasswords\(\)[\s\S]{0,1100}TryConsumeRateWindow\(/, 'RandomizeEmptyProfilePasswords must enforce rate limiting');
+        assert.match(ctrlHubCs, /RandomizeEmptyProfilePasswords\(\)[\s\S]{0,1500}Retry-After/, 'RandomizeEmptyProfilePasswords must set Retry-After header when rate limited');
+        assert.match(ctrlHubCs, /RandomizeEmptyLinkedUserPasswordsAsync\(/, 'RandomizeEmptyProfilePasswords must delegate to RandomizeEmptyLinkedUserPasswordsAsync');
+        assert.match(ctrlMainCs, /emptyPasswordProfiles\s*=/, 'AdminConfig response must surface emptyPasswordProfiles for immediate Profiles section warning');
+        assert.match(configShellHtml, /id="StreamFlixEmptyPwdWarning"/, 'Admin Console Profiles section must include empty-password warning callout');
+        assert.match(configShellHtml, /id="StreamFlixRandomizeEmptyPwdProfilesBtn"/, 'Admin Console Profiles section must include 1-click Randomize Empty Passwords button');
+        assert.match(configShellHtml, /id="StreamFlixRandomizeEmptyPwdHealthBtn"/, 'Admin Console Health Check section must include 1-click Randomize Empty Passwords button');
+        assert.match(configJs, /streamflixApi\('GET', 'Admin\/HealthCheck'\)/, 'Admin Console Health Check must query /StreamFlix/Admin/HealthCheck');
+        assert.match(configJs, /streamflixApi\('POST', 'Admin\/RandomizeEmptyPasswords'/, 'Admin Console remediation button must POST to /StreamFlix/Admin/RandomizeEmptyPasswords');
+        assert.match(configJs, /function runRandomizeEmptyPasswords\(\)[\s\S]{0,900}runHealthCheckNow\(\)/, 'Randomize Empty Passwords action must refresh the Health Check afterward');
+        console.log('[PASS] 1.0 hardening audit (palette, Kids caches, #46 hover order, Admin portals, Error-Codes 1:1, wiki drift, security headers, icons, Seerr cards, co-watching, empty-password remediation & version parity) verified');
     }
 }
 

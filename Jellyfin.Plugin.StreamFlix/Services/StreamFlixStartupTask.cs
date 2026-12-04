@@ -128,17 +128,23 @@ public class StreamFlixStartupTask : IScheduledTask
         return userManager.GetUserById(reloaded.Id) ?? reloaded;
     }
 
+    public sealed record EmptyPasswordProfileInfo(
+        string ProfileId,
+        string ProfileName,
+        Guid UserId,
+        string Username);
+
     /// <summary>
-    /// Assigns a cryptographically randomized 256-bit password to a plugin-created Jellyfin user via <see cref="IUserManager.ChangePassword"/>.
+    /// Assigns a cryptographically randomized 256-bit password to a non-administrator Jellyfin user via <see cref="IUserManager.ChangePassword"/>.
     /// </summary>
-    public static async Task RandomizePluginUserPasswordAsync(
+    public static async Task<bool> RandomizePluginUserPasswordAsync(
         IUserManager userManager,
         JUser user,
         ILogger? logger = null)
     {
         if (user == null || IsUserAdminCompat(user))
         {
-            return;
+            return false;
         }
 
         var randomPassword = "Sfx!" + Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))
@@ -155,7 +161,7 @@ public class StreamFlixStartupTask : IScheduledTask
                 if (byGuid.Invoke(userManager, new object[] { user.Id, randomPassword }) is Task tGuid)
                 {
                     await tGuid.ConfigureAwait(false);
-                    return;
+                    return true;
                 }
             }
 
@@ -166,17 +172,19 @@ public class StreamFlixStartupTask : IScheduledTask
                 if (byUser.Invoke(userManager, new object[] { user, randomPassword }) is Task tUser)
                 {
                     await tUser.ConfigureAwait(false);
-                    return;
+                    return true;
                 }
             }
         }
         catch (Exception ex)
         {
-            logger?.LogWarning(ex, "StreamFlix: could not assign randomized password to plugin-created Jellyfin user '{Username}'.", user.Username);
+            logger?.LogWarning(ex, "StreamFlix: could not assign randomized password to Jellyfin user '{Username}'.", StreamFlixSessionService.SanitizeForLog(user.Username));
         }
+
+        return false;
     }
 
-    private static bool UserHasEmptyPasswordCompat(object? user)
+    public static bool UserHasEmptyPasswordCompat(object? user)
     {
         if (user == null)
         {
@@ -186,9 +194,9 @@ public class StreamFlixStartupTask : IScheduledTask
         try
         {
             var pwdProp = user.GetType().GetProperty("Password", BindingFlags.Public | BindingFlags.Instance);
-            if (pwdProp != null)
+            if (pwdProp != null && pwdProp.PropertyType == typeof(string))
             {
-                return string.IsNullOrEmpty(pwdProp.GetValue(user) as string);
+                return string.IsNullOrWhiteSpace(pwdProp.GetValue(user) as string);
             }
         }
         catch
@@ -196,6 +204,166 @@ public class StreamFlixStartupTask : IScheduledTask
         }
 
         return false;
+    }
+
+    public static string FormatEmptyPasswordProfileLabel(EmptyPasswordProfileInfo? info)
+    {
+        if (info == null)
+        {
+            return string.Empty;
+        }
+
+        var pName = (info.ProfileName ?? string.Empty).Trim();
+        var uName = (info.Username ?? string.Empty).Trim();
+        if (string.IsNullOrEmpty(uName) || string.Equals(pName, uName, StringComparison.OrdinalIgnoreCase))
+        {
+            return string.IsNullOrEmpty(pName) ? uName : pName;
+        }
+
+        return string.IsNullOrEmpty(pName) ? uName : $"{pName} ({uName})";
+    }
+
+    /// <summary>
+    /// Returns every unique non-administrator Jellyfin user linked to a StreamFlix profile that currently has an empty password.
+    /// Administrator accounts and users that already have a password are never returned.
+    /// </summary>
+    public static List<EmptyPasswordProfileInfo> FindEmptyPasswordLinkedUsers(
+        PluginConfiguration? config,
+        IUserManager userManager)
+    {
+        var result = new List<EmptyPasswordProfileInfo>();
+        StreamFlixProfileConfig[] profiles;
+        try
+        {
+            // Snapshot so concurrent admin edits cannot break enumeration on unlocked GET paths.
+            profiles = config?.Profiles?.ToArray() ?? Array.Empty<StreamFlixProfileConfig>();
+        }
+        catch
+        {
+            return result;
+        }
+
+        if (profiles.Length == 0 || userManager == null)
+        {
+            return result;
+        }
+
+        var primaryAdmin = GetPrimaryAdminUserCompat(userManager);
+        var byUserId = new Dictionary<Guid, (string ProfileId, List<string> ProfileNames, string Username)>();
+        var order = new List<Guid>();
+
+        foreach (var profile in profiles)
+        {
+            if (profile == null
+                || string.IsNullOrWhiteSpace(profile.JellyfinUserId)
+                || !Guid.TryParse(profile.JellyfinUserId.Trim(), out var userId)
+                || userId == Guid.Empty)
+            {
+                continue;
+            }
+
+            if (primaryAdmin != null && userId == primaryAdmin.Id)
+            {
+                continue;
+            }
+
+            var user = TryGetUserById(userManager, userId);
+            if (user == null || IsUserAdminCompat(user) || !UserHasEmptyPasswordCompat(user))
+            {
+                continue;
+            }
+
+            var cleanProfileName = !string.IsNullOrWhiteSpace(profile.Name)
+                ? profile.Name.Trim()
+                : (user.Username ?? string.Empty).Trim();
+
+            if (byUserId.TryGetValue(userId, out var existing))
+            {
+                if (!string.IsNullOrEmpty(cleanProfileName)
+                    && !existing.ProfileNames.Contains(cleanProfileName, StringComparer.OrdinalIgnoreCase))
+                {
+                    existing.ProfileNames.Add(cleanProfileName);
+                }
+            }
+            else
+            {
+                byUserId[userId] = (
+                    profile.Id ?? string.Empty,
+                    new List<string> { cleanProfileName },
+                    (user.Username ?? string.Empty).Trim());
+                order.Add(userId);
+            }
+        }
+
+        foreach (var uid in order)
+        {
+            var entry = byUserId[uid];
+            result.Add(new EmptyPasswordProfileInfo(
+                entry.ProfileId,
+                string.Join(", ", entry.ProfileNames),
+                uid,
+                entry.Username));
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Assigns a cryptographically random 256-bit password to every linked non-administrator Jellyfin user
+    /// that currently has an empty password. Never touches admin accounts or users that already have a password.
+    /// </summary>
+    public static async Task<(List<EmptyPasswordProfileInfo> Randomized, List<EmptyPasswordProfileInfo> Failed)> RandomizeEmptyLinkedUserPasswordsAsync(
+        PluginConfiguration? config,
+        IUserManager userManager,
+        ILogger? logger = null)
+    {
+        var randomized = new List<EmptyPasswordProfileInfo>();
+        var failed = new List<EmptyPasswordProfileInfo>();
+        var candidates = FindEmptyPasswordLinkedUsers(config, userManager);
+        if (candidates.Count == 0)
+        {
+            return (randomized, failed);
+        }
+
+        var primaryAdmin = GetPrimaryAdminUserCompat(userManager);
+        foreach (var candidate in candidates)
+        {
+            if (primaryAdmin != null && candidate.UserId == primaryAdmin.Id)
+            {
+                continue;
+            }
+
+            var user = TryGetUserById(userManager, candidate.UserId);
+            if (user == null || IsUserAdminCompat(user) || !UserHasEmptyPasswordCompat(user))
+            {
+                continue;
+            }
+
+            var invoked = await RandomizePluginUserPasswordAsync(userManager, user, logger).ConfigureAwait(false);
+            var reloaded = TryGetUserById(userManager, candidate.UserId);
+            if (invoked && reloaded != null && !UserHasEmptyPasswordCompat(reloaded))
+            {
+                randomized.Add(candidate);
+            }
+            else
+            {
+                failed.Add(candidate);
+            }
+        }
+
+        return (randomized, failed);
+    }
+
+    private static JUser? TryGetUserById(IUserManager userManager, Guid userId)
+    {
+        try
+        {
+            return userManager.GetUserById(userId);
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     /// <summary>

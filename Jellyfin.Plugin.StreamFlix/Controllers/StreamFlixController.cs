@@ -1289,8 +1289,9 @@ public partial class StreamFlixController : ControllerBase
         Response.Headers["Content-Security-Policy"] = "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'";
     }
 
-    private static object BuildAdminConfigResponse(PluginConfiguration config)
+    private object BuildAdminConfigResponse(PluginConfiguration config)
     {
+        var emptyPasswordUsers = StreamFlixStartupTask.FindEmptyPasswordLinkedUsers(config, _userManager);
         return new
         {
             version = Plugin.VersionString,
@@ -1365,8 +1366,19 @@ public partial class StreamFlixController : ControllerBase
             clientApiAllowSeerr = config.ClientApiAllowSeerr,
             customClientAllowedOrigins = NormalizeClientAllowedOrigins(config.CustomClientAllowedOrigins),
             setupWizardCompleted = config.SetupWizardCompleted,
+            emptyPasswordProfileCount = emptyPasswordUsers.Count,
+            emptyPasswordProfiles = ProjectEmptyPasswordProfiles(emptyPasswordUsers),
         };
     }
+
+    private static List<object> ProjectEmptyPasswordProfiles(IEnumerable<StreamFlixStartupTask.EmptyPasswordProfileInfo> users) =>
+        users.Select(x => (object)new
+        {
+            profileId = x.ProfileId,
+            profileName = x.ProfileName,
+            username = x.Username,
+            label = StreamFlixStartupTask.FormatEmptyPasswordProfileLabel(x),
+        }).ToList();
 
     private ActionResult ServeAsset(Plugin.EmbeddedAssetBundle asset, string contentType)
     {

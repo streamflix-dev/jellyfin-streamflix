@@ -1669,4 +1669,137 @@ public class StreamFlixCoreTests
         Assert.Contains(".replace(/&/g, '&amp;')", html, StringComparison.Ordinal);
         Assert.Contains("<script type=\"text/javascript\">", html, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void UserHasEmptyPasswordCompat_DetectsNullEmptyWhitespaceAndPopulatedHashes()
+    {
+        Assert.False(StreamFlixStartupTask.UserHasEmptyPasswordCompat(null));
+        Assert.False(StreamFlixStartupTask.UserHasEmptyPasswordCompat(new object()));
+
+        var uNull = new Jellyfin.Database.Implementations.Entities.User("alice", "provider", "reset") { Password = null };
+        var uEmpty = new Jellyfin.Database.Implementations.Entities.User("bob", "provider", "reset") { Password = string.Empty };
+        var uSpace = new Jellyfin.Database.Implementations.Entities.User("carol", "provider", "reset") { Password = "   " };
+        var uHashed = new Jellyfin.Database.Implementations.Entities.User("dave", "provider", "reset") { Password = "$PBKDF2-SHA512$iterations=210000$salt$hash" };
+
+        Assert.True(StreamFlixStartupTask.UserHasEmptyPasswordCompat(uNull));
+        Assert.True(StreamFlixStartupTask.UserHasEmptyPasswordCompat(uEmpty));
+        Assert.True(StreamFlixStartupTask.UserHasEmptyPasswordCompat(uSpace));
+        Assert.False(StreamFlixStartupTask.UserHasEmptyPasswordCompat(uHashed));
+    }
+
+    [Fact]
+    public void FormatEmptyPasswordProfileLabel_FormatsMatchingAndDistinctNamesCleanly()
+    {
+        var id = Guid.NewGuid();
+        Assert.Equal("Maya (maya_jf)", StreamFlixStartupTask.FormatEmptyPasswordProfileLabel(new StreamFlixStartupTask.EmptyPasswordProfileInfo("p1", "Maya", id, "maya_jf")));
+        Assert.Equal("Kids", StreamFlixStartupTask.FormatEmptyPasswordProfileLabel(new StreamFlixStartupTask.EmptyPasswordProfileInfo("p2", "Kids", id, "kids")));
+        Assert.Equal("Alex", StreamFlixStartupTask.FormatEmptyPasswordProfileLabel(new StreamFlixStartupTask.EmptyPasswordProfileInfo("p3", "Alex", id, string.Empty)));
+    }
+
+    [Fact]
+    public async System.Threading.Tasks.Task RandomizeEmptyLinkedUserPasswords_TargetsOnlyPasswordlessLinkedNonAdminUsers()
+    {
+        var adminUser = new Jellyfin.Database.Implementations.Entities.User("owner_admin", "provider", "reset") { Password = null };
+        adminUser.Permissions.Add(new Jellyfin.Database.Implementations.Entities.Permission(Jellyfin.Database.Implementations.Enums.PermissionKind.IsAdministrator, true));
+
+        var existingPwdUser = new Jellyfin.Database.Implementations.Entities.User("has_pwd", "provider", "reset") { Password = "$PBKDF2-SHA512$existing" };
+        var unlinkedEmptyUser = new Jellyfin.Database.Implementations.Entities.User("unlinked_empty", "provider", "reset") { Password = null };
+        var legacyEmptyA = new Jellyfin.Database.Implementations.Entities.User("partner_jf", "provider", "reset") { Password = null };
+        var legacyEmptyB = new Jellyfin.Database.Implementations.Entities.User("kids_jf", "provider", "reset") { Password = string.Empty };
+        var secondaryAdmin = new Jellyfin.Database.Implementations.Entities.User("co_admin", "provider", "reset") { Password = null };
+        secondaryAdmin.Permissions.Add(new Jellyfin.Database.Implementations.Entities.Permission(Jellyfin.Database.Implementations.Enums.PermissionKind.IsAdministrator, true));
+        var noopEmptyUser = new Jellyfin.Database.Implementations.Entities.User("noop_jf", "provider", "reset") { Password = null };
+        var throwingEmptyUser = new Jellyfin.Database.Implementations.Entities.User("throws_jf", "provider", "reset") { Password = string.Empty };
+
+        var allUsers = new[] { adminUser, existingPwdUser, unlinkedEmptyUser, legacyEmptyA, legacyEmptyB, secondaryAdmin, noopEmptyUser, throwingEmptyUser };
+        var usersById = new Dictionary<Guid, Jellyfin.Database.Implementations.Entities.User>();
+        foreach (var u in allUsers)
+        {
+            usersById[u.Id] = u;
+        }
+
+        var passwordWrites = new List<(Guid UserId, string NewPassword)>();
+        var userManager = System.Reflection.DispatchProxy.Create<MediaBrowser.Controller.Library.IUserManager, FakeLibraryManagerProxy>();
+        var proxy = (FakeLibraryManagerProxy)(object)userManager;
+        proxy.Handler = (m, args) =>
+        {
+            if (m.Name == "get_Users" || m.Name == "GetUsers")
+            {
+                return allUsers;
+            }
+
+            if (m.Name == "GetUserById" && args is { Length: 1 } && args[0] is Guid g)
+            {
+                return usersById.TryGetValue(g, out var found) ? found : null;
+            }
+
+            if (m.Name == "ChangePassword" && args is { Length: 2 } && args[1] is string newPwd)
+            {
+                var target = args[0] as Jellyfin.Database.Implementations.Entities.User
+                    ?? (args[0] is Guid targetId && usersById.TryGetValue(targetId, out var byId) ? byId : null);
+                if (target == throwingEmptyUser)
+                {
+                    throw new InvalidOperationException("simulated ChangePassword failure");
+                }
+
+                if (target != null && target != noopEmptyUser)
+                {
+                    passwordWrites.Add((target.Id, newPwd));
+                    target.Password = "$PBKDF2-SHA512$randomized$" + newPwd.Length;
+                }
+
+                return System.Threading.Tasks.Task.CompletedTask;
+            }
+
+            return null;
+        };
+
+        var cfg = new PluginConfiguration
+        {
+            Profiles = new List<StreamFlixProfileConfig>
+            {
+                new() { Id = "p-owner", Name = "Owner", JellyfinUserId = adminUser.Id.ToString("N") },
+                new() { Id = "p-pwd", Name = "Secured", JellyfinUserId = existingPwdUser.Id.ToString("N") },
+                new() { Id = "p-partner", Name = "Partner", JellyfinUserId = legacyEmptyA.Id.ToString("N") },
+                new() { Id = "p-kids-1", Name = "Kids", JellyfinUserId = legacyEmptyB.Id.ToString("N"), IsKids = true },
+                new() { Id = "p-kids-2", Name = "Kids Alt", JellyfinUserId = legacyEmptyB.Id.ToString("N"), IsKids = true },
+                new() { Id = "p-missing", Name = "Orphan", JellyfinUserId = Guid.NewGuid().ToString("N") },
+                new() { Id = "p-co-admin", Name = "Co-Admin", JellyfinUserId = secondaryAdmin.Id.ToString("N") },
+                new() { Id = "p-noop", Name = "Noop", JellyfinUserId = noopEmptyUser.Id.ToString("N") },
+                new() { Id = "p-throws", Name = "Throws", JellyfinUserId = throwingEmptyUser.Id.ToString("N") },
+            },
+        };
+
+        var detected = StreamFlixStartupTask.FindEmptyPasswordLinkedUsers(cfg, userManager);
+        Assert.Equal(4, detected.Count);
+        Assert.Equal(legacyEmptyA.Id, detected[0].UserId);
+        Assert.Equal("Partner", detected[0].ProfileName);
+        Assert.Equal(legacyEmptyB.Id, detected[1].UserId);
+        Assert.Equal("Kids, Kids Alt", detected[1].ProfileName);
+        Assert.Equal(noopEmptyUser.Id, detected[2].UserId);
+        Assert.Equal(throwingEmptyUser.Id, detected[3].UserId);
+        Assert.DoesNotContain(detected, d => d.UserId == secondaryAdmin.Id);
+
+        var (randomized, failed) = await StreamFlixStartupTask.RandomizeEmptyLinkedUserPasswordsAsync(cfg, userManager);
+        Assert.Equal(new[] { legacyEmptyA.Id, legacyEmptyB.Id }, randomized.Select(r => r.UserId));
+        Assert.Equal(new[] { noopEmptyUser.Id, throwingEmptyUser.Id }, failed.Select(f => f.UserId));
+        Assert.Equal(2, passwordWrites.Count);
+        Assert.All(passwordWrites, w => Assert.True(w.NewPassword.Length >= 40));
+        Assert.NotEqual(passwordWrites[0].NewPassword, passwordWrites[1].NewPassword);
+
+        // Admins (primary and secondary), existing-password, and unlinked users must NEVER be modified
+        Assert.Null(adminUser.Password);
+        Assert.Null(secondaryAdmin.Password);
+        Assert.Equal("$PBKDF2-SHA512$existing", existingPwdUser.Password);
+        Assert.Null(unlinkedEmptyUser.Password);
+        Assert.Null(noopEmptyUser.Password);
+        Assert.Equal(string.Empty, throwingEmptyUser.Password);
+
+        // Running again only retries the users that previously failed
+        Assert.Equal(new[] { noopEmptyUser.Id, throwingEmptyUser.Id }, StreamFlixStartupTask.FindEmptyPasswordLinkedUsers(cfg, userManager).Select(d => d.UserId));
+        var (secondRun, secondFailed) = await StreamFlixStartupTask.RandomizeEmptyLinkedUserPasswordsAsync(cfg, userManager);
+        Assert.Empty(secondRun);
+        Assert.Equal(2, secondFailed.Count);
+        Assert.Equal(2, passwordWrites.Count);
+    }
 }
