@@ -2041,7 +2041,138 @@ console.log('[PASS] QtWebEngine CSS fallbacks, Flexbox gap polyfill, auto-closin
         assert.match(configJs, /streamflixApi\('GET', 'Admin\/HealthCheck'\)/, 'Admin Console Health Check must query /StreamFlix/Admin/HealthCheck');
         assert.match(configJs, /streamflixApi\('POST', 'Admin\/RandomizeEmptyPasswords'/, 'Admin Console remediation button must POST to /StreamFlix/Admin/RandomizeEmptyPasswords');
         assert.match(configJs, /function runRandomizeEmptyPasswords\(\)[\s\S]{0,900}runHealthCheckNow\(\)/, 'Randomize Empty Passwords action must refresh the Health Check afterward');
-        console.log('[PASS] 1.0 hardening audit (palette, Kids caches, #46 hover order, Admin portals, Error-Codes 1:1, wiki drift, security headers, icons, Seerr cards, co-watching, empty-password remediation & version parity) verified');
+
+        // 20. Video playback transparency regression guard across all visual presets, Kids Mode, Settings & native players
+        assert.equal(cssFiles[cssFiles.length - 1], '09-kids-and-watch-together.css', '09-kids-and-watch-together.css must be the final stylesheet in ClientStyles bundle order');
+        // Older engines (QtWebEngine 5.15 / Safari < 15.4) drop a whole rule when one selector is unsupported:
+        // every :has() rule outside @supports must be isolated, and :not() must stay CSS3 (no `:not(a, b)` lists).
+        const splitTopLevel = (s) => {
+            const parts = [];
+            let depth = 0, cur = '';
+            for (const ch of s) {
+                if (ch === '(') depth++;
+                else if (ch === ')') depth--;
+                if (ch === ',' && depth === 0) { parts.push(cur.trim()); cur = ''; } else cur += ch;
+            }
+            parts.push(cur.trim());
+            return parts;
+        };
+        const ruleSelectors = (css) => {
+            const out = [], stack = [];
+            let buf = '';
+            for (const ch of css.replace(/\/\*[\s\S]*?\*\//g, '')) {
+                if (ch === '{') {
+                    const prelude = buf.trim();
+                    if (!prelude.startsWith('@') && !stack.includes(true)) out.push(prelude);
+                    stack.push(prelude.startsWith('@supports'));
+                    buf = '';
+                } else if (ch === '}') { stack.pop(); buf = ''; } else if (ch === ';') buf = ''; else buf += ch;
+            }
+            return out;
+        };
+        for (const cf of cssFiles) {
+            for (const sel of ruleSelectors(fs.readFileSync(path.join(cssDir, cf), 'utf8'))) {
+                if (sel.includes(':has(')) {
+                    const mixed = splitTopLevel(sel).filter((part) => !part.includes(':has('));
+                    assert.deepEqual(mixed, [], `${cf}: :has() rule must not share a selector list with standard selectors: ${mixed.join(', ')}`);
+                }
+                for (let i = sel.indexOf(':not('); i !== -1; i = sel.indexOf(':not(', i + 5)) {
+                    let depth = 0, j = i + 4;
+                    for (; j < sel.length; j++) {
+                        if (sel[j] === '(') depth++;
+                        else if (sel[j] === ')' && --depth === 0) break;
+                    }
+                    const arg = sel.slice(i + 5, j);
+                    assert.equal(splitTopLevel(arg).length, 1, `${cf}: CSS4 :not() selector list is unsupported on older engines: :not(${arg})`);
+                }
+            }
+        }
+        const videoGuard = 'html:not\\(\\.bfx-in-video\\):not\\(\\.transparentDocument\\):not\\(\\.backgroundContainer-transparent\\):not\\(\\.bfx-native-exo-playing\\)';
+        const bodyGuard = ':not\\(\\.streamflix-in-video-player\\):not\\(\\.bfx-native-exo-playing\\)';
+        assert.match(css01, new RegExp(`html\\.bfx-active-html${videoGuard.slice(4)},\\s*${videoGuard} body\\.bfx-active${bodyGuard},\\s*${videoGuard} body\\.bfx-active${bodyGuard} \\.backgroundContainer:not\\(\\.backgroundContainer-transparent\\)\\s*\\{`),
+            'Global cinema background must exclude html.transparentDocument and all video player states');
+        assert.match(css01, new RegExp(`${videoGuard}:has\\(`), 'Isolated :has() html background rule must exclude html.transparentDocument');
+        assert.match(css01, new RegExp(`${videoGuard} body\\.bfx-active${bodyGuard} \\.backgroundContainer\\.withBackdrop:not\\(\\.backgroundContainer-transparent\\)\\s*\\{`),
+            'Backdrop gradient must exclude html.transparentDocument and all video player states');
+        assert.match(css01, /html\.bfx-in-video,\s*html\.transparentDocument,\s*html\.backgroundContainer-transparent,\s*body\.transparentDocument,\s*body\.streamflix-in-video-player,/,
+            'Early transparency block must cover Jellyfin html.transparentDocument');
+        for (const preset of ['oled', 'glass', 'midnight']) {
+            const presetSel = `${videoGuard} body\\.bfx-active\\[data-bfx-preset="${preset}"\\]${bodyGuard}`;
+            assert.match(css01, new RegExp(`${presetSel},\\s*${presetSel} \\.backgroundContainer:not\\(\\.backgroundContainer-transparent\\),\\s*${presetSel} #indexPage\\s*[,{]`),
+                `Visual preset "${preset}" body, .backgroundContainer & #indexPage backgrounds must exclude html.transparentDocument and all video player states`);
+            assert.doesNotMatch(css01, new RegExp(`(^|,)\\s*body\\.bfx-active\\[data-bfx-preset="${preset}"\\]\\s+#indexPage`, 'm'),
+                `Visual preset "${preset}" must not keep an unguarded opaque #indexPage background`);
+        }
+        assert.match(css01, new RegExp(`${videoGuard} body\\.bfx-active\\[data-bfx-preset="oled"\\]${bodyGuard} #streamflix-cinema-hub\\s*\\{`), 'OLED Cinema Hub background must exclude video player states');
+        assert.match(css08, new RegExp(`${videoGuard} body\\.bfx-settings-route${bodyGuard}\\s*\\{`), 'Settings route ambient body gradient must exclude video player states');
+        assert.match(css09, new RegExp(`${videoGuard} body\\.bfx-kids-mode${bodyGuard}\\s*\\{`), 'Kids Mode ambient body gradient must exclude video player states');
+        assert.match(css08, /body\.bfx-phone-mode\.bfx-mobile-dock-ready:not\(\.bfx-tv-mode\):not\(\.streamflix-in-video-player\):not\(\.bfx-native-exo-playing\)[^{]*::after\s*\{/,
+            'Mobile dock bottom scrim must hide during native ExoPlayer playback');
+        assert.match(css08, /body\.bfx-phone-mode\.bfx-mobile-dock-ready:not\(\.bfx-tv-mode\):not\(\.streamflix-in-video-player\):not\(\.bfx-native-exo-playing\)[^{]*#streamflix-mobile-dock\s*\{/,
+            'Mobile dock must hide during native ExoPlayer playback');
+        const safeguard = (css09.match(/Authoritative End-of-Bundle Video Player Transparency Safeguard[\s\S]*?\*\/\s*([^{]+)\{([^}]*)\}/) || []);
+        assert.ok(safeguard[1], 'End-of-bundle video transparency safeguard must exist');
+        assert.match(safeguard[2], /background:\s*transparent\s*!important;\s*background-color:\s*transparent\s*!important;\s*background-image:\s*none\s*!important;/,
+            'End-of-bundle safeguard must force transparent background and background-image: none during playback');
+        const safeguardSelectors = splitTopLevel(safeguard[1]);
+        for (const sel of ['html.transparentDocument', 'body.transparentDocument', '.backgroundContainer.backgroundContainer-transparent',
+            'body.bfx-active[data-bfx-preset] .backgroundContainer.backgroundContainer-transparent',
+            'body.bfx-active[data-bfx-preset].streamflix-in-video-player #indexPage', 'body.bfx-active[data-bfx-preset].bfx-native-exo-playing #indexPage',
+            ...['bfx-in-video', 'transparentDocument', 'backgroundContainer-transparent', 'bfx-native-exo-playing'].flatMap((c) => [
+                `html.${c}`, `html.${c} body.bfx-active[data-bfx-preset]`, `html.${c} body.bfx-active[data-bfx-preset] .backgroundContainer`, `html.${c} body.bfx-active[data-bfx-preset] #indexPage`])]) {
+            assert.ok(safeguardSelectors.includes(sel), `End-of-bundle safeguard must include \`${sel}\``);
+        }
+        assert.match(css09, /html\.bfx-in-video \.backdropContainer,\s*html\.transparentDocument \.backdropContainer,\s*html\.bfx-native-exo-playing \.backdropContainer,\s*body\.streamflix-in-video-player \.backdropContainer,\s*body\.bfx-native-exo-playing \.backdropContainer\s*\{\s*display:\s*none\s*!important;\s*opacity:\s*0\s*!important;\s*\}/,
+            'Lingering .backdropContainer must be hidden during playback');
+        assert.match(css09, new RegExp(`${videoGuard} body\\.bfx-active\\[data-bfx-preset\\]${bodyGuard}:has\\(\\.backgroundContainer\\.backgroundContainer-transparent\\) #indexPage\\s*\\{`),
+            'Isolated :has() frame-0 safeguard must mirror the preset video guard and also clear #indexPage');
+
+        // isVideoPlayerActive(): foreground playback only (never Theme Videos, background browsing, or reverse-proxy /video/ subpaths)
+        const isVideoPlayerActiveSrc = (fs.readFileSync(path.join(jsDir, '06-header-brand-and-account-menu.js'), 'utf8').match(/function isVideoPlayerActive\(\) \{[\s\S]*?\n {4}\}\n/) || [])[0];
+        assert.ok(isVideoPlayerActiveSrc, 'isVideoPlayerActive() must exist in 06-header-brand-and-account-menu.js');
+        const probeVideoActive = ({ hash = '', pathname = '/web/index.html', pages = [], onTop = false, video = {}, fs: fsMode = null, withBackdrop = false } = {}) => {
+            const container = { contains: (el) => el === container || el === htmlVideo };
+            const htmlVideo = video && { offsetWidth: 1280, offsetHeight: 720, paused: false, ended: false, readyState: 4, closest: () => container, ...video };
+            const visiblePage = (pred) => pages.find((p) => !p.hidden && pred(p)) || null;
+            const document = {
+                fullscreenElement: fsMode === 'video' ? htmlVideo : fsMode === 'container' ? container : null,
+                querySelector(sel) {
+                    if (sel === '#videoOsdPage:not(.hide)') return visiblePage((p) => p.id === 'videoOsdPage');
+                    if (sel === '.mainAnimatedPages > .page:not(.hide):not(#videoOsdPage)') return visiblePage((p) => p.id !== 'videoOsdPage');
+                    if (sel.includes('.videoPlayerContainer-onTop')) return onTop ? { offsetWidth: 1280, offsetHeight: 720 } : null;
+                    if (sel.endsWith('video.htmlvideoplayer')) return htmlVideo || null;
+                    if (sel === '.backgroundContainer.withBackdrop') return withBackdrop ? {} : null;
+                    throw new Error(`Unexpected isVideoPlayerActive() selector: ${sel}`);
+                },
+            };
+            return vm.runInContext(`${isVideoPlayerActiveSrc}\nisVideoPlayerActive();`, vm.createContext({ window: { location: { hash, pathname } }, document }));
+        };
+        const osdHidden = { id: 'videoOsdPage', hidden: true };
+        for (const [label, opts] of [
+            ['#/video hash', { hash: '#/video', video: null }],
+            ['#!/video hash', { hash: '#!/video', video: null }],
+            ['visible #videoOsdPage', { pages: [{ id: 'videoOsdPage' }], video: null }],
+            ['.videoPlayerContainer-onTop', { onTop: true, video: null }],
+            ['iOS webkitDisplayingFullscreen', { pages: [{ id: 'itemDetailPage' }], video: { paused: true, webkitDisplayingFullscreen: true } }],
+            ['document.fullscreenElement on video', { pages: [{ id: 'indexPage' }], fs: 'video' }],
+            ['document.fullscreenElement on player container', { withBackdrop: true, fs: 'container' }],
+            ['foreground playing HTML5 video', { pages: [osdHidden] }],
+        ]) {
+            assert.equal(probeVideoActive(opts), true, `isVideoPlayerActive() must return true for ${label}`);
+        }
+        for (const [label, opts] of [
+            ['Theme Video behind #itemDetailPage', { pages: [osdHidden, { id: 'itemDetailPage' }] }],
+            ['background video behind #indexPage', { pages: [osdHidden, { id: 'indexPage' }] }],
+            ['background video behind .backgroundContainer.withBackdrop', { pages: [osdHidden], withBackdrop: true }],
+            ['paused video without fullscreen', { video: { paused: true } }],
+            ['ended video without fullscreen', { video: { ended: true } }],
+            ['unbuffered video (readyState < 2)', { video: { readyState: 1 } }],
+            ['tiny inline video', { video: { offsetWidth: 80 } }],
+            ['reverse-proxy /video/web/index.html on #/home', { hash: '#/home', pathname: '/video/web/index.html', pages: [{ id: 'indexPage' }], video: null }],
+        ]) {
+            assert.equal(probeVideoActive(opts), false, `isVideoPlayerActive() must return false for ${label}`);
+        }
+        console.log('[PASS] 1.0 hardening audit (palette, Kids caches, #46 hover order, Admin portals, Error-Codes 1:1, wiki drift, security headers, icons, Seerr cards, co-watching, empty-password remediation, video transparency & version parity) verified');
     }
 }
 

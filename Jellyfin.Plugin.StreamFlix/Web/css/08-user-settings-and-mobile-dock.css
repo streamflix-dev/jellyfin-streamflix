@@ -5,7 +5,7 @@ body.bfx-settings-route .skinHeader:not(.osdHeader) .headerBackButton {
     display: none !important;
 }
 
-body.bfx-settings-route {
+html:not(.bfx-in-video):not(.transparentDocument):not(.backgroundContainer-transparent):not(.bfx-native-exo-playing) body.bfx-settings-route:not(.streamflix-in-video-player):not(.bfx-native-exo-playing) {
     background-image: radial-gradient(ellipse 85% 420px at 50% 0%, rgba(229, 9, 20, 0.085) 0%, rgba(20, 20, 20, 0) 72%);
     background-attachment: fixed;
 }
@@ -1495,7 +1495,7 @@ body.bfx-settings-route button:focus-visible {
 
 @media (max-width: 640px) {
     /* Subtle cinema bottom scrim so scrolling cards & titles melt smoothly behind the floating glass dock */
-    html:not(.layout-tv) body.bfx-phone-mode.bfx-mobile-dock-ready:not(.bfx-tv-mode):not(.streamflix-in-video-player):not(.streamflix-gate-locked):not(.bfx-admin-route)::after {
+    html:not(.layout-tv) body.bfx-phone-mode.bfx-mobile-dock-ready:not(.bfx-tv-mode):not(.streamflix-in-video-player):not(.bfx-native-exo-playing):not(.streamflix-gate-locked):not(.bfx-admin-route)::after {
         content: "";
         position: fixed;
         left: 0;
@@ -1516,7 +1516,7 @@ body.bfx-settings-route button:focus-visible {
     }
 
     /* Show floating liquid-glass capsule dock ONLY on phones (never on TV mode, gate, video player, or admin routes) */
-    html:not(.layout-tv) body.bfx-phone-mode.bfx-mobile-dock-ready:not(.bfx-tv-mode):not(.streamflix-in-video-player):not(.streamflix-gate-locked):not(.bfx-admin-route) #streamflix-mobile-dock {
+    html:not(.layout-tv) body.bfx-phone-mode.bfx-mobile-dock-ready:not(.bfx-tv-mode):not(.streamflix-in-video-player):not(.bfx-native-exo-playing):not(.streamflix-gate-locked):not(.bfx-admin-route) #streamflix-mobile-dock {
         position: fixed;
         left: 50%;
         bottom: calc(11px + env(safe-area-inset-bottom, 0px));

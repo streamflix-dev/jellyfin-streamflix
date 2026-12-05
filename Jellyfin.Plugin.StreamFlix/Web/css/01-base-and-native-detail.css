@@ -52,14 +52,18 @@ body.bfx-active ::-webkit-scrollbar-thumb {
 }
 
 /* Global Cinema Dark Background & Netflix Sans Typography */
-html.bfx-active-html:not(.bfx-in-video):not(.backgroundContainer-transparent),
+html.bfx-active-html:not(.bfx-in-video):not(.transparentDocument):not(.backgroundContainer-transparent):not(.bfx-native-exo-playing),
+html:not(.bfx-in-video):not(.transparentDocument):not(.backgroundContainer-transparent):not(.bfx-native-exo-playing) body.bfx-active:not(.streamflix-in-video-player):not(.bfx-native-exo-playing),
+html:not(.bfx-in-video):not(.transparentDocument):not(.backgroundContainer-transparent):not(.bfx-native-exo-playing) body.bfx-active:not(.streamflix-in-video-player):not(.bfx-native-exo-playing) .backgroundContainer:not(.backgroundContainer-transparent) {
+    background-color: var(--streamflix-bg);
+}
+html.bfx-active-html,
 body.bfx-active,
 body.bfx-active .backgroundContainer {
-    background-color: var(--streamflix-bg);
     color: var(--streamflix-text) !important;
     font-family: "Netflix Sans", "Inter", "Helvetica Neue", Helvetica, Arial, sans-serif !important;
 }
-html:has(body.bfx-active:not(.streamflix-in-video-player)) {
+html:not(.bfx-in-video):not(.transparentDocument):not(.backgroundContainer-transparent):not(.bfx-native-exo-playing):has(body.bfx-active:not(.streamflix-in-video-player):not(.bfx-native-exo-playing)):not(:has(.backgroundContainer.backgroundContainer-transparent)) {
     background-color: var(--streamflix-bg);
 }
 
@@ -70,9 +74,11 @@ body.bfx-active .mainAnimatedPages {
     font-family: "Netflix Sans", "Inter", "Helvetica Neue", Helvetica, Arial, sans-serif !important;
 }
 
-/* Ensure HTML5 / JMP mpv Video Player (mounted behind html, .backgroundContainer & .mainAnimatedPages) is NEVER covered by opaque backgrounds or modals */
+/* Ensure HTML5 / JMP mpv / iOS / ExoPlayer Video Player (mounted behind html, body, .backgroundContainer & .mainAnimatedPages) is NEVER covered by opaque backgrounds or modals */
 html.bfx-in-video,
+html.transparentDocument,
 html.backgroundContainer-transparent,
+body.transparentDocument,
 body.streamflix-in-video-player,
 body.streamflix-in-video-player .backgroundContainer,
 body.streamflix-in-video-player .backgroundContainer.withBackdrop,
@@ -80,6 +86,7 @@ body.streamflix-in-video-player .mainAnimatedPages,
 .backgroundContainer.backgroundContainer-transparent {
     background: transparent !important;
     background-color: transparent !important;
+    background-image: none !important;
 }
 
 body.streamflix-in-video-player div#itemDetailPage,
@@ -123,7 +130,7 @@ body.bfx-active.streamflix-on-details-page .backdropImage {
     filter: brightness(78%) contrast(106%) saturate(112%) !important;
 }
 
-body.bfx-active .backgroundContainer.withBackdrop:not(.backgroundContainer-transparent) {
+html:not(.bfx-in-video):not(.transparentDocument):not(.backgroundContainer-transparent):not(.bfx-native-exo-playing) body.bfx-active:not(.streamflix-in-video-player):not(.bfx-native-exo-playing) .backgroundContainer.withBackdrop:not(.backgroundContainer-transparent) {
     background: linear-gradient(180deg, rgba(20, 20, 20, 0.55) 0%, rgba(20, 20, 20, 0.35) 45%, #141414 95%) !important;
 }
 
@@ -1440,12 +1447,14 @@ body.bfx-active .navMenuOption-selected {
    6. Visual Theme Presets (Netflix / OLED Pure Black / Cinema Glass / Midnight)
       & Poster Card Density (Compact / Standard / Large)
    ========================================================================== */
-body.bfx-active[data-bfx-preset="oled"],
-body.bfx-active[data-bfx-preset="oled"] .backgroundContainer,
-body.bfx-active[data-bfx-preset="oled"] #indexPage,
-body.bfx-active[data-bfx-preset="oled"] #streamflix-cinema-hub {
+body.bfx-active[data-bfx-preset="oled"] {
     --streamflix-bg: #000000;
     --streamflix-card: #08080a;
+}
+html:not(.bfx-in-video):not(.transparentDocument):not(.backgroundContainer-transparent):not(.bfx-native-exo-playing) body.bfx-active[data-bfx-preset="oled"]:not(.streamflix-in-video-player):not(.bfx-native-exo-playing),
+html:not(.bfx-in-video):not(.transparentDocument):not(.backgroundContainer-transparent):not(.bfx-native-exo-playing) body.bfx-active[data-bfx-preset="oled"]:not(.streamflix-in-video-player):not(.bfx-native-exo-playing) .backgroundContainer:not(.backgroundContainer-transparent),
+html:not(.bfx-in-video):not(.transparentDocument):not(.backgroundContainer-transparent):not(.bfx-native-exo-playing) body.bfx-active[data-bfx-preset="oled"]:not(.streamflix-in-video-player):not(.bfx-native-exo-playing) #indexPage,
+html:not(.bfx-in-video):not(.transparentDocument):not(.backgroundContainer-transparent):not(.bfx-native-exo-playing) body.bfx-active[data-bfx-preset="oled"]:not(.streamflix-in-video-player):not(.bfx-native-exo-playing) #streamflix-cinema-hub {
     background-color: #000000 !important;
 }
 body.bfx-active[data-bfx-preset="oled"] .streamflix-subnav {
@@ -1458,11 +1467,13 @@ body.bfx-active[data-bfx-preset="oled"] #streamflix-account-dropdown {
     border-color: rgba(255, 255, 255, 0.16) !important;
 }
 
-body.bfx-active[data-bfx-preset="glass"],
-body.bfx-active[data-bfx-preset="glass"] .backgroundContainer,
-body.bfx-active[data-bfx-preset="glass"] #indexPage {
+body.bfx-active[data-bfx-preset="glass"] {
     --streamflix-bg: #090d16;
     --streamflix-card: #121a2b;
+}
+html:not(.bfx-in-video):not(.transparentDocument):not(.backgroundContainer-transparent):not(.bfx-native-exo-playing) body.bfx-active[data-bfx-preset="glass"]:not(.streamflix-in-video-player):not(.bfx-native-exo-playing),
+html:not(.bfx-in-video):not(.transparentDocument):not(.backgroundContainer-transparent):not(.bfx-native-exo-playing) body.bfx-active[data-bfx-preset="glass"]:not(.streamflix-in-video-player):not(.bfx-native-exo-playing) .backgroundContainer:not(.backgroundContainer-transparent),
+html:not(.bfx-in-video):not(.transparentDocument):not(.backgroundContainer-transparent):not(.bfx-native-exo-playing) body.bfx-active[data-bfx-preset="glass"]:not(.streamflix-in-video-player):not(.bfx-native-exo-playing) #indexPage {
     background-color: #090d16 !important;
     background-image: radial-gradient(ellipse 90% 540px at 50% 0%, rgba(56, 189, 248, 0.08) 0%, rgba(99, 102, 241, 0.06) 42%, rgba(9, 13, 22, 0) 78%) !important;
 }
@@ -1480,11 +1491,13 @@ body.bfx-active[data-bfx-preset="glass"] #streamflix-account-dropdown {
     -webkit-backdrop-filter: blur(28px) !important;
 }
 
-body.bfx-active[data-bfx-preset="midnight"],
-body.bfx-active[data-bfx-preset="midnight"] .backgroundContainer,
-body.bfx-active[data-bfx-preset="midnight"] #indexPage {
+body.bfx-active[data-bfx-preset="midnight"] {
     --streamflix-bg: #0b1120;
     --streamflix-card: #131c31;
+}
+html:not(.bfx-in-video):not(.transparentDocument):not(.backgroundContainer-transparent):not(.bfx-native-exo-playing) body.bfx-active[data-bfx-preset="midnight"]:not(.streamflix-in-video-player):not(.bfx-native-exo-playing),
+html:not(.bfx-in-video):not(.transparentDocument):not(.backgroundContainer-transparent):not(.bfx-native-exo-playing) body.bfx-active[data-bfx-preset="midnight"]:not(.streamflix-in-video-player):not(.bfx-native-exo-playing) .backgroundContainer:not(.backgroundContainer-transparent),
+html:not(.bfx-in-video):not(.transparentDocument):not(.backgroundContainer-transparent):not(.bfx-native-exo-playing) body.bfx-active[data-bfx-preset="midnight"]:not(.streamflix-in-video-player):not(.bfx-native-exo-playing) #indexPage {
     background-color: #0b1120 !important;
 }
 body.bfx-active[data-bfx-preset="midnight"] .streamflix-subnav {

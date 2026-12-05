@@ -127,7 +127,19 @@
         if (topPlayer && topPlayer.offsetWidth > 100 && topPlayer.offsetHeight > 100) {
             return true;
         }
-        return false;
+        // Non-onTop HTML5 video counts only in native fullscreen or as foreground playback (excludes Theme Videos / background browsing)
+        var htmlVideo = document.querySelector('.videoPlayerContainer:not(.hide):not(.backdropPlayerContainer) video.htmlvideoplayer');
+        if (!htmlVideo || htmlVideo.offsetWidth <= 100 || htmlVideo.offsetHeight <= 100) {
+            return false;
+        }
+        var container = htmlVideo.closest ? htmlVideo.closest('.videoPlayerContainer') : null;
+        var fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+        if (htmlVideo.webkitDisplayingFullscreen || (fsEl && (fsEl === htmlVideo || (container && container.contains(fsEl))))) {
+            return true;
+        }
+        return !htmlVideo.paused && !htmlVideo.ended && htmlVideo.readyState >= 2 &&
+            !document.querySelector('.mainAnimatedPages > .page:not(.hide):not(#videoOsdPage)') &&
+            !document.querySelector('.backgroundContainer.withBackdrop');
     }
 
     function neutralizeConflictingBrandingCss() {

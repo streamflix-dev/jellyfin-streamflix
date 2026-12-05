@@ -78,7 +78,7 @@
 }
 
 /* Playful cosmic-indigo ambient glow & friendlier rounded poster geometry in Kids Mode */
-body.bfx-kids-mode {
+html:not(.bfx-in-video):not(.transparentDocument):not(.backgroundContainer-transparent):not(.bfx-native-exo-playing) body.bfx-kids-mode:not(.streamflix-in-video-player):not(.bfx-native-exo-playing) {
     background-image: radial-gradient(ellipse 90% 420px at 50% 0%, rgba(99, 102, 241, 0.14) 0%, rgba(56, 189, 248, 0.05) 42%, rgba(20, 20, 20, 0) 76%);
     background-attachment: fixed;
 }
@@ -2784,5 +2784,71 @@ html.bfx-no-flex-gap .bfx-home-rows-cust-list > * + * {
 }
 html.bfx-no-flex-gap .bfx-ltv-sched-row > * + * {
     margin-left: 14px;
+}
+
+/* ==========================================================================
+   Authoritative End-of-Bundle Video Player Transparency Safeguard
+   Always wins over visual theme presets, Kids Mode, and Settings gradients
+   across HTML5 browsers, Jellyfin iOS WKWebView, JMP/mpv, and ExoPlayer.
+   ========================================================================== */
+html.bfx-in-video,
+html.transparentDocument,
+html.backgroundContainer-transparent,
+html.bfx-native-exo-playing,
+html.bfx-in-video body,
+html.transparentDocument body,
+html.backgroundContainer-transparent body,
+html.bfx-native-exo-playing body,
+html.bfx-in-video body.bfx-active[data-bfx-preset],
+html.transparentDocument body.bfx-active[data-bfx-preset],
+html.backgroundContainer-transparent body.bfx-active[data-bfx-preset],
+html.bfx-native-exo-playing body.bfx-active[data-bfx-preset],
+html.bfx-in-video body.bfx-active[data-bfx-preset] .backgroundContainer,
+html.transparentDocument body.bfx-active[data-bfx-preset] .backgroundContainer,
+html.backgroundContainer-transparent body.bfx-active[data-bfx-preset] .backgroundContainer,
+html.bfx-native-exo-playing body.bfx-active[data-bfx-preset] .backgroundContainer,
+html.bfx-in-video body.bfx-active[data-bfx-preset] #indexPage,
+html.transparentDocument body.bfx-active[data-bfx-preset] #indexPage,
+html.backgroundContainer-transparent body.bfx-active[data-bfx-preset] #indexPage,
+html.bfx-native-exo-playing body.bfx-active[data-bfx-preset] #indexPage,
+body.transparentDocument,
+body.bfx-active.streamflix-in-video-player,
+body.bfx-active[data-bfx-preset].streamflix-in-video-player,
+body.bfx-active.bfx-native-exo-playing,
+body.bfx-active[data-bfx-preset].bfx-native-exo-playing,
+body.bfx-active[data-bfx-preset] .backgroundContainer.backgroundContainer-transparent,
+body.bfx-active[data-bfx-preset].streamflix-in-video-player .backgroundContainer,
+body.bfx-active[data-bfx-preset].bfx-native-exo-playing .backgroundContainer,
+body.bfx-active[data-bfx-preset].streamflix-in-video-player #indexPage,
+body.bfx-active[data-bfx-preset].bfx-native-exo-playing #indexPage,
+body.bfx-active.streamflix-in-video-player .backgroundContainer,
+body.bfx-active.bfx-native-exo-playing .backgroundContainer,
+body.bfx-active.streamflix-in-video-player .mainAnimatedPages,
+body.bfx-active.streamflix-in-video-player #videoOsdPage,
+body.bfx-active.bfx-native-exo-playing #videoOsdPage,
+.backgroundContainer.backgroundContainer-transparent {
+    background: transparent !important;
+    background-color: transparent !important;
+    background-image: none !important;
+}
+/* Hide lingering backdrop images in front of native mpv / ExoPlayer surfaces during playback */
+html.bfx-in-video .backdropContainer,
+html.transparentDocument .backdropContainer,
+html.bfx-native-exo-playing .backdropContainer,
+body.streamflix-in-video-player .backdropContainer,
+body.bfx-native-exo-playing .backdropContainer {
+    display: none !important;
+    opacity: 0 !important;
+}
+/* Isolated :has() frame-0 safeguard so older engines without :has() still apply the rules above.
+   Preset selectors mirror the video guard in 01 so they out-rank its opaque preset rules. */
+html:has(.backgroundContainer.backgroundContainer-transparent),
+html:has(body.streamflix-in-video-player),
+html body.bfx-active:has(.backgroundContainer.backgroundContainer-transparent),
+html:not(.bfx-in-video):not(.transparentDocument):not(.backgroundContainer-transparent):not(.bfx-native-exo-playing) body.bfx-active[data-bfx-preset]:not(.streamflix-in-video-player):not(.bfx-native-exo-playing):has(.backgroundContainer.backgroundContainer-transparent),
+html:not(.bfx-in-video):not(.transparentDocument):not(.backgroundContainer-transparent):not(.bfx-native-exo-playing) body.bfx-active[data-bfx-preset]:not(.streamflix-in-video-player):not(.bfx-native-exo-playing):has(.backgroundContainer.backgroundContainer-transparent) #indexPage {
+    background: transparent !important;
+    background-color: transparent !important;
+    background-image: none !important;
 }
 
