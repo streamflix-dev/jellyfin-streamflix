@@ -94,7 +94,9 @@ public partial class StreamFlixController : ControllerBase
 
     private static DateTime _showcaseCachedAtUtc = DateTime.MinValue;
 
-    private static List<object> _showcaseCache = new();
+    private static List<JellyfinCompat.ShowcaseItemDto> _showcaseCache = new();
+
+    private static readonly ConcurrentDictionary<string, (DateTime CachedAtUtc, List<JellyfinCompat.ShowcaseItemDto> Items)> ScopedShowcaseCache = new(StringComparer.OrdinalIgnoreCase);
 
     private static DateTime _popularCachedAtUtc = DateTime.MinValue;
 
@@ -958,7 +960,7 @@ public partial class StreamFlixController : ControllerBase
             heroSlideCount = Math.Clamp(config.HeroSlideCount <= 0 ? 8 : config.HeroSlideCount, 1, 15),
             heroSelectionMode = NormalizeHeroSelectionMode(config.HeroSelectionMode),
             heroContentType = NormalizeHeroContentType(config.HeroContentType),
-            heroLibraryIds = heroLibrariesSnapshot,
+            heroLibraryIds = hasAccess ? heroLibrariesSnapshot : new List<string>(),
             enableHeroTrailerPreview = config.EnableHeroTrailerPreview,
             heroTrailerPreviewSeconds = Math.Clamp(config.HeroTrailerPreviewSeconds <= 0 ? 6 : config.HeroTrailerPreviewSeconds, 3, 30),
             allowHeroTrailerAudio = config.AllowHeroTrailerAudio,
@@ -981,13 +983,13 @@ public partial class StreamFlixController : ControllerBase
             homeHiddenRows = NormalizeHomeRowIds(config.HomeHiddenRows),
             showLibrariesInNav = config.ShowLibrariesInNav,
             navHiddenBuiltIns = navHiddenBuiltInsSnapshot,
-            navLibraryIds = navLibraryIdsSnapshot,
+            navLibraryIds = hasAccess ? navLibraryIdsSnapshot : new List<string>(),
             approvedGoogleAccounts = hasAccess && effectiveAdmin ? approvedSnapshot : new List<string>(),
             approvedOidcUsers = hasAccess && effectiveAdmin ? approvedOidcSnapshot : new List<string>(),
             serverUsers,
-            serverLibraries = hasAccess ? JellyfinCompat.GetServerMediaLibraries(_libraryManager) : new List<object>(),
+            serverLibraries = hasAccess && effectiveAdmin ? JellyfinCompat.GetServerMediaLibraries(_libraryManager) : new List<object>(),
             profiles = hasAccess ? profilesSnapshot.Select(p => MapProfilePublic(config, p, caller)).ToList() : new List<object>(),
-            showcaseItems = hasAccess && !isGuestPass ? GetShowcaseItemsCached(_libraryManager) : new List<object>(),
+            showcaseItems = hasAccess && !isGuestPass ? GetShowcaseItemsForCaller(config, caller, profilesSnapshot, effectiveAdmin) : new List<JellyfinCompat.ShowcaseItemDto>(),
         };
     }
 

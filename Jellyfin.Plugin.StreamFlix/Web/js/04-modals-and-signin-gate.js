@@ -137,16 +137,18 @@
             return;
         }
         // Never show library movie pictures on the unauthenticated login / setup screens — only in the profile picker.
-        if (!isPickerGateView(viewKey) || !hasHouseholdAccess()) {
+        if (!isPickerGateView(viewKey) || !hasHouseholdAccess() || isGuestPassSession()) {
             if (grid.innerHTML !== '') {
                 grid.innerHTML = '';
             }
+            grid.removeAttribute('data-wall-sig');
             return;
         }
         var items = getShowcaseItemsForWall();
-        var existingImgs = grid.querySelectorAll('img');
-        if (grid.children.length === 0 || (existingImgs.length === 0 && items.length > 0)) {
-            grid.innerHTML = buildNetflixBackdropWallGridTilesHtml();
+        var wallSig = items.map(function (x) { return normalizeGuid(x.id); }).join(',');
+        if (grid.children.length === 0 || grid.getAttribute('data-wall-sig') !== wallSig) {
+            grid.setAttribute('data-wall-sig', wallSig);
+            grid.innerHTML = buildNetflixBackdropWallGridTilesHtml(items);
             bindNetflixWallImageFallbacks(grid);
         }
     }
@@ -602,7 +604,7 @@
 
     function getShowcaseItemsForWall() {
         var list = [];
-        if (!hasHouseholdAccess()) {
+        if (!hasHouseholdAccess() || isGuestPassSession()) {
             return list;
         }
         var seen = {};
@@ -641,8 +643,9 @@
             return Boolean((it.ImageTags && it.ImageTags.Primary) || it.SeriesPrimaryImageTag);
         }
 
-        // 1. Server-provided showcaseItems from /StreamFlix/PublicConfig ([AllowAnonymous])
-        if (state.config && Array.isArray(state.config.showcaseItems)) {
+        // 1. Authoritative server-scoped showcaseItems from /StreamFlix/PublicConfig
+        var hasAuthoritativeServerShowcase = Boolean(state.configLoadedFromServer && state.config && Array.isArray(state.config.showcaseItems));
+        if (hasAuthoritativeServerShowcase) {
             state.config.showcaseItems.forEach(function (it) {
                 if (it && (it.id || it.Id)) {
                     var hb = typeof it.hasBackdrop === 'boolean' ? it.hasBackdrop : (it.BackdropImageTags ? inferDtoBackdrop(it) : undefined);
@@ -652,45 +655,43 @@
             });
         }
 
-        // 2. Loaded Cinema Hub movies & series if available in memory
-        if (state.hubData) {
-            var memPools = [
-                state.hubData.heroItems,
-                state.hubData.top10Items,
-                state.hubData.allMovies,
-                state.hubData.allSeries
-            ];
-            memPools.forEach(function (pool) {
-                if (Array.isArray(pool)) {
-                    pool.forEach(function (it) {
-                        if (it && it.Id && (it.Type === 'Movie' || it.Type === 'Series')) {
-                            pushCandidate(it.Id, it.Name, it.Type, inferDtoBackdrop(it), inferDtoPrimary(it));
-                        }
-                    });
-                }
-            });
-        }
+        // Only supplement before the server responds, and strictly from caches scoped to the exact active user/session
+        if (!hasAuthoritativeServerShowcase) {
+            var activeUidNorm = normalizeGuid(getActiveUserId());
+            if (state.hubData && activeUidNorm && state.hubData.userId && normalizeGuid(state.hubData.userId) === activeUidNorm) {
+                var memPools = [
+                    state.hubData.heroItems,
+                    state.hubData.top10Items,
+                    state.hubData.allMovies,
+                    state.hubData.allSeries
+                ];
+                memPools.forEach(function (pool) {
+                    if (Array.isArray(pool)) {
+                        pool.forEach(function (it) {
+                            if (it && it.Id && (it.Type === 'Movie' || it.Type === 'Series')) {
+                                pushCandidate(it.Id, it.Name, it.Type, inferDtoBackdrop(it), inferDtoPrimary(it));
+                            }
+                        });
+                    }
+                });
+            }
 
-        // 3. Cached showcase items in localStorage
-        var cachedShowcase = loadJson(SHOWCASE_ITEMS_KEY, []);
-        if (Array.isArray(cachedShowcase)) {
-            cachedShowcase.forEach(function (it) {
-                if (it && (it.id || it.Id)) {
-                    var hbCached = typeof it.hasBackdrop === 'boolean' ? it.hasBackdrop : undefined;
-                    var hpCached = typeof it.hasPrimary === 'boolean' ? it.hasPrimary : true;
-                    pushCandidate(it.id || it.Id, it.name || it.Name, it.type || it.Type, hbCached, hpCached);
-                }
-            });
-        }
-
-        // 4. Cached items in state.itemCache
-        if (state.itemCache && typeof state.itemCache === 'object') {
-            Object.keys(state.itemCache).forEach(function (k) {
-                var it = state.itemCache[k];
-                if (it && it.Id && (it.Type === 'Movie' || it.Type === 'Series')) {
-                    pushCandidate(it.Id, it.Name, it.Type, inferDtoBackdrop(it), inferDtoPrimary(it));
-                }
-            });
+            var cachedShowcase = loadJson(SHOWCASE_ITEMS_KEY, null);
+            var expectedScope = typeof getShowcaseCacheScopeKey === 'function' ? getShowcaseCacheScopeKey(state.config) : '';
+            if (cachedShowcase && !Array.isArray(cachedShowcase)
+                && typeof cachedShowcase.scope === 'string' && expectedScope && cachedShowcase.scope === expectedScope
+                && Array.isArray(cachedShowcase.items)) {
+                cachedShowcase.items.forEach(function (it) {
+                    if (it && (it.id || it.Id)) {
+                        var hbCached = typeof it.hasBackdrop === 'boolean' ? it.hasBackdrop : undefined;
+                        var hpCached = typeof it.hasPrimary === 'boolean' ? it.hasPrimary : true;
+                        pushCandidate(it.id || it.Id, it.name || it.Name, it.type || it.Type, hbCached, hpCached);
+                    }
+                });
+            } else if (Array.isArray(cachedShowcase)) {
+                // Purge legacy unscoped localStorage showcase arrays so prior users' artwork cannot leak
+                try { localStorage.removeItem(SHOWCASE_ITEMS_KEY); } catch (ePurgeLegacy) {}
+            }
         }
 
         // Prefer titles with verified backdrops first so the wall avoids missing-image tiles
@@ -699,8 +700,8 @@
         return withBd.length >= 12 ? withBd.concat(other) : list;
     }
 
-    function buildNetflixBackdropWallGridTilesHtml() {
-        var items = getShowcaseItemsForWall();
+    function buildNetflixBackdropWallGridTilesHtml(precomputedItems) {
+        var items = Array.isArray(precomputedItems) ? precomputedItems : getShowcaseItemsForWall();
         var totalTiles = 36;
         var fallbackPalettes = [
             'linear-gradient(135deg, #2b090c 0%, #12131a 60%, #090a0f 100%)',

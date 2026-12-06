@@ -1880,6 +1880,7 @@ public partial class StreamFlixController
         var callerOwnsLock = lockEmail != null && DoesCallerOwnExplicitLock(config, lockEmail, p.AccountLockKind, caller);
         var effectiveLockKind = lockEmail != null ? ResolveEffectiveLockKind(config, p) : string.Empty;
         var canActivate = CanCallerActivateProfile(config, p, linkedUser, isAdmin, caller, out _);
+        var exposeLinkScope = canActivate || IsEffectiveActiveAdmin(caller);
         var canManageGuestPasses = !isGuest && !p.IsKids && (isAdmin || IsProfileAllowedGuestPassManager(config, p));
 
         return new
@@ -1913,11 +1914,11 @@ public partial class StreamFlixController
             useCustomAvatarImage = p.UseCustomAvatarImage && !string.IsNullOrWhiteSpace(p.AvatarImageTag),
             avatarImageTag = p.UseCustomAvatarImage ? (p.AvatarImageTag ?? string.Empty) : string.Empty,
             avatarToken = isGuest && !string.Equals(p.Id, caller.Session?.LockedProfileId, StringComparison.Ordinal) ? string.Empty : ComputeAvatarToken(config, p),
-            allowedLibraryIds = (p.AllowedLibraryIds ?? new List<string>()).ToList(),
+            allowedLibraryIds = exposeLinkScope ? (p.AllowedLibraryIds ?? new List<string>()).ToList() : new List<string>(),
             seerrRequestQuota = p.SeerrRequestQuota,
             bedtimeStart = NormalizeTimeString(p.BedtimeStart),
             bedtimeEnd = NormalizeTimeString(p.BedtimeEnd),
-            jellyfinUserId = p.JellyfinUserId,
+            jellyfinUserId = exposeLinkScope ? p.JellyfinUserId : null,
             jellyfinUsername = p.JellyfinUsername,
             uiPrefsCustomized = p.UiPrefsCustomized,
             visualPresetOverride = string.IsNullOrWhiteSpace(p.VisualPresetOverride) ? string.Empty : NormalizeVisualPreset(p.VisualPresetOverride),
@@ -1927,7 +1928,9 @@ public partial class StreamFlixController
             customHomeRowOrder = NormalizeHomeRowIds(p.CustomHomeRowOrder),
             customHomeHiddenRows = NormalizeHomeRowIds(p.CustomHomeHiddenRows),
             customNavHiddenBuiltIns = NormalizeNavHiddenBuiltIns(p.CustomNavHiddenBuiltIns),
-            customNavLibraryIds = (p.CustomNavLibraryIds ?? new List<string>()).Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+            customNavLibraryIds = exposeLinkScope
+                ? (p.CustomNavLibraryIds ?? new List<string>()).Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList()
+                : new List<string>(),
             customNavLibrariesConfigured = p.CustomNavLibrariesConfigured,
         };
     }

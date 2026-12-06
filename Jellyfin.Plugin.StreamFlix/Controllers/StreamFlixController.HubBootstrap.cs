@@ -78,7 +78,8 @@ public partial class StreamFlixController
             profile?.AllowedLibraryIds,
             config.HeroLibraryIds,
             scores,
-            displayPrefsManager);
+            displayPrefsManager,
+            enforceKidsSafeRatings: profile?.IsKids == true);
 
         return Ok(payload);
     }

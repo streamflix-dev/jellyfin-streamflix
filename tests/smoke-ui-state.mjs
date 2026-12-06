@@ -2264,6 +2264,7 @@ console.log('[PASS] QtWebEngine CSS fallbacks, Flexbox gap polyfill, auto-closin
                 saveSessionJson: (k, v) => savedSession.set(k, structuredClone(v)),
                 loadJson: (k, d) => (savedLocal.has(k) ? structuredClone(savedLocal.get(k)) : d),
                 normalizeUiLanguageCode: (v) => v || 'auto',
+                normalizeGuid: (s) => String(s || '').replace(/-/g, '').toLowerCase(),
                 clearHouseholdSession: () => { calls.clearHousehold++; stateObj.googleUser = null; },
                 clearAdminAuth: () => { calls.clearAdmin++; stateObj.adminAuth = null; },
                 clearActiveProfileState: () => { calls.clearActive++; stateObj.activeProfile = null; },
@@ -2275,7 +2276,9 @@ console.log('[PASS] QtWebEngine CSS fallbacks, Flexbox gap polyfill, auto-closin
                 refreshNetflixBackdropWallInPlace: () => {},
                 loadCinemaHubData: () => {},
             });
-            vm.runInContext(`${sanitizeSrc}\n${normalizeSrc}\n${saveActiveSrc}\n${syncSrc}\n${mergeSrc}\n${applySrc}`, ctx);
+            const scopeKeySrc = js02.slice(js02.indexOf('    function getShowcaseCacheScopeKey'), js02.indexOf('    function isProfileManagementAdmin'));
+            const cachedCfgSrc = js01.slice(js01.indexOf('    // CACHED_CONFIG_KEY is shared'), js01.indexOf('    function loadSessionJson'));
+            vm.runInContext(`${cachedCfgSrc}\n${sanitizeSrc}\n${normalizeSrc}\n${saveActiveSrc}\n${syncSrc}\n${mergeSrc}\n${scopeKeySrc}\n${applySrc}`, ctx);
             const assertAuthPreserved = (label) => {
                 assert.equal(stateObj.activeProfile.accessToken, 'adm-tok', `${label}: activeProfile.accessToken must be preserved`);
                 assert.equal(stateObj.activeProfile.jellyfinUserId, 'jf-owner-1', `${label}: activeProfile.jellyfinUserId must be preserved`);
@@ -2340,8 +2343,11 @@ console.log('[PASS] QtWebEngine CSS fallbacks, Flexbox gap polyfill, auto-closin
             ctx.mergeProfileSnapshotIntoState({ id: 'owner-1', name: 'Owner Renamed', isAdmin: true, isOwner: true, jellyfinUserId: 'jf-owner-1' });
             assert.equal(savedSession.get('sf_tab_prof').name, 'Owner Renamed');
             assert.equal(savedLocal.get('sf_prof').id, 'kid-1', 'Background merge must not overwrite another tab\'s PROFILE_KEY');
-            ctx.applyConfigFromServerResponse({ hasAccess: true, isAdmin: true, session: { expiresAt: stateObj.googleUser.expiresAt }, profiles: structuredClone(stateObj.config.profiles) });
+            ctx.applyConfigFromServerResponse({ hasAccess: true, isAdmin: true, session: { expiresAt: stateObj.googleUser.expiresAt }, profiles: structuredClone(stateObj.config.profiles), showcaseItems: [{ id: 'sc1' }], serverLibraries: [{ id: 'lib1' }] });
             assert.equal(savedLocal.get('sf_prof').id, 'kid-1', 'Full PublicConfig sync must not overwrite another tab\'s PROFILE_KEY');
+            assert.equal(stateObj.config.serverLibraries.length, 1);
+            assert.ok(savedLocal.has('sf_cfg') && !('showcaseItems' in savedLocal.get('sf_cfg')) && !('serverLibraries' in savedLocal.get('sf_cfg')),
+                'CACHED_CONFIG_KEY must never persist showcaseItems/serverLibraries (#54)');
             assertAuthPreserved('Isolation');
 
             // 2c. Active profile still syncs when state.config is not loaded yet
@@ -2769,7 +2775,129 @@ console.log('[PASS] QtWebEngine CSS fallbacks, Flexbox gap polyfill, auto-closin
                 assert.equal(listEl.buttons.length, 36);
             }
         }
-        console.log('[PASS] 1.0 hardening audit (palette, Kids caches, #46 hover order, Admin portals, Error-Codes 1:1, wiki drift, security headers, icons, Seerr cards, co-watching, empty-password remediation, video transparency, #53 avatar & detail card fixes, Add to Collection, Watch Party QR & version parity) verified');
+        // Issue #54: Profile switcher background artwork & server API library scoping
+        {
+            const ctrlMainCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Controllers/StreamFlixController.cs'), 'utf8');
+            const ctrlSeerrCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Controllers/StreamFlixController.SeerrAndShowcase.cs'), 'utf8');
+            const compatCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Services/JellyfinCompat.cs'), 'utf8');
+            const syncJs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Web/js/02-jf12-interceptors-and-sync.js'), 'utf8');
+            const gateJs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Web/js/04-modals-and-signin-gate.js'), 'utf8');
+            const pickerJs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Web/js/05-profile-picker-and-editor.js'), 'utf8');
+
+            assert.match(ctrlMainCs, /serverLibraries\s*=\s*hasAccess\s*&&\s*effectiveAdmin\s*\?/, 'PublicConfig must not leak all serverLibraries to non-admin callers (#54)');
+            assert.match(ctrlMainCs, /showcaseItems\s*=\s*hasAccess\s*&&\s*!isGuestPass\s*\?\s*GetShowcaseItemsForCaller\(/, 'PublicConfig showcaseItems must be caller/library scoped (#54)');
+            assert.match(ctrlSeerrCs, /FilterPopularScoresForUser\(/, 'GetPopularScores must filter scores for non-admin callers (#54)');
+            assert.match(ctrlSeerrCs, /VerifyLocalJellyfinMediaId\(\s*string\?\s*rawId,\s*CallerContext\s*caller/, 'Seerr VerifyLocalJellyfinMediaId must check caller visibility (#54)');
+            assert.match(compatCs, /popularScores\s*=\s*scopedPopularScores/, 'BuildHubBootstrap must filter popularScores to visible items (#54)');
+            assert.match(pickerJs, /clearShowcaseAndMediaCaches\(\);\s*if\s*\(!openAccess\)/, 'Sign-out must always clear showcase/media caches even on LAN bypass (#54)');
+
+            // Server invariants: fail-closed folder checks, picker sampling, Watch Party media scoping, metadata minimization
+            const ctrlDir = path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Controllers');
+            const readCtrl = (name) => fs.readFileSync(path.join(ctrlDir, 'StreamFlixController.' + name + '.cs'), 'utf8');
+            const folderSetSrc = compatCs.slice(compatCs.indexOf('internal static bool IsItemInAnyFolderSet('), compatCs.indexOf('public static List<object> GetServerMediaLibraries'));
+            assert.doesNotMatch(folderSetSrc, /return true;/, 'IsItemInAnyFolderSet must fail closed on null/empty/throwing GetCollectionFolders (#54)');
+            assert.ok((compatCs.match(/FailsClosedForZeroFolders\(/g) || []).length >= 5, 'Hub/ClientApi item queries must fail closed for zero accessible folders (#54)');
+            for (const key of ['AllowedTags', 'BlockUnratedItems', 'BlockedTags', 'MaxParentalRatingSubScore']) {
+                assert.ok(compatCs.includes('"' + key + '"'), 'Scoped showcase cache key must include ' + key + ' (#54)');
+            }
+            const callerShowcaseSrc = ctrlSeerrCs.slice(ctrlSeerrCs.indexOf('GetShowcaseItemsForCaller('), ctrlSeerrCs.indexOf('private object SerializeSeerrDetail('));
+            assert.match(callerShowcaseSrc, /IsUnlockedPickerShowcaseProfile\(config, p, caller, localNow\)/, 'Unactivated picker must skip PIN/lock/bedtime profiles (#54)');
+            assert.match(callerShowcaseSrc, /CanCallerActivateProfile\(config, p, linkedUser, false, caller, out _\)/, 'Unactivated picker must only sample activatable profiles (#54)');
+            assert.match(callerShowcaseSrc, /enforceKids \|\| hasKidsOnPicker/, 'Shared picker with Kids cards must use Kids-safe artwork (#54)');
+            assert.doesNotMatch(readCtrl('WatchParty') + readCtrl('ClientApi'), /rooms = StreamFlixWatchPartyService\.ListActiveRooms\(\)/, 'Watch Party room lists must be filtered by caller media access (#54)');
+            assert.match(readCtrl('Trailers'), /linkedProfiles\.All\(ProfileAllows\)/, 'Trailer lookup without a profile must not widen access via Any (#54)');
+            assert.match(readCtrl('Profiles'), /allowedLibraryIds = exposeLinkScope \?/, 'MapProfilePublic must hide library scope for non-activatable profiles (#54)');
+            assert.match(ctrlMainCs, /heroLibraryIds = hasAccess \?/, 'PublicConfig heroLibraryIds requires household access (#54)');
+            assert.match(ctrlMainCs, /navLibraryIds = hasAccess \?/, 'PublicConfig navLibraryIds requires household access (#54)');
+
+            // Unscoped CACHED_CONFIG_KEY: single stripping writer, stripped hydrate, session-lost/profile-switch ordering
+            const coreJs = fs.readFileSync(path.join(jsDir, '01-core-state-and-api.js'), 'utf8');
+            const authJs = fs.readFileSync(path.join(jsDir, '03-auth-flows-and-activation.js'), 'utf8');
+            const hubJs = fs.readFileSync(path.join(jsDir, '08-cinema-hub-and-hero.js'), 'utf8');
+            const allJs = fs.readdirSync(jsDir).filter((f) => f.endsWith('.js')).map((f) => fs.readFileSync(path.join(jsDir, f), 'utf8')).join('\n');
+            assert.equal((allJs.match(/saveJson\(CACHED_CONFIG_KEY/g) || []).length, 1, 'Every CACHED_CONFIG_KEY write must go through persistCachedConfigSnapshot (#54)');
+            assert.match(coreJs, /config:\s*stripScopedConfigFields\(loadJson\(CACHED_CONFIG_KEY, null\)\)/, 'Cold-boot hydrate must strip scoped showcase/library lists (#54)');
+            const strippedSaves = {};
+            const stripCtx = vm.createContext({ CACHED_CONFIG_KEY: 'sf_cfg', saveJson: (k, v) => { strippedSaves[k] = v; } });
+            vm.runInContext(coreJs.slice(coreJs.indexOf('    // CACHED_CONFIG_KEY is shared'), coreJs.indexOf('    function loadSessionJson')), stripCtx);
+            const srcCfg = { hasAccess: true, showcaseItems: [{ id: 'x' }], serverLibraries: [{ id: 'y' }], profiles: [] };
+            stripCtx.persistCachedConfigSnapshot(srcCfg);
+            assert.deepEqual(Object.keys(strippedSaves.sf_cfg).sort(), ['hasAccess', 'profiles']);
+            assert.equal(srcCfg.showcaseItems.length, 1, 'Stripping must not mutate the live config');
+            const lostSrc = syncJs.slice(syncJs.indexOf('    function handleHouseholdSessionLost'), syncJs.indexOf('    // Copies server-authoritative'));
+            assert.match(lostSrc, /lockedProfileId = null;\s*clearShowcaseAndMediaCaches\(\);\s*persistCachedConfigSnapshot\(state\.config\);/, 'Session loss must always clear and persist scoped caches, incl. LAN bypass (#54)');
+            assert.match(syncJs, /function setHouseholdSession\(session\) \{[^}]*clearAdminAuth\(\);/, 'Every sign-in must drop stale adminAuth (#54)');
+            const actSrc = authJs.slice(authJs.indexOf('    function activateServerProfile'), authJs.indexOf('    function getUnderlyingApiClientAuth'));
+            const switchIdx = actSrc.indexOf('if (activated.id !== prevProfileId || normNewUid !== normPrevUid) {');
+            assert.ok(switchIdx > 0 && switchIdx < actSrc.indexOf('persistCachedConfigSnapshot(state.config)'), 'Profile switch must clear scoped caches before persisting CACHED_CONFIG_KEY (#54)');
+            assert.match(actSrc.slice(switchIdx), /^[^]*?showcaseItems = \[\];\s*state\.config\.serverLibraries = \[\];[^]*?removeItem\(SHOWCASE_ITEMS_KEY\)/);
+            assert.doesNotMatch(actSrc, /sessionHasAdmin/, 'Non-admin profile activation must not persist isAdmin from the household session (#54)');
+            assert.match(hubJs, /function persistShowcaseWallCache\(\) \{\s*try \{\s*if \(state\.configLoadedFromServer && hasHouseholdAccess\(\) && !isGuestPassSession\(\)\)/, 'Wall cache writes require server-loaded config (#54)');
+            assert.equal((hubJs.match(/saveJson\(SHOWCASE_ITEMS_KEY/g) || []).length, 1);
+            // Behavioral VM check: scoped showcaseItems, empty server list overwrite, legacy cache purge & wall signature rebuild
+            const scopeFnSrc = syncJs.slice(syncJs.indexOf('    function getShowcaseCacheScopeKey'), syncJs.indexOf('    function isProfileManagementAdmin'));
+            const wallSrc = gateJs.slice(gateJs.indexOf('    function isPickerGateView'), gateJs.indexOf('    // Swaps the gate'))
+                + '\n'
+                + gateJs.slice(gateJs.indexOf('    function getShowcaseItemsForWall'), gateJs.indexOf('    function buildNetflixBackdropWallHtml'));
+            const store = new Map();
+            store.set('sf_showcase', JSON.stringify([{ id: 'restricted999', name: 'Secret Admin Film', hasBackdrop: true }]));
+            const gridAttrs = {};
+            const gridEl = {
+                innerHTML: '',
+                children: [],
+                getAttribute: (k) => (k in gridAttrs ? gridAttrs[k] : null),
+                setAttribute: (k, v) => { gridAttrs[k] = String(v); },
+                removeAttribute: (k) => { delete gridAttrs[k]; },
+                querySelectorAll: () => [],
+            };
+            const wallCtx = vm.createContext({
+                SHOWCASE_ITEMS_KEY: 'sf_showcase',
+                state: {
+                    configLoadedFromServer: false,
+                    noBackdropItemIds: {},
+                    itemCache: { leak1: { Id: 'leak1', Name: 'Cached Restricted', Type: 'Movie', BackdropImageTags: ['b'] } },
+                    hubData: { userId: 'other-user', allMovies: [{ Id: 'hubLeak', Name: 'Other User Movie', Type: 'Movie', BackdropImageTags: ['b'] }] },
+                    activeProfile: { id: 'p-restricted', jellyfinUserId: 'user-restricted' },
+                    config: { isAdmin: false, isGuestPass: false, hasAccess: true, profiles: [{ id: 'p-restricted' }], showcaseItems: [{ id: 'coldboot01', name: 'Cold Boot Leak', type: 'Movie', hasBackdrop: true }] },
+                },
+                document: { getElementById: (id) => (id === 'streamflix-netflix-wall-grid' ? gridEl : null) },
+                localStorage: {
+                    getItem: (k) => (store.has(k) ? store.get(k) : null),
+                    setItem: (k, v) => store.set(k, String(v)),
+                    removeItem: (k) => store.delete(k),
+                },
+                loadJson: (k, fb) => (store.has(k) ? JSON.parse(store.get(k)) : fb),
+                normalizeGuid: (s) => String(s || '').replace(/-/g, '').toLowerCase(),
+                getActiveUserId: () => 'user-restricted',
+                hasHouseholdAccess: () => true,
+                isGuestPassSession: () => false,
+                apiBase: () => '',
+                getBrandLogoText: () => 'S',
+                escapeHtml: (s) => String(s || ''),
+                bindNetflixWallImageFallbacks: () => {},
+            });
+            vm.runInContext(`${scopeFnSrc}\n${wallSrc}`, wallCtx);
+
+            // Cold-boot config.showcaseItems, legacy unscoped localStorage, itemCache and mismatched hubData must all be excluded
+            assert.deepEqual(Array.from(wallCtx.getShowcaseItemsForWall()), [], 'Cold-boot cached showcaseItems, legacy localStorage, itemCache and other-user hubData must never leak into wall (#54)');
+            assert.equal(store.has('sf_showcase'), false, 'Legacy unscoped localStorage showcase array must be purged (#54)');
+
+            // Server returns authorized item -> wall renders it and records data-wall-sig
+            wallCtx.state.configLoadedFromServer = true;
+            wallCtx.state.config.showcaseItems = [{ id: 'allowed001', name: 'Allowed Movie', type: 'Movie', hasBackdrop: true, hasPrimary: true }];
+            wallCtx.syncNetflixBackdropWallForView('picker');
+            assert.equal(gridEl.getAttribute('data-wall-sig'), 'allowed001');
+            assert.match(gridEl.innerHTML, /Allowed Movie/);
+            assert.doesNotMatch(gridEl.innerHTML, /Secret Admin Film|Cached Restricted|Other User Movie/);
+
+            // Server subsequently returns empty showcaseItems (e.g. restricted empty library) -> wall MUST rebuild & clear prior artwork
+            gridEl.children = [{}];
+            wallCtx.state.config.showcaseItems = [];
+            wallCtx.syncNetflixBackdropWallForView('picker');
+            assert.equal(gridEl.getAttribute('data-wall-sig'), '');
+            assert.doesNotMatch(gridEl.innerHTML, /Allowed Movie|<img /);
+        }
+        console.log('[PASS] 1.0 hardening audit (palette, Kids caches, #46 hover order, Admin portals, Error-Codes 1:1, wiki drift, security headers, icons, Seerr cards, co-watching, empty-password remediation, video transparency, #53 avatar & detail card fixes, Add to Collection, Watch Party QR, #54 profile switcher library scoping & version parity) verified');
     }
 }
 

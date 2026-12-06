@@ -41,7 +41,7 @@ public partial class StreamFlixController
     [HttpGet("PopularScores")]
     [AllowAnonymous]
     [Produces(MediaTypeNames.Application.Json)]
-    public async Task<ActionResult<object>> GetPopularScores()
+    public async Task<ActionResult<object>> GetPopularScores([FromQuery] string? profileId = null)
     {
         SetNoStoreSecurityHeaders();
         var config = Config;
@@ -52,6 +52,23 @@ public partial class StreamFlixController
         }
 
         var scores = GetPopularScoresCached(_libraryManager, _userManager, _userDataManager);
+        if (!IsEffectiveActiveAdmin(caller))
+        {
+            var scopedUser = ResolveScopedNonAdminUserForCaller(config, caller);
+            var scopedProfiles = scopedUser == null
+                ? Array.Empty<StreamFlixProfileConfig>()
+                : ResolveNonAdminProfilesForCaller(config, caller, scopedUser, profileId);
+            if (scopedUser == null || (IsGuestSession(caller) && scopedProfiles.Count == 0))
+            {
+                scores = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+            }
+            else
+            {
+                var (allowedLibs, enforceKids) = ComputeCombinedProfileShowcaseRestrictions(scopedProfiles);
+                scores = JellyfinCompat.FilterPopularScoresForUser(_libraryManager, scopedUser, allowedLibs, scores, enforceKids);
+            }
+        }
+
         return Ok(new
         {
             mode = NormalizeTop10Mode(config.Top10SelectionMode),
@@ -125,7 +142,7 @@ public partial class StreamFlixController
         SetNoStoreSecurityHeaders();
         var config = Config;
         var caller = await GetCallerAsync(config).ConfigureAwait(false);
-        var (allowed, isKids, _, denyReason) = await EvaluateSeerrPermissionAsync(config, caller, profileId).ConfigureAwait(false);
+        var (allowed, isKids, resolvedProfile, denyReason) = await EvaluateSeerrPermissionAsync(config, caller, profileId).ConfigureAwait(false);
         if (!allowed)
         {
             return StatusCode(403, new { code = "seerr_forbidden", message = denyReason });
@@ -157,7 +174,7 @@ public partial class StreamFlixController
                     mediaStatus = i.MediaStatus,
                     statusLabel = i.StatusLabel,
                     downloadProgress = i.DownloadProgress,
-                    jellyfinMediaId = VerifyLocalJellyfinMediaId(i.JellyfinMediaId),
+                    jellyfinMediaId = VerifyLocalJellyfinMediaId(i.JellyfinMediaId, caller, resolvedProfile),
                 }).ToList(),
             });
         }
@@ -187,7 +204,7 @@ public partial class StreamFlixController
         SetNoStoreSecurityHeaders();
         var config = Config;
         var caller = await GetCallerAsync(config).ConfigureAwait(false);
-        var (allowed, _, _, denyReason) = await EvaluateSeerrPermissionAsync(config, caller, profileId).ConfigureAwait(false);
+        var (allowed, _, resolvedProfile, denyReason) = await EvaluateSeerrPermissionAsync(config, caller, profileId).ConfigureAwait(false);
         if (!allowed)
         {
             return StatusCode(403, new { code = "seerr_forbidden", message = denyReason });
@@ -204,7 +221,7 @@ public partial class StreamFlixController
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(HttpContext.RequestAborted);
             cts.CancelAfter(TimeSpan.FromSeconds(10));
             var detail = await StreamFlixSeerrService.GetMediaDetailsAsync(config, cleanType, tmdbId, cts.Token).ConfigureAwait(false);
-            return Ok(SerializeSeerrDetail(detail));
+            return Ok(SerializeSeerrDetail(detail, caller, resolvedProfile));
         }
         catch (OperationCanceledException) when (!HttpContext.RequestAborted.IsCancellationRequested)
         {
@@ -273,7 +290,7 @@ public partial class StreamFlixController
                     seasons = r.Seasons,
                     createdAt = r.CreatedAt,
                     canCancel = r.CanCancel,
-                    jellyfinMediaId = VerifyLocalJellyfinMediaId(r.JellyfinMediaId),
+                    jellyfinMediaId = VerifyLocalJellyfinMediaId(r.JellyfinMediaId, caller, resolvedProfile),
                 }).ToList(),
             });
         }
@@ -829,10 +846,10 @@ public partial class StreamFlixController
         public double RecencyBonus { get; set; }
     }
 
-    private static List<object> GetShowcaseItemsCached(ILibraryManager libraryManager)
+    private static List<JellyfinCompat.ShowcaseItemDto> GetShowcaseItemsCached(ILibraryManager libraryManager)
     {
         bool isCold;
-        List<object> snapshot;
+        List<JellyfinCompat.ShowcaseItemDto> snapshot;
         lock (ShowcaseCacheLock)
         {
             snapshot = _showcaseCache;
@@ -863,7 +880,212 @@ public partial class StreamFlixController
         return snapshot;
     }
 
-    private object SerializeSeerrDetail(StreamFlixSeerrService.SeerrMediaDetail d)
+    private JUser? ResolveScopedNonAdminUserForCaller(PluginConfiguration config, CallerContext caller)
+    {
+        var user = caller.JellyfinUser ?? GetUserByIdString(caller.Session?.JellyfinUserId);
+        if (user == null && IsGuestSession(caller))
+        {
+            // Guest Pass sessions may resolve their Jellyfin account only through the locked profile link.
+            user = GetUserByIdString(FindProfile(config, caller.Session?.LockedProfileId)?.JellyfinUserId);
+        }
+
+        if (user == null
+            || StreamFlixStartupTask.IsUserDisabledCompat(user)
+            || StreamFlixStartupTask.IsUserAdminCompat(user))
+        {
+            return null;
+        }
+
+        return user;
+    }
+
+    private JUser? GetUserByIdString(string? rawUserId) =>
+        Guid.TryParse(rawUserId, out var uid) && uid != Guid.Empty ? _userManager.GetUserById(uid) : null;
+
+    internal static bool IsProfileLinkedToUserId(StreamFlixProfileConfig? profile, Guid userId) =>
+        profile != null && userId != Guid.Empty && Guid.TryParse(profile.JellyfinUserId, out var pUid) && pUid == userId;
+
+    // Guest Pass: only the locked profile. Otherwise the requested profile when it belongs to the user,
+    // else every profile linked to the user (combined via ComputeCombinedProfileShowcaseRestrictions).
+    private static IReadOnlyList<StreamFlixProfileConfig> ResolveNonAdminProfilesForCaller(
+        PluginConfiguration config,
+        CallerContext caller,
+        JUser scopedUser,
+        string? requestedProfileId)
+    {
+        if (IsGuestSession(caller))
+        {
+            var locked = FindProfile(config, caller.Session?.LockedProfileId);
+            return locked != null ? new[] { locked } : Array.Empty<StreamFlixProfileConfig>();
+        }
+
+        var requested = FindProfile(config, requestedProfileId);
+        if (IsProfileLinkedToUserId(requested, scopedUser.Id))
+        {
+            return new[] { requested! };
+        }
+
+        return (config.Profiles ?? new List<StreamFlixProfileConfig>())
+            .Where(p => IsProfileLinkedToUserId(p, scopedUser.Id))
+            .ToList();
+    }
+
+    internal static (List<string>? AllowedLibraryIds, bool EnforceKidsSafeRatings) ComputeCombinedProfileShowcaseRestrictions(
+        IReadOnlyList<StreamFlixProfileConfig> matchingProfiles)
+    {
+        if (matchingProfiles == null || matchingProfiles.Count == 0)
+        {
+            return (null, false);
+        }
+
+        var enforceKids = matchingProfiles.All(p => p.IsKids);
+        var hasUnrestricted = matchingProfiles.Any(p => p.AllowedLibraryIds == null || p.AllowedLibraryIds.Count == 0);
+        if (hasUnrestricted)
+        {
+            return (null, enforceKids);
+        }
+
+        var union = matchingProfiles
+            .SelectMany(p => p.AllowedLibraryIds!)
+            .Where(id => !string.IsNullOrWhiteSpace(id))
+            .Select(id => id.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        return (union, enforceKids);
+    }
+
+    private static List<JellyfinCompat.ShowcaseItemDto> GetUserShowcaseItemsCached(
+        ILibraryManager libraryManager,
+        JUser user,
+        IReadOnlyList<string>? profileAllowedLibIds,
+        bool enforceKidsSafeRatings)
+    {
+        var (sig, folderIds) = JellyfinCompat.ComputeUserShowcaseScope(
+            libraryManager,
+            user,
+            profileAllowedLibIds,
+            enforceKidsSafeRatings);
+        if (string.IsNullOrEmpty(sig) || folderIds.Count == 0)
+        {
+            return new List<JellyfinCompat.ShowcaseItemDto>();
+        }
+
+        var now = DateTime.UtcNow;
+        if (ScopedShowcaseCache.TryGetValue(sig, out var cached)
+            && now - cached.CachedAtUtc < TimeSpan.FromSeconds(30))
+        {
+            return cached.Items;
+        }
+
+        var fresh = JellyfinCompat.GetShowcaseItemsForUser(
+            libraryManager,
+            user,
+            profileAllowedLibIds,
+            enforceKidsSafeRatings,
+            preResolvedFolderIds: folderIds,
+            maxItems: 36);
+
+        if (ScopedShowcaseCache.Count >= 64)
+        {
+            foreach (var kvp in ScopedShowcaseCache)
+            {
+                if (now - kvp.Value.CachedAtUtc >= TimeSpan.FromSeconds(30) || ScopedShowcaseCache.Count >= 64)
+                {
+                    ScopedShowcaseCache.TryRemove(kvp.Key, out _);
+                }
+            }
+        }
+
+        ScopedShowcaseCache[sig] = (now, fresh);
+        return fresh;
+    }
+
+    // A linked profile the caller could open right now with no PIN, account-lock, or bedtime challenge.
+    internal static bool IsUnlockedPickerShowcaseProfile(
+        PluginConfiguration config,
+        StreamFlixProfileConfig p,
+        CallerContext caller,
+        DateTime localNow) =>
+        Guid.TryParse(p.JellyfinUserId, out var uid)
+        && uid != Guid.Empty
+        && !StreamFlixSessionService.IsConfiguredPin(p.PinCode)
+        && (string.IsNullOrWhiteSpace(p.GoogleAccountEmail)
+            || DoesCallerOwnExplicitLock(config, p.GoogleAccountEmail, p.AccountLockKind, caller))
+        && !IsProfileInBedtimeWindowLocalNow(p, localNow);
+
+    private List<JellyfinCompat.ShowcaseItemDto> GetShowcaseItemsForCaller(
+        PluginConfiguration config,
+        CallerContext caller,
+        IReadOnlyList<StreamFlixProfileConfig> visibleProfiles,
+        bool effectiveAdmin)
+    {
+        const int cap = 36;
+        if (effectiveAdmin)
+        {
+            return GetShowcaseItemsCached(_libraryManager);
+        }
+
+        var scopedUser = ResolveScopedNonAdminUserForCaller(config, caller);
+        if (scopedUser != null)
+        {
+            var matchingProfiles = visibleProfiles
+                .Where(p => !IsProfileLinkedToAdmin(p) && IsProfileLinkedToUserId(p, scopedUser.Id))
+                .ToList();
+            var (allowedLibs, enforceKids) = ComputeCombinedProfileShowcaseRestrictions(matchingProfiles);
+            return GetUserShowcaseItemsCached(_libraryManager, scopedUser, allowedLibs, enforceKids);
+        }
+
+        // Unactivated shared picker (non-admin SSO, LAN bypass, or PIN-locked Owner before unlock): only sample artwork
+        // from profiles this caller could activate right now without a PIN, account-lock, or bedtime challenge.
+        // Any Kids card on the picker forces Kids-safe ratings for the whole wall.
+        var localNow = DateTime.Now;
+        var hasKidsOnPicker = visibleProfiles.Any(p => p.IsKids);
+        var pool = new List<JellyfinCompat.ShowcaseItemDto>(cap * 2);
+        var seenItemIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var eligibleGroups = visibleProfiles
+            .Where(p => IsUnlockedPickerShowcaseProfile(config, p, caller, localNow) && !IsProfileLinkedToAdmin(p))
+            .GroupBy(p => Guid.Parse(p.JellyfinUserId!));
+
+        foreach (var group in eligibleGroups)
+        {
+            var linkedUser = _userManager.GetUserById(group.Key);
+            if (linkedUser == null
+                || StreamFlixStartupTask.IsUserDisabledCompat(linkedUser)
+                || StreamFlixStartupTask.IsUserAdminCompat(linkedUser))
+            {
+                continue;
+            }
+
+            var activatable = group.Where(p => CanCallerActivateProfile(config, p, linkedUser, false, caller, out _)).ToList();
+            if (activatable.Count == 0)
+            {
+                continue;
+            }
+
+            var (allowedLibs, enforceKids) = ComputeCombinedProfileShowcaseRestrictions(activatable);
+            foreach (var dto in GetUserShowcaseItemsCached(_libraryManager, linkedUser, allowedLibs, enforceKids || hasKidsOnPicker))
+            {
+                if (!string.IsNullOrEmpty(dto.Id) && seenItemIds.Add(dto.Id))
+                {
+                    pool.Add(dto);
+                }
+            }
+
+            if (pool.Count(d => d.HasBackdrop) >= cap)
+            {
+                break;
+            }
+        }
+
+        // Backdrop artwork first, then poster-only fallbacks, capped like the global showcase.
+        return pool.Where(d => d.HasBackdrop).Concat(pool.Where(d => !d.HasBackdrop)).Take(cap).ToList();
+    }
+
+    private object SerializeSeerrDetail(
+        StreamFlixSeerrService.SeerrMediaDetail d,
+        CallerContext caller,
+        StreamFlixProfileConfig? resolvedProfile)
     {
         return new
         {
@@ -883,7 +1105,7 @@ public partial class StreamFlixController
             statusLabel = d.StatusLabel,
             downloadProgress = d.DownloadProgress,
             activeRequestId = d.ActiveRequestId,
-            jellyfinMediaId = VerifyLocalJellyfinMediaId(d.JellyfinMediaId),
+            jellyfinMediaId = VerifyLocalJellyfinMediaId(d.JellyfinMediaId, caller, resolvedProfile),
             partialRequestsEnabled = d.PartialRequestsEnabled,
             seasons = d.Seasons.Select(s => new
             {
@@ -904,7 +1126,10 @@ public partial class StreamFlixController
         };
     }
 
-    private string? VerifyLocalJellyfinMediaId(string? rawId)
+    private string? VerifyLocalJellyfinMediaId(
+        string? rawId,
+        CallerContext caller,
+        StreamFlixProfileConfig? resolvedProfile)
     {
         if (string.IsNullOrWhiteSpace(rawId))
         {
@@ -919,7 +1144,24 @@ public partial class StreamFlixController
         try
         {
             var existing = _libraryManager.GetItemById(itemGuid);
-            return existing != null ? itemGuid.ToString("N") : null;
+            if (existing == null)
+            {
+                return null;
+            }
+
+            if (!IsEffectiveActiveAdmin(caller))
+            {
+                var scopedUser = ResolveScopedNonAdminUserForCaller(Config, caller);
+                if (scopedUser == null
+                    || !existing.IsVisible(scopedUser)
+                    || !JellyfinCompat.IsItemInAllowedLibraries(_libraryManager, scopedUser, existing, resolvedProfile?.AllowedLibraryIds)
+                    || (resolvedProfile?.IsKids == true && !JellyfinCompat.IsKidsSafeOfficialRating(existing.OfficialRating)))
+                {
+                    return null;
+                }
+            }
+
+            return itemGuid.ToString("N");
         }
         catch
         {

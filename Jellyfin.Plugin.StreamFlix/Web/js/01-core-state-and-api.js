@@ -170,7 +170,7 @@
 
     var state = {
         appPhase: APP_PHASES.BOOTING,
-        config: loadJson(CACHED_CONFIG_KEY, null) || DEFAULT_CONFIG,
+        config: stripScopedConfigFields(loadJson(CACHED_CONFIG_KEY, null)) || DEFAULT_CONFIG,
         googleUser: loadHouseholdSession(),
         configFresh: false,
         configAttempted: false,
@@ -357,6 +357,26 @@
                     memoryStorageFallback[key] = encoded;
                 }
             }
+        }
+    }
+
+    // CACHED_CONFIG_KEY is shared across users/profiles: never persist or hydrate scoped artwork/library lists through it.
+    function stripScopedConfigFields(cfg) {
+        if (!cfg || typeof cfg !== 'object') {
+            return cfg;
+        }
+        var copy = {};
+        Object.keys(cfg).forEach(function (k) {
+            if (k !== 'showcaseItems' && k !== 'serverLibraries') {
+                copy[k] = cfg[k];
+            }
+        });
+        return copy;
+    }
+
+    function persistCachedConfigSnapshot(cfg) {
+        if (cfg) {
+            saveJson(CACHED_CONFIG_KEY, stripScopedConfigFields(cfg));
         }
     }
 

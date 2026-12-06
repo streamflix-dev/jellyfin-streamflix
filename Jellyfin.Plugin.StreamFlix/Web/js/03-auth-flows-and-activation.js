@@ -1438,6 +1438,7 @@
     function activateServerProfile(profile, suppliedPin, extraOpts) {
         extraOpts = extraOpts || {};
         var dev = getJellyfinDeviceInfo();
+        var prevProfileId = state.activeProfile ? state.activeProfile.id : '';
         var prevUserId = (state.activeProfile && state.activeProfile.jellyfinUserId)
             || (window.ApiClient && typeof window.ApiClient.getCurrentUserId === 'function' ? window.ApiClient.getCurrentUserId() : '');
         var exitingKidsId = extraOpts.exitingKidsProfileId
@@ -1496,9 +1497,19 @@
                 clearAdminAuth();
             }
 
+            // Profile-scoped artwork/library lists must be dropped before CACHED_CONFIG_KEY is persisted (and before any reload)
+            var normNewUid = normalizeGuid(activated.jellyfinUserId);
+            var normPrevUid = normalizeGuid(prevUserId);
+            if (activated.id !== prevProfileId || normNewUid !== normPrevUid) {
+                if (state.config) {
+                    state.config.showcaseItems = [];
+                    state.config.serverLibraries = [];
+                }
+                try { localStorage.removeItem(SHOWCASE_ITEMS_KEY); } catch (eSc) {}
+            }
+
             if (state.config) {
-                var sessionHasAdmin = Boolean(state.googleUser && (state.googleUser.isAdmin || state.googleUser.authKind === 'jellyfin_admin'));
-                state.config.isAdmin = (Boolean(activated.isAdmin) || sessionHasAdmin) && !isGuestPassSession();
+                state.config.isAdmin = Boolean(activated.isAdmin) && !isGuestPassSession();
                 if (!state.config.isAdmin) {
                     state.config.serverUsers = [];
                     state.config.approvedGoogleAccounts = [];
@@ -1516,7 +1527,7 @@
                         }
                     }
                 }
-                saveJson(CACHED_CONFIG_KEY, state.config);
+                persistCachedConfigSnapshot(state.config);
             }
 
             applyJellyfinServerCredentials({
@@ -1582,8 +1593,6 @@
 
             // If we just completed Google OAuth, or #fallbackPage ("Page not found") is mounted, or the Jellyfin user changed,
             // navigate cleanly to #/home and reload once so Jellyfin Web boots directly on #/home with fresh credentials
-            var normNewUid = normalizeGuid(activated.jellyfinUserId);
-            var normPrevUid = normalizeGuid(prevUserId);
             var hasFallbackPage = Boolean(document.querySelector('#fallbackPage:not(.hide)'));
             var hasLoginPage = typeof isOnJellyfinLoginPage === 'function' && isOnJellyfinLoginPage();
             var missingHomePage = !document.getElementById('indexPage');
@@ -2011,7 +2020,7 @@
                 if (res.serverId) {
                     state.config.serverId = res.serverId;
                 }
-                saveJson(CACHED_CONFIG_KEY, state.config);
+                persistCachedConfigSnapshot(state.config);
             }
             enterAdminRouteWithAuth({
                 userId: res.userId,

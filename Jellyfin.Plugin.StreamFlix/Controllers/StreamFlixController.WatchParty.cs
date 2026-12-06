@@ -24,13 +24,13 @@ public partial class StreamFlixController
         SetNoStoreSecurityHeaders();
         var config = Config;
         var caller = await GetCallerAsync(config).ConfigureAwait(false);
-        var authError = ValidateWatchPartyAccess(config, caller, profileId, out _);
+        var authError = ValidateWatchPartyAccess(config, caller, profileId, out var resolvedProfile);
         if (authError != null)
         {
             return authError;
         }
 
-        var rooms = StreamFlixWatchPartyService.ListActiveRooms();
+        var rooms = ListWatchPartyRoomsForCaller(caller, resolvedProfile);
         return Ok(new
         {
             serverNowUtcMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -105,7 +105,7 @@ public partial class StreamFlixController
             active = true,
             participantId = participant.ParticipantId,
             room,
-            rooms = StreamFlixWatchPartyService.ListActiveRooms(),
+            rooms = ListWatchPartyRoomsForCaller(caller, resolvedProfile),
         });
     }
 
@@ -138,6 +138,14 @@ public partial class StreamFlixController
             positionSeconds: null,
             isBuffering: false);
 
+        var roomCode = StreamFlixWatchPartyService.SanitizeRoomCode(request.RoomId);
+        var existing = StreamFlixWatchPartyService.ListActiveRooms()
+            .FirstOrDefault(r => string.Equals(r.RoomId, roomCode, StringComparison.OrdinalIgnoreCase));
+        if (existing != null && !IsWatchPartyRoomVisibleToCaller(caller, resolvedProfile, existing))
+        {
+            return NotFound(new { code = "room_not_found", message = "That Watch Party room is no longer active." });
+        }
+
         var (room, errorMessage) = StreamFlixWatchPartyService.JoinRoom(request.RoomId, participant);
         if (room == null)
         {
@@ -149,7 +157,7 @@ public partial class StreamFlixController
             active = true,
             participantId = participant.ParticipantId,
             room,
-            rooms = StreamFlixWatchPartyService.ListActiveRooms(),
+            rooms = ListWatchPartyRoomsForCaller(caller, resolvedProfile),
         });
     }
 
@@ -194,7 +202,7 @@ public partial class StreamFlixController
         return Ok(new
         {
             active = false,
-            rooms = StreamFlixWatchPartyService.ListActiveRooms(),
+            rooms = ListWatchPartyRoomsForCaller(caller, resolvedProfile),
         });
     }
 
@@ -246,7 +254,7 @@ public partial class StreamFlixController
             {
                 deleted = false,
                 message = errorMessage ?? "Could not delete Watch Party room.",
-                rooms = StreamFlixWatchPartyService.ListActiveRooms(),
+                rooms = ListWatchPartyRoomsForCaller(caller, resolvedProfile),
             });
         }
 
@@ -254,7 +262,7 @@ public partial class StreamFlixController
         {
             deleted = true,
             active = false,
-            rooms = StreamFlixWatchPartyService.ListActiveRooms(),
+            rooms = ListWatchPartyRoomsForCaller(caller, resolvedProfile),
         });
     }
 
@@ -389,12 +397,18 @@ public partial class StreamFlixController
 
         if (statusCode != 200 || room == null)
         {
+            var roomVisible = IsWatchPartyRoomVisibleToCaller(caller, resolvedProfile, room);
             return StatusCode(statusCode == 200 ? 404 : statusCode, new
             {
                 active = room != null,
-                room,
+                room = roomVisible ? room : null,
                 message = errorMessage ?? "Watch Party command could not be applied.",
             });
+        }
+
+        if (!IsWatchPartyRoomVisibleToCaller(caller, resolvedProfile, room))
+        {
+            return WatchPartyMediaForbidden();
         }
 
         return Ok(new
@@ -458,6 +472,11 @@ public partial class StreamFlixController
                 serverNowUtcMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                 room = (object?)null,
             });
+        }
+
+        if (!IsWatchPartyRoomVisibleToCaller(caller, resolvedProfile, room))
+        {
+            return WatchPartyMediaForbidden();
         }
 
         return Ok(new
@@ -762,6 +781,28 @@ public partial class StreamFlixController
             IsBuffering = isBuffering,
         };
     }
+
+    // Lobby rooms (no media yet) stay visible; rooms playing an item outside the caller's library/profile scope are hidden.
+    internal static bool IsWatchPartyRoomMediaVisible(StreamFlixWatchPartyService.RoomSnapshot? room, Func<string, bool> canSeeItem) =>
+        room != null && (string.IsNullOrEmpty(room.ItemId) || canSeeItem(room.ItemId));
+
+    private bool IsWatchPartyRoomVisibleToCaller(
+        CallerContext caller,
+        StreamFlixProfileConfig? resolvedProfile,
+        StreamFlixWatchPartyService.RoomSnapshot? room) =>
+        IsWatchPartyRoomMediaVisible(
+            room,
+            itemId => TryResolveAuthorizedWatchPartyMedia(caller, resolvedProfile, false, itemId, null, null, null, null, null, null).Error == null);
+
+    private List<StreamFlixWatchPartyService.RoomSnapshot> ListWatchPartyRoomsForCaller(
+        CallerContext caller,
+        StreamFlixProfileConfig? resolvedProfile) =>
+        StreamFlixWatchPartyService.ListActiveRooms()
+            .Where(r => IsWatchPartyRoomVisibleToCaller(caller, resolvedProfile, r))
+            .ToList();
+
+    private ObjectResult WatchPartyMediaForbidden() =>
+        StatusCode(403, new { active = false, code = "watchparty_media_forbidden", message = "This Watch Party is playing a title that is not available to your profile." });
 
     private (ActionResult? Error, string? ItemId, string? ItemName, string? SeriesName, int? SeasonNumber, int? EpisodeNumber, string? ItemType, long? RunTimeTicks) TryResolveAuthorizedWatchPartyMedia(
         CallerContext caller,

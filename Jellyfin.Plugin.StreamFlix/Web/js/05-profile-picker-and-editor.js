@@ -133,7 +133,7 @@
 
     function persistProfileOrder(orderedProfiles) {
         state.config.profiles = orderedProfiles;
-        saveJson(CACHED_CONFIG_KEY, state.config);
+        persistCachedConfigSnapshot(state.config);
         rerenderPickerIfOpen();
         apiFetch('/StreamFlix/Profiles/Reorder', {
             method: 'POST',
@@ -662,14 +662,15 @@
             state.config.guestPassLabel = '';
             state.config.guestPassExpiresAt = null;
             state.config.lockedProfileId = null;
+            state.config.serverLibraries = [];
             state.config.serverUsers = [];
             state.config.approvedGoogleAccounts = [];
             state.config.approvedOidcUsers = [];
+            clearShowcaseAndMediaCaches();
             if (!openAccess) {
                 state.config.profiles = [];
-                clearShowcaseAndMediaCaches();
             }
-            saveJson(CACHED_CONFIG_KEY, state.config);
+            persistCachedConfigSnapshot(state.config);
         }
         closeAccountDropdown();
         ensureHeaderWidgets();

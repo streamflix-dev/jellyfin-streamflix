@@ -301,34 +301,30 @@ public partial class StreamFlixController
             return true;
         }
 
+        var user = caller.JellyfinUser;
+        bool ProfileAllows(StreamFlixProfileConfig p) =>
+            JellyfinCompat.IsItemInAllowedLibraries(_libraryManager, user, item, p.AllowedLibraryIds)
+            && (!p.IsKids || JellyfinCompat.IsKidsSafeItem(item));
+
         if (IsGuestSession(caller))
         {
             var guestProfile = FindProfile(config, caller.Session?.LockedProfileId);
-            return guestProfile == null
-                || JellyfinCompat.IsItemInAllowedLibraries(_libraryManager, caller.JellyfinUser, item, guestProfile.AllowedLibraryIds);
+            return guestProfile != null && ProfileAllows(guestProfile);
         }
 
-        var callerUid = caller.JellyfinUser.Id.ToString("N");
         var linkedProfiles = (config.Profiles ?? new List<StreamFlixProfileConfig>())
-            .Where(p => string.Equals(p.JellyfinUserId, callerUid, StringComparison.OrdinalIgnoreCase))
+            .Where(p => IsProfileLinkedToUserId(p, user.Id))
             .ToList();
         if (linkedProfiles.Count == 0)
         {
             return true;
         }
 
-        if (!string.IsNullOrWhiteSpace(requestedProfileId))
-        {
-            var matched = linkedProfiles.FirstOrDefault(p =>
-                string.Equals(p.Id, requestedProfileId, StringComparison.OrdinalIgnoreCase)
-                || string.Equals(p.Name, requestedProfileId, StringComparison.OrdinalIgnoreCase));
-            if (matched != null)
-            {
-                return JellyfinCompat.IsItemInAllowedLibraries(_libraryManager, caller.JellyfinUser, item, matched.AllowedLibraryIds);
-            }
-        }
-
-        return linkedProfiles.Any(p => JellyfinCompat.IsItemInAllowedLibraries(_libraryManager, caller.JellyfinUser, item, p.AllowedLibraryIds));
+        // Without an explicit linked profile, require every profile on this account to allow the item (never widen via Any).
+        var requested = FindProfile(config, requestedProfileId);
+        return requested != null && linkedProfiles.Contains(requested)
+            ? ProfileAllows(requested)
+            : linkedProfiles.All(ProfileAllows);
     }
 
     [HttpGet("Trailers/Embed/{youtubeId}")]

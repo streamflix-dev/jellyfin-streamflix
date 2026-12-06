@@ -1403,6 +1403,18 @@
         }
     }
 
+    // Only server-confirmed household sessions may refresh the scoped wall cache (never cold-boot or Guest Pass state)
+    function persistShowcaseWallCache() {
+        try {
+            if (state.configLoadedFromServer && hasHouseholdAccess() && !isGuestPassSession()) {
+                var wallCache = getShowcaseItemsForWall().slice(0, 36);
+                if (wallCache.length > 0 && typeof getShowcaseCacheScopeKey === 'function') {
+                    saveJson(SHOWCASE_ITEMS_KEY, { scope: getShowcaseCacheScopeKey(state.config), items: wallCache });
+                }
+            }
+        } catch (eWall) {}
+    }
+
     function getHubSwrStorageKey(userId) {
         var pid = (state.activeProfile && state.activeProfile.id) ? state.activeProfile.id : 'default';
         return HUB_SWR_CACHE_PREFIX + normalizeGuid(userId) + '_' + pid;
@@ -1481,12 +1493,7 @@
             });
         }
 
-        try {
-            var wallCache = getShowcaseItemsForWall().slice(0, 36);
-            if (wallCache.length > 0) {
-                saveJson(SHOWCASE_ITEMS_KEY, wallCache);
-            }
-        } catch (eWall) {}
+        persistShowcaseWallCache();
 
         if (!silentRefresh) {
             state.heroIndex = 0;
@@ -1780,7 +1787,10 @@
             var pMovies = fetchUserItems(uid, 'IncludeItemTypes=Movie&Recursive=true&Limit=96&SortBy=DateCreated,SortName&SortOrder=Descending&Fields=' + fields);
             var pSeries = fetchUserItems(uid, 'IncludeItemTypes=Series&Recursive=true&Limit=96&SortBy=DateCreated,SortName&SortOrder=Descending&Fields=' + fields + ',ChildCount');
             var pCollections = fetchUserItems(uid, 'IncludeItemTypes=BoxSet&Recursive=true&Limit=72&SortBy=SortName&SortOrder=Ascending&Fields=' + fields);
-            var pPopular = apiFetch('/StreamFlix/PopularScores').catch(function () { return { scores: {} }; });
+            var popularQuery = (state.activeProfile && state.activeProfile.id)
+                ? ('/StreamFlix/PopularScores?profileId=' + encodeURIComponent(state.activeProfile.id))
+                : '/StreamFlix/PopularScores';
+            var pPopular = apiFetch(popularQuery).catch(function () { return { scores: {} }; });
 
             return Promise.all([pFavs, pMovies, pSeries, pCollections, pPopular]);
         }).then(function (results) {
@@ -1942,12 +1952,7 @@
             state.hubData.loading = false;
             state.hubData.loaded = true;
             saveHubToSessionSwr(auth.userId);
-            try {
-                var wallCache = getShowcaseItemsForWall().slice(0, 36);
-                if (wallCache.length > 0) {
-                    saveJson(SHOWCASE_ITEMS_KEY, wallCache);
-                }
-            } catch (eWall) {}
+            persistShowcaseWallCache();
             if (state.searchQuery) {
                 var freshLocalHits = matchHubItemsLocally(state.searchQuery);
                 if (freshLocalHits.length > 0) {

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Jellyfin.Data;
 using Jellyfin.Plugin.StreamFlix.Configuration;
 using Jellyfin.Plugin.StreamFlix.Controllers;
 using Jellyfin.Plugin.StreamFlix.Services;
@@ -1891,5 +1892,333 @@ public class StreamFlixCoreTests
         {
             Assert.Equal(string.Empty, svg);
         }
+    }
+
+    [Fact]
+    public void ProfileShowcaseRestrictions_CombinesAllowedLibrariesAndKidsFlagsSafely()
+    {
+        var (emptyLibs, emptyKids) = StreamFlixController.ComputeCombinedProfileShowcaseRestrictions(Array.Empty<StreamFlixProfileConfig>());
+        Assert.Null(emptyLibs);
+        Assert.False(emptyKids);
+
+        var (singleLibs, singleKids) = StreamFlixController.ComputeCombinedProfileShowcaseRestrictions(new[]
+        {
+            new StreamFlixProfileConfig { Id = "p1", IsKids = false, AllowedLibraryIds = new List<string> { "lib-a" } },
+        });
+        Assert.Equal(new[] { "lib-a" }, singleLibs);
+        Assert.False(singleKids);
+
+        var (kidsLibs, kidsOnly) = StreamFlixController.ComputeCombinedProfileShowcaseRestrictions(new[]
+        {
+            new StreamFlixProfileConfig { Id = "k1", IsKids = true, AllowedLibraryIds = new List<string> { "lib-kids" } },
+            new StreamFlixProfileConfig { Id = "k2", IsKids = true, AllowedLibraryIds = new List<string> { "lib-kids", "lib-family" } },
+        });
+        Assert.Equal(new[] { "lib-kids", "lib-family" }, kidsLibs);
+        Assert.True(kidsOnly);
+
+        var (mixedLibs, mixedKids) = StreamFlixController.ComputeCombinedProfileShowcaseRestrictions(new[]
+        {
+            new StreamFlixProfileConfig { Id = "k1", IsKids = true, AllowedLibraryIds = new List<string> { "lib-kids" } },
+            new StreamFlixProfileConfig { Id = "a1", IsKids = false, AllowedLibraryIds = new List<string>() },
+        });
+        Assert.Null(mixedLibs);
+        Assert.False(mixedKids);
+    }
+
+    [Fact]
+    public void ShowcaseAndPopularScores_EnforceLibraryScopeKidsRatingsAndFailClosed()
+    {
+        var libraryManager = System.Reflection.DispatchProxy.Create<MediaBrowser.Controller.Library.ILibraryManager, FakeLibraryManagerProxy>();
+        var proxy = (FakeLibraryManagerProxy)(object)libraryManager;
+        var userType = typeof(JellyfinCompat).GetMethod(nameof(JellyfinCompat.GetShowcaseItemsForUser))!.GetParameters()[1].ParameterType;
+        var user = Activator.CreateInstance(userType, "restricted", "provider", "reset")!;
+        userType.GetProperty("Id")?.SetValue(user, Guid.NewGuid());
+
+        var allowedLib = Guid.NewGuid();
+        var restrictedLib = Guid.NewGuid();
+        var allowedMovie = new MediaBrowser.Controller.Entities.Movies.Movie
+        {
+            Id = Guid.NewGuid(),
+            Name = "Family Adventure",
+            OfficialRating = "PG",
+            ImageInfos = new[] { new MediaBrowser.Controller.Entities.ItemImageInfo { Type = MediaBrowser.Model.Entities.ImageType.Backdrop, Path = "/tmp/a.jpg" } },
+        };
+        var matureAllowedMovie = new MediaBrowser.Controller.Entities.Movies.Movie
+        {
+            Id = Guid.NewGuid(),
+            Name = "Rated R Thriller",
+            OfficialRating = "R",
+            ImageInfos = new[] { new MediaBrowser.Controller.Entities.ItemImageInfo { Type = MediaBrowser.Model.Entities.ImageType.Backdrop, Path = "/tmp/m.jpg" } },
+        };
+        var restrictedMovie = new MediaBrowser.Controller.Entities.Movies.Movie
+        {
+            Id = Guid.NewGuid(),
+            Name = "Restricted Secret",
+            OfficialRating = "PG",
+            ImageInfos = new[] { new MediaBrowser.Controller.Entities.ItemImageInfo { Type = MediaBrowser.Model.Entities.ImageType.Backdrop, Path = "/tmp/r.jpg" } },
+        };
+
+        var folderByItemId = new Dictionary<Guid, MediaBrowser.Controller.Entities.CollectionFolder>
+        {
+            [allowedMovie.Id] = new() { Id = allowedLib },
+            [matureAllowedMovie.Id] = new() { Id = allowedLib },
+            [restrictedMovie.Id] = new() { Id = restrictedLib },
+        };
+
+        // Fail closed when user has zero accessible folders (GetUserRootFolder returns null)
+        proxy.Handler = (m, _) => m.Name == "GetUserRootFolder"
+            ? null
+            : (m.Name == "GetItemList" ? new List<MediaBrowser.Controller.Entities.BaseItem> { allowedMovie, restrictedMovie } : null);
+
+        var getShowcaseMethod = typeof(JellyfinCompat).GetMethod(nameof(JellyfinCompat.GetShowcaseItemsForUser))!;
+        var filterScoresMethod = typeof(JellyfinCompat).GetMethod(nameof(JellyfinCompat.FilterPopularScoresForUser))!;
+
+        var emptyShowcase = (List<JellyfinCompat.ShowcaseItemDto>)getShowcaseMethod.Invoke(
+            null,
+            new object?[] { libraryManager, user, new[] { allowedLib.ToString("N") }, false, null, 36 })!;
+        Assert.Empty(emptyShowcase);
+
+        var rawScores = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase)
+        {
+            [allowedMovie.Id.ToString("N")] = 9.5,
+            [matureAllowedMovie.Id.ToString("N")] = 8.4,
+            [restrictedMovie.Id.ToString("N")] = 10.0,
+        };
+        var emptyScores = (Dictionary<string, double>)filterScoresMethod.Invoke(
+            null,
+            new object?[] { libraryManager, user, new[] { allowedLib.ToString("N") }, rawScores, false })!;
+        Assert.Empty(emptyScores);
+
+        // Pre-resolved allowed folder excludes restrictedMovie even if GetItemList returned it, and Kids mode drops R-rated titles
+        proxy.Handler = (m, args) =>
+        {
+            if (m.Name == "GetItemList")
+            {
+                return new List<MediaBrowser.Controller.Entities.BaseItem> { allowedMovie, matureAllowedMovie, restrictedMovie };
+            }
+
+            if (m.Name == "GetCollectionFolders" && args is { Length: > 0 } && args[0] is MediaBrowser.Controller.Entities.BaseItem bi && folderByItemId.TryGetValue(bi.Id, out var cf))
+            {
+                return new List<MediaBrowser.Controller.Entities.Folder> { cf };
+            }
+
+            return null;
+        };
+
+        var kidsDtos = JellyfinCompat.BuildShowcaseItemDtos(
+            new MediaBrowser.Controller.Entities.BaseItem[] { allowedMovie, matureAllowedMovie },
+            maxItems: 36,
+            enforceKidsSafeRatings: true);
+        Assert.Single(kidsDtos);
+        Assert.Equal(allowedMovie.Id.ToString("N"), kidsDtos[0].Id);
+
+        // Passing preResolvedFolderIds with only allowedLib exercises ancestor scoping + folder verification
+        var scopedShowcase = (List<JellyfinCompat.ShowcaseItemDto>)getShowcaseMethod.Invoke(
+            null,
+            new object?[] { libraryManager, user, new[] { allowedLib.ToString("N") }, true, new[] { allowedLib }, 36 })!;
+        Assert.DoesNotContain(scopedShowcase, x => x.Id == restrictedMovie.Id.ToString("N"));
+        Assert.DoesNotContain(scopedShowcase, x => x.Id == matureAllowedMovie.Id.ToString("N"));
+    }
+
+    private sealed class FakeRootFolder : MediaBrowser.Controller.Entities.Folder
+    {
+        public List<MediaBrowser.Controller.Entities.BaseItem> Libraries { get; } = new();
+
+        public override IReadOnlyList<MediaBrowser.Controller.Entities.BaseItem> GetChildren(
+            Jellyfin.Database.Implementations.Entities.User user,
+            bool includeLinkedChildren,
+            MediaBrowser.Controller.Entities.InternalItemsQuery? query = null) => Libraries;
+    }
+
+    private static MediaBrowser.Controller.Entities.Movies.Movie BackdropMovie(string name, string rating) => new()
+    {
+        Id = Guid.NewGuid(),
+        Name = name,
+        OfficialRating = rating,
+        ImageInfos = new[] { new MediaBrowser.Controller.Entities.ItemImageInfo { Type = MediaBrowser.Model.Entities.ImageType.Backdrop, Path = "/tmp/" + name + ".jpg" } },
+    };
+
+    [Fact]
+    public void IsItemInAnyFolderSet_FailsClosedForNullEmptyThrowingOrForeignCollectionFolders()
+    {
+        var libraryManager = System.Reflection.DispatchProxy.Create<MediaBrowser.Controller.Library.ILibraryManager, FakeLibraryManagerProxy>();
+        var proxy = (FakeLibraryManagerProxy)(object)libraryManager;
+        var item = new MediaBrowser.Controller.Entities.Movies.Movie { Id = Guid.NewGuid() };
+        var allowedLib = Guid.NewGuid();
+        var allowedSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { allowedLib.ToString("N") };
+
+        void Folders(Func<object?> result) => proxy.Handler = (m, _) => m.Name == "GetCollectionFolders" ? result() : null;
+
+        Folders(() => null);
+        Assert.False(JellyfinCompat.IsItemInAnyFolderSet(libraryManager, item, allowedSet));
+
+        Folders(() => new List<MediaBrowser.Controller.Entities.Folder>());
+        Assert.False(JellyfinCompat.IsItemInAnyFolderSet(libraryManager, item, allowedSet));
+
+        Folders(() => throw new InvalidOperationException("boom"));
+        Assert.False(JellyfinCompat.IsItemInAnyFolderSet(libraryManager, item, allowedSet));
+
+        Folders(() => new List<MediaBrowser.Controller.Entities.Folder> { new MediaBrowser.Controller.Entities.CollectionFolder { Id = Guid.NewGuid() } });
+        Assert.False(JellyfinCompat.IsItemInAnyFolderSet(libraryManager, item, allowedSet));
+
+        Folders(() => new List<MediaBrowser.Controller.Entities.Folder> { new MediaBrowser.Controller.Entities.CollectionFolder { Id = allowedLib } });
+        Assert.True(JellyfinCompat.IsItemInAnyFolderSet(libraryManager, item, allowedSet));
+        Assert.False(JellyfinCompat.IsItemInAnyFolderSet(libraryManager, item, new HashSet<string>(StringComparer.OrdinalIgnoreCase)));
+    }
+
+    [Fact]
+    public void ShowcaseAndPopularScores_FailClosedWhenCollectionFoldersUnresolvable()
+    {
+        var libraryManager = System.Reflection.DispatchProxy.Create<MediaBrowser.Controller.Library.ILibraryManager, FakeLibraryManagerProxy>();
+        var proxy = (FakeLibraryManagerProxy)(object)libraryManager;
+        var user = new Jellyfin.Database.Implementations.Entities.User("restricted", "provider", "reset");
+        var allowedLib = Guid.NewGuid();
+        var root = new FakeRootFolder { Id = Guid.NewGuid() };
+        root.Libraries.Add(new MediaBrowser.Controller.Entities.CollectionFolder { Id = allowedLib, Name = "Family" });
+        // Unrated with an explicit country code so BaseItem.IsVisible needs no static server services in tests.
+        var movie = BackdropMovie("Family Adventure", string.Empty);
+        movie.PreferredMetadataCountryCode = "US";
+        var rawScores = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase) { [movie.Id.ToString("N")] = 9.5 };
+
+        void Scenario(Func<object?> folders) => proxy.Handler = (m, _) => m.Name switch
+        {
+            "GetUserRootFolder" => root,
+            "GetItemList" => new List<MediaBrowser.Controller.Entities.BaseItem> { movie },
+            "GetCollectionFolders" => folders(),
+            _ => null,
+        };
+
+        var failClosedScenarios = new Func<object?>[]
+        {
+            () => null,
+            () => new List<MediaBrowser.Controller.Entities.Folder>(),
+            () => throw new InvalidOperationException("boom"),
+        };
+        foreach (var folders in failClosedScenarios)
+        {
+            Scenario(folders);
+            Assert.Empty(JellyfinCompat.GetShowcaseItemsForUser(libraryManager, user, null, false, new[] { allowedLib }, 36));
+            Assert.Empty(JellyfinCompat.GetShowcaseItemsForUser(libraryManager, user, null));
+            Assert.Empty(JellyfinCompat.FilterPopularScoresForUser(libraryManager, user, null, rawScores));
+        }
+
+        // Positive control: the same item resolves once its collection folder is in scope.
+        Scenario(() => new List<MediaBrowser.Controller.Entities.Folder> { new MediaBrowser.Controller.Entities.CollectionFolder { Id = allowedLib } });
+        Assert.Contains(JellyfinCompat.GetShowcaseItemsForUser(libraryManager, user, null), d => d.Id == movie.Id.ToString("N"));
+        Assert.Equal(9.5, JellyfinCompat.FilterPopularScoresForUser(libraryManager, user, null, rawScores)[movie.Id.ToString("N")]);
+    }
+
+    [Fact]
+    public void NonAdminWithZeroAccessibleFolders_FailsClosedWithoutProfileRestrictions()
+    {
+        var libraryManager = System.Reflection.DispatchProxy.Create<MediaBrowser.Controller.Library.ILibraryManager, FakeLibraryManagerProxy>();
+        var userDataManager = System.Reflection.DispatchProxy.Create<MediaBrowser.Controller.Library.IUserDataManager, FakeLibraryManagerProxy>();
+        var proxy = (FakeLibraryManagerProxy)(object)libraryManager;
+        var user = new Jellyfin.Database.Implementations.Entities.User("nofolders", "provider", "reset");
+        var movie = BackdropMovie("Server Wide", "PG");
+        var scores = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase) { [movie.Id.ToString("N")] = 5 };
+
+        // Unscoped queries would return the movie; zero accessible folders must never fall back to them.
+        proxy.Handler = (m, _) => m.Name == "GetItemList" ? new List<MediaBrowser.Controller.Entities.BaseItem> { movie } : null;
+
+        Assert.False(JellyfinCompat.IsItemAccessibleToUser(libraryManager, movie, user, null));
+        Assert.Empty(JellyfinCompat.GetTop10ItemsForClientApi(libraryManager, userDataManager, user, "srv", null, scores, "most_played", "all", 10, false));
+        Assert.Empty(JellyfinCompat.GetHeroItemsForClientApi(libraryManager, userDataManager, user, "srv", null, null, scores, "recent", "all", 8, false));
+
+        var hub = JellyfinCompat.BuildHubBootstrap(libraryManager, userDataManager, user, "srv", null, null, scores);
+        Assert.Empty((System.Collections.IEnumerable)hub.GetType().GetProperty("allMovies")!.GetValue(hub)!);
+        Assert.Empty((Dictionary<string, double>)hub.GetType().GetProperty("popularScores")!.GetValue(hub)!);
+    }
+
+    [Fact]
+    public void ProfileShowcaseRestrictions_UnionsRestrictedProfilesAndLinksByNormalizedGuid()
+    {
+        var (libs, kids) = StreamFlixController.ComputeCombinedProfileShowcaseRestrictions(new[]
+        {
+            new StreamFlixProfileConfig { Id = "a", IsKids = false, AllowedLibraryIds = new List<string> { " lib-a ", "LIB-B" } },
+            new StreamFlixProfileConfig { Id = "b", IsKids = false, AllowedLibraryIds = new List<string> { "lib-b", " ", "lib-c" } },
+        });
+        Assert.Equal(new[] { "lib-a", "LIB-B", "lib-c" }, libs);
+        Assert.False(kids);
+
+        var uid = Guid.NewGuid();
+        Assert.True(StreamFlixController.IsProfileLinkedToUserId(new StreamFlixProfileConfig { JellyfinUserId = uid.ToString("N") }, uid));
+        Assert.True(StreamFlixController.IsProfileLinkedToUserId(new StreamFlixProfileConfig { JellyfinUserId = uid.ToString("D").ToUpperInvariant() }, uid));
+        Assert.False(StreamFlixController.IsProfileLinkedToUserId(new StreamFlixProfileConfig { JellyfinUserId = Guid.NewGuid().ToString("N") }, uid));
+        Assert.False(StreamFlixController.IsProfileLinkedToUserId(new StreamFlixProfileConfig { JellyfinUserId = null }, uid));
+        Assert.False(StreamFlixController.IsProfileLinkedToUserId(new StreamFlixProfileConfig { JellyfinUserId = Guid.Empty.ToString("N") }, Guid.Empty));
+        Assert.False(StreamFlixController.IsProfileLinkedToUserId(null, uid));
+    }
+
+    [Fact]
+    public void UnlockedPickerShowcaseProfile_ExcludesPinAccountLockAndBedtimeProfiles()
+    {
+        var cfg = new PluginConfiguration();
+        var uid = Guid.NewGuid().ToString("N");
+        var noon = new DateTime(2026, 12, 6, 12, 0, 0, DateTimeKind.Local);
+        var late = new DateTime(2026, 12, 6, 22, 0, 0, DateTimeKind.Local);
+        StreamFlixController.CallerContext Sso(string email) => new(
+            new StreamFlixSessionService.SessionInfo(email, DateTimeOffset.UtcNow.AddHours(1), StreamFlixSessionService.AuthKindGoogle),
+            IsJellyfinAuthenticated: false,
+            IsAdmin: false);
+        var lan = new StreamFlixController.CallerContext(Session: null, IsJellyfinAuthenticated: false, IsAdmin: false, IsLocalLan: true);
+        var alice = Sso("alice@example.com");
+        var bob = Sso("bob@example.com");
+        bool Eligible(StreamFlixProfileConfig p, StreamFlixController.CallerContext c, DateTime now) =>
+            StreamFlixController.IsUnlockedPickerShowcaseProfile(cfg, p, c, now);
+
+        var open = new StreamFlixProfileConfig { Id = "open", JellyfinUserId = uid };
+        Assert.True(Eligible(open, lan, noon));
+        Assert.False(Eligible(new StreamFlixProfileConfig { Id = "unlinked" }, lan, noon));
+        Assert.False(Eligible(new StreamFlixProfileConfig { Id = "pin", JellyfinUserId = uid, PinCode = "1234" }, lan, noon));
+
+        // Account lock without a PIN: only the lock owner may sample its libraries.
+        var aliceLocked = new StreamFlixProfileConfig { Id = "alice", JellyfinUserId = uid, GoogleAccountEmail = "alice@example.com", AccountLockKind = "google" };
+        Assert.False(Eligible(aliceLocked, lan, noon));
+        Assert.False(Eligible(aliceLocked, bob, noon));
+        Assert.True(Eligible(aliceLocked, alice, noon));
+
+        // Account lock + PIN: owning the lock never skips the PIN.
+        var aliceLockedPin = new StreamFlixProfileConfig { Id = "alice-pin", JellyfinUserId = uid, GoogleAccountEmail = "alice@example.com", AccountLockKind = "google", PinCode = "1234" };
+        Assert.False(Eligible(aliceLockedPin, alice, noon));
+
+        var kidsBedtime = new StreamFlixProfileConfig { Id = "kids", JellyfinUserId = uid, IsKids = true, BedtimeStart = "20:00", BedtimeEnd = "07:00" };
+        Assert.True(Eligible(kidsBedtime, lan, noon));
+        Assert.False(Eligible(kidsBedtime, lan, late));
+    }
+
+    [Fact]
+    public void WatchPartyRoomMediaVisibility_HidesUnauthorizedMediaButKeepsLobbies()
+    {
+        var lobby = new StreamFlixWatchPartyService.RoomSnapshot { RoomId = "wp-lobby", ItemId = string.Empty };
+        var allowed = new StreamFlixWatchPartyService.RoomSnapshot { RoomId = "wp-allowed", ItemId = "aaa" };
+        var restricted = new StreamFlixWatchPartyService.RoomSnapshot { RoomId = "wp-restricted", ItemId = "bbb" };
+        bool CanSee(string id) => id == "aaa";
+
+        Assert.True(StreamFlixController.IsWatchPartyRoomMediaVisible(lobby, CanSee));
+        Assert.True(StreamFlixController.IsWatchPartyRoomMediaVisible(allowed, CanSee));
+        Assert.False(StreamFlixController.IsWatchPartyRoomMediaVisible(restricted, CanSee));
+        Assert.False(StreamFlixController.IsWatchPartyRoomMediaVisible(null, CanSee));
+        Assert.True(StreamFlixController.IsWatchPartyRoomMediaVisible(lobby, _ => throw new InvalidOperationException("lobby rooms skip media checks")));
+    }
+
+    [Fact]
+    public void KidsSafeItemAndParentalSignature_CoverEpisodesAndParentalSettings()
+    {
+        Assert.True(JellyfinCompat.IsKidsSafeItem(BackdropMovie("Cartoon", "G")));
+        Assert.False(JellyfinCompat.IsKidsSafeItem(BackdropMovie("Thriller", "R")));
+        Assert.True(JellyfinCompat.IsKidsSafeItem(new MediaBrowser.Controller.Entities.TV.Episode { Id = Guid.NewGuid() }));
+        Assert.False(JellyfinCompat.IsKidsSafeItem(new MediaBrowser.Controller.Entities.TV.Episode { Id = Guid.NewGuid(), OfficialRating = "TV-MA" }));
+
+        var user = new Jellyfin.Database.Implementations.Entities.User("sig", "provider", "reset");
+        var baseline = JellyfinCompat.BuildParentalControlSignature(user);
+        Assert.Equal(baseline, JellyfinCompat.BuildParentalControlSignature(user));
+
+        Assert.True(StreamFlixStartupTask.TrySetMaxParentalAge(user, 7));
+        var withAge = JellyfinCompat.BuildParentalControlSignature(user);
+        Assert.NotEqual(baseline, withAge);
+
+        user.SetPreference(Jellyfin.Database.Implementations.Enums.PreferenceKind.BlockedTags, new[] { "gore" });
+        Assert.NotEqual(withAge, JellyfinCompat.BuildParentalControlSignature(user));
     }
 }

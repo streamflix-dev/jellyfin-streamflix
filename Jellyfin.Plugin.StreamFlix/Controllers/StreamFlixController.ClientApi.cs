@@ -696,7 +696,8 @@ public partial class StreamFlixController
             profile?.AllowedLibraryIds,
             config.HeroLibraryIds,
             scores,
-            displayPrefsManager);
+            displayPrefsManager,
+            enforceKidsSafeRatings: profile?.IsKids == true);
 
         return Ok(new
         {
@@ -862,7 +863,7 @@ public partial class StreamFlixController
     [Produces(MediaTypeNames.Application.Json)]
     public async Task<ActionResult<object>> ClientApiListWatchPartyRooms()
     {
-        var (ok, config, _, profile, _, errResult) = await AuthenticateClientApiAsync(requiredScope: "watchParty", maxPerMinute: 120).ConfigureAwait(false);
+        var (ok, config, _, profile, caller, errResult) = await AuthenticateClientApiAsync(requiredScope: "watchParty", maxPerMinute: 120).ConfigureAwait(false);
         if (!ok)
         {
             return errResult!;
@@ -877,7 +878,7 @@ public partial class StreamFlixController
         {
             ok = true,
             serverNowUtcMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-            rooms = StreamFlixWatchPartyService.ListActiveRooms(),
+            rooms = ListWatchPartyRoomsForCaller(caller!, profile),
         });
     }
 

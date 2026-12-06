@@ -1122,9 +1122,11 @@
         return s;
     }
 
+    // Every sign-in starts a new household identity: drop any prior adminAuth (admin logins re-save their own right after)
     function setHouseholdSession(session) {
         state.explicitAuthPrompt = false;
         state.googleUser = session;
+        clearAdminAuth();
         saveJson(GOOGLE_KEY, session);
     }
 
@@ -1216,6 +1218,7 @@
         state.ambientCache = {};
         state.personalRowsByUser = {};
         if (state.hubData) {
+            state.hubData.userId = null;
             state.hubData.heroItems = [];
             state.hubData.filteredHeroPool = [];
             state.hubData.popularScores = {};
@@ -1231,10 +1234,34 @@
         }
         if (state.config) {
             state.config.showcaseItems = [];
+            state.config.serverLibraries = [];
             state.config.serverUsers = [];
             state.config.approvedGoogleAccounts = [];
             state.config.approvedOidcUsers = [];
         }
+    }
+
+    function getShowcaseCacheScopeKey(cfg) {
+        var c = cfg || state.config || {};
+        var sess = c.session || null;
+        var sessAuth = (sess && sess.authKind) ? String(sess.authKind) : '';
+        var sessUid = (sess && sess.userId) ? normalizeGuid(sess.userId) : '';
+        var sessEmail = (sess && sess.email) ? String(sess.email).trim().toLowerCase() : '';
+        var activeUid = (typeof getActiveUserId === 'function' && getActiveUserId()) ? normalizeGuid(getActiveUserId()) : '';
+        var activeProfId = (state.activeProfile && state.activeProfile.id) ? String(state.activeProfile.id) : '';
+        var profIds = Array.isArray(c.profiles)
+            ? c.profiles.map(function (p) { return p && p.id ? String(p.id) : ''; }).filter(Boolean).sort().join(',')
+            : '';
+        return [
+            c.isAdmin ? 'adm1' : 'adm0',
+            c.isGuestPass ? 'gp1' : 'gp0',
+            sessAuth,
+            sessUid,
+            sessEmail,
+            activeUid,
+            activeProfId,
+            profIds
+        ].join('|');
     }
 
     function handleHouseholdSessionLost() {
@@ -1267,9 +1294,8 @@
             state.config.guestPassLabel = '';
             state.config.guestPassExpiresAt = null;
             state.config.lockedProfileId = null;
-            if (!openAccess) {
-                clearShowcaseAndMediaCaches();
-            }
+            clearShowcaseAndMediaCaches();
+            persistCachedConfigSnapshot(state.config);
         }
         if (state.verifyingGoogle || !state.config || openAccess) {
             return;
@@ -1321,7 +1347,7 @@
                 list.push(normalized);
             }
             state.config.profiles = list;
-            saveJson(CACHED_CONFIG_KEY, state.config);
+            persistCachedConfigSnapshot(state.config);
         }
         syncActiveProfileFields(normalized, false);
         return normalized;
@@ -1351,13 +1377,23 @@
             || Boolean(cfg.enableCustomOidc && cfg.oidcConfigured)
             || Boolean(cfg.allowStandardJellyfinLogin);
         var resolvedAccess = Boolean(cfg.hasAccess) || (bypassLan && isLocalLan && gateConfigured);
+        var prevScopeKey = getShowcaseCacheScopeKey(prevCfg);
+        var nextScopeKey = getShowcaseCacheScopeKey(cfg);
+        if (prevScopeKey && nextScopeKey && prevScopeKey !== nextScopeKey) {
+            state.itemCache = {};
+        }
+        state.configLoadedFromServer = true;
         var serverShowcase = [];
-        if (resolvedAccess) {
-            serverShowcase = Array.isArray(cfg.showcaseItems) && cfg.showcaseItems.length > 0
-                ? cfg.showcaseItems
-                : ((prevCfg && Array.isArray(prevCfg.showcaseItems)) ? prevCfg.showcaseItems : []);
+        if (resolvedAccess && !cfg.isGuestPass) {
+            if (Array.isArray(cfg.showcaseItems)) {
+                serverShowcase = cfg.showcaseItems;
+            } else if (prevScopeKey === nextScopeKey && prevCfg && Array.isArray(prevCfg.showcaseItems)) {
+                serverShowcase = prevCfg.showcaseItems;
+            }
             if (serverShowcase.length > 0) {
-                saveJson(SHOWCASE_ITEMS_KEY, serverShowcase);
+                saveJson(SHOWCASE_ITEMS_KEY, { scope: nextScopeKey, items: serverShowcase });
+            } else {
+                try { localStorage.removeItem(SHOWCASE_ITEMS_KEY); } catch (e) {}
             }
         } else {
             try { localStorage.removeItem(SHOWCASE_ITEMS_KEY); } catch (e) {}
@@ -1585,7 +1621,7 @@
             neutralizeConflictingBrandingCss();
         }
 
-        saveJson(CACHED_CONFIG_KEY, state.config);
+        persistCachedConfigSnapshot(state.config);
         var wm = document.querySelector('#streamflix-overlay-root .streamflix-wordmark');
         if (wm) {
             wm.textContent = getBrandLogoText();

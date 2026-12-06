@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Text.Json.Serialization;
 using System.Threading;
 using Jellyfin.Data.Enums;
 using MediaBrowser.Common.Extensions;
@@ -35,10 +36,93 @@ namespace Jellyfin.Plugin.StreamFlix.Services;
 /// </summary>
 public static class JellyfinCompat
 {
-    public static List<object> GetShowcaseItems(ILibraryManager libraryManager)
+    public sealed class ShowcaseItemDto
     {
-        var withBackdrop = new List<object>(36);
-        var withoutBackdrop = new List<object>(36);
+        [JsonPropertyName("id")]
+        public string Id { get; init; } = string.Empty;
+
+        [JsonPropertyName("name")]
+        public string Name { get; init; } = string.Empty;
+
+        [JsonPropertyName("type")]
+        public string Type { get; init; } = "Movie";
+
+        [JsonPropertyName("hasBackdrop")]
+        public bool HasBackdrop { get; init; }
+
+        [JsonPropertyName("hasPrimary")]
+        public bool HasPrimary { get; init; }
+    }
+
+    internal static List<ShowcaseItemDto> BuildShowcaseItemDtos(
+        IEnumerable<BaseItem?> items,
+        int maxItems = 36,
+        bool enforceKidsSafeRatings = false)
+    {
+        var cap = Math.Clamp(maxItems, 1, 72);
+        var withBackdrop = new List<ShowcaseItemDto>(cap);
+        var withoutBackdrop = new List<ShowcaseItemDto>(cap);
+        var seen = new HashSet<Guid>();
+
+        foreach (var item in items)
+        {
+            if (item == null || item.Id == Guid.Empty || !seen.Add(item.Id))
+            {
+                continue;
+            }
+
+            if (enforceKidsSafeRatings && !IsKidsSafeOfficialRating(item.OfficialRating))
+            {
+                continue;
+            }
+
+            var hasBackdrop = HasBackdropImage(item);
+            var hasPrimary = HasPrimaryImage(item);
+            if (!hasBackdrop && !hasPrimary)
+            {
+                continue;
+            }
+
+            var dto = new ShowcaseItemDto
+            {
+                Id = item.Id.ToString("N"),
+                Name = item.Name ?? string.Empty,
+                Type = item is Series ? "Series" : "Movie",
+                HasBackdrop = hasBackdrop,
+                HasPrimary = hasPrimary,
+            };
+
+            if (hasBackdrop)
+            {
+                withBackdrop.Add(dto);
+                if (withBackdrop.Count >= cap)
+                {
+                    break;
+                }
+            }
+            else if (withoutBackdrop.Count < cap)
+            {
+                withoutBackdrop.Add(dto);
+            }
+        }
+
+        if (withBackdrop.Count < cap && withoutBackdrop.Count > 0)
+        {
+            foreach (var fallback in withoutBackdrop)
+            {
+                withBackdrop.Add(fallback);
+                if (withBackdrop.Count >= cap)
+                {
+                    break;
+                }
+            }
+        }
+
+        return withBackdrop;
+    }
+
+    public static List<ShowcaseItemDto> GetShowcaseItems(ILibraryManager libraryManager)
+    {
         try
         {
             var query = new InternalItemsQuery
@@ -54,56 +138,241 @@ public static class JellyfinCompat
             };
 
             var items = libraryManager.GetItemList(query);
-            foreach (var item in items)
+            return BuildShowcaseItemDtos(items, maxItems: 36, enforceKidsSafeRatings: false);
+        }
+        catch
+        {
+            return new List<ShowcaseItemDto>();
+        }
+    }
+
+    public static (string ScopeSignature, List<Guid> FolderIds) ComputeUserShowcaseScope(
+        ILibraryManager libraryManager,
+        JUser? user,
+        IReadOnlyList<string>? profileAllowedLibIds,
+        bool enforceKidsSafeRatings = false)
+    {
+        if (user == null || user.Id == Guid.Empty)
+        {
+            return (string.Empty, new List<Guid>());
+        }
+
+        var allowedSet = BuildNormalizedIdSet(profileAllowedLibIds);
+        var accessibleFolders = ResolveAccessibleLibraryFolders(libraryManager, user, allowedSet);
+        var folderIds = accessibleFolders
+            .Select(f => f.Id)
+            .Where(id => id != Guid.Empty)
+            .Distinct()
+            .OrderBy(id => id)
+            .ToList();
+
+        var folderSig = string.Join(",", folderIds.Select(NormalizeGuid));
+        var sig = $"{NormalizeGuid(user.Id)}|{folderSig}|{(enforceKidsSafeRatings ? "1" : "0")}|{BuildParentalControlSignature(user)}";
+        return (sig, folderIds);
+    }
+
+    // Every parental-control input that can change item visibility, resolved by name so it works across all supported ABIs.
+    internal static string BuildParentalControlSignature(JUser user)
+    {
+        string Safe(Func<object?> read)
+        {
+            try
+            {
+                return Convert.ToString(read(), CultureInfo.InvariantCulture) ?? string.Empty;
+            }
+            catch
+            {
+                return string.Empty;
+            }
+        }
+
+        var parts = new List<string>
+        {
+            Safe(() => StreamFlixStartupTask.TryGetMaxParentalAge(user)),
+            Safe(() => user.GetType().GetProperty("MaxParentalRatingSubScore")?.GetValue(user)),
+        };
+
+        foreach (var kindName in new[] { "BlockedTags", "AllowedTags", "BlockUnratedItems" })
+        {
+            parts.Add(Safe(() => Enum.TryParse<JPrefKind>(kindName, out var kind)
+                ? string.Join(",", (user.GetPreferenceValues<string>(kind) ?? Array.Empty<string>()).OrderBy(t => t, StringComparer.OrdinalIgnoreCase))
+                : null));
+        }
+
+        return string.Join("|", parts);
+    }
+
+    public static List<ShowcaseItemDto> GetShowcaseItemsForUser(
+        ILibraryManager libraryManager,
+        JUser? user,
+        IReadOnlyList<string>? profileAllowedLibIds,
+        bool enforceKidsSafeRatings = false,
+        IReadOnlyList<Guid>? preResolvedFolderIds = null,
+        int maxItems = 36)
+    {
+        if (user == null || user.Id == Guid.Empty)
+        {
+            return new List<ShowcaseItemDto>();
+        }
+
+        try
+        {
+            var allowedSet = BuildNormalizedIdSet(profileAllowedLibIds);
+            Guid[] ancestorScope;
+            if (preResolvedFolderIds != null)
+            {
+                ancestorScope = preResolvedFolderIds.Where(id => id != Guid.Empty).Distinct().ToArray();
+            }
+            else
+            {
+                var accessibleFolders = ResolveAccessibleLibraryFolders(libraryManager, user, allowedSet);
+                ancestorScope = accessibleFolders.Select(f => f.Id).Where(id => id != Guid.Empty).Distinct().ToArray();
+            }
+
+            // Fail closed: if the user has zero accessible media folders, never fall back to an unscoped server-wide query.
+            if (ancestorScope.Length == 0)
+            {
+                return new List<ShowcaseItemDto>();
+            }
+
+            var accessibleFolderSet = new HashSet<string>(ancestorScope.Select(NormalizeGuid), StringComparer.OrdinalIgnoreCase);
+            var query = CreateScopedQuery(user, new[] { BaseItemKind.Movie, BaseItemKind.Series }, ancestorScope);
+            query.Limit = enforceKidsSafeRatings ? 144 : 72;
+            query.OrderBy = new[]
+            {
+                (JSortBy.DateCreated, JSortOrder.Descending),
+                (JSortBy.SortName, JSortOrder.Ascending),
+            };
+
+            var rawItems = SafeGetItems(libraryManager, query);
+            var verified = new List<BaseItem>(rawItems.Count);
+            foreach (var item in rawItems)
             {
                 if (item == null || item.Id == Guid.Empty)
                 {
                     continue;
                 }
 
-                var hasBackdrop = HasBackdropImage(item);
-                var hasPrimary = HasPrimaryImage(item);
-                var typeName = item is Series ? "Series" : "Movie";
-                var dto = new
+                if (!item.IsVisible(user))
                 {
-                    id = item.Id.ToString("N"),
-                    name = item.Name ?? string.Empty,
-                    type = typeName,
-                    hasBackdrop,
-                    hasPrimary,
-                };
-
-                if (hasBackdrop)
-                {
-                    withBackdrop.Add(dto);
-                    if (withBackdrop.Count >= 36)
-                    {
-                        break;
-                    }
+                    continue;
                 }
-                else if (hasPrimary && withoutBackdrop.Count < 36)
+
+                if (!IsItemInAnyFolderSet(libraryManager, item, accessibleFolderSet))
                 {
-                    withoutBackdrop.Add(dto);
+                    continue;
+                }
+
+                verified.Add(item);
+            }
+
+            return BuildShowcaseItemDtos(verified, maxItems, enforceKidsSafeRatings);
+        }
+        catch
+        {
+            return new List<ShowcaseItemDto>();
+        }
+    }
+
+    public static Dictionary<string, double> FilterPopularScoresForUser(
+        ILibraryManager libraryManager,
+        JUser? user,
+        IReadOnlyList<string>? profileAllowedLibIds,
+        IReadOnlyDictionary<string, double>? popularScores,
+        bool enforceKidsSafeRatings = false)
+    {
+        var filtered = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        if (user == null || user.Id == Guid.Empty || popularScores == null || popularScores.Count == 0)
+        {
+            return filtered;
+        }
+
+        try
+        {
+            var allowedSet = BuildNormalizedIdSet(profileAllowedLibIds);
+            var accessibleFolders = ResolveAccessibleLibraryFolders(libraryManager, user, allowedSet);
+            if (accessibleFolders.Count == 0)
+            {
+                return filtered;
+            }
+
+            var ancestorScope = accessibleFolders.Select(f => f.Id).Where(id => id != Guid.Empty).Distinct().ToArray();
+            if (ancestorScope.Length == 0)
+            {
+                return filtered;
+            }
+
+            var accessibleFolderSet = new HashSet<string>(ancestorScope.Select(NormalizeGuid), StringComparer.OrdinalIgnoreCase);
+            var scoreByGuid = new Dictionary<Guid, (string Key, double Score)>();
+            foreach (var kvp in popularScores)
+            {
+                if (Guid.TryParse(kvp.Key, out var gid) && gid != Guid.Empty && !scoreByGuid.ContainsKey(gid))
+                {
+                    scoreByGuid[gid] = (kvp.Key, kvp.Value);
                 }
             }
 
-            if (withBackdrop.Count < 36 && withoutBackdrop.Count > 0)
+            if (scoreByGuid.Count == 0)
             {
-                foreach (var fallback in withoutBackdrop)
+                return filtered;
+            }
+
+            var query = CreateScopedQuery(user, new[] { BaseItemKind.Movie, BaseItemKind.Series }, ancestorScope);
+            query.ItemIds = scoreByGuid.Keys.ToArray();
+            var visibleItems = SafeGetItems(libraryManager, query);
+            foreach (var item in visibleItems)
+            {
+                if (item == null || item.Id == Guid.Empty || !scoreByGuid.TryGetValue(item.Id, out var entry))
                 {
-                    withBackdrop.Add(fallback);
-                    if (withBackdrop.Count >= 36)
-                    {
-                        break;
-                    }
+                    continue;
                 }
+
+                if (!item.IsVisible(user))
+                {
+                    continue;
+                }
+
+                if (enforceKidsSafeRatings && !IsKidsSafeOfficialRating(item.OfficialRating))
+                {
+                    continue;
+                }
+
+                if (!IsItemInAnyFolderSet(libraryManager, item, accessibleFolderSet))
+                {
+                    continue;
+                }
+
+                filtered[entry.Key] = entry.Score;
             }
         }
         catch
         {
         }
 
-        return withBackdrop;
+        return filtered;
+    }
+
+    // Fail closed: items with no resolvable collection folder (null, empty, or lookup failure) are never treated as in scope.
+    internal static bool IsItemInAnyFolderSet(
+        ILibraryManager libraryManager,
+        BaseItem item,
+        HashSet<string> allowedFolderSet)
+    {
+        if (allowedFolderSet.Count == 0)
+        {
+            return false;
+        }
+
+        try
+        {
+            var folders = libraryManager.GetCollectionFolders(item);
+            return folders != null
+                && folders.Any(f => f != null && f.Id != Guid.Empty && allowedFolderSet.Contains(NormalizeGuid(f.Id)));
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     public static List<object> GetServerMediaLibraries(ILibraryManager libraryManager)
@@ -165,8 +434,12 @@ public static class JellyfinCompat
         IReadOnlyList<string>? profileAllowedLibIds,
         IReadOnlyList<string>? heroLibraryIds,
         IReadOnlyDictionary<string, double> popularScores,
-        IDisplayPreferencesManager? displayPreferencesManager = null)
+        IDisplayPreferencesManager? displayPreferencesManager = null,
+        bool enforceKidsSafeRatings = false)
     {
+        IReadOnlyList<BaseItem> KidsFilter(IReadOnlyList<BaseItem> list) =>
+            enforceKidsSafeRatings ? list.Where(IsKidsSafeItem).ToList() : list;
+
         var userPrefs = ExtractUserHomePreferences(user, displayPreferencesManager);
         var allowedSet = BuildNormalizedIdSet(profileAllowedLibIds);
         var accessibleFolders = ResolveAccessibleLibraryFolders(libraryManager, user, allowedSet, userPrefs.OrderedViews);
@@ -213,7 +486,7 @@ public static class JellyfinCompat
             ? accessibleFolders.Select(f => f.Id).ToArray()
             : null;
 
-        if (allowedSet.Count > 0 && (ancestorScope == null || ancestorScope.Length == 0))
+        if (FailsClosedForZeroFolders(user, allowedSet, accessibleFolders.Count))
         {
             return new
             {
@@ -234,7 +507,7 @@ public static class JellyfinCompat
                 totalMoviesCount = 0,
                 totalSeriesCount = 0,
                 totalCollectionsCount = 0,
-                popularScores,
+                popularScores = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase),
             };
         }
 
@@ -248,7 +521,7 @@ public static class JellyfinCompat
             (JSortBy.DateCreated, JSortOrder.Descending),
             (JSortBy.SortName, JSortOrder.Ascending),
         };
-        var movieItems = SafeGetItems(libraryManager, moviesQuery);
+        var movieItems = KidsFilter(SafeGetItems(libraryManager, moviesQuery));
 
         var seriesCountQuery = CreateScopedQuery(user, new[] { BaseItemKind.Series }, ancestorScope);
         var totalSeriesCount = SafeGetCount(libraryManager, seriesCountQuery);
@@ -260,7 +533,7 @@ public static class JellyfinCompat
             (JSortBy.DateCreated, JSortOrder.Descending),
             (JSortBy.SortName, JSortOrder.Ascending),
         };
-        var seriesItems = SafeGetItems(libraryManager, seriesQuery);
+        var seriesItems = KidsFilter(SafeGetItems(libraryManager, seriesQuery));
 
         var collectionsCountQuery = CreateScopedQuery(user, new[] { BaseItemKind.BoxSet }, ancestorScope);
         var totalCollectionsCount = SafeGetCount(libraryManager, collectionsCountQuery);
@@ -280,7 +553,7 @@ public static class JellyfinCompat
         {
             (JSortBy.DatePlayed, JSortOrder.Descending),
         };
-        var resumeItems = SafeGetItems(libraryManager, resumeQuery);
+        var resumeItems = KidsFilter(SafeGetItems(libraryManager, resumeQuery));
 
         var resumeAudioItems = Array.Empty<BaseItem>();
         if (userPrefs.HomeSections.Any(s => string.Equals(s, "resumeaudio", StringComparison.OrdinalIgnoreCase)))
@@ -309,9 +582,33 @@ public static class JellyfinCompat
         {
             (JSortBy.SortName, JSortOrder.Ascending),
         };
-        var favItems = SafeGetItems(libraryManager, favQuery);
+        var favItems = KidsFilter(SafeGetItems(libraryManager, favQuery));
 
-        var nextUpItems = ComputeNextUpEpisodes(libraryManager, userDataManager, user, ancestorScope);
+        var nextUpItems = KidsFilter(ComputeNextUpEpisodes(libraryManager, userDataManager, user, ancestorScope));
+
+        // Popular scores are only returned for items (and parent series) the payload already exposes to this user.
+        var visiblePopularIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        void AddVisibleId(BaseItem? it)
+        {
+            if (it == null || it.Id == Guid.Empty)
+            {
+                return;
+            }
+
+            visiblePopularIds.Add(NormalizeGuid(it.Id));
+            if (it is Episode ep && ep.SeriesId != Guid.Empty)
+            {
+                visiblePopularIds.Add(NormalizeGuid(ep.SeriesId));
+            }
+        }
+
+        void CollectVisibleIds(IEnumerable<BaseItem> list)
+        {
+            foreach (var it in list)
+            {
+                AddVisibleId(it);
+            }
+        }
 
         // Per-library "Recently Added in {Library}" slices in exact Configured Library Order (OrderedViews),
         // respecting LatestItemsExcludes and HidePlayedInLatest.
@@ -351,7 +648,7 @@ public static class JellyfinCompat
                 (JSortBy.SortName, JSortOrder.Ascending),
             };
 
-            var rawLatest = SafeGetItems(libraryManager, latestQuery);
+            var rawLatest = KidsFilter(SafeGetItems(libraryManager, latestQuery));
             var mappedLatest = new List<object>(rawLatest.Count);
             foreach (var latestItem in rawLatest)
             {
@@ -365,6 +662,7 @@ public static class JellyfinCompat
                 }
 
                 mappedLatest.Add(MapItemSummaryDto(latestItem, user, userDataManager, libraryManager, serverId));
+                AddVisibleId(latestItem);
             }
 
             if (mappedLatest.Count > 0)
@@ -396,7 +694,27 @@ public static class JellyfinCompat
                     (JSortBy.DateCreated, JSortOrder.Descending),
                     (JSortBy.SortName, JSortOrder.Ascending),
                 };
-                filteredHeroPool = SafeGetItems(libraryManager, heroQuery).ToList();
+                filteredHeroPool = KidsFilter(SafeGetItems(libraryManager, heroQuery)).ToList();
+            }
+        }
+
+        CollectVisibleIds(movieItems);
+        CollectVisibleIds(seriesItems);
+        CollectVisibleIds(resumeItems);
+        CollectVisibleIds(nextUpItems);
+        CollectVisibleIds(favItems);
+        CollectVisibleIds(filteredHeroPool);
+        CollectVisibleIds(collectionItems);
+
+        var scopedPopularScores = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        if (popularScores != null && visiblePopularIds.Count > 0)
+        {
+            foreach (var kvp in popularScores)
+            {
+                if (Guid.TryParse(kvp.Key, out var gid) && gid != Guid.Empty && visiblePopularIds.Contains(NormalizeGuid(gid)))
+                {
+                    scopedPopularScores[kvp.Key] = kvp.Value;
+                }
             }
         }
 
@@ -416,10 +734,10 @@ public static class JellyfinCompat
             allSeries = seriesItems.Select(i => MapItemSummaryDto(i, user, userDataManager, libraryManager, serverId)).ToList(),
             collectionsItems = collectionItems.Select(i => MapItemSummaryDto(i, user, userDataManager, libraryManager, serverId)).ToList(),
             filteredHeroPool = filteredHeroPool.Select(i => MapItemSummaryDto(i, user, userDataManager, libraryManager, serverId)).ToList(),
-            totalMoviesCount = Math.Max(totalMoviesCount, movieItems.Count),
-            totalSeriesCount = Math.Max(totalSeriesCount, seriesItems.Count),
+            totalMoviesCount = enforceKidsSafeRatings ? movieItems.Count : Math.Max(totalMoviesCount, movieItems.Count),
+            totalSeriesCount = enforceKidsSafeRatings ? seriesItems.Count : Math.Max(totalSeriesCount, seriesItems.Count),
             totalCollectionsCount = Math.Max(totalCollectionsCount, collectionItems.Count),
-            popularScores,
+            popularScores = scopedPopularScores,
         };
     }
 
@@ -1097,6 +1415,28 @@ public static class JellyfinCompat
 
     private static string NormalizeGuid(Guid g) => g.ToString("N").ToLowerInvariant();
 
+    // Zero accessible folders never falls back to an unscoped query unless the user is an unrestricted administrator.
+    private static bool FailsClosedForZeroFolders(JUser user, HashSet<string> profileAllowedSet, int accessibleFolderCount) =>
+        accessibleFolderCount == 0 && (profileAllowedSet.Count > 0 || !StreamFlixStartupTask.IsUserAdminCompat(user));
+
+    // Episodes also inherit the parent series rating (episode metadata often omits OfficialRating).
+    internal static bool IsKidsSafeItem(BaseItem item)
+    {
+        if (!IsKidsSafeOfficialRating(item.OfficialRating))
+        {
+            return false;
+        }
+
+        try
+        {
+            return item is not Episode ep || IsKidsSafeOfficialRating(ep.Series?.OfficialRating);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     public sealed record SegmentSpanDto(
         double StartSeconds,
         double EndSeconds,
@@ -1119,15 +1459,18 @@ public static class JellyfinCompat
         {
             var allowedSet = BuildNormalizedIdSet(profileAllowedLibIds);
             Guid[]? ancestorScope = null;
-            if (allowedSet.Count > 0)
+            if (allowedSet.Count > 0 || !StreamFlixStartupTask.IsUserAdminCompat(user))
             {
                 var accessibleFolders = ResolveAccessibleLibraryFolders(libraryManager, user, allowedSet);
-                if (accessibleFolders.Count == 0)
+                if (FailsClosedForZeroFolders(user, allowedSet, accessibleFolders.Count))
                 {
                     return false;
                 }
 
-                ancestorScope = accessibleFolders.Select(f => f.Id).ToArray();
+                if (allowedSet.Count > 0)
+                {
+                    ancestorScope = accessibleFolders.Select(f => f.Id).ToArray();
+                }
             }
 
             var checkQuery = new InternalItemsQuery(user)
@@ -1163,7 +1506,7 @@ public static class JellyfinCompat
     {
         var allowedSet = BuildNormalizedIdSet(profileAllowedLibIds);
         var accessibleFolders = ResolveAccessibleLibraryFolders(libraryManager, user, allowedSet);
-        if (allowedSet.Count > 0 && accessibleFolders.Count == 0)
+        if (FailsClosedForZeroFolders(user, allowedSet, accessibleFolders.Count))
         {
             return new List<object>();
         }
@@ -1251,7 +1594,7 @@ public static class JellyfinCompat
                 .ToList();
         }
 
-        if ((allowedSet.Count > 0 || heroLibSet.Count > 0) && accessibleFolders.Count == 0)
+        if ((heroLibSet.Count > 0 && accessibleFolders.Count == 0) || FailsClosedForZeroFolders(user, allowedSet, accessibleFolders.Count))
         {
             return new List<object>();
         }
