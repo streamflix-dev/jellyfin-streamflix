@@ -62,6 +62,25 @@
                     return /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(s) ? s : '#E50914';
                 }
 
+                // Emoji avatar, overlaid with the uploaded photo when the profile carries a scoped capability token
+                // (native <img> loads cannot send auth headers). Broken images are removed so the emoji shows through.
+                function profileAvatarHtml(p) {
+                    var emoji = esc(p.avatarEmoji || '🎬');
+                    var tag = String(p.avatarImageTag || '');
+                    var token = String(p.avatarToken || '');
+                    if (!p.useCustomAvatarImage || !tag || !/^[0-9a-f]{32}$/i.test(token) || !window.ApiClient || typeof window.ApiClient.getUrl !== 'function') {
+                        return emoji;
+                    }
+                    var url = window.ApiClient.getUrl('StreamFlix/Profiles/' + encodeURIComponent(p.id) + '/Avatar?v=' + encodeURIComponent(tag) + '&t=' + encodeURIComponent(token));
+                    return emoji + '<img class="bfx-avatar-img" src="' + esc(url) + '" alt="">';
+                }
+
+                function bindAvatarImgFallback(root) {
+                    Array.prototype.forEach.call(root.querySelectorAll('img.bfx-avatar-img'), function (img) {
+                        img.addEventListener('error', function () { img.remove(); });
+                    });
+                }
+
                 function canUsePhoneShare() {
                     try {
                         if (typeof navigator === 'undefined' || typeof navigator.share !== 'function') {
@@ -1079,7 +1098,7 @@
                         return ''
                             + '<div class="bfx-prof" data-id="' + esc(p.id) + '">'
                             + '  <div class="bfx-prof-top">'
-                            + '    <div class="bfx-avatar" style="background:' + safeHexColor(p.avatarColorHex) + ';">' + esc(p.avatarEmoji || '🎬') + '</div>'
+                            + '    <div class="bfx-avatar" style="background:' + safeHexColor(p.avatarColorHex) + ';">' + profileAvatarHtml(p) + '</div>'
                             + '    <div class="bfx-prof-main">'
                             + '      <div class="bfx-prof-name">' + esc(p.name || 'Profile') + '</div>'
                             + '      <div class="bfx-prof-meta">Jellyfin user: ' + esc(p.jellyfinUsername || '—') + '</div>'
@@ -1102,6 +1121,7 @@
                             + '  </div>'
                             + '</div>';
                     }).join('');
+                    bindAvatarImgFallback(grid);
                     renderGuestPassManagers();
                     renderStatus();
                 }

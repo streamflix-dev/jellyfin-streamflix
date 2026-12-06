@@ -59,6 +59,40 @@ public class StreamFlixCoreTests
     }
 
     [Fact]
+    public void SessionService_ProfileAvatarToken_ScopedToProfileTagAndVersion()
+    {
+        var key = Convert.ToBase64String(new byte[32] { 5, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5, 8, 9, 7, 9, 3, 2, 3, 8, 4, 6, 2, 6, 4, 3, 3, 8, 3, 2, 7, 9, 5 });
+        var cfg = new PluginConfiguration { SessionSigningKey = key, SessionVersion = 3 };
+
+        var token = StreamFlixSessionService.ComputeProfileAvatarToken(cfg, "prof-1", "a1b2c3d4e5f6");
+        Assert.Matches("^[0-9a-f]{32}$", token);
+        Assert.Equal(key, cfg.SessionSigningKey);
+        Assert.True(StreamFlixSessionService.ValidateProfileAvatarToken(cfg, "prof-1", "a1b2c3d4e5f6", token));
+        Assert.True(StreamFlixSessionService.ValidateProfileAvatarToken(cfg, "prof-1", "a1b2c3d4e5f6", token.ToUpperInvariant()));
+
+        Assert.False(StreamFlixSessionService.ValidateProfileAvatarToken(cfg, "prof-2", "a1b2c3d4e5f6", token));
+        Assert.False(StreamFlixSessionService.ValidateProfileAvatarToken(cfg, "prof-1", "ffffffffffff", token));
+        Assert.False(StreamFlixSessionService.ValidateProfileAvatarToken(cfg, "prof-1", string.Empty, token));
+        Assert.False(StreamFlixSessionService.ValidateProfileAvatarToken(cfg, "prof-1", "a1b2c3d4e5f6", null));
+        Assert.False(StreamFlixSessionService.ValidateProfileAvatarToken(cfg, "prof-1", "a1b2c3d4e5f6", token.Substring(0, 31)));
+        var tampered = (token[0] == '0' ? "1" : "0") + token.Substring(1);
+        Assert.False(StreamFlixSessionService.ValidateProfileAvatarToken(cfg, "prof-1", "a1b2c3d4e5f6", tampered));
+        Assert.Equal(string.Empty, StreamFlixSessionService.ComputeProfileAvatarToken(cfg, "prof-1", null));
+        Assert.Equal(string.Empty, StreamFlixSessionService.ComputeProfileAvatarToken(cfg, " ", "a1b2c3d4e5f6"));
+
+        cfg.SessionVersion = 4;
+        Assert.False(StreamFlixSessionService.ValidateProfileAvatarToken(cfg, "prof-1", "a1b2c3d4e5f6", token));
+
+        // Validation must never create or rotate the signing key.
+        var noKey = new PluginConfiguration { SessionSigningKey = string.Empty, SessionVersion = 3 };
+        Assert.False(StreamFlixSessionService.ValidateProfileAvatarToken(noKey, "prof-1", "a1b2c3d4e5f6", token));
+        Assert.Equal(string.Empty, noKey.SessionSigningKey);
+        var badKey = new PluginConfiguration { SessionSigningKey = "not-base64!", SessionVersion = 3 };
+        Assert.False(StreamFlixSessionService.ValidateProfileAvatarToken(badKey, "prof-1", "a1b2c3d4e5f6", token));
+        Assert.Equal("not-base64!", badKey.SessionSigningKey);
+    }
+
+    [Fact]
     public void SessionService_OidcAllowlist_NeverMatchesUnverifiedEmailShapedUsername()
     {
         var cfg = new PluginConfiguration

@@ -1912,6 +1912,7 @@ public partial class StreamFlixController
             autoSkipIntroMode = NormalizeAutoSkipIntroMode(p.AutoSkipIntroMode),
             useCustomAvatarImage = p.UseCustomAvatarImage && !string.IsNullOrWhiteSpace(p.AvatarImageTag),
             avatarImageTag = p.UseCustomAvatarImage ? (p.AvatarImageTag ?? string.Empty) : string.Empty,
+            avatarToken = isGuest && !string.Equals(p.Id, caller.Session?.LockedProfileId, StringComparison.Ordinal) ? string.Empty : ComputeAvatarToken(config, p),
             allowedLibraryIds = (p.AllowedLibraryIds ?? new List<string>()).ToList(),
             seerrRequestQuota = p.SeerrRequestQuota,
             bedtimeStart = NormalizeTimeString(p.BedtimeStart),
@@ -2113,16 +2114,21 @@ public partial class StreamFlixController
 
     [HttpGet("Profiles/{profileId}/Avatar")]
     [AllowAnonymous]
-    public async Task<IActionResult> GetProfileAvatar([FromRoute] string profileId)
+    public async Task<IActionResult> GetProfileAvatar([FromRoute] string profileId, [FromQuery] string? t = null)
     {
         var config = Config;
         var caller = await GetCallerAsync(config).ConfigureAwait(false);
-        if (!HasHouseholdAccess(config, caller))
+        var profile = FindProfile(config, profileId);
+        // Native <img> loads carry no session headers; a scoped HMAC capability token (?t=) authorizes them instead.
+        if (!HasHouseholdAccess(config, caller)
+            && !(!string.IsNullOrWhiteSpace(t)
+                && profile != null
+                && profile.UseCustomAvatarImage
+                && StreamFlixSessionService.ValidateProfileAvatarToken(config, profile.Id, profile.AvatarImageTag, t)))
         {
             return GoogleRequired(config);
         }
 
-        var profile = FindProfile(config, profileId);
         if (profile == null || !profile.UseCustomAvatarImage || Plugin.Instance == null)
         {
             return NotFound();
@@ -2195,7 +2201,6 @@ public partial class StreamFlixController
             return BadRequest(new { ok = false, message = "Unsupported image format. Only PNG, JPEG, and WebP images are allowed." });
         }
 
-        var effectiveAdmin = IsEffectiveActiveAdmin(caller);
         await SyncLock.WaitAsync().ConfigureAwait(false);
         StreamFlixProfileConfig? profile;
         try
@@ -2206,25 +2211,10 @@ public partial class StreamFlixController
                 return NotFound(new { ok = false, code = "profile_not_found", message = "Profile not found." });
             }
 
-            if (!effectiveAdmin)
+            var denyErr = AuthorizeProfileAvatarMutation(config, caller, profile, request?.CurrentPin, "uploading a photo");
+            if (denyErr != null)
             {
-                if (IsProfileLinkedToAdmin(profile) || profile.IsKids)
-                {
-                    return StatusCode(403, new { ok = false, code = "admin_required", message = "Only an administrator can modify this profile's avatar." });
-                }
-
-                var linkedUser = (!string.IsNullOrWhiteSpace(profile.JellyfinUserId) && Guid.TryParse(profile.JellyfinUserId, out var uid))
-                    ? _userManager.GetUserById(uid)
-                    : null;
-                if (!CanCallerActivateProfile(config, profile, linkedUser, isAdminUser: false, caller, out var denyErr))
-                {
-                    return denyErr!;
-                }
-
-                if (caller.JellyfinUser == null || linkedUser == null || caller.JellyfinUser.Id != linkedUser.Id)
-                {
-                    return StatusCode(403, new { ok = false, code = "profile_account_mismatch", message = "Switch into this profile before uploading a photo." });
-                }
+                return denyErr;
             }
 
             var tag = Plugin.Instance?.SaveProfileAvatarBytes(profile.Id, decoded);
@@ -2253,7 +2243,7 @@ public partial class StreamFlixController
     [HttpPost("Profiles/{profileId}/Avatar/Clear")]
     [AllowAnonymous]
     [Produces(MediaTypeNames.Application.Json)]
-    public async Task<ActionResult<object>> ClearProfileAvatar([FromRoute] string profileId)
+    public async Task<ActionResult<object>> ClearProfileAvatar([FromRoute] string profileId, [FromBody] ClearProfileAvatarRequest? request = null)
     {
         SetNoStoreSecurityHeaders();
         var config = Config;
@@ -2268,7 +2258,6 @@ public partial class StreamFlixController
             return StatusCode(403, new { ok = false, code = "guest_pass_restricted", message = "Guest Pass sessions cannot change profile avatars." });
         }
 
-        var effectiveAdmin = IsEffectiveActiveAdmin(caller);
         await SyncLock.WaitAsync().ConfigureAwait(false);
         StreamFlixProfileConfig? profile;
         try
@@ -2279,20 +2268,10 @@ public partial class StreamFlixController
                 return NotFound(new { ok = false, code = "profile_not_found", message = "Profile not found." });
             }
 
-            if (!effectiveAdmin)
+            var denyErr = AuthorizeProfileAvatarMutation(config, caller, profile, request?.CurrentPin, "removing its photo");
+            if (denyErr != null)
             {
-                if (IsProfileLinkedToAdmin(profile) || profile.IsKids)
-                {
-                    return StatusCode(403, new { ok = false, code = "admin_required", message = "Only an administrator can modify this profile's avatar." });
-                }
-
-                var linkedUser = (!string.IsNullOrWhiteSpace(profile.JellyfinUserId) && Guid.TryParse(profile.JellyfinUserId, out var uid))
-                    ? _userManager.GetUserById(uid)
-                    : null;
-                if (caller.JellyfinUser == null || linkedUser == null || caller.JellyfinUser.Id != linkedUser.Id)
-                {
-                    return StatusCode(403, new { ok = false, code = "profile_account_mismatch", message = "Switch into this profile before removing its photo." });
-                }
+                return denyErr;
             }
 
             profile.UseCustomAvatarImage = false;
@@ -2308,7 +2287,52 @@ public partial class StreamFlixController
         return Ok(new
         {
             ok = true,
+            avatarImageTag = string.Empty,
             profile = MapProfilePublic(config, profile, caller),
         });
+    }
+
+    private static string ComputeAvatarToken(PluginConfiguration config, StreamFlixProfileConfig p) =>
+        p.UseCustomAvatarImage && !string.IsNullOrWhiteSpace(p.AvatarImageTag)
+            ? StreamFlixSessionService.ComputeProfileAvatarToken(config, p.Id, p.AvatarImageTag)
+            : string.Empty;
+
+    /// <summary>
+    /// Shared authorization for avatar upload/clear. Returns null when allowed, otherwise the deny result.
+    /// </summary>
+    private ObjectResult? AuthorizeProfileAvatarMutation(PluginConfiguration config, CallerContext caller, StreamFlixProfileConfig profile, string? currentPin, string action)
+    {
+        if (IsEffectiveActiveAdmin(caller))
+        {
+            return null;
+        }
+
+        var adminRequired = StatusCode(403, new { ok = false, code = "admin_required", message = "Only an administrator can modify this profile's avatar." });
+        if (IsProfileLinkedToAdmin(profile))
+        {
+            return caller.IsAdmin
+                ? CheckGoogleLock(config, profile, caller) ?? CheckPin(profile, currentPin ?? string.Empty)
+                : adminRequired;
+        }
+
+        if (profile.IsKids)
+        {
+            return adminRequired;
+        }
+
+        var linkedUser = (!string.IsNullOrWhiteSpace(profile.JellyfinUserId) && Guid.TryParse(profile.JellyfinUserId, out var uid))
+            ? _userManager.GetUserById(uid)
+            : null;
+        if (!CanCallerActivateProfile(config, profile, linkedUser, isAdminUser: false, caller, out var activateErr))
+        {
+            return activateErr ?? adminRequired;
+        }
+
+        if (caller.JellyfinUser == null || linkedUser == null || caller.JellyfinUser.Id != linkedUser.Id)
+        {
+            return StatusCode(403, new { ok = false, code = "profile_account_mismatch", message = $"Switch into this profile before {action}." });
+        }
+
+        return CheckGoogleLock(config, profile, caller) ?? CheckPin(profile, currentPin ?? string.Empty);
     }
 }

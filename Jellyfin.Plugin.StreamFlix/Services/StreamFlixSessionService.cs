@@ -497,6 +497,52 @@ public static class StreamFlixSessionService
     }
 
     /// <summary>
+    /// Computes a scoped capability token (32 lowercase hex chars) authorizing native &lt;img&gt; loads of a profile's custom avatar.
+    /// Revoked when the avatar changes or is cleared, or when the session version increments.
+    /// </summary>
+    public static string ComputeProfileAvatarToken(PluginConfiguration config, string? profileId, string? avatarImageTag)
+    {
+        var body = BuildProfileAvatarTokenBody(config, profileId, avatarImageTag);
+        return body == null ? string.Empty : FormatProfileAvatarToken(GetOrCreateKey(config), body);
+    }
+
+    /// <summary>
+    /// Validates a profile avatar capability token in constant time without creating or mutating the signing key.
+    /// </summary>
+    public static bool ValidateProfileAvatarToken(PluginConfiguration config, string? profileId, string? avatarImageTag, string? candidateToken)
+    {
+        var body = BuildProfileAvatarTokenBody(config, profileId, avatarImageTag);
+        var candidate = (candidateToken ?? string.Empty).Trim().ToLowerInvariant();
+        if (body == null || candidate.Length != 32 || string.IsNullOrWhiteSpace(config.SessionSigningKey))
+        {
+            return false;
+        }
+
+        try
+        {
+            var key = Convert.FromBase64String(config.SessionSigningKey);
+            return key.Length >= MinSigningKeyBytes
+                && CryptographicOperations.FixedTimeEquals(
+                    Encoding.ASCII.GetBytes(FormatProfileAvatarToken(key, body)),
+                    Encoding.ASCII.GetBytes(candidate));
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+    }
+
+    private static string? BuildProfileAvatarTokenBody(PluginConfiguration config, string? profileId, string? avatarImageTag)
+    {
+        var id = (profileId ?? string.Empty).Trim();
+        var tag = (avatarImageTag ?? string.Empty).Trim();
+        return id.Length == 0 || tag.Length == 0 ? null : $"profile_avatar:v1:{config.SessionVersion}:{id}:{tag}";
+    }
+
+    private static string FormatProfileAvatarToken(byte[] key, string body) =>
+        Convert.ToHexString(Sign(key, body), 0, 16).ToLowerInvariant();
+
+    /// <summary>
     /// Validates a session token. Returns null when it is missing, forged, expired, revoked, or no longer permitted.
     /// </summary>
     public static SessionInfo? Validate(PluginConfiguration config, string? token)

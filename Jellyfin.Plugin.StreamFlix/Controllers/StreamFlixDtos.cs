@@ -249,6 +249,13 @@ public class SaveProfileUiPreferencesRequest
 public class UploadProfileAvatarRequest
 {
     public string? DataUrl { get; set; }
+
+    public string? CurrentPin { get; set; }
+}
+
+public class ClearProfileAvatarRequest
+{
+    public string? CurrentPin { get; set; }
 }
 
 public class ClientApiVerifyPinRequest

@@ -2172,7 +2172,236 @@ console.log('[PASS] QtWebEngine CSS fallbacks, Flexbox gap polyfill, auto-closin
         ]) {
             assert.equal(probeVideoActive(opts), false, `isVideoPlayerActive() must return false for ${label}`);
         }
-        console.log('[PASS] 1.0 hardening audit (palette, Kids caches, #46 hover order, Admin portals, Error-Codes 1:1, wiki drift, security headers, icons, Seerr cards, co-watching, empty-password remediation, video transparency & version parity) verified');
+
+        // 21. Issue #53: Profile photo upload/clear responses ({ ok, avatarImageTag, profile }) must never wipe session/admin auth or trigger Dashboard logout loops
+        {
+            const js02 = fs.readFileSync(path.join(jsDir, '02-jf12-interceptors-and-sync.js'), 'utf8');
+            const js05 = fs.readFileSync(path.join(jsDir, '05-profile-picker-and-editor.js'), 'utf8');
+            const ctrlProfCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix', 'Controllers', 'StreamFlixController.Profiles.cs'), 'utf8');
+            const js01 = fs.readFileSync(path.join(jsDir, '01-core-state-and-api.js'), 'utf8');
+            const dtosCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix', 'Controllers', 'StreamFlixDtos.cs'), 'utf8');
+            assert.doesNotMatch(js05, /applyConfigFromServerResponse\(\s*(?:avState|clrState)\s*\)/,
+                'Avatar upload handler must not blindly pass partial { ok, profile } responses to applyConfigFromServerResponse()');
+            assert.match(js05, /mergeProfileSnapshotIntoState\(avState && avState\.profile\)/,
+                'Avatar upload handler must merge single-profile responses via mergeProfileSnapshotIntoState()');
+            assert.match(js05, /clearCustomAvatar: Boolean\(clearPhotoRequested && !pendingAvatarDataUrl\)/,
+                'Photo removal must be applied atomically inside /Profiles/Save');
+            assert.doesNotMatch(js05, /\/Avatar\/Clear'/, 'Profile editor must not issue a redundant /Avatar/Clear round-trip');
+            assert.match(js05, /avatarFailed = true;[\s\S]{0,1200}if \(!avatarFailed\) \{\s*showToast\(/,
+                'A failed photo upload must suppress the conflicting "Profile saved." success toast');
+            assert.match(js05, /syncActiveProfileFields\(findProfileById\(savedPid \|\| draft\.id\), true\)/,
+                'Profile editor must reuse syncActiveProfileFields() instead of duplicating the field copy');
+
+            // Server: scoped avatar capability token + shared upload/clear authorization (PIN + account lock)
+            assert.match(ctrlProfCs, /GetProfileAvatar\(\[FromRoute\] string profileId, \[FromQuery\] string\? t = null\)[\s\S]{0,900}ValidateProfileAvatarToken\(config, profile\.Id, profile\.AvatarImageTag, t\)/,
+                'GetProfileAvatar must accept a scoped HMAC token for native <img> loads');
+            assert.match(ctrlProfCs, /avatarToken = isGuest && [^\n]+ComputeAvatarToken\(config, p\)/, 'MapProfilePublic must expose avatarToken');
+            assert.match(ctrlProfCs, /UploadProfileAvatar[\s\S]{0,3000}AuthorizeProfileAvatarMutation\(config, caller, profile, request\?\.CurrentPin, "uploading a photo"\)/);
+            assert.match(ctrlProfCs, /ClearProfileAvatar\(\[FromRoute\] string profileId, \[FromBody\] ClearProfileAvatarRequest\? request = null\)[\s\S]{0,1200}AuthorizeProfileAvatarMutation\(config, caller, profile, request\?\.CurrentPin, "removing its photo"\)/);
+            const authSrc = ctrlProfCs.slice(ctrlProfCs.indexOf('private ObjectResult? AuthorizeProfileAvatarMutation('));
+            for (const needle of ['IsEffectiveActiveAdmin(caller)', 'IsProfileLinkedToAdmin(profile)', 'caller.IsAdmin', 'profile.IsKids', 'CanCallerActivateProfile(', 'profile_account_mismatch', 'CheckGoogleLock(config, profile, caller) ?? CheckPin(profile, currentPin ?? string.Empty)']) {
+                assert.ok(authSrc.includes(needle), `AuthorizeProfileAvatarMutation must enforce ${needle}`);
+            }
+            assert.match(dtosCs, /class UploadProfileAvatarRequest\s*\{[\s\S]{0,160}CurrentPin/);
+            assert.match(dtosCs, /class ClearProfileAvatarRequest\s*\{\s*public string\? CurrentPin/);
+            assert.match(ctrlProfCs.slice(ctrlProfCs.indexOf('ClearProfileAvatar')), /return Ok\(new\s*\{\s*ok\s*=\s*true,\s*avatarImageTag\s*=\s*string\.Empty,\s*profile\s*=\s*MapProfilePublic/,
+                'ClearProfileAvatar response must include empty avatarImageTag for symmetry with UploadProfileAvatar');
+
+            const sanitizeSrc = (js02.match(/function sanitizeHexColor\([\s\S]*?\n {4}\}\n/) || [])[0];
+            const normalizeSrc = (js02.match(/function normalizeProfileModel\([\s\S]*?\n {4}\}\n/) || [])[0];
+            const mergeSrc = (js02.match(/function mergeProfileSnapshotIntoState\([\s\S]*?\n {4}\}\n/) || [])[0];
+            const applySrc = (js02.match(/function applyConfigFromServerResponse\([\s\S]*?\n {4}\}\n/) || [])[0];
+            const syncSrc = (js02.match(/function syncActiveProfileFields\([\s\S]*?\n {4}\}\n/) || [])[0];
+            const saveActiveSrc = (js01.match(/function saveActiveProfileState\([\s\S]*?\n {4}\}\n/) || [])[0];
+            assert.ok(sanitizeSrc && normalizeSrc && mergeSrc && applySrc && syncSrc && saveActiveSrc, 'Config/profile state sync helpers must exist');
+
+            const AV_TOKEN = 'ab'.repeat(16);
+            const savedLocal = new Map([['sf_prof', { id: 'owner-1' }]]);
+            const savedSession = new Map();
+            const calls = { clearHousehold: 0, clearAdmin: 0, clearActive: 0, clearJf: 0, tick: 0 };
+            const stateObj = {
+                pluginDisabled: false,
+                configFresh: true,
+                configAttempted: true,
+                sessionVerifiedOnce: true,
+                googleUser: { token: 'sess-tok', email: 'owner@example.com', authKind: 'jellyfin_admin', isAdmin: true },
+                adminAuth: { userId: 'jf-owner-1', accessToken: 'adm-tok', serverId: 'srv-1' },
+                activeProfile: {
+                    id: 'owner-1',
+                    name: 'Owner',
+                    isAdmin: true,
+                    isOwner: true,
+                    accessToken: 'adm-tok',
+                    jellyfinUserId: 'jf-owner-1',
+                    useCustomAvatarImage: false,
+                    avatarImageTag: '',
+                },
+                config: {
+                    serverId: 'srv-1',
+                    hasAccess: true,
+                    isAdmin: true,
+                    profiles: [
+                        { id: 'owner-1', name: 'Owner', isAdmin: true, isOwner: true, useCustomAvatarImage: false, avatarImageTag: '', jellyfinUserId: 'jf-owner-1' },
+                        { id: 'kid-1', name: 'Kid', isAdmin: false, isKids: true, useCustomAvatarImage: false, avatarImageTag: '', jellyfinUserId: 'jf-kid-1' },
+                    ],
+                },
+            };
+            const ctx = vm.createContext({
+                state: stateObj,
+                VERSION: '1.0.1.1',
+                DEFAULT_CONFIG: { profiles: [] },
+                AVATAR_COLORS: ['#E50914'],
+                AVATAR_ICONS: ['🎬'],
+                CACHED_CONFIG_KEY: 'sf_cfg',
+                PROFILE_KEY: 'sf_prof',
+                TAB_PROFILE_KEY: 'sf_tab_prof',
+                LEGACY_PROFILE_KEY: 'sf_prof_legacy',
+                GOOGLE_KEY: 'sf_google',
+                SHOWCASE_ITEMS_KEY: 'sf_showcase',
+                localStorage: { removeItem() {} },
+                document: { body: { classList: { contains: () => false } }, querySelector: () => null, getElementById: () => null },
+                saveJson: (k, v) => savedLocal.set(k, structuredClone(v)),
+                saveSessionJson: (k, v) => savedSession.set(k, structuredClone(v)),
+                loadJson: (k, d) => (savedLocal.has(k) ? structuredClone(savedLocal.get(k)) : d),
+                normalizeUiLanguageCode: (v) => v || 'auto',
+                clearHouseholdSession: () => { calls.clearHousehold++; stateObj.googleUser = null; },
+                clearAdminAuth: () => { calls.clearAdmin++; stateObj.adminAuth = null; },
+                clearActiveProfileState: () => { calls.clearActive++; stateObj.activeProfile = null; },
+                clearLocalJellyfinAuth: () => { calls.clearJf++; },
+                scheduleLifecycleTick: () => { calls.tick++; },
+                clearStaleHtmlCaches: () => {},
+                neutralizeConflictingBrandingCss: () => {},
+                replaceToolbarLogoInPlace: () => {},
+                refreshNetflixBackdropWallInPlace: () => {},
+                loadCinemaHubData: () => {},
+            });
+            vm.runInContext(`${sanitizeSrc}\n${normalizeSrc}\n${saveActiveSrc}\n${syncSrc}\n${mergeSrc}\n${applySrc}`, ctx);
+            const assertAuthPreserved = (label) => {
+                assert.equal(stateObj.activeProfile.accessToken, 'adm-tok', `${label}: activeProfile.accessToken must be preserved`);
+                assert.equal(stateObj.activeProfile.jellyfinUserId, 'jf-owner-1', `${label}: activeProfile.jellyfinUserId must be preserved`);
+                assert.equal(stateObj.activeProfile.isOwner, true, `${label}: activeProfile.isOwner must be synced`);
+            };
+
+            // 1. UploadProfileAvatar response shape on Owner/Admin profile
+            ctx.applyConfigFromServerResponse({
+                ok: true,
+                avatarImageTag: 'a1b2c3d4e5f6',
+                profile: {
+                    id: 'owner-1',
+                    name: 'Owner',
+                    isAdmin: true,
+                    isOwner: true,
+                    useCustomAvatarImage: true,
+                    avatarImageTag: 'a1b2c3d4e5f6',
+                    avatarToken: AV_TOKEN,
+                    jellyfinUserId: 'jf-owner-1',
+                },
+            });
+            assert.deepEqual(calls, { clearHousehold: 0, clearAdmin: 0, clearActive: 0, clearJf: 0, tick: 0 },
+                'Uploading an Owner/Admin profile photo must never clear household/admin/active/Jellyfin auth or schedule a logout tick');
+            assert.equal(stateObj.config.hasAccess, true);
+            assert.equal(stateObj.config.isAdmin, true);
+            assert.equal(stateObj.config.profiles.length, 2);
+            assert.equal(stateObj.config.profiles[0].useCustomAvatarImage, true);
+            assert.equal(stateObj.config.profiles[0].avatarImageTag, 'a1b2c3d4e5f6');
+            assert.equal(stateObj.activeProfile.isAdmin, true);
+            assert.equal(stateObj.activeProfile.useCustomAvatarImage, true);
+            assert.equal(stateObj.activeProfile.avatarImageTag, 'a1b2c3d4e5f6');
+            assert.equal(stateObj.activeProfile.avatarToken, AV_TOKEN);
+            assertAuthPreserved('Upload');
+            assert.equal(savedLocal.get('sf_prof').avatarImageTag, 'a1b2c3d4e5f6', 'Shared PROFILE_KEY holding the same profile id must be refreshed');
+            assert.equal(savedSession.get('sf_tab_prof').avatarToken, AV_TOKEN);
+
+            // 2. ClearProfileAvatar response shape
+            ctx.applyConfigFromServerResponse({
+                ok: true,
+                avatarImageTag: '',
+                profile: {
+                    id: 'owner-1',
+                    name: 'Owner',
+                    isAdmin: true,
+                    isOwner: true,
+                    useCustomAvatarImage: false,
+                    avatarImageTag: '',
+                    jellyfinUserId: 'jf-owner-1',
+                },
+            });
+            assert.deepEqual(calls, { clearHousehold: 0, clearAdmin: 0, clearActive: 0, clearJf: 0, tick: 0 },
+                'Clearing an Owner/Admin profile photo must never clear auth or log out');
+            assert.equal(stateObj.config.profiles[0].useCustomAvatarImage, false);
+            assert.equal(stateObj.config.profiles[0].avatarImageTag, '');
+            assert.equal(stateObj.activeProfile.useCustomAvatarImage, false);
+            assert.equal(stateObj.activeProfile.avatarImageTag, '');
+            assert.equal(stateObj.activeProfile.avatarToken, '');
+            assertAuthPreserved('Clear');
+
+            // 2b. Per-tab isolation: another tab's household default (PROFILE_KEY) must not be clobbered by background merges
+            savedLocal.set('sf_prof', { id: 'kid-1' });
+            ctx.mergeProfileSnapshotIntoState({ id: 'owner-1', name: 'Owner Renamed', isAdmin: true, isOwner: true, jellyfinUserId: 'jf-owner-1' });
+            assert.equal(savedSession.get('sf_tab_prof').name, 'Owner Renamed');
+            assert.equal(savedLocal.get('sf_prof').id, 'kid-1', 'Background merge must not overwrite another tab\'s PROFILE_KEY');
+            ctx.applyConfigFromServerResponse({ hasAccess: true, isAdmin: true, session: { expiresAt: stateObj.googleUser.expiresAt }, profiles: structuredClone(stateObj.config.profiles) });
+            assert.equal(savedLocal.get('sf_prof').id, 'kid-1', 'Full PublicConfig sync must not overwrite another tab\'s PROFILE_KEY');
+            assertAuthPreserved('Isolation');
+
+            // 2c. Active profile still syncs when state.config is not loaded yet
+            const cfgBackup = stateObj.config;
+            stateObj.config = null;
+            ctx.mergeProfileSnapshotIntoState({ id: 'owner-1', name: 'Owner', isAdmin: true, isOwner: true, useCustomAvatarImage: true, avatarImageTag: 'beef', avatarToken: AV_TOKEN });
+            assert.equal(stateObj.config, null);
+            assert.equal(stateObj.activeProfile.avatarImageTag, 'beef');
+            assertAuthPreserved('Null config');
+            stateObj.config = cfgBackup;
+
+            // 3. Arbitrary non-PublicConfig object ({ ok: true }) must be ignored without wiping state
+            ctx.applyConfigFromServerResponse({ ok: true });
+            assert.deepEqual(calls, { clearHousehold: 0, clearAdmin: 0, clearActive: 0, clearJf: 0, tick: 0 });
+            assert.equal(stateObj.config.hasAccess, true);
+            assert.equal(stateObj.config.profiles.length, 2);
+
+            // 4. Merging a newly created profile appends cleanly
+            ctx.mergeProfileSnapshotIntoState({ id: 'new-prof-3', name: 'Guest', useCustomAvatarImage: true, avatarImageTag: 'ff00aa11bb22' });
+            assert.equal(stateObj.config.profiles.length, 3);
+            assert.equal(stateObj.config.profiles[2].avatarImageTag, 'ff00aa11bb22');
+
+            // 5. Genuine revoked PublicConfig ({ hasAccess: false, profiles: [], session: null }) must still sign out
+            ctx.applyConfigFromServerResponse({ hasAccess: false, isAdmin: false, profiles: [], session: null });
+            assert.equal(calls.clearHousehold, 1, 'Genuine revoked PublicConfig must still clear household session');
+            assert.equal(calls.clearAdmin, 1, 'Genuine revoked PublicConfig must still clear admin auth');
+            assert.equal(calls.clearActive, 1, 'Genuine revoked PublicConfig must still clear active profile');
+            assert.equal(calls.clearJf, 1, 'Genuine revoked PublicConfig must still clear local Jellyfin auth');
+
+            // 6. getProfileAvatarUrl appends the capability token only when well-formed
+            const avatarUrlSrc = (js01.match(/function getProfileAvatarUrl\([\s\S]*?\n {4}\}\n/) || [])[0];
+            const urlCtx = vm.createContext({ apiBase: () => '' });
+            vm.runInContext(avatarUrlSrc, urlCtx);
+            assert.equal(urlCtx.getProfileAvatarUrl({ id: 'owner-1', useCustomAvatarImage: true, avatarImageTag: 'a1b2', avatarToken: AV_TOKEN }),
+                `/StreamFlix/Profiles/owner-1/Avatar?v=a1b2&t=${AV_TOKEN}`);
+            assert.equal(urlCtx.getProfileAvatarUrl({ id: 'owner-1', useCustomAvatarImage: true, avatarImageTag: 'a1b2', avatarToken: '"><x' }),
+                '/StreamFlix/Profiles/owner-1/Avatar?v=a1b2');
+
+            // 7. Admin Console route grants profile management with admin auth even when the active profile is non-admin
+            const routeSrc = (js01.match(/function isAdminRouteHash\([\s\S]*?\n {4}\}\n/) || [])[0];
+            const adminAuthSrc = (js01.match(/function getActiveAdminAuthForRoute\([\s\S]*?\n {4}\}\n/) || [])[0];
+            const mgmtSrc = (js05.match(/function isProfileManagementAdmin\([\s\S]*?\n {4}\}\n/) || [])[0];
+            assert.ok(routeSrc && adminAuthSrc && mgmtSrc);
+            const mgmtState = { activeProfile: { id: 'kid-1', isAdmin: false }, adminAuth: { userId: 'jf-owner-1', accessToken: 'adm-tok' }, config: {}, googleUser: null };
+            const mgmtCtx = vm.createContext({
+                state: mgmtState,
+                window: { location: { hash: '#/configurationpage?name=StreamFlix' } },
+                isGuestPassSession: () => false,
+                isActiveProfileAdmin: () => false,
+                isHouseholdAdmin: () => false,
+            });
+            vm.runInContext(`${routeSrc}\n${adminAuthSrc}\n${mgmtSrc}`, mgmtCtx);
+            assert.equal(mgmtCtx.isProfileManagementAdmin(), true, 'Admin Console must allow managing profiles with admin auth');
+            mgmtCtx.window.location.hash = '#/home';
+            assert.equal(mgmtCtx.isProfileManagementAdmin(), false, 'Outside admin routes the active profile decides');
+            mgmtCtx.window.location.hash = '#/configurationpage?name=StreamFlix';
+            mgmtState.adminAuth = null;
+            assert.equal(mgmtCtx.isProfileManagementAdmin(), false, 'Admin routes without admin auth fall back to the active profile');
+        }
+        console.log('[PASS] 1.0 hardening audit (palette, Kids caches, #46 hover order, Admin portals, Error-Codes 1:1, wiki drift, security headers, icons, Seerr cards, co-watching, empty-password remediation, video transparency, #53 avatar upload auth & version parity) verified');
     }
 }
 

@@ -1277,6 +1277,7 @@ public partial class StreamFlixController
             avatarColorHex = SanitizeHexColor(p.AvatarColorHex),
             useCustomAvatarImage = p.UseCustomAvatarImage && !string.IsNullOrWhiteSpace(p.AvatarImageTag),
             avatarImageTag = p.UseCustomAvatarImage ? (p.AvatarImageTag ?? string.Empty) : string.Empty,
+            avatarToken = ComputeAvatarToken(config, p),
             isKids = p.IsKids,
             kidsExitPinRequired = p.IsKids && p.KidsExitPinRequired,
             bedtimeActive = IsProfileInBedtimeWindowLocalNow(p, localNow),

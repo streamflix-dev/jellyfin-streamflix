@@ -2234,6 +2234,8 @@ html.bfx-no-flex-gap .streamflix-tv-auth-split > * + * {
 .bfx-dock-avatar,
 .bfx-dd-prof-av,
 .streamflix-dd-active-avatar,
+.bfx-prefs-avatar,
+.bfx-prefs-context-av,
 .streamflix-editor-preview {
     position: relative;
     overflow: hidden;

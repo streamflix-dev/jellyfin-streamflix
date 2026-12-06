@@ -1067,6 +1067,7 @@
             icon: icon,
             useCustomAvatarImage: Boolean(p.useCustomAvatarImage),
             avatarImageTag: String(p.avatarImageTag || ''),
+            avatarToken: /^[0-9a-f]{32}$/i.test(String(p.avatarToken || '')) ? String(p.avatarToken) : '',
             avatarColorIndex: typeof p.avatarColorIndex === 'number' ? p.avatarColorIndex : 0,
             avatarIconIndex: typeof p.avatarIconIndex === 'number' ? p.avatarIconIndex : 0,
             isKids: Boolean(p.isKids),
@@ -1279,8 +1280,63 @@
             : null);
     }
 
+    // Copies server-authoritative display/permission fields onto state.activeProfile (never auth fields such as
+    // accessToken/jellyfinUserId/serverId/user). Always persists the per-tab copy; the shared household default
+    // (PROFILE_KEY) is only overwritten when requested or when it already holds this same profile (multi-tab isolation).
+    function syncActiveProfileFields(normalized, updateSharedHouseholdDefault) {
+        var ap = state.activeProfile;
+        if (!ap || !normalized || ap.id !== normalized.id) {
+            return false;
+        }
+        var fields = ['name', 'color', 'icon', 'isAdmin', 'isOwner', 'isKids', 'kidsExitPinRequired',
+            'canManageGuestPasses', 'allowLiveTv', 'useCustomAvatarImage', 'avatarImageTag', 'avatarToken',
+            'autoplayNextEpisode', 'autoplayPreviews', 'autoSkipIntroMode', 'bedtimeStart', 'bedtimeEnd', 'seerrRequestQuota'];
+        for (var i = 0; i < fields.length; i++) {
+            ap[fields[i]] = normalized[fields[i]];
+        }
+        ap.allowedLibraryIds = Array.isArray(normalized.allowedLibraryIds) ? normalized.allowedLibraryIds.slice() : [];
+        var shared = updateSharedHouseholdDefault === true ? null : loadJson(PROFILE_KEY, null);
+        saveActiveProfileState(ap, updateSharedHouseholdDefault === true || Boolean(shared && shared.id === ap.id));
+        return true;
+    }
+
+    function mergeProfileSnapshotIntoState(rawProfile) {
+        if (!rawProfile || typeof rawProfile !== 'object' || !rawProfile.id) {
+            return null;
+        }
+        var hasConfig = Boolean(state.config && typeof state.config === 'object');
+        var list = hasConfig && Array.isArray(state.config.profiles) ? state.config.profiles.slice() : [];
+        var existingIdx = -1;
+        for (var i = 0; i < list.length; i++) {
+            if (list[i] && list[i].id === rawProfile.id) {
+                existingIdx = i;
+                break;
+            }
+        }
+        var normalized = normalizeProfileModel(rawProfile, existingIdx >= 0 ? existingIdx : list.length);
+        if (hasConfig) {
+            if (existingIdx >= 0) {
+                list[existingIdx] = normalized;
+            } else {
+                list.push(normalized);
+            }
+            state.config.profiles = list;
+            saveJson(CACHED_CONFIG_KEY, state.config);
+        }
+        syncActiveProfileFields(normalized, false);
+        return normalized;
+    }
+
     function applyConfigFromServerResponse(cfg) {
         if (!cfg || typeof cfg !== 'object') {
+            return state.config;
+        }
+        // Only full PublicConfig / BuildPublicState responses may replace state.config or clear sessions/auth.
+        // Single-profile mutations (/Avatar, /Avatar/Clear, /UiPreferences) return { ok, profile } instead.
+        if (!Array.isArray(cfg.profiles) || typeof cfg.hasAccess !== 'boolean') {
+            if (cfg.profile && typeof cfg.profile === 'object' && cfg.profile.id) {
+                mergeProfileSnapshotIntoState(cfg.profile);
+            }
             return state.config;
         }
         var prevCfg = state.config || DEFAULT_CONFIG;
@@ -1457,19 +1513,9 @@
             profiles: normalizedProfiles
         };
 
-        if (state.activeProfile && state.activeProfile.id && normalizedProfiles.length > 0) {
+        if (state.activeProfile && state.activeProfile.id) {
             for (var apIdx = 0; apIdx < normalizedProfiles.length; apIdx++) {
-                if (normalizedProfiles[apIdx].id === state.activeProfile.id) {
-                    state.activeProfile.isAdmin = normalizedProfiles[apIdx].isAdmin;
-                    state.activeProfile.canManageGuestPasses = normalizedProfiles[apIdx].canManageGuestPasses;
-                    state.activeProfile.allowLiveTv = normalizedProfiles[apIdx].allowLiveTv;
-                    state.activeProfile.useCustomAvatarImage = normalizedProfiles[apIdx].useCustomAvatarImage;
-                    state.activeProfile.avatarImageTag = normalizedProfiles[apIdx].avatarImageTag;
-                    state.activeProfile.autoSkipIntroMode = normalizedProfiles[apIdx].autoSkipIntroMode;
-                    saveJson(PROFILE_KEY, state.activeProfile);
-                    if (typeof saveSessionJson === 'function') {
-                        saveSessionJson(TAB_PROFILE_KEY, state.activeProfile);
-                    }
+                if (syncActiveProfileFields(normalizedProfiles[apIdx], false)) {
                     break;
                 }
             }

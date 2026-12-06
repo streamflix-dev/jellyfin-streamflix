@@ -82,7 +82,8 @@
             #StreamFlixConfigPage .bfx-prof:hover { border-color:rgba(255,255,255,.26); background:linear-gradient(180deg, rgba(255,255,255,.055) 0%, rgba(0,0,0,.26) 100%); }
             #StreamFlixConfigPage .bfx-prof.busy { opacity:.45; pointer-events:none; }
             #StreamFlixConfigPage .bfx-prof-top { display:flex; align-items:flex-start; gap:12px; min-width:0; }
-            #StreamFlixConfigPage .bfx-avatar { width:46px; height:46px; border-radius:11px; display:flex; align-items:center; justify-content:center; font-size:23px; flex:none; box-shadow:0 6px 16px rgba(0,0,0,.42), inset 0 0 0 1px rgba(255,255,255,.22); }
+            #StreamFlixConfigPage .bfx-avatar { position:relative; overflow:hidden; width:46px; height:46px; border-radius:11px; display:flex; align-items:center; justify-content:center; font-size:23px; flex:none; box-shadow:0 6px 16px rgba(0,0,0,.42), inset 0 0 0 1px rgba(255,255,255,.22); }
+            #StreamFlixConfigPage .bfx-avatar-img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; border-radius:inherit; }
             #StreamFlixConfigPage .bfx-prof-main { flex:1; min-width:0; }
             #StreamFlixConfigPage .bfx-prof-name { font-size:.98em; font-weight:800; letter-spacing:-.01em; line-height:1.25; white-space:normal; overflow-wrap:anywhere; word-break:break-word; }
             #StreamFlixConfigPage .bfx-prof-meta { font-size:.79em; opacity:.65; margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }

@@ -571,8 +571,8 @@
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload || {})
         }).then(function (res) {
-            if (res && res.profile && rec) {
-                Object.keys(res.profile).forEach(function (k) { rec[k] = res.profile[k]; });
+            if (res && res.profile && typeof mergeProfileSnapshotIntoState === 'function') {
+                mergeProfileSnapshotIntoState(res.profile);
             }
             if (typeof broadcastAuthBusMessage === 'function') {
                 broadcastAuthBusMessage('config_updated');

@@ -45,6 +45,12 @@
         if (isGuestPassSession()) {
             return false;
         }
+        // Admin Console routes authorize via admin auth, regardless of which household profile is active.
+        if (((typeof isAdminRouteHash === 'function' && isAdminRouteHash()) || (typeof isAdminConfigRoute === 'function' && isAdminConfigRoute()))
+            && ((typeof getActiveAdminAuthForRoute === 'function' && Boolean(getActiveAdminAuthForRoute()))
+                || (typeof isCurrentJellyfinClientAdmin === 'function' && isCurrentJellyfinClientAdmin()))) {
+            return true;
+        }
         if (state.activeProfile) {
             return isActiveProfileAdmin();
         }
@@ -1627,7 +1633,8 @@
                         id: draft.id,
                         icon: selectedIcon,
                         useCustomAvatarImage: true,
-                        avatarImageTag: draft.avatarImageTag
+                        avatarImageTag: draft.avatarImageTag,
+                        avatarToken: draft.avatarToken
                     });
                 } else {
                     preview.textContent = selectedIcon;
@@ -1919,9 +1926,11 @@
                 showInHouseholdPicker: householdCheck ? Boolean(householdCheck.checked) : null,
                 currentPin: verifiedPin || null,
                 googleAccountEmail: parsedLockEmail,
-                accountLockKind: parsedLockKind
+                accountLockKind: parsedLockKind,
+                clearCustomAvatar: Boolean(clearPhotoRequested && !pendingAvatarDataUrl)
             };
 
+            var avatarFailed = false;
             errEl.textContent = '';
             saveBtn.disabled = true;
             saveBtn.classList.add('streamflix-btn-loading');
@@ -1948,22 +1957,12 @@
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ dataUrl: pendingAvatarDataUrl, currentPin: effectivePinForAvatar })
                     }).then(function (avState) {
-                        applyConfigFromServerResponse(avState);
+                        // Single-profile { ok, profile } response: merge without replacing state.config or auth.
+                        mergeProfileSnapshotIntoState(avState && avState.profile);
                         return targetPid;
                     }).catch(function (avErr) {
+                        avatarFailed = true;
                         showToast('Profile saved, but photo upload failed: ' + ((avErr && avErr.message) || 'Invalid image'), 'error');
-                        return targetPid;
-                    });
-                }
-                if (targetPid && clearPhotoRequested) {
-                    return apiFetch('/StreamFlix/Profiles/' + encodeURIComponent(targetPid) + '/Avatar/Clear', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ currentPin: effectivePinForAvatar })
-                    }).then(function (clrState) {
-                        applyConfigFromServerResponse(clrState);
-                        return targetPid;
-                    }).catch(function () {
                         return targetPid;
                     });
                 }
@@ -1972,32 +1971,17 @@
                 if (typeof broadcastAuthBusMessage === 'function') {
                     broadcastAuthBusMessage('config_updated');
                 }
-                if (state.activeProfile && !isNew && state.activeProfile.id === draft.id) {
-                    var updatedMatch = findProfileById(savedPid || draft.id);
-                    if (updatedMatch) {
-                        state.activeProfile.name = updatedMatch.name;
-                        state.activeProfile.color = updatedMatch.color;
-                        state.activeProfile.icon = updatedMatch.icon;
-                        state.activeProfile.useCustomAvatarImage = Boolean(updatedMatch.useCustomAvatarImage);
-                        state.activeProfile.avatarImageTag = updatedMatch.avatarImageTag || '';
-                        state.activeProfile.isKids = updatedMatch.isKids;
-                        state.activeProfile.kidsExitPinRequired = updatedMatch.kidsExitPinRequired !== false;
-                        state.activeProfile.autoplayNextEpisode = updatedMatch.autoplayNextEpisode !== false;
-                        state.activeProfile.autoplayPreviews = updatedMatch.autoplayPreviews !== false;
-                        state.activeProfile.autoSkipIntroMode = updatedMatch.autoSkipIntroMode || 'off';
-                        state.activeProfile.bedtimeStart = updatedMatch.bedtimeStart || '';
-                        state.activeProfile.bedtimeEnd = updatedMatch.bedtimeEnd || '';
-                        state.activeProfile.allowedLibraryIds = Array.isArray(updatedMatch.allowedLibraryIds) ? updatedMatch.allowedLibraryIds.slice() : [];
-                        state.activeProfile.seerrRequestQuota = typeof updatedMatch.seerrRequestQuota === 'number' ? updatedMatch.seerrRequestQuota : 0;
-                        saveActiveProfileState(state.activeProfile, true);
-                        ensureHeaderWidgets();
-                        if (selectedAllowedLibs !== null && state.hubData && state.hubData.loaded) {
-                            loadCinemaHubData(true);
-                        }
+                if (state.activeProfile && !isNew && state.activeProfile.id === draft.id
+                    && syncActiveProfileFields(findProfileById(savedPid || draft.id), true)) {
+                    ensureHeaderWidgets();
+                    if (selectedAllowedLibs !== null && state.hubData && state.hubData.loaded) {
+                        loadCinemaHubData(true);
                     }
                 }
                 m.close();
-                showToast(isNew ? ('Created "' + nameVal + '".') : 'Profile saved.', 'success');
+                if (!avatarFailed) {
+                    showToast(isNew ? ('Created "' + nameVal + '".') : 'Profile saved.', 'success');
+                }
                 rerenderPickerIfOpen();
                 if (typeof onDone === 'function') {
                     try { onDone(true); } catch (eSaveDone) {}

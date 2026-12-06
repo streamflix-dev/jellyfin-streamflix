@@ -820,7 +820,7 @@
                         + '  <span class="bfx-prefs-kicker">Settings</span>'
                         + '</div>'
                         + '<div class="bfx-prefs-profile-card">'
-                        + '  <div class="bfx-prefs-avatar" style="background:' + escapeHtml(active.color || '#E50914') + ';">' + escapeHtml(active.icon || '🎬') + '</div>'
+                        + '  <div class="bfx-prefs-avatar" style="background:' + escapeHtml(active.color || '#E50914') + ';">' + getProfileAvatarInnerHtml(active) + '</div>'
                         + '  <div class="bfx-prefs-profile-meta">'
                         + '    <div class="bfx-prefs-profile-title-row">'
                         + '      <h1 class="bfx-prefs-profile-name">' + escapeHtml(active.name || 'Profile') + '</h1>'
@@ -934,7 +934,7 @@
                 } else if (kind === 'profile' && !isGuest) {
                     contextualCardHtml = ''
                         + '<div class="bfx-prefs-context-card">'
-                        + '  <div class="bfx-prefs-context-av" style="background:' + escapeHtml(active.color || '#E50914') + ';">' + escapeHtml(active.icon || '🎬') + '</div>'
+                        + '  <div class="bfx-prefs-context-av" style="background:' + escapeHtml(active.color || '#E50914') + ';">' + getProfileAvatarInnerHtml(active) + '</div>'
                         + '  <div class="bfx-prefs-feature-copy">'
                         + '    <div class="bfx-prefs-feature-title">' + escapeHtml(brandName) + ' Profile: ' + escapeHtml(active.name || 'Profile') + '</div>'
                         + '    <div class="bfx-prefs-feature-desc">Customize your ' + escapeHtml(brandName) + ' emoji avatar, accent color, Kids mode, maturity rating, PIN, or SSO lock.</div>'

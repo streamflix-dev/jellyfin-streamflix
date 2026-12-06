@@ -2748,7 +2748,7 @@
             btn.style.removeProperty('display');
         }
 
-        var wantedSig = (active.id || '') + ':' + (active.name || '') + ':' + (active.icon || '') + ':' + (active.color || '') + ':' + (active.useCustomAvatarImage ? (active.avatarImageTag || '1') : '0');
+        var wantedSig = (active.id || '') + ':' + (active.name || '') + ':' + (active.icon || '') + ':' + (active.color || '') + ':' + (active.useCustomAvatarImage ? (active.avatarImageTag || '1') + ':' + (active.avatarToken || '') : '0');
         if (btn.getAttribute('data-sig') !== wantedSig) {
             btn.setAttribute('data-sig', wantedSig);
             btn.setAttribute('aria-label', active.name + ' — profiles and settings');
@@ -2880,7 +2880,7 @@
 
         var profLabel = getMobileDockProfileLabel();
         var dockLang = getEffectiveUiLanguage();
-        var dockSig = (active.id || '') + ':' + (active.icon || '') + ':' + (active.color || '') + ':' + profLabel + ':' + dockLang + ':' + (active.useCustomAvatarImage ? (active.avatarImageTag || '1') : '0');
+        var dockSig = (active.id || '') + ':' + (active.icon || '') + ':' + (active.color || '') + ':' + profLabel + ':' + dockLang + ':' + (active.useCustomAvatarImage ? (active.avatarImageTag || '1') + ':' + (active.avatarToken || '') : '0');
         if (dock.getAttribute('data-sig') !== dockSig) {
             dock.setAttribute('data-sig', dockSig);
             dock.innerHTML = ''

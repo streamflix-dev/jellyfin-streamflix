@@ -1823,7 +1823,10 @@
         if (!/^[A-Za-z0-9_-]{1,64}$/.test(safeId)) {
             return '';
         }
-        return apiBase() + '/StreamFlix/Profiles/' + encodeURIComponent(safeId) + '/Avatar?v=' + encodeURIComponent(String(prof.avatarImageTag));
+        // Native <img> loads cannot send session headers; the scoped capability token (t) authorizes them server-side.
+        var token = String(prof.avatarToken || '');
+        return apiBase() + '/StreamFlix/Profiles/' + encodeURIComponent(safeId) + '/Avatar?v=' + encodeURIComponent(String(prof.avatarImageTag))
+            + (/^[0-9a-f]{32}$/i.test(token) ? '&t=' + encodeURIComponent(token) : '');
     }
 
     function getProfileAvatarInnerHtml(prof, extraImgClass) {

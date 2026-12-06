@@ -561,6 +561,7 @@
                 state.activeProfile.autoSkipIntroMode = sp.autoSkipIntroMode || state.activeProfile.autoSkipIntroMode || 'off';
                 state.activeProfile.useCustomAvatarImage = Boolean(sp.useCustomAvatarImage);
                 state.activeProfile.avatarImageTag = sp.avatarImageTag || '';
+                state.activeProfile.avatarToken = sp.avatarToken || '';
                 state.activeProfile.bedtimeStart = sp.bedtimeStart || '';
                 state.activeProfile.bedtimeEnd = sp.bedtimeEnd || '';
                 state.activeProfile.allowedLibraryIds = Array.isArray(sp.allowedLibraryIds) ? sp.allowedLibraryIds.slice() : [];
