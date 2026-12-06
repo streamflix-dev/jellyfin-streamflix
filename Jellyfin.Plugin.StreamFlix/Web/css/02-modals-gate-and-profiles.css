@@ -1081,8 +1081,10 @@ body.bfx-active.streamflix-modal-open {
     body.bfx-active #itemDetailPage .detailPageWrapperContainer,
     body.bfx-active #itemDetailPage .detailLogo.hide + .detailPageWrapperContainer { padding-top: 135px !important; }
     body.bfx-active #itemDetailPage .detailPagePrimaryContainer,
-    body.bfx-active #itemDetailPage .detailPagePrimaryContent,
     body.bfx-active #itemDetailPage .detailVerticalSection:not(.hide) { padding-left: 20px !important; padding-right: 20px !important; }
+    body.bfx-active #itemDetailPage .detailPageSecondaryContainer .detailPagePrimaryContent { padding: 0 20px 24px 20px !important; }
+    body.bfx-active #itemDetailPage .detailSection > .detailVerticalSection:not(.hide) { padding-left: 0 !important; padding-right: 0 !important; }
+    body.bfx-active #itemDetailPage .detailPageContent > .collectionItems:not(.hide) { padding: 0 20px !important; }
 }
 
 

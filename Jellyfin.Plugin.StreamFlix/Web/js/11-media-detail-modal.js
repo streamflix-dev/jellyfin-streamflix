@@ -154,9 +154,10 @@
         };
         var initialTagline = extractCleanTagline(item);
 
-        // Also update underlying #itemBackdrop if present so it is never black
+        // Also update underlying #itemBackdrop so it is never black, unless an active #itemDetailPage owns it for a different item
         var underlyingBackdrop = document.getElementById('itemBackdrop');
-        if (underlyingBackdrop && backdropUrl) {
+        var backdropOwnerId = underlyingBackdrop && document.querySelector('#itemDetailPage:not(.hide)') ? underlyingBackdrop.getAttribute('data-streamflix-item-id') : '';
+        if (underlyingBackdrop && backdropUrl && (!backdropOwnerId || backdropOwnerId === item.Id)) {
             underlyingBackdrop.style.backgroundImage = 'url("' + backdropUrl + '")';
             underlyingBackdrop.classList.remove('noBackdrop');
         }

@@ -1591,6 +1591,9 @@
             wm.textContent = getBrandLogoText();
         }
         replaceToolbarLogoInPlace();
+        if (typeof enhanceItemDetailPage === 'function') {
+            enhanceItemDetailPage();
+        }
         refreshNetflixBackdropWallInPlace();
 
         if (prevEnableHeroTrailer && !nextEnableHeroTrailer && typeof stopHeroVideoPreview === 'function') {

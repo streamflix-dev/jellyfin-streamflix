@@ -457,22 +457,34 @@ body.bfx-active .MuiToolbar-root a[href="#/home.html"]:not([href*="tab="]) .MuiB
    Applies the centered 880px #181818 Netflix Card Modal look across Web & App!
    ========================================================================== */
 
-/* Style #itemDetailPage itself as the centered 880px #181818 'The Devil Wears Prada 2' card
+/* Style #itemDetailPage itself as the centered 880px #181818 cinema card
    so Jellyfin's native Play / Resume buttons work 100% natively without duplicate modal overlays! */
 body.bfx-active div#itemDetailPage:not(.hide) {
     position: relative !important;
+    top: auto !important;
+    right: auto !important;
+    bottom: auto !important;
+    left: auto !important;
+    contain: none !important;
     max-width: 880px !important;
     width: calc(100% - 32px) !important;
+    height: auto !important;
     min-height: 440px !important;
+    max-height: none !important;
     margin: 74px auto 48px auto !important;
     padding: 0 0 32px 0 !important;
     background: #181818 !important;
     border: 1px solid rgba(255, 255, 255, 0.14) !important;
     border-radius: 14px !important;
     box-shadow: 0 32px 96px rgba(0, 0, 0, 0.96) !important;
-    overflow-x: hidden !important;
-    overflow-y: visible !important;
+    overflow: hidden !important;
+    overflow: clip !important;
     box-sizing: border-box !important;
+}
+
+/* TV layout keeps .skinHeader in flow, so the card needs less top offset */
+html.layout-tv body.bfx-active div#itemDetailPage:not(.hide) {
+    margin-top: 24px !important;
 }
 
 /* Hide underlying #itemDetailPage whenever .streamflix-detail-modal is open or playback transition is active
@@ -497,7 +509,7 @@ body.bfx-active #itemDetailPage:not(.hide) div#itemBackdrop:not(.hide) {
     left: 0 !important;
     z-index: 0 !important;
     background-color: #222222 !important;
-    background-image: radial-gradient(circle at 75% 25%, rgba(229, 9, 20, 0.25) 0%, rgba(24, 24, 24, 0.95) 70%) !important;
+    background-image: radial-gradient(circle at 75% 25%, rgba(229, 9, 20, 0.25) 0%, rgba(24, 24, 24, 0.95) 70%);
     background-position: center 20% !important;
     background-size: cover !important;
     background-attachment: scroll !important;
@@ -626,20 +638,32 @@ body.bfx-active #itemDetailPage .nameContainer {
     padding: 0 !important;
     margin: 0 !important;
     flex: 0 0 auto !important;
+    text-align: left !important;
     background: transparent !important;
     background-color: transparent !important;
 }
 
-/* 'B FILM' / 'B SERIES' / 'B EPISODE' badge above Title inside #itemDetailPage */
-body.bfx-active #itemDetailPage .nameContainer::before {
-    content: "STREAMFLIX   FEATURE" !important;
+/* Override .layout-mobile centering and .subtitle's -1em/1em indent on Episode/Season pages */
+#itemDetailPage .parentName {
+    text-align: left !important;
+    margin: 0 0 4px 0 !important;
+    padding: 0 !important;
+}
+
+/* Brand + Media Type kicker above Title inside #itemDetailPage (respects custom brand name) */
+body.bfx-active #itemDetailPage .nameContainer[data-bfx-kicker]::before {
+    content: attr(data-bfx-kicker) !important;
     display: inline-block !important;
     font-size: 11px !important;
     font-weight: 900 !important;
     letter-spacing: 3px !important;
+    text-transform: uppercase !important;
     color: var(--streamflix-red) !important;
     margin-bottom: 6px !important;
     text-shadow: 0 2px 10px rgba(0, 0, 0, 0.9) !important;
+}
+body.bfx-active #itemDetailPage #streamflix-detail-page-close {
+    z-index: 10 !important;
 }
 
 /* Movie / Series Title & Subtitle — Never show a black background box! */
@@ -653,6 +677,8 @@ html body #itemDetailPage .itemName {
     background: transparent !important;
     background-color: transparent !important;
     margin: 0 0 8px 0 !important;
+    padding: 0 !important;
+    text-align: left !important;
     width: 100% !important;
     white-space: normal !important;
     word-break: normal !important;
@@ -672,6 +698,8 @@ html body #itemDetailPage .itemName {
     display: flex !important;
     align-items: center !important;
     flex-wrap: wrap !important;
+    justify-content: flex-start !important;
+    text-align: left !important;
     gap: 12px !important;
     width: 100% !important;
     margin: 4px 0 14px 0 !important;
@@ -744,11 +772,15 @@ html body #itemDetailPage .itemName {
 
 /* Primary Play / Resume Button -> Crisp White Netflix Pill Button (no ::after duplicate text!) */
 #itemDetailPage .btnPlay:not(.hide),
-#itemDetailPage .btnResume:not(.hide) {
+#itemDetailPage .btnResume:not(.hide),
+#itemDetailPage .btnPlay:not(.hide):focus,
+#itemDetailPage .btnResume:not(.hide):focus,
+#itemDetailPage .btnPlay.show-focus:not(.hide):focus,
+#itemDetailPage .btnResume.show-focus:not(.hide):focus {
     background: #ffffff !important;
     color: #000000 !important;
     border-radius: 6px !important;
-    padding: 10px 28px !important;
+    padding: 10px 26px !important;
     height: 46px !important;
     width: auto !important;
     font-size: 15.5px !important;
@@ -759,7 +791,19 @@ html body #itemDetailPage .itemName {
     justify-content: center !important;
     gap: 8px !important;
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65) !important;
-    transition: transform 0.16s ease, background 0.16s ease !important;
+    transition: transform 0.16s ease, background-color 0.16s ease, color 0.16s ease !important;
+}
+
+#itemDetailPage .btnPlay:not(.hide):focus-visible,
+#itemDetailPage .btnResume:not(.hide):focus-visible {
+    outline: 2px solid rgba(255, 255, 255, 0.92) !important;
+    outline-offset: 3px !important;
+}
+
+/* Cap Jellyfin's .emby-button.show-focus:focus scale(1.2) so the pill never collides with neighbors */
+#itemDetailPage .btnPlay.show-focus:not(.hide):focus,
+#itemDetailPage .btnResume.show-focus:not(.hide):focus {
+    transform: scale(1.04) !important;
 }
 
 #itemDetailPage .btnPlay::after,
@@ -769,21 +813,35 @@ html body #itemDetailPage .itemName {
 }
 
 #itemDetailPage .btnPlay .detailButton-icon,
-#itemDetailPage .btnResume .detailButton-icon {
+#itemDetailPage .btnResume .detailButton-icon,
+#itemDetailPage .btnPlay .material-icons,
+#itemDetailPage .btnResume .material-icons,
+#itemDetailPage .btnPlay svg,
+#itemDetailPage .btnResume svg,
+#itemDetailPage .btnPlay .detailButton-text,
+#itemDetailPage .btnResume .detailButton-text {
     color: #000000 !important;
+    fill: currentColor !important;
+    transition: color 0.16s ease !important;
 }
 
-#itemDetailPage .btnPlay:hover,
-#itemDetailPage .btnResume:hover {
+#itemDetailPage .btnPlay:not(.hide):hover,
+#itemDetailPage .btnResume:not(.hide):hover,
+#itemDetailPage .btnPlay.show-focus:not(.hide):focus:hover,
+#itemDetailPage .btnResume.show-focus:not(.hide):focus:hover {
     background: var(--streamflix-red) !important;
     color: #ffffff !important;
     transform: scale(1.04) !important;
 }
 
-#itemDetailPage .btnPlay:hover .detailButton-icon,
-#itemDetailPage .btnResume:hover .detailButton-icon,
-#itemDetailPage .btnPlay:hover .detailButton-text,
-#itemDetailPage .btnResume:hover .detailButton-text {
+#itemDetailPage .btnPlay:not(.hide):hover .detailButton-icon,
+#itemDetailPage .btnResume:not(.hide):hover .detailButton-icon,
+#itemDetailPage .btnPlay:not(.hide):hover .material-icons,
+#itemDetailPage .btnResume:not(.hide):hover .material-icons,
+#itemDetailPage .btnPlay:not(.hide):hover svg,
+#itemDetailPage .btnResume:not(.hide):hover svg,
+#itemDetailPage .btnPlay:not(.hide):hover .detailButton-text,
+#itemDetailPage .btnResume:not(.hide):hover .detailButton-text {
     color: #ffffff !important;
 }
 
@@ -811,7 +869,14 @@ html body #itemDetailPage .itemName {
     color: #fff !important;
 }
 
-/* Primary Content Area — Ordered so Tagline, Synopsis & Credits appear immediately under Play! */
+#itemDetailPage .mainDetailButtons .detailButton:not(.btnPlay):not(.btnResume):not(.hide):focus-visible,
+#itemDetailPage .mainDetailButtons .detailButton.show-focus:not(.btnPlay):not(.btnResume):not(.hide):focus {
+    outline: 2px solid rgba(255, 255, 255, 0.9) !important;
+    outline-offset: 2px !important;
+    transform: scale(1.08) !important;
+}
+
+/* Primary Content Area — Aligned cleanly to .detailPagePrimaryContainer's 32px inset */
 #itemDetailPage .detailPagePrimaryContent {
     position: relative !important;
     z-index: 3 !important;
@@ -819,14 +884,67 @@ html body #itemDetailPage .itemName {
     flex-direction: column !important;
     align-items: flex-start !important;
     width: 100% !important;
-    max-width: 960px !important;
-    padding: 0 4% 28px 4% !important;
+    max-width: 100% !important;
+    padding: 0 0 28px 0 !important;
     margin: 0 !important;
     min-height: auto !important;
+    box-sizing: border-box !important;
     background: transparent !important;
 }
+/* Jellyfin 10.9-10.10 nest .detailPagePrimaryContent inside .detailPageSecondaryContainer (no 32px container inset) */
+#itemDetailPage .detailPageSecondaryContainer .detailPagePrimaryContent {
+    padding: 0 32px 28px 32px !important;
+}
+#itemDetailPage .detailSection {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+}
+#itemDetailPage .detailSectionContent {
+    order: 1 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+}
+#itemDetailPage .itemDetailsGroup {
+    order: 2 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin-top: 4px !important;
+    box-sizing: border-box !important;
+}
+#itemDetailPage .recordingFields:not(.hide) {
+    order: 4 !important;
+}
+#itemDetailPage .detailSection > .detailVerticalSection:not(.hide) {
+    order: 5 !important;
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+}
+/* BoxSet items sit directly in .detailSection (10.11+) without .detailVerticalSection, so keep them below Synopsis */
+#itemDetailPage .detailSection > .collectionItems:not(.hide) {
+    order: 5 !important;
+    width: 100% !important;
+    box-sizing: border-box !important;
+}
+#itemDetailPage .detailPageContent > .collectionItems:not(.hide) {
+    padding: 0 32px !important;
+    box-sizing: border-box !important;
+}
+#itemDetailPage .collectionItems .padded-left {
+    padding-left: 0 !important;
+}
+#itemDetailPage .collectionItems .padded-right {
+    padding-right: 0 !important;
+}
+#itemDetailPage #seriesTimerScheduleSection {
+    margin-top: 0 !important;
+}
 
-/* Tagline & Synopsis (Order 1 & 2 right below Play button) */
+/* Tagline & Synopsis (Order 1 right below Play button) */
 #itemDetailPage .tagline:not(.hide) {
     order: 1 !important;
     font-size: 1.15rem !important;
@@ -845,11 +963,11 @@ html body #itemDetailPage .itemName {
     color: #e4e4e4 !important;
     background: transparent !important;
     margin: 0 0 16px 0 !important;
-    max-width: 820px !important;
+    max-width: 100% !important;
     text-shadow: 0 2px 10px rgba(0, 0, 0, 0.9) !important;
 }
 
-/* Director, Writers, Genres, Studios Rows (Order 3) */
+/* Director, Writers, Genres, Studios Rows (Order 2) */
 #itemDetailPage .detailsGroupItem:not(.hide) {
     order: 3 !important;
     display: flex !important;
@@ -866,14 +984,16 @@ html body #itemDetailPage .itemName {
 #itemDetailPage .detailsGroupItem .content a {
     color: #ffffff !important;
     font-weight: 600 !important;
+    text-decoration: none !important;
 }
 #itemDetailPage .detailsGroupItem .content a:hover {
     color: var(--streamflix-red) !important;
+    text-decoration: underline !important;
 }
 
-/* Sleek Single-Line Horizontal Track Selector Pills (Order 4) */
+/* Sleek Single-Line Horizontal Track Selector Pills (Order 3) */
 #itemDetailPage .trackSelections:not(.hide) {
-    order: 4 !important;
+    order: 3 !important;
     display: flex !important;
     flex-direction: row !important;
     flex-wrap: wrap !important;
@@ -882,14 +1002,16 @@ html body #itemDetailPage .itemName {
     margin: 14px 0 12px 0 !important;
     width: 100% !important;
     max-width: 100% !important;
+    box-sizing: border-box !important;
 }
 
 #itemDetailPage .trackSelections .selectContainer:not(.hide) {
     position: relative !important;
     flex: 0 1 auto !important;
     width: auto !important;
-    min-width: 170px !important;
+    min-width: 0 !important;
     max-width: 380px !important;
+    max-width: min(380px, 100%) !important;
     height: 40px !important;
     min-height: 40px !important;
     max-height: 40px !important;
@@ -897,7 +1019,7 @@ html body #itemDetailPage .itemName {
     background: rgba(24, 24, 24, 0.88) !important;
     border: 1px solid rgba(255, 255, 255, 0.18) !important;
     border-radius: 8px !important;
-    padding: 0 30px 0 13px !important;
+    padding: 0 32px 0 13px !important;
     box-sizing: border-box !important;
     backdrop-filter: blur(20px) !important;
     -webkit-backdrop-filter: blur(20px) !important;
@@ -918,6 +1040,7 @@ html body #itemDetailPage .itemName {
     letter-spacing: 1px !important;
     color: var(--streamflix-red) !important;
     width: auto !important;
+    flex-basis: auto !important;
     margin: 0 !important;
     padding: 0 !important;
     flex-shrink: 0 !important;
@@ -926,22 +1049,28 @@ html body #itemDetailPage .itemName {
 #itemDetailPage .trackSelections select:not(.hide),
 #itemDetailPage .trackSelections .emby-select:not(.hide),
 #itemDetailPage .trackSelections .emby-select-withcolor:not(.hide),
-#itemDetailPage .trackSelections .trackSelectionFieldDescription:not(.hide),
-#itemDetailPage .trackSelections .selectVideoContainer div:not(.selectArrowContainer):not(.hide) {
+#itemDetailPage .trackSelections .trackSelectionFieldDescription:not(.hide) {
     position: static !important;
     display: inline-block !important;
+    flex: 1 1 auto !important;
     width: auto !important;
+    min-width: 0 !important;
     max-width: 240px !important;
     height: 38px !important;
     min-height: 0 !important;
-    line-height: 38px !important;
+    line-height: normal !important;
+    -webkit-appearance: none !important;
+    -moz-appearance: none !important;
+    appearance: none !important;
     background: transparent !important;
+    background-color: transparent !important;
     border: none !important;
+    border-radius: 0 !important;
     box-shadow: none !important;
     color: #ffffff !important;
     font-size: 13px !important;
     font-weight: 700 !important;
-    padding: 0 !important;
+    padding: 0 2px !important;
     margin: 0 !important;
     text-indent: 0 !important;
     opacity: 1 !important;
@@ -949,6 +1078,10 @@ html body #itemDetailPage .itemName {
     overflow: hidden !important;
     text-overflow: ellipsis !important;
     white-space: nowrap !important;
+    cursor: pointer !important;
+}
+#itemDetailPage .trackSelections .emby-select[disabled] {
+    cursor: default !important;
 }
 
 #itemDetailPage .trackSelections select option {
@@ -965,6 +1098,31 @@ html body #itemDetailPage .itemName {
     display: flex !important;
     align-items: center !important;
     pointer-events: none !important;
+}
+
+/* Keep jellyfin-web emby-select's hidden "0" spacer inside .selectArrowContainer hidden,
+   and hide the dropdown chevron on disabled read-only track selects (e.g. Video) */
+#itemDetailPage .trackSelections .selectArrowContainer > div {
+    display: none !important;
+    visibility: hidden !important;
+}
+#itemDetailPage .trackSelections .emby-select[disabled] + .selectArrowContainer {
+    display: none !important;
+}
+/* Isolated :has() polish so disabled read-only track pills drop reserved chevron space */
+#itemDetailPage .trackSelections .selectContainer:not(.hide):has(> .emby-select[disabled]) {
+    padding-right: 13px !important;
+}
+
+/* Narrow phones: stack track pills full-width so long subtitle names never overflow the card */
+@media (max-width: 600px) {
+    #itemDetailPage .trackSelections .selectContainer:not(.hide) {
+        flex: 1 1 100% !important;
+        max-width: 100% !important;
+    }
+    #itemDetailPage .trackSelections select:not(.hide) {
+        max-width: 100% !important;
+    }
 }
 
 /* External Links (IMDb, TMDB, Trakt) -> Sleek Cinema Badges (Order 5) */
@@ -1032,12 +1190,36 @@ html body #itemDetailPage .itemName {
 }
 
 /* Secondary Sections (Seasons, Episodes, Cast & Crew, More Like This) */
+/* Reset Jellyfin's .detailPageContent 32.45vw / 5% inset and .padded-bottom-page 5em */
+#itemDetailPage .detailPageContent {
+    padding: 0 !important;
+    width: 100% !important;
+    box-sizing: border-box !important;
+}
+#itemDetailPage .detailPageSecondaryContainer {
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+    padding-bottom: 0 !important;
+    width: 100% !important;
+    box-sizing: border-box !important;
+}
 #itemDetailPage .detailVerticalSection:not(.hide) {
     background: transparent !important;
-    padding: 0 4% !important;
+    padding: 0 32px !important;
     width: 100% !important;
     box-sizing: border-box !important;
     margin: 0 0 32px 0 !important;
+}
+#itemDetailPage .detailVerticalSection .padded-left {
+    padding-left: 0 !important;
+}
+#itemDetailPage .detailVerticalSection .padded-right {
+    padding-right: 0 !important;
+}
+/* Vertical room so .card:hover .cardBox scale/translate is not clipped by the scroller */
+#itemDetailPage .emby-scroller {
+    padding-top: 8px !important;
+    padding-bottom: 12px !important;
 }
 
 /* Modernized JellyFlix Multi-Column Episode Cards Grid on TV Show Details Page */

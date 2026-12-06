@@ -185,6 +185,71 @@
         } catch (e) {}
     }
 
+    var DETAIL_KICKER_TYPES = {
+        Movie: 'FILM', Series: 'SERIES', Episode: 'EPISODE', Season: 'SEASON', BoxSet: 'COLLECTION',
+        Person: 'PERSON', MusicArtist: 'ARTIST', MusicAlbum: 'ALBUM', Audio: 'AUDIO', Playlist: 'PLAYLIST',
+        Program: 'PROGRAM', TvChannel: 'LIVE TV', Recording: 'RECORDING', Book: 'BOOK', Trailer: 'TRAILER', MusicVideo: 'MUSIC VIDEO'
+    };
+    var DETAIL_BACKDROP_FALLBACK = 'radial-gradient(circle at 75% 25%, rgba(229, 9, 20, 0.25) 0%, rgba(24, 24, 24, 0.95) 70%)';
+
+    // Only confirmed widescreen artwork may replace the #itemBackdrop gradient (no portrait Person/Book headshots or 404 Primary fallbacks)
+    function itemHasWidescreenArt(item) {
+        if (!item || item.Type === 'Person' || item.Type === 'Book') {
+            return false;
+        }
+        var tags = item.ImageTags || {};
+        var cp = item.CurrentProgram;
+        return (Array.isArray(item.BackdropImageTags) && item.BackdropImageTags.length > 0)
+            || Boolean(item.ParentBackdropItemId)
+            || Boolean(tags.Thumb)
+            || ((item.Type === 'Episode' || item.Type === 'Program') && Boolean(tags.Primary))
+            || Boolean(cp && ((cp.BackdropImageTags && cp.BackdropImageTags.length) || (cp.ImageTags && (cp.ImageTags.Thumb || cp.ImageTags.Primary))));
+    }
+
+    // Recompute the brand kicker every pass so live customBrandName changes apply without navigation
+    function syncDetailKicker(nameEl) {
+        if (!nameEl) {
+            return;
+        }
+        var brandName = (typeof getBrandLogoText === 'function' && getBrandLogoText()) || 'STREAMFLIX';
+        var wantedKicker = brandName + '   ' + (nameEl.getAttribute('data-bfx-kicker-type') || 'FEATURE');
+        if (nameEl.getAttribute('data-bfx-kicker') !== wantedKicker) {
+            nameEl.setAttribute('data-bfx-kicker', wantedKicker);
+        }
+    }
+
+    // Jellyfin hardcodes data-action="resume" on .btnPlay and only toggles .btnReplay for resumable items
+    function syncDetailPlayButtonLabels(detailPage) {
+        if (!detailPage) {
+            return;
+        }
+        var dupLabels = detailPage.querySelectorAll('.streamflix-play-label');
+        for (var i = 0; i < dupLabels.length; i++) {
+            if (dupLabels[i].parentNode) {
+                dupLabels[i].parentNode.removeChild(dupLabels[i]);
+            }
+        }
+        var hasReplay = Boolean(detailPage.querySelector('.mainDetailButtons .btnReplay'));
+        var replayVisible = Boolean(detailPage.querySelector('.mainDetailButtons .btnReplay:not(.hide)'));
+        var playBtns = detailPage.querySelectorAll('.mainDetailButtons .btnPlay:not(.hide), .mainDetailButtons .btnResume:not(.hide)');
+        for (var pi = 0; pi < playBtns.length; pi++) {
+            var pb = playBtns[pi];
+            var contentWrap = pb.querySelector('.detailButton-content') || pb;
+            var isResumeBtn = pb.classList.contains('btnResume')
+                || (hasReplay ? replayVisible : String(pb.getAttribute('data-action') || '').toLowerCase() === 'resume');
+            var wantedLabel = typeof sfT === 'function' ? sfT(isResumeBtn ? 'resume' : 'play') : (isResumeBtn ? 'Resume' : 'Play');
+            var existingText = contentWrap.querySelector('.detailButton-text');
+            if (!existingText) {
+                var lblSpan = document.createElement('span');
+                lblSpan.className = 'detailButton-text bfx-detail-play-text';
+                lblSpan.textContent = wantedLabel;
+                contentWrap.appendChild(lblSpan);
+            } else if (existingText.classList.contains('bfx-detail-play-text') && existingText.textContent !== wantedLabel) {
+                existingText.textContent = wantedLabel;
+            }
+        }
+    }
+
     function enhanceItemDetailPage() {
         try {
             if (isVideoPlayerActive()) {
@@ -226,36 +291,54 @@
                 detailPage.appendChild(closeBtn);
             }
 
-            // Ensure high-res widescreen backdrop (including Series/Episode fallback!) is always set on #itemBackdrop
+            // Brand kicker: reset the item type on navigation, then always resync against the live brand name
+            var nameContainerEl = detailPage ? detailPage.querySelector('.nameContainer') : null;
+            if (nameContainerEl && nameContainerEl.getAttribute('data-bfx-kicker-item') !== (itemId || '')) {
+                nameContainerEl.setAttribute('data-bfx-kicker-item', itemId || '');
+                nameContainerEl.setAttribute('data-bfx-kicker-type', 'FEATURE');
+            }
+            syncDetailKicker(nameContainerEl);
+
+            // Clear stale artwork on navigation; only confirmed widescreen art replaces the gradient fallback
             var backdropEl = document.getElementById('itemBackdrop');
-            if (backdropEl && itemId && backdropEl.getAttribute('data-streamflix-item-id') !== itemId) {
-                backdropEl.setAttribute('data-streamflix-item-id', itemId);
-                backdropEl.classList.remove('noBackdrop');
-                fetchFullItemDetails(itemId).then(function (fullItem) {
-                    if (!fullItem) {
-                        return;
-                    }
-                    var bestBg = safeCssUrl(getItemBackdropUrl(fullItem, 1920));
-                    var curBackdropEl = document.getElementById('itemBackdrop');
-                    if (curBackdropEl && bestBg) {
-                        curBackdropEl.style.backgroundImage = 'url("' + bestBg + '")';
-                        curBackdropEl.classList.remove('noBackdrop');
-                    }
-                }).catch(function () {
-                    var fallbackBg = safeCssUrl('/Items/' + encodeURIComponent(itemId) + '/Images/Backdrop/0?maxWidth=1920&quality=90');
-                    if (backdropEl && fallbackBg) {
-                        backdropEl.style.backgroundImage = 'url("' + fallbackBg + '")';
-                    }
-                });
+            if (backdropEl && backdropEl.getAttribute('data-streamflix-item-id') !== (itemId || '')) {
+                backdropEl.setAttribute('data-streamflix-item-id', itemId || '');
+                backdropEl.style.backgroundImage = '';
+                backdropEl.classList.remove('noBackdrop', 'hide');
+                if (itemId) {
+                    fetchFullItemDetails(itemId).then(function (fullItem) {
+                        if (!fullItem) {
+                            return;
+                        }
+                        var curPage = document.querySelector('#itemDetailPage:not(.hide)');
+                        var curNameCont = curPage ? curPage.querySelector('.nameContainer') : null;
+                        if (curNameCont && curNameCont.getAttribute('data-bfx-kicker-item') === itemId) {
+                            curNameCont.setAttribute('data-bfx-kicker-type', DETAIL_KICKER_TYPES[fullItem.Type] || 'FEATURE');
+                            syncDetailKicker(curNameCont);
+                        }
+                        syncDetailPlayButtonLabels(curPage);
+                        var bestBg = itemHasWidescreenArt(fullItem) ? safeCssUrl(getItemBackdropUrl(fullItem, 1920)) : '';
+                        var curBackdropEl = document.getElementById('itemBackdrop');
+                        if (bestBg && curBackdropEl && curBackdropEl.getAttribute('data-streamflix-item-id') === itemId) {
+                            curBackdropEl.style.backgroundImage = 'url("' + bestBg + '"), ' + DETAIL_BACKDROP_FALLBACK;
+                            curBackdropEl.classList.remove('noBackdrop', 'hide');
+                        }
+                    }).catch(function () {});
+                }
             }
 
-            // Remove any duplicate .streamflix-play-label spans from earlier versions
             if (detailPage) {
-                var dupLabels = detailPage.querySelectorAll('.streamflix-play-label');
-                for (var i = 0; i < dupLabels.length; i++) {
-                    if (dupLabels[i].parentNode) {
-                        dupLabels[i].parentNode.removeChild(dupLabels[i]);
-                    }
+                syncDetailPlayButtonLabels(detailPage);
+                // Watched toggles only flip .btnReplay classes (not observed by the childList MutationObserver), so resync after the server round-trip
+                if (!detailPage.hasAttribute('data-bfx-playstate-bound')) {
+                    detailPage.setAttribute('data-bfx-playstate-bound', '1');
+                    detailPage.addEventListener('click', function (ev) {
+                        if (ev.target && ev.target.closest && ev.target.closest('.btnPlaystate')) {
+                            var resync = function () { syncDetailPlayButtonLabels(document.querySelector('#itemDetailPage:not(.hide)')); };
+                            setTimeout(resync, 350);
+                            setTimeout(resync, 900);
+                        }
+                    });
                 }
             }
         } catch (e) {}

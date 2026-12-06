@@ -1885,6 +1885,9 @@ body.bfx-settings-route button:focus-visible {
     html:not(.layout-tv) body.bfx-phone-mode.bfx-mobile-dock-ready:not(.bfx-tv-mode) #streamflix-library-page-fallback {
         padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)) !important;
     }
+    html:not(.layout-tv) body.bfx-phone-mode.bfx-mobile-dock-ready:not(.bfx-tv-mode):not(.streamflix-in-video-player) div#itemDetailPage:not(.hide) {
+        margin-bottom: calc(96px + env(safe-area-inset-bottom, 0px)) !important;
+    }
     html:not(.layout-tv) body.bfx-phone-mode.bfx-mobile-dock-ready.bfx-settings-route:not(.bfx-tv-mode) #myPreferencesMenuPage:not(.hide),
     html:not(.layout-tv) body.bfx-phone-mode.bfx-mobile-dock-ready.bfx-settings-route:not(.bfx-tv-mode) #userProfilePage:not(.hide),
     html:not(.layout-tv) body.bfx-phone-mode.bfx-mobile-dock-ready.bfx-settings-route:not(.bfx-tv-mode) #displayPreferencesPage:not(.hide),
@@ -1997,7 +2000,7 @@ body.bfx-active:not(.bfx-admin-route):not(.dashboardDocument):not(.streamflix-in
 /* Classic Emby/Jellyfin Non-Dashboard Controls, Dialogs & Action Sheets */
 body.bfx-active:not(.bfx-admin-route):not(.dashboardDocument):not(.streamflix-in-video-player) .page:not(#StreamFlixConfigPage) input.emby-input,
 body.bfx-active:not(.bfx-admin-route):not(.dashboardDocument):not(.streamflix-in-video-player) .page:not(#StreamFlixConfigPage) textarea.emby-textarea,
-body.bfx-active:not(.bfx-admin-route):not(.dashboardDocument):not(.streamflix-in-video-player) .page:not(#StreamFlixConfigPage) select.emby-select,
+body.bfx-active:not(.bfx-admin-route):not(.dashboardDocument):not(.streamflix-in-video-player) .page:not(#StreamFlixConfigPage) select.emby-select:not(.detailTrackSelect),
 body.bfx-active:not(.bfx-admin-route):not(.dashboardDocument) .dialog:not(.bfx-confirm-dialog) input.emby-input,
 body.bfx-active:not(.bfx-admin-route):not(.dashboardDocument) .dialog:not(.bfx-confirm-dialog) textarea.emby-textarea,
 body.bfx-active:not(.bfx-admin-route):not(.dashboardDocument) .dialog:not(.bfx-confirm-dialog) select.emby-select {
@@ -2011,7 +2014,7 @@ body.bfx-active:not(.bfx-admin-route):not(.dashboardDocument) .dialog:not(.bfx-c
 }
 body.bfx-active:not(.bfx-admin-route):not(.dashboardDocument):not(.streamflix-in-video-player) .page:not(#StreamFlixConfigPage) input.emby-input:focus,
 body.bfx-active:not(.bfx-admin-route):not(.dashboardDocument):not(.streamflix-in-video-player) .page:not(#StreamFlixConfigPage) textarea.emby-textarea:focus,
-body.bfx-active:not(.bfx-admin-route):not(.dashboardDocument):not(.streamflix-in-video-player) .page:not(#StreamFlixConfigPage) select.emby-select:focus,
+body.bfx-active:not(.bfx-admin-route):not(.dashboardDocument):not(.streamflix-in-video-player) .page:not(#StreamFlixConfigPage) select.emby-select:not(.detailTrackSelect):focus,
 body.bfx-active:not(.bfx-admin-route):not(.dashboardDocument) .dialog:not(.bfx-confirm-dialog) input.emby-input:focus,
 body.bfx-active:not(.bfx-admin-route):not(.dashboardDocument) .dialog:not(.bfx-confirm-dialog) select.emby-select:focus {
     border-color: var(--streamflix-red, #e50914) !important;

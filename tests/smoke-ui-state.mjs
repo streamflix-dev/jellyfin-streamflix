@@ -2401,7 +2401,153 @@ console.log('[PASS] QtWebEngine CSS fallbacks, Flexbox gap polyfill, auto-closin
             mgmtState.adminAuth = null;
             assert.equal(mgmtCtx.isProfileManagementAdmin(), false, 'Admin routes without admin auth fall back to the active profile');
         }
-        console.log('[PASS] 1.0 hardening audit (palette, Kids caches, #46 hover order, Admin portals, Error-Codes 1:1, wiki drift, security headers, icons, Seerr cards, co-watching, empty-password remediation, video transparency, #53 avatar upload auth & version parity) verified');
+
+        // 22. Issue #53 follow-up: Native #itemDetailPage card sizing, hero backdrop, track selector pills, Play contrast & custom brand kicker
+        {
+            const js06 = fs.readFileSync(path.join(jsDir, '06-header-brand-and-account-menu.js'), 'utf8');
+            assert.match(css01, /body\.bfx-active div#itemDetailPage:not\(\.hide\)\s*\{[^}]*contain:\s*none\s*!important;[^}]*height:\s*auto\s*!important;[^}]*overflow:\s*hidden\s*!important;/,
+                '#itemDetailPage must reset Jellyfin .mainAnimatedPage contain:size and overflow so it never collapses to a 440px scrollbox');
+            assert.doesNotMatch(css01, /body\.bfx-active #itemDetailPage:not\(\.hide\) div#itemBackdrop:not\(\.hide\)\s*\{[^}]*background-image:[^;]*!important;/,
+                '#itemBackdrop fallback gradient must not use !important so inline movie backdrop URLs render inside the card hero');
+            assert.match(css01, /body\.bfx-active #itemDetailPage \.nameContainer\[data-bfx-kicker\]::before\s*\{[^}]*content:\s*attr\(data-bfx-kicker\)\s*!important;/,
+                '#itemDetailPage kicker must use data-bfx-kicker so custom brand names replace hardcoded STREAMFLIX text');
+            assert.match(css01, /#itemDetailPage \.detailPagePrimaryContent\s*\{[^}]*padding:\s*0 0 28px 0\s*!important;[^}]*box-sizing:\s*border-box\s*!important;/,
+                '.detailPagePrimaryContent must use border-box with zero extra horizontal inset inside .detailPagePrimaryContainer');
+            assert.match(css01, /#itemDetailPage \.trackSelections \.selectArrowContainer > div\s*\{\s*display:\s*none\s*!important;\s*visibility:\s*hidden\s*!important;\s*\}/,
+                'emby-select hidden "0" spacer inside .selectArrowContainer must stay hidden');
+            assert.match(css01, /#itemDetailPage \.trackSelections \.emby-select\[disabled\] \+ \.selectArrowContainer\s*\{\s*display:\s*none\s*!important;\s*\}/,
+                'Disabled read-only track selects (e.g. Video) must hide the dropdown chevron');
+            assert.doesNotMatch(css01, /\.selectVideoContainer div:not\(\.selectArrowContainer\):not\(\.hide\)/,
+                'Broad .selectVideoContainer descendant div rule must not exist (it unhid emby-select spacer "0")');
+            assert.match(css01, /#itemDetailPage \.btnPlay\.show-focus:not\(\.hide\):focus[\s\S]{0,220}background:\s*#ffffff\s*!important;\s*color:\s*#000000\s*!important;/,
+                'Primary Play button must keep high-contrast white/black styling when Jellyfin auto-focuses .show-focus');
+            assert.match(css08, /\.page:not\(#StreamFlixConfigPage\) select\.emby-select:not\(\.detailTrackSelect\),/,
+                'Generic non-dashboard select styling in 08 must skip only track selector pills (DVR editor selects stay styled)');
+            assert.match(css08, /\.page:not\(#StreamFlixConfigPage\) select\.emby-select:not\(\.detailTrackSelect\):focus,/,
+                'Generic non-dashboard select:focus styling in 08 must skip only track selector pills');
+            assert.match(css08, /\.page:not\(#StreamFlixConfigPage\) input\.emby-input,/,
+                'Generic input.emby-input styling must still reach #itemDetailPage DVR .seriesRecordingEditor fields');
+            assert.match(css08, /bfx-mobile-dock-ready:not\(\.bfx-tv-mode\):not\(\.streamflix-in-video-player\) div#itemDetailPage:not\(\.hide\)\s*\{\s*margin-bottom:\s*calc\(96px/,
+                'Phone dock must reserve bottom clearance below #itemDetailPage');
+            assert.match(css01, /#itemDetailPage \.detailPageContent\s*\{\s*padding:\s*0\s*!important;/,
+                '.detailPageContent must reset Jellyfin 32.45vw / 5% padding');
+            assert.match(css01, /#itemDetailPage \.detailPageSecondaryContainer \.detailPagePrimaryContent\s*\{\s*padding:\s*0 32px 28px 32px\s*!important;/,
+                'Jellyfin 10.9-10.10 .detailPagePrimaryContent inside .detailPageSecondaryContainer must carry the 32px inset');
+            assert.match(css01, /#itemDetailPage \.detailSection > \.collectionItems:not\(\.hide\)\s*\{\s*order:\s*5\s*!important;/,
+                'BoxSet .collectionItems must sort below Synopsis/track selectors');
+            assert.match(css01, /#itemDetailPage \.trackSelections \.selectContainer:not\(\.hide\)\s*\{[^}]*min-width:\s*0\s*!important;/,
+                'Track selector pills must be allowed to shrink on narrow phones');
+            assert.match(css01, /@media \(max-width: 600px\)\s*\{\s*#itemDetailPage \.trackSelections \.selectContainer:not\(\.hide\)\s*\{\s*flex:\s*1 1 100%\s*!important;/,
+                'Narrow phones must stack track selector pills full-width');
+            assert.match(css02, /body\.bfx-active #itemDetailPage \.detailSection > \.detailVerticalSection:not\(\.hide\)\s*\{\s*padding-left:\s*0\s*!important;\s*padding-right:\s*0\s*!important;/,
+                'Mobile nested .detailSection vertical sections must not be double-padded');
+            assert.match(css01, /#itemDetailPage \.btnPlay\.show-focus:not\(\.hide\):focus,\s*#itemDetailPage \.btnResume\.show-focus:not\(\.hide\):focus\s*\{\s*transform:\s*scale\(1\.04\)\s*!important;/,
+                'Focused Play pill must cap Jellyfin show-focus scale(1.2) at 1.04');
+            assert.doesNotMatch(`${css01}\n${css02}\n${css08}`, /:not\([^)]*,[^)]*\)/, 'CSS must not use CSS4 :not() selector lists');
+
+            // Behavioral: enhanceItemDetailPage() Play/Resume labels, stale backdrop reset, Person kicker & live brand sync
+            const js02 = fs.readFileSync(path.join(jsDir, '02-jf12-interceptors-and-sync.js'), 'utf8');
+            const js08 = fs.readFileSync(path.join(jsDir, '08-cinema-hub-and-hero.js'), 'utf8');
+            const js11 = fs.readFileSync(path.join(jsDir, '11-media-detail-modal.js'), 'utf8');
+            assert.match(js02, /replaceToolbarLogoInPlace\(\);\s*if \(typeof enhanceItemDetailPage === 'function'\) \{\s*enhanceItemDetailPage\(\);/,
+                'applyConfigFromServerResponse must resync the #itemDetailPage kicker on live brand changes');
+            assert.match(js11, /backdropOwnerId === item\.Id/, 'Hero modal must not overwrite #itemBackdrop owned by a different active #itemDetailPage item');
+            const detailSrc = js06.slice(js06.indexOf('    var DETAIL_KICKER_TYPES'), js06.indexOf('    /* Jellyfin Quick Connect'));
+            const backdropUrlSrc = (js08.match(/function getItemBackdropUrl\([\s\S]*?\n {4}\}\n/) || [])[0];
+            assert.ok(detailSrc.includes('function enhanceItemDetailPage()') && backdropUrlSrc);
+
+            const parseSimple = (s) => {
+                const m = s.match(/^(\w+)?(?:#([\w-]+))?((?:\.[\w-]+)*)((?::not\(\.[\w-]+\))*)$/);
+                return { tag: m[1], id: m[2], cls: m[3].split('.').filter(Boolean), not: (m[4].match(/[\w-]+(?=\))/g) || []) };
+            };
+            const matchSimple = (el, s) => {
+                const p = parseSimple(s);
+                return (!p.tag || el.tagName === p.tag.toUpperCase()) && (!p.id || el.id === p.id)
+                    && p.cls.every((c) => el.classList.contains(c)) && !p.not.some((c) => el.classList.contains(c));
+            };
+            const matchesChain = (el, parts) => {
+                if (!matchSimple(el, parts[parts.length - 1])) return false;
+                let i = parts.length - 2;
+                for (let cur = el.parentNode; i >= 0 && cur; cur = cur.parentNode) if (matchSimple(cur, parts[i])) i--;
+                return i < 0;
+            };
+            class El {
+                constructor(tag, id = '', cls = '', attrs = {}) {
+                    Object.assign(this, { tagName: tag.toUpperCase(), id, attrs: { ...attrs }, children: [], parentNode: null, style: { backgroundImage: '' }, textContent: '', listeners: {} });
+                    this.className = cls;
+                }
+                set className(v) { const set = new Set(String(v).split(/\s+/).filter(Boolean)); this.classList = { contains: (c) => set.has(c), add: (...c) => c.forEach((x) => set.add(x)), remove: (...c) => c.forEach((x) => set.delete(x)), toggle: (c, f) => ((f ?? !set.has(c)) ? set.add(c) : set.delete(c)) }; }
+                appendChild(c) { c.parentNode = this; this.children.push(c); return c; }
+                removeChild(c) { this.children = this.children.filter((x) => x !== c); c.parentNode = null; }
+                getAttribute(n) { return n in this.attrs ? this.attrs[n] : null; }
+                setAttribute(n, v) { this.attrs[n] = String(v); }
+                hasAttribute(n) { return n in this.attrs; }
+                addEventListener(t, fn) { (this.listeners[t] ||= []).push(fn); }
+                descendants() { return this.children.flatMap((c) => [c, ...c.descendants()]); }
+                querySelectorAll(sel) { return this.descendants().filter((el) => sel.split(',').some((s) => matchesChain(el, s.trim().split(/\s+/)))); }
+                querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+            }
+            const root = new El('div');
+            const page = root.appendChild(new El('div', 'itemDetailPage', 'page'));
+            const backdrop = page.appendChild(new El('div', 'itemBackdrop'));
+            const nameCont = page.appendChild(new El('div', '', 'nameContainer'));
+            const buttons = page.appendChild(new El('div', '', 'mainDetailButtons'));
+            const playBtn = buttons.appendChild(new El('button', '', 'btnPlay detailButton', { 'data-action': 'resume' }));
+            playBtn.appendChild(new El('div', '', 'detailButton-content'));
+            const replayBtn = buttons.appendChild(new El('button', '', 'btnReplay detailButton hide'));
+            const playstateBtn = buttons.appendChild(new El('button', '', 'btnPlaystate detailButton'));
+            const i18n = { en: { play: 'Play', resume: 'Resume' }, fr: { play: 'Lecture', resume: 'Reprendre' } };
+            const items = {
+                aaa111: { Id: 'aaa111', Type: 'Movie', BackdropImageTags: ['bd1'], ImageTags: { Primary: 'p1' } },
+                bbb222: { Id: 'bbb222', Type: 'Person', ImageTags: { Primary: 'p2' } },
+            };
+            const env = { lang: 'en', brand: 'NEONFLIX' };
+            const detailCtx = vm.createContext({
+                window: { location: { hash: '#/details?id=aaa111' }, history: { length: 2, back() {} } },
+                document: { body: new El('body'), querySelector: (s) => root.querySelector(s), getElementById: (id) => root.descendants().find((e) => e.id === id) || null, createElement: (t) => new El(t) },
+                isVideoPlayerActive: () => false,
+                icon: () => '',
+                apiBase: () => '',
+                safeCssUrl: (u) => u,
+                getBrandLogoText: () => env.brand,
+                sfT: (k) => i18n[env.lang][k],
+                fetchFullItemDetails: (id) => Promise.resolve(items[id]),
+                setTimeout: (fn) => fn(),
+            });
+            vm.runInContext(`${backdropUrlSrc}\n${detailSrc}`, detailCtx);
+            const flush = () => new Promise((r) => setImmediate(r));
+            const label = () => playBtn.querySelector('.detailButton-text').textContent;
+
+            detailCtx.enhanceItemDetailPage();
+            assert.equal(label(), 'Play', 'Unwatched .btnPlay[data-action="resume"] with hidden .btnReplay must read Play');
+            await flush();
+            assert.match(backdrop.style.backgroundImage, /^url\("\/Items\/aaa111\/Images\/Backdrop\/0[^"]*"\), radial-gradient\(/, 'Movie backdrop must layer over the crimson fallback gradient');
+            assert.equal(nameCont.getAttribute('data-bfx-kicker'), 'NEONFLIX   FILM');
+
+            replayBtn.classList.remove('hide');
+            detailCtx.enhanceItemDetailPage();
+            assert.equal(label(), 'Resume', 'Visible .btnReplay marks the item resumable');
+            env.lang = 'fr';
+            detailCtx.enhanceItemDetailPage();
+            assert.equal(label(), 'Reprendre', 'Play/Resume label must follow live UI language changes');
+            replayBtn.classList.add('hide');
+            page.listeners.click.forEach((fn) => fn({ target: { closest: (s) => (s === '.btnPlaystate' ? playstateBtn : null) } }));
+            assert.equal(label(), 'Lecture', 'Watched toggles must resync the Play/Resume label');
+            assert.equal(page.listeners.click.length, 1, 'Playstate click listener must bind once');
+
+            backdrop.style.backgroundImage = 'url("/stale")';
+            detailCtx.window.location.hash = '#/details?id=bbb222';
+            detailCtx.enhanceItemDetailPage();
+            assert.equal(backdrop.style.backgroundImage, '', 'Navigating to a new item must clear stale #itemBackdrop artwork immediately');
+            await flush();
+            assert.equal(backdrop.style.backgroundImage, '', 'Person / no-widescreen items must keep the gradient fallback (no portrait or 404 Primary)');
+            assert.equal(nameCont.getAttribute('data-bfx-kicker'), 'NEONFLIX   PERSON');
+
+            env.brand = 'CINEMAX';
+            detailCtx.enhanceItemDetailPage();
+            assert.equal(nameCont.getAttribute('data-bfx-kicker'), 'CINEMAX   PERSON', 'Live customBrandName changes must update the kicker without navigation');
+        }
+        console.log('[PASS] 1.0 hardening audit (palette, Kids caches, #46 hover order, Admin portals, Error-Codes 1:1, wiki drift, security headers, icons, Seerr cards, co-watching, empty-password remediation, video transparency, #53 avatar & detail card fixes & version parity) verified');
     }
 }
 
