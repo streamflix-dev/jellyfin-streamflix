@@ -10,7 +10,7 @@
     }
     window.__STREAMFLIX_BOOTSTRAPPED__ = true;
 
-    var VERSION = '1.0.1.1';
+    var VERSION = '1.0.1.2';
     var memoryStorageFallback = {};
     var sessionMemoryFallback = {};
     var TV_PAIR_PENDING_KEY = 'streamflix_pending_tv_pair_v1';
@@ -989,6 +989,8 @@
         arrowDown: '<path d="M12 5v14M6 13l6 6 6-6"/>',
         moreHorizontal: '<circle cx="5.5" cy="12" r="1.75" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.75" fill="currentColor" stroke="none"/><circle cx="18.5" cy="12" r="1.75" fill="currentColor" stroke="none"/>',
         externalLink: '<path d="M14 4h6v6M20 4l-8.5 8.5M18 13.5v4.5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4.5"/>',
+        collection: '<rect x="3.5" y="6.5" width="14" height="12" rx="2"/><path d="M7.5 3.5h11a2 2 0 0 1 2 2v10"/>',
+        maximize: '<path d="M15 4h5v5M9 20H4v-5M20 4l-6 6M4 20l6-6"/>',
         flame: '<path d="M12 2.8c1.4 2.8 4.8 4.7 5.8 8.3a6.2 6.2 0 1 1-11.6 0c.5-1.8 1.6-3.2 2.6-4.1.2 1.5 1 2.5 2.1 2.9-.3-2.5.3-5 1.1-7.1z"/>',
         seerrIcon: '<path d="M7.2 18.2h9.6a3.7 3.7 0 0 0 .55-7.36A5.2 5.2 0 0 0 7.1 9.4a3.5 3.5 0 0 0 .1 8.8z"/><path d="M12 10.6v5.2M9.4 13.2h5.2"/>'
     };

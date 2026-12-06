@@ -1426,7 +1426,8 @@
             return false;
         }
         if ((isVideoPlayerActive() || (document.body && document.body.classList.contains('streamflix-in-video-player')))
-            && !osdState.episodesOpen && !osdState.tracksOpen && !osdState.upNextVisible) {
+            && !osdState.episodesOpen && !osdState.tracksOpen && !osdState.upNextVisible
+            && !document.querySelector('.streamflix-modal-backdrop.is-over-player:not(.streamflix-modal-leave)')) {
             return false;
         }
         var active = document.activeElement;

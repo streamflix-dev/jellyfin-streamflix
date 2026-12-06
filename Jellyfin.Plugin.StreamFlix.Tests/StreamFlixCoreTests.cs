@@ -1836,4 +1836,60 @@ public class StreamFlixCoreTests
         Assert.Equal(2, secondFailed.Count);
         Assert.Equal(2, passwordWrites.Count);
     }
+
+    [Fact]
+    public void WatchPartyQr_IsRoomActiveAndSvgAriaLabelEncoding_WorkSafely()
+    {
+        var host = new StreamFlixWatchPartyService.ParticipantUpdateInput
+        {
+            ParticipantId = "wp-qr-host-01",
+            OwnerScope = "jf:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            JellyfinUserId = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            ProfileId = "streamflix_owner",
+            DisplayName = "Owner",
+        };
+
+        Assert.False(StreamFlixWatchPartyService.IsRoomActive(null));
+        Assert.False(StreamFlixWatchPartyService.IsRoomActive("NONEXIST"));
+
+        var (created, err) = StreamFlixWatchPartyService.CreateRoom(
+            new StreamFlixWatchPartyService.CreateRoomInput { Name = "QR Night" },
+            host);
+        Assert.Null(err);
+        Assert.NotNull(created);
+        var roomId = created!.RoomId;
+
+        Assert.True(StreamFlixWatchPartyService.IsRoomActive(roomId));
+        Assert.True(StreamFlixWatchPartyService.IsRoomActive(roomId.ToLowerInvariant()));
+
+        var defaultSvg = StreamFlixQrCode.GenerateSvg("https://cinema.example.com/web/?watchparty=" + roomId + "#/home");
+        Assert.Contains("aria-label=\"Guest Pass QR Code\"", defaultSvg);
+
+        var customSvg = StreamFlixQrCode.GenerateSvg(
+            "https://cinema.example.com/StreamFlix/Guest/CODE1234?watchparty=" + roomId,
+            ariaLabel: "Watch Party <\"QR\">");
+        Assert.StartsWith("<svg ", customSvg);
+        Assert.Contains("aria-label=\"Watch Party &lt;&quot;QR&quot;&gt;\"", customSvg);
+        Assert.DoesNotContain("<script", customSvg, StringComparison.OrdinalIgnoreCase);
+
+        StreamFlixWatchPartyService.DeleteRoom(roomId, host, isHouseholdAdmin: true, isGuestSession: false);
+        Assert.False(StreamFlixWatchPartyService.IsRoomActive(roomId));
+    }
+
+    [Theory]
+    [InlineData(362, true)]
+    [InlineData(363, false)]
+    public void QrCode_ByteModeCapacity_StopsAtVersion14LevelM(int byteCount, bool fits)
+    {
+        var svg = StreamFlixQrCode.GenerateSvg(new string('a', byteCount));
+        if (fits)
+        {
+            // Version 14 = 73 modules + 2 x 3-module quiet zone
+            Assert.StartsWith("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 79 79\"", svg);
+        }
+        else
+        {
+            Assert.Equal(string.Empty, svg);
+        }
+    }
 }

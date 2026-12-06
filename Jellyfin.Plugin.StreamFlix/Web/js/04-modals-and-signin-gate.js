@@ -394,11 +394,19 @@
         return toast;
     }
 
+    // Stacked modals each register a document keydown listener; only the top-most open backdrop may handle Escape/Back.
+    function isTopModalBackdrop(el) {
+        var open = document.querySelectorAll('.streamflix-modal-backdrop:not(.streamflix-modal-leave)');
+        return !open.length || open[open.length - 1] === el;
+    }
+
     function openModal(innerHtml, options) {
         options = options || {};
         var backdrop = document.createElement('div');
         var overAdmin = Boolean(options.overAdmin || state.embeddedAdminModalOpen || document.getElementById('bfx-embedded-admin-modal'));
-        backdrop.className = 'streamflix-modal-backdrop streamflix-modal-animated' + (overAdmin ? ' is-over-admin' : '');
+        backdrop.className = 'streamflix-modal-backdrop streamflix-modal-animated'
+            + (overAdmin ? ' is-over-admin' : '')
+            + (options.allowInVideoPlayer ? ' is-over-player' : '');
         var safeModalCls = sanitizeClassNames(options.className);
         backdrop.innerHTML = '<div class="streamflix-modal' + (safeModalCls ? ' ' + safeModalCls : '') + '" role="dialog" aria-modal="true">' + innerHtml + '</div>';
         document.body.appendChild(backdrop);
@@ -406,9 +414,9 @@
         var priorFocus = document.activeElement;
 
         function onKey(ev) {
-            if (isRemoteBackEvent(ev) && options.dismissible !== false) {
+            if (isRemoteBackEvent(ev) && options.dismissible !== false && isTopModalBackdrop(backdrop)) {
                 ev.preventDefault();
-                ev.stopPropagation();
+                ev.stopImmediatePropagation();
                 close();
             }
         }

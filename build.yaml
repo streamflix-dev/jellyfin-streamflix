@@ -1,7 +1,7 @@
 ---
 name: "StreamFlix"
 guid: "7cc1a505-91f6-4661-b4f9-7eee8be33b19"
-version: "1.0.1.1"
+version: "1.0.1.2"
 targetAbi: "12.0.0.0"
 framework: "net10.0"
 owner: "StreamFlix"
@@ -21,4 +21,4 @@ imageUrl: "https://raw.githubusercontent.com/streamflix-dev/jellyfin-streamflix/
 artifacts:
   - "Jellyfin.Plugin.StreamFlix.dll"
 changelog: >
-  - StreamFlix v1.0.1 (1.0.1.1): Fixed Admin Console script assembly on Linux release builds so regex backslashes in configPage.js are preserved byte-for-byte across all Jellyfin ABIs (10.9, 10.10, 10.11, and 12.x); added same-screen co-watching ("Watching on This Screen") profile progress mirroring in Watch Together; fixed Seerr search card hover CTA alignment and truncation; and hardened local redirects and log sanitization.
+  - StreamFlix v1.0.2-dev.1 (1.0.1.2, dev pre-release): Fixed Owner/Admin profile photo upload logout/redirect loop and added scoped HMAC avatar image authorization (#53); fixed native #itemDetailPage card sizing, hero backdrop rendering, Play/Resume button labels, custom brand kickers, and VIDEO/AUDIO/SUBTITLES track selector pills across Jellyfin 10.9-12.x (#53); fixed video playback transparency across all visual presets (Cinema Glass, OLED Pure Black, Midnight), Kids Mode, browsers, and the Jellyfin iOS app; added empty-password linked profile detection (SF-HC-11) with 1-click password randomization in the Admin Console; added Manage Media "Add to collection" support for creating and managing Jellyfin BoxSet memberships; and added scannable local SVG QR codes (with TV/couch zoom view and in-player modal visibility) for Watch Together Household and 6-hour Guest Pass combo invite links. Scheduled for stable release in approximately one week.

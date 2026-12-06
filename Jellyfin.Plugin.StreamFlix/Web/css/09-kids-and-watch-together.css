@@ -1174,6 +1174,227 @@ button.headerSyncButton {
     border-top: 1px solid rgba(255, 255, 255, 0.08);
 }
 
+/* Watch Party Scannable SVG QR Code Layout & Enlarged TV/Couch Lightbox */
+.bfx-wp-qr-layout {
+    display: flex;
+    align-items: flex-start;
+    gap: 14px;
+}
+.bfx-wp-qr-body {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+.bfx-wp-qr-link-field {
+    width: 100% !important;
+    margin-top: 6px;
+    box-sizing: border-box !important;
+}
+.bfx-wp-invite-box .bfx-wp-qr-link-field {
+    margin-top: 0;
+}
+.bfx-wp-qr-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 8px;
+}
+.bfx-wp-qr-thumb {
+    position: relative;
+    flex: 0 0 auto;
+    width: 106px;
+    padding: 7px 7px 6px;
+    border-radius: 13px;
+    border: 1px solid rgba(52, 211, 153, 0.36);
+    background: rgba(15, 23, 42, 0.72);
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+    color: #a7f3d0;
+    cursor: pointer;
+    font-family: inherit;
+    transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+    box-sizing: border-box;
+}
+.bfx-wp-qr-thumb.is-guest {
+    border-color: rgba(56, 189, 248, 0.42);
+    color: #bae6fd;
+}
+.bfx-wp-qr-thumb:hover:not(:disabled) {
+    transform: translateY(-1px);
+    border-color: rgba(110, 231, 183, 0.75);
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.38);
+}
+.bfx-wp-qr-thumb:focus-visible:not(:disabled) {
+    transform: translateY(-1px);
+    border-color: rgba(110, 231, 183, 0.75);
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.38);
+}
+.bfx-wp-qr-thumb.is-guest:hover:not(:disabled) {
+    border-color: rgba(125, 211, 252, 0.8);
+}
+.bfx-wp-qr-thumb.is-guest:focus-visible:not(:disabled) {
+    border-color: rgba(125, 211, 252, 0.8);
+}
+.bfx-wp-qr-thumb:focus-visible {
+    outline: 2px solid #ffffff !important;
+    outline-offset: 2px !important;
+}
+body.bfx-tv-mode .bfx-wp-qr-thumb:focus,
+body.bfx-dpad-nav .bfx-wp-qr-thumb:focus {
+    outline: 3px solid #ffffff;
+    outline-offset: 2px;
+    border-color: rgba(110, 231, 183, 0.75);
+}
+.bfx-wp-qr-thumb.is-hidden,
+.bfx-wp-qr-actions .is-hidden {
+    display: none !important;
+}
+.bfx-wp-qr-thumb.is-loading {
+    cursor: default;
+    opacity: 0.78;
+}
+.bfx-wp-qr-thumb-svg {
+    width: 90px;
+    height: 90px;
+    border-radius: 8px;
+    background: #ffffff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    padding: 3px;
+    box-sizing: border-box;
+}
+.bfx-wp-qr-thumb-svg svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+.bfx-wp-qr-spinner {
+    width: 24px !important;
+    height: 24px !important;
+    border-width: 2.5px !important;
+}
+.bfx-wp-qr-thumb-cap {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    line-height: 1;
+}
+.bfx-wp-qr-thumb-cap svg {
+    width: 11px;
+    height: 11px;
+    flex-shrink: 0;
+}
+
+.bfx-wp-qr-zoom-modal {
+    max-width: 420px !important;
+    width: calc(100vw - 28px) !important;
+    text-align: center;
+}
+.bfx-wp-qr-zoom-head {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+}
+.bfx-wp-qr-zoom-kicker {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: rgba(16, 185, 129, 0.16);
+    border: 1px solid rgba(52, 211, 153, 0.42);
+    color: #a7f3d0;
+    font-size: 10.5px;
+    font-weight: 850;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+.bfx-wp-qr-zoom-kicker.is-guest {
+    background: rgba(56, 189, 248, 0.16);
+    border-color: rgba(56, 189, 248, 0.44);
+    color: #bae6fd;
+}
+.bfx-wp-qr-zoom-kicker svg {
+    width: 13px;
+    height: 13px;
+    flex-shrink: 0;
+}
+.bfx-wp-qr-zoom-title {
+    margin: 4px 0 0 0 !important;
+    font-size: 20px !important;
+}
+.bfx-wp-qr-zoom-sub {
+    margin: 0 !important;
+    max-width: 340px;
+}
+.bfx-wp-qr-zoom-stage {
+    display: flex;
+    justify-content: center;
+    margin: 18px 0 14px;
+}
+.bfx-wp-qr-zoom-frame {
+    width: 300px;
+    height: 300px;
+    width: min(300px, 68vw, 44vh);
+    height: min(300px, 68vw, 44vh);
+    padding: 12px;
+    border-radius: 18px;
+    background: #ffffff;
+    border: 3px solid rgba(52, 211, 153, 0.5);
+    box-shadow: 0 20px 44px rgba(0, 0, 0, 0.55);
+    box-sizing: border-box;
+}
+.bfx-wp-qr-zoom-frame.is-guest {
+    border-color: rgba(56, 189, 248, 0.55);
+}
+.bfx-wp-qr-zoom-frame svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+.bfx-wp-qr-zoom-code-wrap {
+    display: flex;
+    justify-content: center;
+    margin-bottom: 14px;
+}
+.bfx-wp-qr-zoom-code {
+    height: 38px !important;
+    padding: 0 16px !important;
+}
+.bfx-wp-qr-zoom-code .bfx-wp-code-val {
+    font-size: 16px !important;
+    letter-spacing: 0.14em !important;
+}
+.bfx-wp-qr-zoom-actions {
+    justify-content: center !important;
+    flex-wrap: wrap;
+}
+html.bfx-no-flex-gap .bfx-wp-qr-layout > * + * {
+    margin-left: 14px;
+}
+html.bfx-no-flex-gap .bfx-wp-qr-actions > * {
+    margin: 0 8px 8px 0;
+}
+html.bfx-no-flex-gap .bfx-wp-qr-thumb > * + *,
+html.bfx-no-flex-gap .bfx-wp-qr-zoom-head > * + * {
+    margin-top: 5px;
+}
+html.bfx-no-flex-gap .bfx-wp-qr-thumb-cap > * + * {
+    margin-left: 4px;
+}
+html.bfx-no-flex-gap .bfx-wp-qr-zoom-kicker > * + * {
+    margin-left: 6px;
+}
+
 /* Optional 6h Guest Pass + Watch Party Combo Card */
 .bfx-wp-guest-card {
     margin-top: 12px;
@@ -1338,6 +1559,25 @@ button.headerSyncButton {
     .bfx-wp-lobby-ready > button {
         flex: 1 1 auto;
         width: 100%;
+    }
+    .bfx-wp-qr-layout {
+        flex-direction: column;
+        align-items: stretch;
+    }
+    html.bfx-no-flex-gap .bfx-wp-qr-layout > * + * {
+        margin-left: 0;
+        margin-top: 14px;
+    }
+    .bfx-wp-qr-thumb {
+        align-self: center;
+        width: 144px;
+    }
+    .bfx-wp-qr-thumb-svg {
+        width: 128px;
+        height: 128px;
+    }
+    .bfx-wp-qr-actions > button {
+        flex: 1 1 auto;
     }
 }
 

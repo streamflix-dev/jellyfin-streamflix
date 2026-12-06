@@ -451,11 +451,13 @@
             ? (item.SeriesName + ' — ' + (item.Name || 'Episode'))
             : (item.Name || 'this title');
         var canIdentify = item.Type === 'Movie' || item.Type === 'Series' || item.Type === 'BoxSet';
+        var collectionTarget = resolveCollectionTarget(item);
         var hasMediaInfo = item.Type === 'Movie' || item.Type === 'Episode'
             || (Array.isArray(item.MediaSources) && item.MediaSources.length > 0);
 
         var rows = [
             { act: 'edit', icon: 'edit', label: 'Edit metadata', hint: 'Title, overview, year, ratings, genres & tags' },
+            collectionTarget ? { act: 'collection', icon: 'collection', label: collectionTarget === item ? 'Add to collection' : 'Add series to collection', hint: 'Add or remove this title from Jellyfin collections' } : null,
             canIdentify ? { act: 'identify', icon: 'search', label: 'Identify', hint: 'Match against metadata providers' } : null,
             { act: 'refresh', icon: 'refresh', label: 'Refresh metadata', hint: 'Search providers for updated metadata & missing images' },
             hasMediaInfo ? { act: 'info', icon: 'info', label: 'Media info', hint: 'Container, video, audio & subtitle streams' } : null,
@@ -487,6 +489,8 @@
                 m.close();
                 if (act === 'edit') {
                     manageEditMetadata(item, opts);
+                } else if (act === 'collection') {
+                    manageAddToCollection(collectionTarget, opts);
                 } else if (act === 'identify') {
                     openIdentifyDialog(item, opts);
                 } else if (act === 'refresh') {
@@ -924,4 +928,339 @@
         }).catch(function () {
             showToast('Could not load media information.', 'error');
         });
+    }
+
+    // Jellyfin collections only surface movies, series and videos; episodes/seasons map to their parent series.
+    function resolveCollectionTarget(item) {
+        if (item.Type === 'Episode' || item.Type === 'Season') {
+            return item.SeriesId ? { Id: item.SeriesId, Name: item.SeriesName || item.Name, Type: 'Series' } : null;
+        }
+        return /^(Movie|Series|Video|MusicVideo)$/.test(item.Type || '') ? item : null;
+    }
+
+    function fetchAdminItems(adminAuth, qs) {
+        var uid = encodeURIComponent(adminAuth.userId);
+        return adminApiFetch(adminAuth, '/Items?userId=' + uid + '&' + qs).catch(function () {
+            return adminApiFetch(adminAuth, '/Users/' + uid + '/Items?' + qs);
+        }).then(function (res) {
+            return (res && Array.isArray(res.Items)) ? res.Items : [];
+        });
+    }
+
+    function fetchCollectionsAsAdmin(adminAuth) {
+        return fetchAdminItems(adminAuth, 'IncludeItemTypes=BoxSet&Recursive=true&SortBy=SortName&SortOrder=Ascending'
+            + '&Fields=ChildCount,RecursiveItemCount&EnableImages=false&EnableUserData=false&EnableTotalRecordCount=false&Limit=1000');
+    }
+
+    function checkItemInCollectionAsAdmin(adminAuth, collectionId, normItemId) {
+        return fetchAdminItems(adminAuth, 'ParentId=' + encodeURIComponent(collectionId)
+            + '&EnableImages=false&EnableUserData=false&EnableTotalRecordCount=false&Limit=2000').then(function (items) {
+            return {
+                isMember: items.some(function (it) { return Boolean(it) && normalizeGuid(it.Id) === normItemId; }),
+                count: items.length
+            };
+        });
+    }
+
+    function manageAddToCollection(item, opts) {
+        if (!item || !item.Id || !canManageMediaItems()) {
+            return;
+        }
+        runWithManageAuth(function (adminAuth) {
+            return fetchCollectionsAsAdmin(adminAuth).then(function (rawCollections) {
+                openAddToCollectionDialog(adminAuth, item, rawCollections, opts);
+            });
+        }).catch(function (err) {
+            manageMediaErrorToast(err, 'Could not load Jellyfin collections.');
+        });
+    }
+
+    function openAddToCollectionDialog(adminAuth, item, initialCollections, opts) {
+        opts = opts || {};
+        var normItemId = normalizeGuid(item.Id);
+        var displayName = (item.Name || 'this title') + (item.ProductionYear ? ' (' + item.ProductionYear + ')' : '');
+        var collections = (Array.isArray(initialCollections) ? initialCollections : []).filter(function (c) {
+            return c && c.Id;
+        }).map(function (c) {
+            return {
+                id: String(c.Id),
+                normId: normalizeGuid(c.Id),
+                name: String(c.Name || 'Untitled Collection'),
+                count: typeof c.ChildCount === 'number' ? c.ChildCount
+                    : (typeof c.RecursiveItemCount === 'number' ? c.RecursiveItemCount : null)
+            };
+        });
+
+        // normCollectionId -> true | false | undefined (not probed yet)
+        var membership = {};
+        var probed = {};
+        var userTouched = {};
+        var pendingById = {};
+        var probeQueue = [];
+        var probeWorkers = 0;
+        var scrollTimer = null;
+        var filterQuery = '';
+        var creatingBusy = false;
+        var didMutate = false;
+
+        var m = openModal(''
+            + '<h2>Add to Collection</h2>'
+            + '<p class="streamflix-modal-text">' + escapeHtml(displayName) + '</p>'
+            + '<div class="bfx-col-create-box">'
+            + '  <label class="bfx-col-section-label" for="bfx-col-new-name">Create New Collection</label>'
+            + '  <div class="bfx-col-create-row">'
+            + '    <input type="text" id="bfx-col-new-name" class="streamflix-input" maxlength="120" placeholder="New collection name…" autocomplete="off" />'
+            + '    <button type="button" class="streamflix-btn-primary" id="bfx-col-create-btn">' + iconLabel('plus', 'Create & Add') + '</button>'
+            + '  </div>'
+            + '</div>'
+            + '<div class="bfx-col-filter-wrap" id="bfx-col-filter-wrap">'
+            + '  <input type="search" id="bfx-col-filter" class="streamflix-input" placeholder="Filter existing collections…" autocomplete="off" />'
+            + '</div>'
+            + '<div class="streamflix-form-error" id="bfx-col-err" aria-live="assertive"></div>'
+            + '<div class="bfx-col-list" id="bfx-col-list"></div>'
+            + '<div class="streamflix-modal-actions streamflix-modal-actions-end">'
+            + '  <button type="button" class="streamflix-ghost-btn" data-act="close">Done</button>'
+            + '</div>', {
+            className: 'bfx-col-modal',
+            onClose: function () {
+                clearTimeout(scrollTimer);
+                if (!didMutate) {
+                    return;
+                }
+                if (state.hubData && state.hubData.loaded && typeof loadCinemaHubData === 'function') {
+                    loadCinemaHubData(true);
+                }
+                if (typeof opts.onCollectionsChanged === 'function') {
+                    try { opts.onCollectionsChanged(); } catch (eCb) {}
+                }
+            }
+        });
+
+        function q(sel) {
+            return m.modal.querySelector(sel);
+        }
+
+        var listEl = q('#bfx-col-list');
+        var errEl = q('#bfx-col-err');
+        var newNameInput = q('#bfx-col-new-name');
+        var createBtn = q('#bfx-col-create-btn');
+        var filterWrap = q('#bfx-col-filter-wrap');
+        var filterInput = q('#bfx-col-filter');
+
+        q('[data-act="close"]').addEventListener('click', function () { m.close(didMutate); });
+
+        function findCollection(normId) {
+            for (var i = 0; i < collections.length; i++) {
+                if (collections[i].normId === normId) {
+                    return collections[i];
+                }
+            }
+            return null;
+        }
+
+        function matchesFilter(name) {
+            var needle = filterQuery.trim().toLowerCase();
+            return !needle || name.toLowerCase().indexOf(needle) !== -1;
+        }
+
+        function getFilteredCollections() {
+            return collections.filter(function (c) { return matchesFilter(c.name); });
+        }
+
+        // Probe the leading rows of the current view (at least 30, more once scrolled); failed probes stay retryable.
+        function probeVisibleRows() {
+            var firstRow = listEl.firstElementChild;
+            var rowH = (firstRow && firstRow.offsetHeight) || 0;
+            var inView = rowH ? Math.ceil((listEl.scrollTop + listEl.clientHeight) / rowH) + 4 : 0;
+            getFilteredCollections().slice(0, Math.max(30, inView)).forEach(function (c) {
+                if (!probed[c.normId] && !userTouched[c.normId]) {
+                    probed[c.normId] = true;
+                    probeQueue.push(c);
+                }
+            });
+            while (probeWorkers < 4 && probeQueue.length) {
+                probeWorkers++;
+                runProbeWorker();
+            }
+        }
+
+        function runProbeWorker() {
+            var col = probeQueue.shift();
+            if (!col || m.isClosed()) {
+                probeWorkers--;
+                return;
+            }
+            checkItemInCollectionAsAdmin(state.adminAuth || adminAuth, col.id, normItemId).then(function (res) {
+                if (!userTouched[col.normId]) {
+                    membership[col.normId] = res.isMember;
+                    col.count = res.count;
+                    renderList();
+                }
+            }, function () {
+                delete probed[col.normId];
+            }).then(runProbeWorker);
+        }
+
+        function toggleCollectionMembership(col) {
+            if (pendingById[col.normId]) {
+                return;
+            }
+            var wasIn = membership[col.normId] === true;
+            var knownOut = membership[col.normId] === false;
+            pendingById[col.normId] = true;
+            errEl.textContent = '';
+            renderList();
+
+            var reqUrl = '/Collections/' + encodeURIComponent(col.id) + '/Items?ids=' + encodeURIComponent(item.Id);
+            runWithManageAuth(function (auth) {
+                return adminApiFetch(auth, reqUrl, { method: wasIn ? 'DELETE' : 'POST' });
+            }).then(function () {
+                delete pendingById[col.normId];
+                userTouched[col.normId] = true;
+                didMutate = true;
+                membership[col.normId] = !wasIn;
+                if (typeof col.count === 'number') {
+                    col.count = wasIn ? Math.max(0, col.count - 1) : col.count + (knownOut ? 1 : 0);
+                }
+                showToast((wasIn ? 'Removed from "' : 'Added to "') + col.name + '".', wasIn ? 'info' : 'success');
+                renderList();
+            }).catch(function (err) {
+                delete pendingById[col.normId];
+                if (!m.isClosed() && (!err || err.code !== 'elevation_cancelled')) {
+                    errEl.textContent = (err && err.message) || ('Could not update "' + col.name + '".');
+                }
+                renderList();
+            });
+        }
+
+        function renderRow(c) {
+            var isIn = membership[c.normId] === true;
+            var isBusy = Boolean(pendingById[c.normId]);
+            var countText = typeof c.count === 'number' ? (c.count === 1 ? '1 title' : (c.count + ' titles')) : 'Collection';
+            return ''
+                + '<div class="bfx-col-row' + (isIn ? ' is-member' : '') + '">'
+                + '  <div class="bfx-col-row-info">'
+                + '    <div class="bfx-col-row-name-wrap">'
+                + '      <span class="bfx-col-row-name">' + escapeHtml(c.name) + '</span>'
+                + (isIn ? '<span class="bfx-col-member-pill">In collection</span>' : '')
+                + '    </div>'
+                + '    <span class="bfx-col-row-meta">' + escapeHtml(countText) + '</span>'
+                + '  </div>'
+                // Busy rows stay focusable (aria-disabled, not disabled) so D-pad focus survives re-renders.
+                + '  <button type="button" class="' + (isIn ? 'streamflix-ghost-btn bfx-col-toggle-btn is-remove' : 'streamflix-btn-primary bfx-col-toggle-btn')
+                + (isBusy ? ' is-busy" aria-disabled="true' : '') + '" data-col-toggle="' + escapeHtml(c.normId) + '">'
+                + (isBusy ? '<span>Updating…</span>' : (isIn ? iconLabel('close', 'Remove') : iconLabel('plus', 'Add')))
+                + '  </button>'
+                + '</div>';
+        }
+
+        function renderList() {
+            if (m.isClosed()) {
+                return;
+            }
+            filterWrap.style.display = collections.length > 6 ? '' : 'none';
+            var active = document.activeElement;
+            var focusNorm = (active && listEl.contains(active)) ? active.getAttribute('data-col-toggle') : null;
+            var scrollTop = listEl.scrollTop;
+            var visible = getFilteredCollections();
+            listEl.innerHTML = visible.length
+                ? visible.map(renderRow).join('')
+                : '<div class="streamflix-field-hint bfx-col-empty">' + (collections.length
+                    ? 'No collections match your filter.'
+                    : 'No collections exist yet. Create your first collection above to add this title.') + '</div>';
+            listEl.scrollTop = scrollTop;
+            if (focusNorm) {
+                Array.prototype.some.call(listEl.querySelectorAll('[data-col-toggle]'), function (btn) {
+                    if (btn.getAttribute('data-col-toggle') !== focusNorm) {
+                        return false;
+                    }
+                    try { btn.focus({ preventScroll: true }); } catch (eFocus) {}
+                    return true;
+                });
+            }
+        }
+
+        function handleCreateCollection() {
+            if (creatingBusy) {
+                return;
+            }
+            var rawName = (newNameInput.value || '').trim();
+            if (!rawName) {
+                errEl.textContent = 'Enter a collection name.';
+                newNameInput.focus();
+                return;
+            }
+            var lowerName = rawName.toLowerCase();
+            var dup = collections.filter(function (c) { return c.name.toLowerCase() === lowerName; })[0];
+            if (dup) {
+                errEl.textContent = 'A collection named "' + dup.name + '" already exists — use the list below to update it.';
+                return;
+            }
+            errEl.textContent = '';
+            creatingBusy = true;
+            createBtn.disabled = true;
+            var createPath = '/Collections?name=' + encodeURIComponent(rawName)
+                + '&ids=' + encodeURIComponent(item.Id)
+                + '&isLocked=false';
+            runWithManageAuth(function (auth) {
+                return adminApiFetch(auth, createPath, { method: 'POST' });
+            }).then(function (created) {
+                creatingBusy = false;
+                createBtn.disabled = false;
+                didMutate = true;
+                var newId = (created && (created.Id || created.id)) ? String(created.Id || created.id) : '';
+                if (newId) {
+                    var normNew = normalizeGuid(newId);
+                    collections.push({ id: newId, normId: normNew, name: rawName, count: 1 });
+                    membership[normNew] = true;
+                    userTouched[normNew] = true;
+                    collections.sort(function (a, b) {
+                        var an = a.name.toLowerCase();
+                        var bn = b.name.toLowerCase();
+                        return an < bn ? -1 : (an > bn ? 1 : 0);
+                    });
+                }
+                newNameInput.value = '';
+                if (!matchesFilter(rawName)) {
+                    filterQuery = '';
+                    filterInput.value = '';
+                }
+                showToast('Created "' + rawName + '" and added title.', 'success');
+                renderList();
+            }).catch(function (err) {
+                creatingBusy = false;
+                createBtn.disabled = false;
+                if (!m.isClosed() && (!err || err.code !== 'elevation_cancelled')) {
+                    errEl.textContent = (err && err.message) || 'Could not create collection.';
+                }
+            });
+        }
+
+        createBtn.addEventListener('click', handleCreateCollection);
+        newNameInput.addEventListener('keydown', function (ev) {
+            if (ev.key === 'Enter') {
+                ev.preventDefault();
+                handleCreateCollection();
+            }
+        });
+        filterInput.addEventListener('input', function () {
+            filterQuery = filterInput.value || '';
+            listEl.scrollTop = 0;
+            renderList();
+            probeVisibleRows();
+        });
+        listEl.addEventListener('click', function (ev) {
+            var btn = ev.target && ev.target.closest ? ev.target.closest('[data-col-toggle]') : null;
+            var col = btn ? findCollection(btn.getAttribute('data-col-toggle')) : null;
+            if (col) {
+                toggleCollectionMembership(col);
+            }
+        });
+        listEl.addEventListener('scroll', function () {
+            clearTimeout(scrollTimer);
+            scrollTimer = setTimeout(probeVisibleRows, 150);
+        });
+
+        renderList();
+        probeVisibleRows();
     }

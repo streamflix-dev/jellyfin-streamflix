@@ -91,7 +91,7 @@ body.streamflix-in-video-player .mainAnimatedPages,
 
 body.streamflix-in-video-player div#itemDetailPage,
 body.streamflix-in-video-player #streamflix-cinema-hub,
-body.streamflix-in-video-player .streamflix-modal-backdrop,
+body.streamflix-in-video-player .streamflix-modal-backdrop:not(.is-over-player),
 body.streamflix-in-video-player #streamflix-header-profile-btn,
 body.streamflix-in-video-player #streamflix-account-dropdown {
     display: none !important;

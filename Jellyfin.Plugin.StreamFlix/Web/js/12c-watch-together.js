@@ -2139,6 +2139,77 @@
     }
 
 /* StreamFlix Client (12e) — Watch Together Interactive Modal */
+    function openWatchPartyQrZoomModal(opts) {
+        opts = opts || {};
+        if (!opts.qrSvg) {
+            return null;
+        }
+        var isGuestCombo = opts.mode === 'guest';
+        var kickerText = isGuestCombo ? '6-HOUR GUEST PASS + WATCH PARTY' : 'HOUSEHOLD WATCH PARTY';
+        var roomTitle = String(opts.roomName || 'Watch Party');
+        var roomCode = String(opts.roomCode || '').trim().toUpperCase();
+        var subHtml = isGuestCombo
+            ? ('Scan with a phone camera to sign in as <strong>' + escapeHtml(opts.profileName || 'Guest') + '</strong> and jump straight into sync.')
+            : 'Scan with a phone camera to open your server and jump straight into this Watch Party.';
+
+        var priorFocus = document.activeElement;
+        var zm = openModal(''
+            + '<div class="bfx-wp-qr-zoom-head">'
+            + '  <span class="bfx-wp-qr-zoom-kicker' + (isGuestCombo ? ' is-guest' : '') + '">' + icon(isGuestCombo ? 'ticket' : 'qr') + '<span>' + kickerText + '</span></span>'
+            + '  <h2 class="bfx-wp-qr-zoom-title">' + escapeHtml(roomTitle) + '</h2>'
+            + '  <p class="streamflix-modal-text bfx-wp-qr-zoom-sub">' + subHtml + '</p>'
+            + '</div>'
+            + '<div class="bfx-wp-qr-zoom-stage">'
+            + '  <div class="bfx-wp-qr-zoom-frame' + (isGuestCombo ? ' is-guest' : '') + '" id="bfx-wp-qr-zoom-host" aria-label="' + escapeHtml(isGuestCombo ? 'Guest Pass Watch Party QR Code' : 'Household Watch Party QR Code') + '"></div>'
+            + '</div>'
+            + (roomCode
+                ? ('<div class="bfx-wp-qr-zoom-code-wrap">'
+                    + '  <button type="button" class="bfx-wp-code-badge bfx-wp-qr-zoom-code" id="bfx-wp-qr-zoom-code-btn" title="Copy room code">'
+                    + '    <span class="bfx-wp-code-prefix">CODE</span>'
+                    + '    <span class="bfx-wp-code-val">' + escapeHtml(roomCode) + '</span>'
+                    + icon('copy')
+                    + '  </button>'
+                    + '</div>')
+                : '')
+            + '<div class="streamflix-modal-actions bfx-wp-qr-zoom-actions">'
+            + (opts.url ? '  <button type="button" class="streamflix-btn-primary" id="bfx-wp-qr-zoom-copy-btn">' + iconLabel('copy', isGuestCombo ? 'Copy Guest Link' : 'Copy Invite Link') + '</button>' : '')
+            + '  <button type="button" class="streamflix-ghost-btn" data-act="close">Close</button>'
+            + '</div>', {
+            className: 'streamflix-modal-sm bfx-wp-qr-zoom-modal',
+            allowInVideoPlayer: true,
+            onClose: function () {
+                if (typeof opts.onClose === 'function') {
+                    opts.onClose(priorFocus);
+                }
+            }
+        });
+
+        mountSanitizedQrSvg(zm.modal.querySelector('#bfx-wp-qr-zoom-host'), opts.qrSvg);
+        var closeBtn = zm.modal.querySelector('[data-act="close"]');
+        if (closeBtn) {
+            closeBtn.addEventListener('click', function () { zm.close(false); });
+        }
+        var copyCodeBtn = zm.modal.querySelector('#bfx-wp-qr-zoom-code-btn');
+        if (copyCodeBtn && roomCode) {
+            copyCodeBtn.addEventListener('click', function () {
+                copyTextToClipboard(roomCode, 'Room code ' + roomCode + ' copied!');
+            });
+        }
+        var copyUrlBtn = zm.modal.querySelector('#bfx-wp-qr-zoom-copy-btn');
+        if (copyUrlBtn && opts.url) {
+            copyUrlBtn.addEventListener('click', function () {
+                copyTextToClipboard(opts.url, isGuestCombo ? 'Guest Watch Party link copied!' : 'Watch Party invite link copied!');
+            });
+        }
+        var initialFocus = copyUrlBtn || closeBtn;
+        setTimeout(function () {
+            if (initialFocus && !zm.isClosed()) {
+                try { initialFocus.focus({ preventScroll: true }); } catch (e) {}
+            }
+        }, 40);
+        return zm;
+    }
+
     function openWatchTogetherModal(opts) {
         opts = opts || {};
         if (!isWatchTogetherEnabled()) {
@@ -2157,11 +2228,20 @@
         var hostLockCreate = false;
         var draftJoinValue = '';
         var guestInvitePass = null;
+        var householdQrByRoomId = {};
+        var selectedGuestProfileId = '';
+        var activeQrZoom = null;
+        var modalClosed = false;
         var liveClockTimer = null;
 
         var m = openModal('<div id="bfx-wp-modal-root" class="bfx-wp-root"><div class="bfx-wp-loading"><div class="streamflix-spinner-ring"></div><span>Loading Watch Together…</span></div></div>', {
             className: 'streamflix-modal-wide bfx-wp-modal',
+            allowInVideoPlayer: true,
             onClose: function () {
+                modalClosed = true;
+                if (activeQrZoom) {
+                    activeQrZoom.close(false);
+                }
                 if (liveClockTimer) {
                     clearInterval(liveClockTimer);
                     liveClockTimer = null;
@@ -2172,6 +2252,131 @@
             }
         });
         var rootEl = m.modal.querySelector('#bfx-wp-modal-root');
+
+        // One zoom at a time; it closes itself when the room ends/changes and restores focus to its thumbnail.
+        function openQrZoom(zoomOpts) {
+            if (activeQrZoom || modalClosed) {
+                return;
+            }
+            var fallbackSel = zoomOpts.mode === 'guest' ? '#bfx-wp-guest-qr-btn' : '#bfx-wp-household-qr-btn';
+            zoomOpts.onClose = function (priorFocus) {
+                activeQrZoom = null;
+                if (modalClosed) {
+                    return;
+                }
+                var target = (priorFocus && document.contains(priorFocus)) ? priorFocus : rootEl.querySelector(fallbackSel);
+                if (target) {
+                    setTimeout(function () {
+                        try { target.focus({ preventScroll: true }); } catch (e) {}
+                    }, 20);
+                }
+            };
+            activeQrZoom = openWatchPartyQrZoomModal(zoomOpts);
+            if (activeQrZoom) {
+                activeQrZoom.roomId = zoomOpts.roomCode;
+            }
+        }
+
+        function ensureHouseholdQrLoaded(roomId) {
+            var key = String(roomId || '').trim().toUpperCase();
+            if (!key || householdQrByRoomId[key]) {
+                return;
+            }
+            householdQrByRoomId[key] = { status: 'loading', inviteUrl: '', qrSvg: '' };
+            var profId = (state.activeProfile && state.activeProfile.id) || '';
+            var clientOrigin = (typeof window !== 'undefined' && window.location && window.location.origin) ? window.location.origin : '';
+            apiFetch('/StreamFlix/WatchParty/InviteQr', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    roomId: key,
+                    profileId: profId,
+                    clientOrigin: clientOrigin
+                }),
+                timeoutMs: 8000
+            }).then(function (res) {
+                if (res && res.qrSvg) {
+                    householdQrByRoomId[key] = {
+                        status: 'ready',
+                        inviteUrl: String(res.inviteUrl || ''),
+                        qrSvg: String(res.qrSvg)
+                    };
+                } else {
+                    householdQrByRoomId[key] = { status: 'error', inviteUrl: '', qrSvg: '' };
+                }
+                if (!modalClosed) {
+                    syncActiveRoomQrDom();
+                }
+            }).catch(function () {
+                householdQrByRoomId[key] = { status: 'error', inviteUrl: '', qrSvg: '' };
+                if (!modalClosed) {
+                    syncActiveRoomQrDom();
+                }
+            });
+        }
+
+        function syncActiveRoomQrDom() {
+            if (modalClosed || !rootEl || !m.modal.parentNode) {
+                return;
+            }
+            var activeRoom = watchPartyState.activeGroup;
+            if (!activeRoom || !activeRoom.roomId) {
+                return;
+            }
+            var hEntry = householdQrByRoomId[activeRoom.roomId] || null;
+            var hBtn = rootEl.querySelector('#bfx-wp-household-qr-btn');
+            var hSvg = rootEl.querySelector('#bfx-wp-household-qr-svg');
+            var hZoomBtn = rootEl.querySelector('#bfx-wp-zoom-household-qr-btn');
+            var hInput = rootEl.querySelector('#bfx-wp-invite-input');
+            if (hBtn && hSvg) {
+                if (hEntry && hEntry.status === 'ready' && hEntry.qrSvg) {
+                    hBtn.classList.remove('is-hidden', 'is-loading');
+                    hBtn.disabled = false;
+                    mountSanitizedQrSvg(hSvg, hEntry.qrSvg);
+                    if (hZoomBtn) {
+                        hZoomBtn.classList.remove('is-hidden');
+                        hZoomBtn.disabled = false;
+                    }
+                    if (hInput && hEntry.inviteUrl && document.activeElement !== hInput) {
+                        hInput.value = hEntry.inviteUrl;
+                    }
+                } else if (hEntry && hEntry.status === 'error') {
+                    hBtn.classList.add('is-hidden');
+                    if (hZoomBtn) {
+                        hZoomBtn.classList.add('is-hidden');
+                    }
+                } else {
+                    hBtn.classList.remove('is-hidden');
+                    hBtn.classList.add('is-loading');
+                    hBtn.disabled = true;
+                    hSvg.innerHTML = '<span class="streamflix-spinner-ring bfx-wp-qr-spinner" aria-hidden="true"></span>';
+                    if (hZoomBtn) {
+                        hZoomBtn.classList.remove('is-hidden');
+                        hZoomBtn.disabled = true;
+                    }
+                }
+            }
+
+            var gBtn = rootEl.querySelector('#bfx-wp-guest-qr-btn');
+            var gSvg = rootEl.querySelector('#bfx-wp-guest-qr-svg');
+            var gZoomBtn = rootEl.querySelector('#bfx-wp-zoom-guest-qr-btn');
+            if (gBtn && gSvg) {
+                if (guestInvitePass && guestInvitePass.roomId === activeRoom.roomId && guestInvitePass.qrSvg) {
+                    gBtn.classList.remove('is-hidden', 'is-loading');
+                    gBtn.disabled = false;
+                    mountSanitizedQrSvg(gSvg, guestInvitePass.qrSvg);
+                    if (gZoomBtn) {
+                        gZoomBtn.classList.remove('is-hidden');
+                        gZoomBtn.disabled = false;
+                    }
+                } else {
+                    gBtn.classList.add('is-hidden');
+                    if (gZoomBtn) {
+                        gZoomBtn.classList.add('is-hidden');
+                    }
+                }
+            }
+        }
 
         var canPhoneShare = typeof canUsePhoneNativeShare === 'function' && canUsePhoneNativeShare();
         var isGuest = isGuestPassSession();
@@ -2217,6 +2422,10 @@
             if (joinField && typeof joinField.value === 'string') {
                 draftJoinValue = joinField.value;
             }
+            var guestSel = rootEl.querySelector('#bfx-wp-guest-prof-sel');
+            if (guestSel && guestSel.value) {
+                selectedGuestProfileId = guestSel.value;
+            }
         }
 
         function syncJoinInputVisualMode(inputEl) {
@@ -2233,11 +2442,17 @@
                 return;
             }
             var focused = document.activeElement;
-            if (focused && rootEl.contains(focused) && focused.tagName === 'INPUT' && !focused.readOnly) {
+            var focusInRoot = Boolean(focused && rootEl.contains(focused));
+            if (focusInRoot && ((focused.tagName === 'INPUT' && !focused.readOnly) || focused.tagName === 'SELECT')) {
                 return;
             }
+            var focusId = focusInRoot ? focused.id : '';
             captureDraftInputs();
             renderModalBody();
+            var refocus = focusId ? document.getElementById(focusId) : null;
+            if (refocus && rootEl.contains(refocus)) {
+                try { refocus.focus({ preventScroll: true }); } catch (e) {}
+            }
         }
         watchPartyState.onModalRoomUpdated = onLiveRoomPush;
 
@@ -2270,6 +2485,9 @@
                 watchPartyState.activeGroup = activeRoom;
             }
             m.modal.classList.toggle('is-wp-live', Boolean(activeRoom));
+            if (activeQrZoom && (!activeRoom || activeRoom.roomId !== activeQrZoom.roomId)) {
+                activeQrZoom.close(false);
+            }
 
             var rooms = normalizeWatchPartyRoomsArray(watchPartyState.groups);
             var targetTitle = formatWatchPartyMediaLabel(resolvedPlayable || rawContextItem);
@@ -2381,7 +2599,12 @@
                 var isMyHost = activeRoom.hostParticipantId === getMyWatchPartyParticipantId() || isMyWatchPartyHostProfile(activeRoom) || isAdmin;
                 var canControl = canControlWatchPartyRoom(activeRoom);
                 var canDeleteActive = canDeleteWatchPartyRoom(activeRoom);
-                var inviteUrl = buildWatchPartyInviteUrl(activeRoom.roomId);
+                if (guestInvitePass && guestInvitePass.roomId !== activeRoom.roomId) {
+                    guestInvitePass = null;
+                }
+                ensureHouseholdQrLoaded(activeRoom.roomId);
+                var householdQr = householdQrByRoomId[activeRoom.roomId] || null;
+                var inviteUrl = (householdQr && householdQr.inviteUrl) || buildWatchPartyInviteUrl(activeRoom.roomId);
                 var roomMediaLabel = formatWatchPartyMediaLabel(activeRoom);
                 var livePosSec = getAuthoritativeRoomPositionSec(activeRoom);
                 var hasDifferentTarget = Boolean(
@@ -2439,21 +2662,31 @@
                 if (canCreateGuestCombo) {
                     var guestProfiles = getEligibleGuestProfiles();
                     if (guestInvitePass && guestInvitePass.comboUrl) {
+                        var hasGuestQr = Boolean(guestInvitePass.qrSvg);
                         guestComboHtml = ''
                             + '<div class="bfx-wp-guest-card is-ready">'
-                            + '  <div class="bfx-wp-guest-info">'
-                            + '    <span class="bfx-wp-kicker">' + icon('ticket') + '<span>6-Hour Guest Pass + Watch Party Link</span></span>'
-                            + '    <div class="bfx-wp-invite-row" style="margin-top:8px;">'
-                            + '      <input type="text" class="streamflix-input bfx-wp-link-input" id="bfx-wp-guest-url-input" readonly value="' + escapeHtml(guestInvitePass.comboUrl) + '" />'
-                            + '      <button type="button" class="streamflix-btn-primary bfx-wp-inline-btn" id="bfx-wp-copy-guest-btn">' + iconLabel('copy', 'Copy') + '</button>'
-                            + (canPhoneShare ? '      <button type="button" class="streamflix-ghost-btn bfx-wp-inline-btn" id="bfx-wp-share-guest-btn">' + iconLabel('share', 'Share') + '</button>' : '')
+                            + '  <div class="bfx-wp-qr-layout">'
+                            + (hasGuestQr
+                                ? ('    <button type="button" class="bfx-wp-qr-thumb is-guest" id="bfx-wp-guest-qr-btn" title="Enlarge Guest Pass QR code for TV or couch scanning" aria-label="Enlarge Guest Pass Watch Party QR code">'
+                                    + '      <span class="bfx-wp-qr-thumb-svg" id="bfx-wp-guest-qr-svg"></span>'
+                                    + '      <span class="bfx-wp-qr-thumb-cap">' + icon('maximize') + '<span>Enlarge</span></span>'
+                                    + '    </button>')
+                                : '')
+                            + '    <div class="bfx-wp-guest-info bfx-wp-qr-body">'
+                            + '      <span class="bfx-wp-kicker">' + icon('ticket') + '<span>6-Hour Guest Pass + Watch Party Link</span></span>'
+                            + '      <input type="text" class="streamflix-input bfx-wp-link-input bfx-wp-qr-link-field" id="bfx-wp-guest-url-input" readonly value="' + escapeHtml(guestInvitePass.comboUrl) + '" />'
+                            + '      <div class="bfx-wp-qr-actions">'
+                            + '        <button type="button" class="streamflix-btn-primary bfx-wp-inline-btn" id="bfx-wp-copy-guest-btn">' + iconLabel('copy', 'Copy') + '</button>'
+                            + (hasGuestQr ? '        <button type="button" class="streamflix-ghost-btn bfx-wp-inline-btn" id="bfx-wp-zoom-guest-qr-btn">' + iconLabel('maximize', 'Enlarge QR') + '</button>' : '')
+                            + (canPhoneShare ? '        <button type="button" class="streamflix-ghost-btn bfx-wp-inline-btn" id="bfx-wp-share-guest-btn">' + iconLabel('share', 'Share') + '</button>' : '')
+                            + '      </div>'
+                            + '      <div class="streamflix-field-hint" style="margin-top:6px;">Friends without an account scan or open this link to sign in as <strong>' + escapeHtml(guestInvitePass.profileName || 'Guest') + '</strong> and join in sync.</div>'
                             + '    </div>'
-                            + '    <div class="streamflix-field-hint" style="margin-top:6px;">Friends without an account sign in as <strong>' + escapeHtml(guestInvitePass.profileName || 'Guest') + '</strong> and jump straight into sync.</div>'
                             + '  </div>'
                             + '</div>';
                     } else if (guestProfiles.length > 0) {
                         var profOpts = guestProfiles.map(function (gp) {
-                            return '<option value="' + escapeHtml(gp.id) + '">' + escapeHtml((gp.icon ? gp.icon + ' ' : '') + gp.name) + '</option>';
+                            return '<option value="' + escapeHtml(gp.id) + '"' + (gp.id === selectedGuestProfileId ? ' selected' : '') + '>' + escapeHtml((gp.icon ? gp.icon + ' ' : '') + gp.name) + '</option>';
                         }).join('');
                         guestComboHtml = ''
                             + '<div class="bfx-wp-guest-card">'
@@ -2505,11 +2738,20 @@
                     + nowPlayingCardHtml
                     + switchTargetHtml
                     + '  <div class="bfx-wp-invite-box">'
-                    + '    <label class="bfx-wp-field-label" for="bfx-wp-invite-input">Household Invite Link</label>'
-                    + '    <div class="bfx-wp-invite-row">'
-                    + '      <input type="text" class="streamflix-input bfx-wp-link-input" id="bfx-wp-invite-input" readonly value="' + escapeHtml(inviteUrl) + '" />'
-                    + '      <button type="button" class="streamflix-btn-primary bfx-wp-inline-btn" id="bfx-wp-copy-invite-btn">' + iconLabel('copy', 'Copy Link') + '</button>'
-                    + (canPhoneShare ? '      <button type="button" class="streamflix-ghost-btn bfx-wp-inline-btn" id="bfx-wp-share-invite-btn">' + iconLabel('share', 'Share') + '</button>' : '')
+                    + '    <div class="bfx-wp-qr-layout">'
+                    + '      <button type="button" class="bfx-wp-qr-thumb' + (householdQr && householdQr.status === 'error' ? ' is-hidden' : '') + '" id="bfx-wp-household-qr-btn" title="Enlarge QR code for TV or couch scanning" aria-label="Enlarge Household Watch Party QR code">'
+                    + '        <span class="bfx-wp-qr-thumb-svg" id="bfx-wp-household-qr-svg"></span>'
+                    + '        <span class="bfx-wp-qr-thumb-cap">' + icon('maximize') + '<span>Enlarge</span></span>'
+                    + '      </button>'
+                    + '      <div class="bfx-wp-qr-body">'
+                    + '        <label class="bfx-wp-field-label" for="bfx-wp-invite-input">Household Invite Link &amp; QR</label>'
+                    + '        <input type="text" class="streamflix-input bfx-wp-link-input bfx-wp-qr-link-field" id="bfx-wp-invite-input" readonly value="' + escapeHtml(inviteUrl) + '" />'
+                    + '        <div class="bfx-wp-qr-actions">'
+                    + '          <button type="button" class="streamflix-btn-primary bfx-wp-inline-btn" id="bfx-wp-copy-invite-btn">' + iconLabel('copy', 'Copy Link') + '</button>'
+                    + '          <button type="button" class="streamflix-ghost-btn bfx-wp-inline-btn' + (householdQr && householdQr.status === 'error' ? ' is-hidden' : '') + '" id="bfx-wp-zoom-household-qr-btn">' + iconLabel('maximize', 'Enlarge QR') + '</button>'
+                    + (canPhoneShare ? '          <button type="button" class="streamflix-ghost-btn bfx-wp-inline-btn" id="bfx-wp-share-invite-btn">' + iconLabel('share', 'Share') + '</button>' : '')
+                    + '        </div>'
+                    + '      </div>'
                     + '    </div>'
                     + '  </div>'
                     + guestComboHtml
@@ -2590,6 +2832,7 @@
             }
 
             rootEl.innerHTML = html;
+            syncActiveRoomQrDom();
             startLiveClockTicker();
 
             var closeBtn = rootEl.querySelector('#bfx-wp-close-btn');
@@ -2600,6 +2843,11 @@
             if (refreshBtn) {
                 refreshBtn.addEventListener('click', function () {
                     captureDraftInputs();
+                    Object.keys(householdQrByRoomId).forEach(function (k) {
+                        if (householdQrByRoomId[k].status === 'error') {
+                            delete householdQrByRoomId[k];
+                        }
+                    });
                     refreshBtn.classList.add('is-spinning');
                     refreshWatchPartyRoomsList(false).then(function () {
                         renderModalBody();
@@ -2900,6 +3148,31 @@
                 });
             }
 
+            var openHouseholdQrZoom = function () {
+                if (!activeRoom) {
+                    return;
+                }
+                var hEntry = householdQrByRoomId[activeRoom.roomId];
+                if (!hEntry || hEntry.status !== 'ready' || !hEntry.qrSvg) {
+                    return;
+                }
+                openQrZoom({
+                    mode: 'household',
+                    roomName: activeRoom.name || 'Watch Party',
+                    roomCode: activeRoom.roomId,
+                    url: (inviteInput && inviteInput.value) || hEntry.inviteUrl || buildWatchPartyInviteUrl(activeRoom.roomId),
+                    qrSvg: hEntry.qrSvg
+                });
+            };
+            var householdQrBtn = rootEl.querySelector('#bfx-wp-household-qr-btn');
+            var zoomHouseholdQrBtn = rootEl.querySelector('#bfx-wp-zoom-household-qr-btn');
+            if (householdQrBtn) {
+                householdQrBtn.addEventListener('click', openHouseholdQrZoom);
+            }
+            if (zoomHouseholdQrBtn) {
+                zoomHouseholdQrBtn.addEventListener('click', openHouseholdQrZoom);
+            }
+
             var shareInviteBtn = rootEl.querySelector('#bfx-wp-share-invite-btn');
             if (shareInviteBtn && inviteInput && activeRoom) {
                 shareInviteBtn.addEventListener('click', function () {
@@ -2934,17 +3207,25 @@
                             label: 'Watch Party' + (labelMedia ? (' · ' + labelMedia.slice(0, 26)) : ''),
                             profileId: chosenProfId,
                             durationHours: 6,
-                            maxRedemptions: 4
+                            maxRedemptions: 4,
+                            watchPartyRoomId: activeRoom.roomId
                         })
                     }).then(function (created) {
+                        if (modalClosed) {
+                            return;
+                        }
                         var rawGuestUrl = (created && created.shareUrl) || '';
                         if (rawGuestUrl && rawGuestUrl.charAt(0) === '/') {
                             rawGuestUrl = window.location.origin + rawGuestUrl;
                         }
                         var pName = (created && created.pass && created.pass.profileName) || (created && created.profileName) || 'Guest';
+                        var resolvedComboUrl = (created && created.comboUrl)
+                            || appendWatchPartyQueryToGuestUrl(rawGuestUrl, activeRoom.roomId);
                         guestInvitePass = {
+                            roomId: activeRoom.roomId,
                             profileName: pName,
-                            comboUrl: appendWatchPartyQueryToGuestUrl(rawGuestUrl, activeRoom.roomId)
+                            comboUrl: resolvedComboUrl,
+                            qrSvg: (created && created.comboQrSvg) || ''
                         };
                         renderModalBody();
                         if (guestInvitePass.comboUrl) {
@@ -2964,6 +3245,30 @@
                 copyGuestBtn.addEventListener('click', function () {
                     copyTextToClipboard(guestUrlInput.value, 'Guest Watch Party link copied!');
                 });
+                guestUrlInput.addEventListener('click', function () {
+                    try { guestUrlInput.select(); } catch (e) {}
+                });
+            }
+            var openGuestQrZoom = function () {
+                if (!activeRoom || !guestInvitePass || !guestInvitePass.qrSvg) {
+                    return;
+                }
+                openQrZoom({
+                    mode: 'guest',
+                    roomName: activeRoom.name || 'Watch Party',
+                    roomCode: activeRoom.roomId,
+                    profileName: guestInvitePass.profileName || 'Guest',
+                    url: (guestUrlInput && guestUrlInput.value) || guestInvitePass.comboUrl,
+                    qrSvg: guestInvitePass.qrSvg
+                });
+            };
+            var guestQrBtn = rootEl.querySelector('#bfx-wp-guest-qr-btn');
+            var zoomGuestQrBtn = rootEl.querySelector('#bfx-wp-zoom-guest-qr-btn');
+            if (guestQrBtn) {
+                guestQrBtn.addEventListener('click', openGuestQrZoom);
+            }
+            if (zoomGuestQrBtn) {
+                zoomGuestQrBtn.addEventListener('click', openGuestQrZoom);
             }
             var shareGuestBtn = rootEl.querySelector('#bfx-wp-share-guest-btn');
             if (shareGuestBtn && guestUrlInput && activeRoom) {

@@ -2547,7 +2547,229 @@ console.log('[PASS] QtWebEngine CSS fallbacks, Flexbox gap polyfill, auto-closin
             detailCtx.enhanceItemDetailPage();
             assert.equal(nameCont.getAttribute('data-bfx-kicker'), 'CINEMAX   PERSON', 'Live customBrandName changes must update the kicker without navigation');
         }
-        console.log('[PASS] 1.0 hardening audit (palette, Kids caches, #46 hover order, Admin portals, Error-Codes 1:1, wiki drift, security headers, icons, Seerr cards, co-watching, empty-password remediation, video transparency, #53 avatar & detail card fixes & version parity) verified');
+        // Manage Media "Add to collection" & Watch Party QR codes
+        {
+            const manageJs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Web/js/11b-manage-media-tools.js'), 'utf8');
+            const wpJs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Web/js/12c-watch-together.js'), 'utf8');
+            const wpCss = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Web/css/09-kids-and-watch-together.css'), 'utf8');
+            const detailCss = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Web/css/06-login-top10-and-detail-modal.css'), 'utf8');
+            const wpCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Controllers/StreamFlixController.WatchParty.cs'), 'utf8');
+            const gpCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Controllers/StreamFlixController.GuestPasses.cs'), 'utf8');
+            const js11 = fs.readFileSync(path.join(jsDir, '11-media-detail-modal.js'), 'utf8');
+            const js14 = fs.readFileSync(path.join(jsDir, '14-bootstrap-and-dpad-nav.js'), 'utf8');
+
+            assert.match(manageJs, /act:\s*'collection'[\s\S]*?Add to collection/, 'Manage Media menu must include Add to collection');
+            assert.match(manageJs, /\^\(Movie\|Series\|Video\|MusicVideo\)\$/, 'Add to collection must be limited to collection-visible item types');
+            assert.match(manageJs, /IncludeItemTypes=BoxSet&Recursive=true/, 'Add to collection must list Jellyfin BoxSets');
+            assert.match(manageJs, /\/Collections\?name=/, 'Add to collection must support creating a new collection via POST /Collections');
+            assert.match(manageJs, /\/Collections\/'\s*\+\s*encodeURIComponent\(col\.id\)\s*\+\s*'\/Items\?ids=/, 'Add to collection must add/remove items via /Collections/{id}/Items');
+            assert.doesNotMatch(manageJs, /ParentId='\s*\+\s*encodeURIComponent\(collectionId\)\s*\+\s*'&Ids=/, 'Membership probe must not combine ParentId with Ids');
+            assert.match(detailCss, /\.bfx-col-row\.is-member\b/, 'Add to collection styles must be present');
+
+            assert.match(wpCs, /\[HttpPost\("WatchParty\/InviteQr"\)\]/, 'Server must expose POST /StreamFlix/WatchParty/InviteQr');
+            assert.match(wpCs, /StreamFlixWatchPartyService\.IsRoomActive\(cleanRoomId\)/, 'InviteQr must verify room is active');
+            assert.match(wpCs, /BuildExternalServerBaseUrl\(request\?\.ClientOrigin\)/, 'InviteQr must build trusted external/LAN base URL');
+            assert.match(gpCs, /WatchPartyRoomId[\s\S]*?comboQrSvg/, 'GuestPasses/Create must return comboUrl and comboQrSvg for active Watch Party rooms');
+            assert.match(wpJs, /\/StreamFlix\/WatchParty\/InviteQr/, 'Watch Together modal must fetch local SVG QR for Household invite link');
+            assert.match(wpJs, /watchPartyRoomId:\s*activeRoom\.roomId/, 'Watch Together Guest Pass creation must pass watchPartyRoomId for combo QR');
+            assert.match(wpJs, /openWatchPartyQrZoomModal/, 'Watch Together modal must provide enlarged TV/couch QR zoom modal');
+            assert.match(wpJs, /mountSanitizedQrSvg\(/, 'Watch Party QR rendering must sanitize SVG via mountSanitizedQrSvg');
+            assert.match(wpCss, /\.bfx-wp-qr-zoom-frame\b/, 'Watch Party enlarged QR CSS must be present');
+            assert.match(wpCs, /\/web\/index\.html\?watchparty=/, 'Household invite URL must target /web/index.html so proxies keep ?watchparty=');
+            assert.match(gpCs, /room_not_found[\s\S]*?config\.GuestPasses\.Insert\(0, pass\)/, 'GuestPasses/Create must reject ended Watch Party rooms before persisting the pass');
+            assert.match(css01, /body\.streamflix-in-video-player \.streamflix-modal-backdrop:not\(\.is-over-player\),/, 'In-player modal hiding must exempt .is-over-player backdrops');
+            assert.match(js14, /\.streamflix-modal-backdrop\.is-over-player:not\(\.streamflix-modal-leave\)/, 'D-pad arrows must work for modals opened over the video player');
+            assert.equal((wpJs.match(/allowInVideoPlayer: true/g) || []).length, 2, 'Watch Together and QR zoom modals must render over the video player');
+            assert.match(js11, /isRemoteBackEvent\(ev\) && isTopModalBackdrop\(modalBackdrop\)[\s\S]{0,60}stopImmediatePropagation/, 'Detail modal Escape must only close the top-most modal');
+            assert.match(wpJs, /focused\.tagName === 'SELECT'/, 'Live room pushes must not re-render while the Guest profile <select> is focused');
+            assert.match(wpJs, /gp\.id === selectedGuestProfileId \? ' selected'/, 'Guest profile selection must survive live re-renders');
+            assert.match(wpJs, /\.then\(function \(created\) \{\s*if \(modalClosed\) \{/, 'Guest Pass creation must not re-render a closed modal');
+            assert.match(wpJs, /householdQrByRoomId\[k\]\.status === 'error'/, 'Refresh must retry failed Household QR loads');
+            assert.doesNotMatch(`${detailCss}\n${wpCss}`, /\.bfx-(?:col|wp-qr)[\w.-]*:hover[^{,]*,\s*\n[^{]*:focus-visible/, 'Collection/QR :hover and :focus-visible rules must be split for non-:focus-visible WebViews');
+            assert.match(wpCss, /min\(300px, 68vw, 44vh\)/, 'QR zoom frame must fit short landscape viewports');
+            assert.match(detailCss, /html\.bfx-no-flex-gap \.bfx-col-row > \* \+ \*/, 'Collection rows need a flex-gap fallback');
+            assert.match(wpCss, /html\.bfx-no-flex-gap \.bfx-wp-qr-layout > \* \+ \*/, 'QR layout needs a flex-gap fallback');
+            assert.ok(!manageJs.includes('\r'), '11b-manage-media-tools.js must use LF line endings');
+
+            // Fake DOM shared by the behavioral checks below
+            const fakeDoc = () => {
+                const doc = { activeElement: null, listeners: [], body: { children: [] } };
+                doc.body.appendChild = (el) => { el.parentNode = doc.body; doc.body.children.push(el); };
+                doc.body.removeChild = (el) => { doc.body.children = doc.body.children.filter((x) => x !== el); el.parentNode = null; };
+                doc.createElement = () => {
+                    const el = { parentNode: null, innerHTML: '', listeners: {}, focus() { doc.activeElement = el; } };
+                    let cls = new Set();
+                    Object.defineProperty(el, 'className', { get: () => [...cls].join(' '), set: (v) => { cls = new Set(String(v).split(/\s+/).filter(Boolean)); } });
+                    el.classList = { contains: (c) => cls.has(c), add: (c) => cls.add(c), remove: (c) => cls.delete(c) };
+                    el.addEventListener = (t, fn) => { (el.listeners[t] ||= []).push(fn); };
+                    return el;
+                };
+                doc.querySelectorAll = (sel) => {
+                    assert.equal(sel, '.streamflix-modal-backdrop:not(.streamflix-modal-leave)');
+                    return doc.body.children.filter((el) => el.classList.contains('streamflix-modal-backdrop') && !el.classList.contains('streamflix-modal-leave'));
+                };
+                doc.contains = (el) => doc.body.children.includes(el);
+                doc.getElementById = () => null;
+                doc.addEventListener = (t, fn) => doc.listeners.push(fn);
+                doc.removeEventListener = (t, fn) => { doc.listeners = doc.listeners.filter((x) => x !== fn); };
+                doc.keydown = (key) => {
+                    let stopped = false;
+                    const ev = { key, preventDefault() {}, stopImmediatePropagation() { stopped = true; } };
+                    for (const fn of [...doc.listeners]) { if (stopped) break; fn(ev); }
+                };
+                return doc;
+            };
+
+            // Behavioral: stacked modals close one at a time on Escape/Back; over-player modals are tagged
+            {
+                const js04 = fs.readFileSync(path.join(jsDir, '04-modals-and-signin-gate.js'), 'utf8');
+                const modalSrc = js04.slice(js04.indexOf('    // Stacked modals each register'), js04.indexOf('    function confirmDialog'));
+                const doc = fakeDoc();
+                const modalCtx = vm.createContext({
+                    document: doc, state: {}, sanitizeClassNames: (c) => c || '', isRemoteBackEvent: (ev) => ev.key === 'Escape',
+                    prefersReducedMotion: () => true, isTvOrDpadActive: () => false, setTimeout: (fn) => fn(),
+                });
+                vm.runInContext(modalSrc, modalCtx);
+                const closed = [];
+                const parent = modalCtx.openModal('<p>parent</p>', { allowInVideoPlayer: true, onClose: () => closed.push('parent') });
+                const zoom = modalCtx.openModal('<p>zoom</p>', { onClose: () => closed.push('zoom') });
+                assert.ok(parent.el.classList.contains('is-over-player') && !zoom.el.classList.contains('is-over-player'), 'allowInVideoPlayer must tag only the requesting backdrop');
+                doc.keydown('Escape');
+                assert.deepEqual(closed, ['zoom'], 'Escape on stacked modals must close only the top-most modal');
+                doc.keydown('Escape');
+                assert.deepEqual(closed, ['zoom', 'parent'], 'Second Escape must close the underlying modal');
+            }
+
+            // Behavioral: QR zoom renders over the player, focuses its primary action and reports prior focus on close
+            {
+                const zoomSrc = wpJs.slice(wpJs.indexOf('    function openWatchPartyQrZoomModal'), wpJs.indexOf('    function openWatchTogetherModal'));
+                let modalOpts = null;
+                const btns = {};
+                const prior = { id: 'bfx-wp-household-qr-btn' };
+                const zoomDoc = { activeElement: prior };
+                const mkBtn = (id) => (btns[id] = { id, addEventListener() {}, focus() { zoomDoc.activeElement = this; } });
+                const zoomCtx = vm.createContext({
+                    document: zoomDoc, setTimeout: (fn) => fn(), escapeHtml: (s) => String(s), icon: () => '', iconLabel: (i, l) => l,
+                    mountSanitizedQrSvg: () => {}, copyTextToClipboard: () => {},
+                    openModal: (html, opts) => {
+                        modalOpts = opts;
+                        let isClosed = false;
+                        return { modal: { querySelector: (s) => (s === '[data-act="close"]' ? mkBtn('close') : (html.includes(s.slice(1)) ? mkBtn(s.slice(1)) : null)) },
+                            isClosed: () => isClosed, close: () => { isClosed = true; opts.onClose(); } };
+                    },
+                });
+                vm.runInContext(zoomSrc, zoomCtx);
+                let reported = null;
+                const zm = zoomCtx.openWatchPartyQrZoomModal({ qrSvg: '<svg></svg>', url: 'https://x/web/index.html?watchparty=ABC123#/home', roomCode: 'abc123', onClose: (pf) => { reported = pf; } });
+                assert.equal(modalOpts.allowInVideoPlayer, true, 'QR zoom must render over the video player');
+                assert.equal(zoomDoc.activeElement, btns['bfx-wp-qr-zoom-copy-btn'], 'QR zoom must move focus to Copy so OK/Enter cannot reopen it');
+                zm.close();
+                assert.equal(reported, prior, 'QR zoom must hand prior focus back for restoration');
+            }
+
+            // Behavioral: Add to collection probes, toggles, creates and keeps focus
+            {
+                const colSrc = manageJs.slice(manageJs.indexOf('    // Jellyfin collections only surface'));
+                const resolveCtx = vm.createContext({});
+                vm.runInContext(colSrc.slice(0, colSrc.indexOf('    function fetchAdminItems')), resolveCtx);
+                const movie = { Id: 'm1', Type: 'Movie' };
+                assert.equal(resolveCtx.resolveCollectionTarget(movie), movie);
+                assert.deepEqual({ ...resolveCtx.resolveCollectionTarget({ Id: 'e1', Type: 'Episode', SeriesId: 's1', SeriesName: 'Show' }) }, { Id: 's1', Name: 'Show', Type: 'Series' }, 'Episodes must target their parent series');
+                assert.equal(resolveCtx.resolveCollectionTarget({ Id: 'e2', Type: 'Episode' }), null, 'Orphan episodes cannot be added to collections');
+                ['BoxSet', 'TvChannel', 'Program'].forEach((t) => assert.equal(resolveCtx.resolveCollectionTarget({ Id: 'x', Type: t }), null, `${t} must not offer Add to collection`));
+
+                const doc = { activeElement: null };
+                const mkInput = () => ({ value: '', style: {}, listeners: {}, addEventListener(t, fn) { (this.listeners[t] ||= []).push(fn); }, focus() {} });
+                const listEl = mkInput();
+                listEl.scrollTop = 0;
+                listEl.clientHeight = 300;
+                listEl.buttons = [];
+                Object.defineProperty(listEl, 'innerHTML', {
+                    get: () => listEl.html,
+                    set(v) {
+                        listEl.html = v;
+                        listEl.buttons = v.split(/<div class="bfx-col-row(?=[ "])/).slice(1).map((row) => {
+                            const btn = { row, getAttribute: (n) => (n === 'data-col-toggle' ? row.match(/data-col-toggle="([^"]+)"/)[1] : null), focus() { doc.activeElement = btn; } };
+                            btn.closest = () => btn;
+                            return btn;
+                        });
+                    },
+                });
+                listEl.contains = (el) => listEl.buttons.includes(el);
+                listEl.querySelectorAll = () => listEl.buttons;
+                Object.defineProperty(listEl, 'firstElementChild', { get: () => listEl.buttons[0] || null });
+                const els = { '#bfx-col-list': listEl, '#bfx-col-err': mkInput(), '#bfx-col-new-name': mkInput(), '#bfx-col-create-btn': mkInput(), '#bfx-col-filter-wrap': mkInput(), '#bfx-col-filter': mkInput(), '[data-act="close"]': mkInput() };
+                const rowFor = (id) => listEl.buttons.find((b) => b.getAttribute('data-col-toggle') === id);
+                const fire = (el, type, ev = {}) => el.listeners[type].forEach((fn) => fn(ev));
+
+                const calls = [];
+                let inFlight = 0;
+                let maxInFlight = 0;
+                const failures = { c33: 2 }; // both the /Items and /Users/{id}/Items fallback fail once
+                const members = { c02: ['item1', 'x'], c33: ['item1'] };
+                const colCtx = vm.createContext({
+                    document: doc, state: { adminAuth: { userId: 'fresh', accessToken: 't2' } }, setTimeout: () => 0, clearTimeout: () => {},
+                    normalizeGuid: (s) => String(s).toLowerCase(), escapeHtml: (s) => String(s), iconLabel: (i, l) => l, showToast: () => {},
+                    canManageMediaItems: () => true, manageMediaErrorToast: () => {}, runWithManageAuth: (fn) => fn({ userId: 'fresh', accessToken: 't2' }),
+                    openModal: () => { let isClosed = false; return { modal: { querySelector: (s) => els[s] }, isClosed: () => isClosed, close: () => { isClosed = true; } }; },
+                    adminApiFetch: (auth, url, opts) => {
+                        calls.push({ auth, url, method: (opts && opts.method) || 'GET' });
+                        const parent = (url.match(/ParentId=(\w+)/) || [])[1];
+                        if (!parent) return Promise.resolve(opts && /^\/Collections\?/.test(url) ? { Id: 'NEW1' } : {});
+                        inFlight++;
+                        maxInFlight = Math.max(maxInFlight, inFlight);
+                        return Promise.resolve().then(() => {
+                            inFlight--;
+                            if (failures[parent]-- > 0) throw new Error('probe failed');
+                            return { Items: (members[parent] || []).map((Id) => ({ Id })) };
+                        });
+                    },
+                });
+                vm.runInContext(colSrc, colCtx);
+                const flush = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
+                const raw = Array.from({ length: 35 }, (_, i) => ({ Id: `c${String(i).padStart(2, '0')}`, Name: i === 34 ? 'Zeta Picks' : `Set ${String(i).padStart(2, '0')}`, ChildCount: 0 }));
+                colCtx.openAddToCollectionDialog({ userId: 'stale', accessToken: 't1' }, { Id: 'ITEM1', Name: 'Movie' }, raw, {});
+                await flush();
+                const probes = () => calls.filter((c) => /ParentId=/.test(c.url));
+                assert.equal(probes().length, 30, 'Opening with >30 collections must still probe the first 30 (ChildCount 0 is not trusted)');
+                assert.ok(maxInFlight <= 4, 'Membership probes must stay within 4 concurrent requests');
+                assert.ok(probes().every((c) => c.auth.userId === 'fresh' && /Limit=2000/.test(c.url)), 'Probes must use the freshest admin auth and Limit=2000');
+                assert.match(rowFor('c02').row, /is-member[\s\S]*2 titles[\s\S]*Remove/, 'Probe results must mark membership and refresh the stale count');
+                assert.match(rowFor('c05').row, />Add\s*</);
+
+                rowFor('c05').focus();
+                fire(listEl, 'click', { target: rowFor('c05') });
+                assert.match(rowFor('c05').row, /is-busy" aria-disabled="true[\s\S]*Updating/, 'Busy rows must stay focusable while updating');
+                assert.equal(doc.activeElement, rowFor('c05'), 'Focus must follow the toggled row across re-renders');
+                await flush();
+                assert.ok(calls.some((c) => c.method === 'POST' && c.url === '/Collections/c05/Items?ids=ITEM1'));
+                assert.match(rowFor('c05').row, /is-member[\s\S]*1 title[\s\S]*Remove/);
+                assert.equal(doc.activeElement, rowFor('c05'), 'Focus must survive the settled re-render');
+
+                els['#bfx-col-filter'].value = 'zeta';
+                fire(els['#bfx-col-filter'], 'input');
+                await flush();
+                assert.equal(listEl.buttons.length, 1);
+                assert.ok(probes().some((c) => /ParentId=c34/.test(c.url)), 'Filtering must probe newly visible rows beyond the first 30');
+
+                els['#bfx-col-filter'].value = 'set 33';
+                fire(els['#bfx-col-filter'], 'input');
+                await flush();
+                assert.match(rowFor('c33').row, />Add\s*</, 'Failed probes leave membership unknown');
+                fire(els['#bfx-col-filter'], 'input');
+                await flush();
+                assert.match(rowFor('c33').row, /Remove/, 'Failed probes must be retried on the next filter pass');
+
+                els['#bfx-col-new-name'].value = 'Brand New';
+                fire(els['#bfx-col-create-btn'], 'click');
+                await flush();
+                assert.ok(calls.some((c) => c.method === 'POST' && c.url === '/Collections?name=Brand%20New&ids=ITEM1&isLocked=false'));
+                assert.equal(els['#bfx-col-filter'].value, '', 'Creating a collection outside the active filter must clear the filter');
+                assert.match(rowFor('new1').row, /is-member[\s\S]*Remove/, 'Newly created collection must render as a member');
+                assert.equal(listEl.buttons.length, 36);
+            }
+        }
+        console.log('[PASS] 1.0 hardening audit (palette, Kids caches, #46 hover order, Admin portals, Error-Codes 1:1, wiki drift, security headers, icons, Seerr cards, co-watching, empty-password remediation, video transparency, #53 avatar & detail card fixes, Add to Collection, Watch Party QR & version parity) verified');
     }
 }
 

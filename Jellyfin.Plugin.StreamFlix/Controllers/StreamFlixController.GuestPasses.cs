@@ -117,6 +117,17 @@ public partial class StreamFlixController
             return BadRequest(new { code = "guest_passes_disabled", message = "Temporary Guest Passes are turned off in StreamFlix settings." });
         }
 
+        // Validate the Watch Party room before persisting so an ended room never leaves an orphaned pass behind.
+        string? cleanWpRoom = null;
+        if (!string.IsNullOrWhiteSpace(request.WatchPartyRoomId))
+        {
+            cleanWpRoom = StreamFlixWatchPartyService.SanitizeRoomCode(request.WatchPartyRoomId);
+            if (string.IsNullOrEmpty(cleanWpRoom) || !StreamFlixWatchPartyService.IsRoomActive(cleanWpRoom))
+            {
+                return NotFound(new { code = "room_not_found", message = "That Watch Party room is no longer active." });
+            }
+        }
+
         await SyncProfilesAsync(config, force: false).ConfigureAwait(false);
 
         var profile = FindProfile(config, request.ProfileId);
@@ -205,12 +216,23 @@ public partial class StreamFlixController
         var shareUrl = BuildAbsoluteGuestPassUri(code);
         var qrSvg = StreamFlixQrCode.GenerateSvg(shareUrl);
 
+        string? comboUrl = null;
+        string? comboQrSvg = null;
+        if (!string.IsNullOrEmpty(cleanWpRoom))
+        {
+            var sep = shareUrl.Contains('?', StringComparison.Ordinal) ? "&" : "?";
+            comboUrl = $"{shareUrl}{sep}watchparty={Uri.EscapeDataString(cleanWpRoom)}";
+            comboQrSvg = StreamFlixQrCode.GenerateSvg(comboUrl, borderModules: 3, ariaLabel: "Guest Pass Watch Party QR Code");
+        }
+
         return Ok(new
         {
             pass = MapGuestPassAdmin(config, pass),
             code,
             shareUrl,
             qrSvg,
+            comboUrl,
+            comboQrSvg,
         });
     }
 

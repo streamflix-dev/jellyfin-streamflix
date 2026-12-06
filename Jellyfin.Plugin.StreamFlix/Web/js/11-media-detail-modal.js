@@ -266,9 +266,9 @@
         }
 
         function onEscKey(ev) {
-            if (isRemoteBackEvent(ev)) {
+            if (isRemoteBackEvent(ev) && isTopModalBackdrop(modalBackdrop)) {
                 ev.preventDefault();
-                ev.stopPropagation();
+                ev.stopImmediatePropagation();
                 closeModal(false);
             }
         }

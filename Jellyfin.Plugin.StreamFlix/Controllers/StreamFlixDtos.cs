@@ -582,6 +582,9 @@ public class CreateGuestPassRequest
     public int DurationHours { get; set; } = 24;
 
     public int MaxRedemptions { get; set; } = 2;
+
+    [JsonPropertyName("watchPartyRoomId")]
+    public string? WatchPartyRoomId { get; set; }
 }
 
 public class RevokeGuestPassRequest
@@ -733,6 +736,18 @@ public class LeaveWatchPartyRoomRequest
 
     [JsonPropertyName("closeRoom")]
     public bool CloseRoom { get; set; }
+}
+
+public class WatchPartyInviteQrRequest
+{
+    [JsonPropertyName("roomId")]
+    public string? RoomId { get; set; }
+
+    [JsonPropertyName("profileId")]
+    public string? ProfileId { get; set; }
+
+    [JsonPropertyName("clientOrigin")]
+    public string? ClientOrigin { get; set; }
 }
 
 public class WatchPartyCommandRequest

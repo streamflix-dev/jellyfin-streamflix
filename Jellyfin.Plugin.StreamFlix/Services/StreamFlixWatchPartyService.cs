@@ -399,6 +399,32 @@ public static class StreamFlixWatchPartyService
             .ToList();
     }
 
+    public static bool IsRoomActive(string? rawRoomId)
+    {
+        var code = SanitizeRoomCode(rawRoomId);
+        if (string.IsNullOrEmpty(code) || !Rooms.TryGetValue(code, out var room))
+        {
+            return false;
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        lock (room.SyncRoot)
+        {
+            PruneStaleParticipantsNoLock(room, now);
+            if (IsRoomExpiredNoLock(room, now))
+            {
+                if (Rooms.TryRemove(code, out var removed))
+                {
+                    SignalRoomWaitersNoLock(removed);
+                }
+
+                return false;
+            }
+
+            return true;
+        }
+    }
+
     public static (RoomSnapshot? Room, string? ErrorMessage) CreateRoom(CreateRoomInput input, ParticipantUpdateInput creator)
     {
         var now = DateTimeOffset.UtcNow;

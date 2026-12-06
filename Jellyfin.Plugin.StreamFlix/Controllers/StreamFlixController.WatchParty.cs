@@ -258,6 +258,50 @@ public partial class StreamFlixController
         });
     }
 
+    [HttpPost("WatchParty/InviteQr")]
+    [AllowAnonymous]
+    [Produces(MediaTypeNames.Application.Json)]
+    public async Task<ActionResult<object>> GenerateWatchPartyInviteQr([FromBody] WatchPartyInviteQrRequest? request)
+    {
+        SetNoStoreSecurityHeaders();
+        var cleanRoomId = StreamFlixWatchPartyService.SanitizeRoomCode(request?.RoomId);
+        if (string.IsNullOrEmpty(cleanRoomId))
+        {
+            return BadRequest(new { message = "Missing or invalid Watch Party room code." });
+        }
+
+        var config = Config;
+        var caller = await GetCallerAsync(config).ConfigureAwait(false);
+        var authError = ValidateWatchPartyAccess(config, caller, request?.ProfileId, out _);
+        if (authError != null)
+        {
+            return authError;
+        }
+
+        var rateKey = "wp_qr|" + StreamFlixSessionService.GetRateLimitClientKey(HttpContext);
+        if (!StreamFlixSessionService.TryConsumeRateWindow(rateKey, 120, TimeSpan.FromMinutes(5), out var retryAfter))
+        {
+            var secs = Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds));
+            Response.Headers["Retry-After"] = secs.ToString(CultureInfo.InvariantCulture);
+            return StatusCode(429, new { code = "rate_limited", retryAfterSeconds = secs, message = "Too many Watch Party QR requests. Please wait a moment." });
+        }
+
+        if (!StreamFlixWatchPartyService.IsRoomActive(cleanRoomId))
+        {
+            return NotFound(new { code = "room_not_found", message = "That Watch Party room is no longer active." });
+        }
+
+        var inviteUrl = $"{BuildExternalServerBaseUrl(request?.ClientOrigin).TrimEnd('/')}/web/index.html?watchparty={Uri.EscapeDataString(cleanRoomId)}#/home";
+        var qrSvg = StreamFlixQrCode.GenerateSvg(inviteUrl, borderModules: 3, ariaLabel: "Watch Party Invite QR Code");
+
+        return Ok(new
+        {
+            roomId = cleanRoomId,
+            inviteUrl,
+            qrSvg,
+        });
+    }
+
     [HttpPost("WatchParty/Command")]
     [AllowAnonymous]
     [Produces(MediaTypeNames.Application.Json)]
