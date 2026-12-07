@@ -45,27 +45,14 @@ public partial class StreamFlixController
         }
         else if (IsEffectiveActiveAdmin(caller))
         {
-            profile = FindProfile(config, profileId);
-            if (profile == null)
-            {
-                var adminUid = caller.JellyfinUser.Id.ToString("N");
-                profile = (config.Profiles ?? new List<StreamFlixProfileConfig>())
-                    .FirstOrDefault(p => string.Equals(p.JellyfinUserId, adminUid, StringComparison.OrdinalIgnoreCase));
-            }
+            profile = FindProfile(config, profileId) ?? FindProfileLinkedToUserId(config, caller.JellyfinUser.Id);
         }
         else
         {
-            var callerUid = caller.JellyfinUser.Id.ToString("N");
             var requested = FindProfile(config, profileId);
-            if (requested != null && string.Equals(requested.JellyfinUserId, callerUid, StringComparison.OrdinalIgnoreCase))
-            {
-                profile = requested;
-            }
-            else
-            {
-                profile = (config.Profiles ?? new List<StreamFlixProfileConfig>())
-                    .FirstOrDefault(p => string.Equals(p.JellyfinUserId, callerUid, StringComparison.OrdinalIgnoreCase));
-            }
+            profile = IsProfileLinkedToUserId(requested, caller.JellyfinUser.Id)
+                ? requested
+                : FindProfileLinkedToUserId(config, caller.JellyfinUser.Id);
         }
 
         var scores = GetPopularScoresCached(_libraryManager, _userManager, _userDataManager);

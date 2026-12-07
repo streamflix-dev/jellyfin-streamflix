@@ -700,33 +700,19 @@ public partial class StreamFlixController
                 return null;
             }
 
-            var callerUid = caller.JellyfinUser.Id.ToString("N");
-            var candidates = (config.Profiles ?? new List<StreamFlixProfileConfig>())
-                .Where(p => string.Equals(p.JellyfinUserId, callerUid, StringComparison.OrdinalIgnoreCase))
-                .ToList();
-            if (!string.IsNullOrWhiteSpace(requestedProfileId))
-            {
-                var matchedRequested = candidates.FirstOrDefault(p =>
+            var callerId = caller.JellyfinUser.Id;
+            var linked = (config.Profiles ?? new List<StreamFlixProfileConfig>())
+                .Where(p => IsProfileLinkedToUserId(p, callerId));
+            var matchedRequested = string.IsNullOrWhiteSpace(requestedProfileId)
+                ? null
+                : linked.FirstOrDefault(p =>
                     string.Equals(p.Id, requestedProfileId, StringComparison.OrdinalIgnoreCase)
                     || string.Equals(p.Name, requestedProfileId, StringComparison.OrdinalIgnoreCase));
-                if (matchedRequested != null)
-                {
-                    return matchedRequested;
-                }
-            }
-
-            return candidates.FirstOrDefault();
+            return matchedRequested ?? linked.FirstOrDefault();
         }
 
-        var profile = FindProfile(config, requestedProfileId);
-        if (profile == null && caller.JellyfinUser != null)
-        {
-            var callerUid = caller.JellyfinUser.Id.ToString("N");
-            profile = (config.Profiles ?? new List<StreamFlixProfileConfig>())
-                .FirstOrDefault(p => string.Equals(p.JellyfinUserId, callerUid, StringComparison.OrdinalIgnoreCase));
-        }
-
-        return profile;
+        return FindProfile(config, requestedProfileId)
+            ?? (caller.JellyfinUser != null ? FindProfileLinkedToUserId(config, caller.JellyfinUser.Id) : null);
     }
 
     private StreamFlixWatchPartyService.ParticipantUpdateInput BuildParticipantIdentity(
@@ -743,6 +729,12 @@ public partial class StreamFlixController
         var jfUid = caller.JellyfinUser != null
             ? caller.JellyfinUser.Id.ToString("N")
             : (profile?.JellyfinUserId ?? caller.Session?.JellyfinUserId ?? string.Empty);
+
+        // Normalize GUIDs so hyphenated and compact IDs share one owner scope; non-GUID OIDC subjects stay intact.
+        if (Guid.TryParse(jfUid, out var parsedJfUid) && parsedJfUid != Guid.Empty)
+        {
+            jfUid = parsedJfUid.ToString("N");
+        }
 
         var ownerScope = isGuest
             ? ("guest:" + (caller.Session?.GuestPassId ?? "guest"))

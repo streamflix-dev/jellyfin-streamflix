@@ -519,10 +519,9 @@ public partial class StreamFlixController
                 return true;
             }
 
-            var activeUid = caller.JellyfinUser.Id.ToString("N");
+            var activeUid = caller.JellyfinUser.Id;
             return (config.Profiles ?? new List<StreamFlixProfileConfig>())
-                .Any(p => string.Equals(p.JellyfinUserId, activeUid, StringComparison.OrdinalIgnoreCase)
-                    && IsProfileAllowedGuestPassManager(config, p));
+                .Any(p => IsProfileLinkedToUserId(p, activeUid) && IsProfileAllowedGuestPassManager(config, p));
         }
 
         return IsEffectiveActiveAdmin(caller);

@@ -2221,4 +2221,48 @@ public class StreamFlixCoreTests
         user.SetPreference(Jellyfin.Database.Implementations.Enums.PreferenceKind.BlockedTags, new[] { "gore" });
         Assert.NotEqual(withAge, JellyfinCompat.BuildParentalControlSignature(user));
     }
+
+    [Fact]
+    public void FindProfileLinkedToUserId_MatchesHyphenatedAndCompactGuids()
+    {
+        var uidA = Guid.NewGuid();
+        var uidB = Guid.NewGuid();
+        var cfg = new PluginConfiguration
+        {
+            Profiles = new List<StreamFlixProfileConfig>
+            {
+                new() { Id = "hyphenated", Name = "Kids", IsKids = true, JellyfinUserId = uidA.ToString("D").ToUpperInvariant() },
+                new() { Id = "compact", Name = "Member", JellyfinUserId = uidB.ToString("N") },
+            },
+        };
+
+        Assert.Equal("hyphenated", StreamFlixController.FindProfileLinkedToUserId(cfg, uidA)?.Id);
+        Assert.Equal("compact", StreamFlixController.FindProfileLinkedToUserId(cfg, uidB)?.Id);
+        Assert.Null(StreamFlixController.FindProfileLinkedToUserId(cfg, Guid.NewGuid()));
+        Assert.Null(StreamFlixController.FindProfileLinkedToUserId(cfg, Guid.Empty));
+        Assert.Null(StreamFlixController.FindProfileLinkedToUserId(null, uidA));
+    }
+
+    [Fact]
+    public void ProfileLinkScope_OnlyExposedToAuthorizedCallers()
+    {
+        Assert.False(StreamFlixController.ShouldExposeProfileLinkScope(false, true, false, false));
+        Assert.False(StreamFlixController.ShouldExposeProfileLinkScope(true, false, false, false));
+        Assert.True(StreamFlixController.ShouldExposeProfileLinkScope(true, true, false, false));
+        Assert.True(StreamFlixController.ShouldExposeProfileLinkScope(false, false, true, false));
+        Assert.True(StreamFlixController.ShouldExposeProfileLinkScope(false, false, false, true));
+    }
+
+    [Fact]
+    public void IsUserLinkedToOtherProfile_MatchesHyphenatedGuids()
+    {
+        var uid = Guid.NewGuid();
+        var self = new StreamFlixProfileConfig { Id = "self", Name = "Self", JellyfinUserId = uid.ToString("N") };
+        var other = new StreamFlixProfileConfig { Id = "other", Name = "Other", JellyfinUserId = uid.ToString("D") };
+        var cfg = new PluginConfiguration { Profiles = new List<StreamFlixProfileConfig> { self, other } };
+
+        Assert.True(StreamFlixStartupTask.IsUserLinkedToOtherProfile(cfg, self, uid));
+        cfg.Profiles.Remove(other);
+        Assert.False(StreamFlixStartupTask.IsUserLinkedToOtherProfile(cfg, self, uid));
+    }
 }

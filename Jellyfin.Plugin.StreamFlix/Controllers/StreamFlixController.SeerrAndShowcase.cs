@@ -905,6 +905,9 @@ public partial class StreamFlixController
     internal static bool IsProfileLinkedToUserId(StreamFlixProfileConfig? profile, Guid userId) =>
         profile != null && userId != Guid.Empty && Guid.TryParse(profile.JellyfinUserId, out var pUid) && pUid == userId;
 
+    internal static StreamFlixProfileConfig? FindProfileLinkedToUserId(PluginConfiguration? config, Guid userId) =>
+        userId == Guid.Empty ? null : config?.Profiles?.FirstOrDefault(p => IsProfileLinkedToUserId(p, userId));
+
     // Guest Pass: only the locked profile. Otherwise the requested profile when it belongs to the user,
     // else every profile linked to the user (combined via ComputeCombinedProfileShowcaseRestrictions).
     private static IReadOnlyList<StreamFlixProfileConfig> ResolveNonAdminProfilesForCaller(
@@ -1155,7 +1158,7 @@ public partial class StreamFlixController
                 if (scopedUser == null
                     || !existing.IsVisible(scopedUser)
                     || !JellyfinCompat.IsItemInAllowedLibraries(_libraryManager, scopedUser, existing, resolvedProfile?.AllowedLibraryIds)
-                    || (resolvedProfile?.IsKids == true && !JellyfinCompat.IsKidsSafeOfficialRating(existing.OfficialRating)))
+                    || (resolvedProfile?.IsKids == true && !JellyfinCompat.IsKidsSafeItem(existing)))
                 {
                     return null;
                 }
@@ -1201,13 +1204,8 @@ public partial class StreamFlixController
         }
         else if (IsEffectiveActiveAdmin(caller))
         {
-            profile = FindProfile(config, requestedProfileId);
-            if (profile == null && caller.JellyfinUser != null)
-            {
-                var adminUid = caller.JellyfinUser.Id.ToString("N");
-                profile = (config.Profiles ?? new List<StreamFlixProfileConfig>())
-                    .FirstOrDefault(p => string.Equals(p.JellyfinUserId, adminUid, StringComparison.OrdinalIgnoreCase));
-            }
+            profile = FindProfile(config, requestedProfileId)
+                ?? (caller.JellyfinUser != null ? FindProfileLinkedToUserId(config, caller.JellyfinUser.Id) : null);
         }
         else
         {
@@ -1216,15 +1214,11 @@ public partial class StreamFlixController
                 return Task.FromResult<(bool, bool, StreamFlixProfileConfig?, string)>((false, false, null, "Activate a household profile before using Media Requests."));
             }
 
-            var callerUid = caller.JellyfinUser.Id.ToString("N");
-            var ownedProfiles = (config.Profiles ?? new List<StreamFlixProfileConfig>())
-                .Where(p => string.Equals(p.JellyfinUserId, callerUid, StringComparison.OrdinalIgnoreCase))
-                .ToList();
-
+            var callerId = caller.JellyfinUser.Id;
             if (!string.IsNullOrWhiteSpace(requestedProfileId))
             {
                 var requested = FindProfile(config, requestedProfileId);
-                if (requested == null || !string.Equals(requested.JellyfinUserId, callerUid, StringComparison.OrdinalIgnoreCase))
+                if (requested == null || !IsProfileLinkedToUserId(requested, callerId))
                 {
                     return Task.FromResult<(bool, bool, StreamFlixProfileConfig?, string)>((false, false, null, "You can only access Media Requests for your currently active profile."));
                 }
@@ -1233,7 +1227,7 @@ public partial class StreamFlixController
             }
             else
             {
-                profile = ownedProfiles.FirstOrDefault();
+                profile = FindProfileLinkedToUserId(config, callerId);
                 if (profile == null)
                 {
                     return Task.FromResult<(bool, bool, StreamFlixProfileConfig?, string)>((false, false, null, "Your Jellyfin account is not linked to an active StreamFlix profile."));

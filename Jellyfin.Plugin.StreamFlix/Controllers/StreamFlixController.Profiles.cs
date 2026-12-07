@@ -115,11 +115,11 @@ public partial class StreamFlixController
             var exitingKids = FindProfile(config, request?.ExitingKidsProfileId);
             if (exitingKids is not { IsKids: true, KidsExitPinRequired: true } && caller.JellyfinUser != null)
             {
-                var callerUidNorm = caller.JellyfinUser.Id.ToString("N");
+                var callerId = caller.JellyfinUser.Id;
                 exitingKids = (config.Profiles ?? new List<StreamFlixProfileConfig>())
                     .FirstOrDefault(p => p.IsKids
                         && p.KidsExitPinRequired
-                        && string.Equals(p.JellyfinUserId, callerUidNorm, StringComparison.OrdinalIgnoreCase));
+                        && IsProfileLinkedToUserId(p, callerId));
             }
 
             if (RequiresKidsExitAdultPin(exitingKids, profile))
@@ -805,10 +805,9 @@ public partial class StreamFlixController
             {
             }
 
-            var callerUidNorm = caller.JellyfinUser?.Id.ToString("N");
             foreach (var rUid in revokeUserIds)
             {
-                var preserve = !string.IsNullOrEmpty(callerUidNorm) && string.Equals(callerUidNorm, rUid, StringComparison.OrdinalIgnoreCase)
+                var preserve = caller.JellyfinUser != null && Guid.TryParse(rUid, out var rGuid) && caller.JellyfinUser.Id == rGuid
                     ? callerActiveToken
                     : null;
                 await RevokeProfileUserJellyfinSessionsAsync(rUid, preserve).ConfigureAwait(false);
@@ -1006,7 +1005,7 @@ public partial class StreamFlixController
             shouldDeleteUser = request?.DeleteJellyfinUser == true
                 && IsEffectiveActiveAdmin(caller)
                 && !string.IsNullOrWhiteSpace(deletedUserId)
-                && !config.Profiles.Any(p => string.Equals(p.JellyfinUserId, deletedUserId, StringComparison.OrdinalIgnoreCase));
+                && !IsJellyfinUserIdStillLinked(config, deletedUserId);
 
             await StreamFlixStartupTask.SyncAllProfilesWithJellyfinUsersAsync(_userManager, config, _logger, allowCreateMissingUsers: false).ConfigureAwait(false);
             _lastSyncUtc = DateTime.UtcNow;
@@ -1023,11 +1022,10 @@ public partial class StreamFlixController
         }
 
         if (!string.IsNullOrWhiteSpace(deletedUserId)
-            && !config.Profiles.Any(p => string.Equals(p.JellyfinUserId, deletedUserId, StringComparison.OrdinalIgnoreCase)))
+            && !IsJellyfinUserIdStillLinked(config, deletedUserId))
         {
-            var callerUidNorm = caller.JellyfinUser?.Id.ToString("N");
             string? callerActiveToken = null;
-            if (!string.IsNullOrEmpty(callerUidNorm) && string.Equals(callerUidNorm, deletedUserId, StringComparison.OrdinalIgnoreCase))
+            if (caller.JellyfinUser != null && Guid.TryParse(deletedUserId, out var deletedGuid) && caller.JellyfinUser.Id == deletedGuid)
             {
                 try
                 {
@@ -1054,6 +1052,12 @@ public partial class StreamFlixController
 
         return Ok(BuildPublicState(config, caller));
     }
+
+    // Compares parsed GUIDs so hyphenated and compact JellyfinUserId values match; non-GUID values fall back to string equality.
+    private static bool IsJellyfinUserIdStillLinked(PluginConfiguration config, string userId) =>
+        Guid.TryParse(userId, out var uid) && uid != Guid.Empty
+            ? config.Profiles.Any(p => IsProfileLinkedToUserId(p, uid))
+            : config.Profiles.Any(p => string.Equals(p.JellyfinUserId, userId, StringComparison.OrdinalIgnoreCase));
 
     private bool IsProfileLinkedToAdmin(StreamFlixProfileConfig? profile)
     {
@@ -1862,6 +1866,15 @@ public partial class StreamFlixController
         return false;
     }
 
+    // Linked user IDs and library scope are only exposed to callers who can activate the profile (including its
+    // account lock), effective admins, and the linked Jellyfin user itself.
+    internal static bool ShouldExposeProfileLinkScope(
+        bool canActivate,
+        bool accountLockSatisfied,
+        bool isEffectiveActiveAdmin,
+        bool isLinkedUser) =>
+        (canActivate && accountLockSatisfied) || isEffectiveActiveAdmin || isLinkedUser;
+
     private object MapProfilePublic(PluginConfiguration config, StreamFlixProfileConfig p, CallerContext caller)
     {
         JUser? linkedUser = null;
@@ -1880,7 +1893,12 @@ public partial class StreamFlixController
         var callerOwnsLock = lockEmail != null && DoesCallerOwnExplicitLock(config, lockEmail, p.AccountLockKind, caller);
         var effectiveLockKind = lockEmail != null ? ResolveEffectiveLockKind(config, p) : string.Empty;
         var canActivate = CanCallerActivateProfile(config, p, linkedUser, isAdmin, caller, out _);
-        var exposeLinkScope = canActivate || IsEffectiveActiveAdmin(caller);
+        var googleLockSatisfied = isGuest || lockEmail == null || callerOwnsLock || caller.IsAdmin;
+        var exposeLinkScope = ShouldExposeProfileLinkScope(
+            canActivate,
+            googleLockSatisfied,
+            IsEffectiveActiveAdmin(caller),
+            caller.JellyfinUser != null && IsProfileLinkedToUserId(p, caller.JellyfinUser.Id));
         var canManageGuestPasses = !isGuest && !p.IsKids && (isAdmin || IsProfileAllowedGuestPassManager(config, p));
 
         return new
@@ -1907,7 +1925,7 @@ public partial class StreamFlixController
             accountLockKind = effectiveLockKind,
             googleAccountEmail = lockEmail != null && (IsEffectiveActiveAdmin(caller) || callerOwnsLock) ? lockEmail : null,
             googleAccountHint = lockEmail != null ? StreamFlixSessionService.MaskEmail(lockEmail) : null,
-            googleLockSatisfied = isGuest || lockEmail == null || callerOwnsLock || caller.IsAdmin,
+            googleLockSatisfied,
             autoplayNextEpisode = p.AutoplayNextEpisode,
             autoplayPreviews = p.AutoplayPreviews,
             autoSkipIntroMode = NormalizeAutoSkipIntroMode(p.AutoSkipIntroMode),

@@ -48,10 +48,14 @@ new vm.Script(configJs, { filename: 'configPage.js' });
             assert.ok(fs.existsSync(assembledPath), `${tfm} build output is missing configPage.assembled.html`);
             const assembled = fs.readFileSync(assembledPath, 'utf8');
             assert.doesNotMatch(assembled, /\/\*__STREAMFLIX_CONFIG_(?:CSS|JS)__\*\//, `${tfm} configPage.assembled.html still has unreplaced placeholders`);
-            const m = assembled.match(/<script[^>]*>([\s\S]*?)<\/script>/);
-            assert.ok(m, `${tfm} configPage.assembled.html is missing its <script> block`);
-            assert.equal(m[1].replace(/\r\n/g, '\n'), configJs.replace(/\r\n/g, '\n'), `${tfm} assembled configPage.js drifted from source (backslash or semicolon corruption)`);
-            new vm.Script(m[1], { filename: `configPage.assembled.${tfm}.js` });
+            const scriptOpenTag = '<script type="text/javascript">';
+            const openIdx = assembled.indexOf(scriptOpenTag);
+            const jsStart = openIdx + scriptOpenTag.length;
+            const jsEnd = openIdx >= 0 ? assembled.indexOf('</script>', jsStart) : -1;
+            assert.ok(jsEnd >= 0, `${tfm} configPage.assembled.html is missing its <script> block`);
+            const assembledJs = assembled.slice(jsStart, jsEnd);
+            assert.equal(assembledJs.replace(/\r\n/g, '\n'), configJs.replace(/\r\n/g, '\n'), `${tfm} assembled configPage.js drifted from source (backslash or semicolon corruption)`);
+            new vm.Script(assembledJs, { filename: `configPage.assembled.${tfm}.js` });
         }
     }
 }
@@ -2009,7 +2013,8 @@ console.log('[PASS] QtWebEngine CSS fallbacks, Flexbox gap polyfill, auto-closin
         assert.match(ctrlWpCs, /SaveUserDataCompat\(/, 'SyncCoWatchProgress must use cross-ABI SaveUserDataCompat');
         assert.match(ctrlOidcCs, /LocalRedirect\(BuildOidcReturnUrl\(/, 'OIDC local return redirects must use LocalRedirect');
         assert.match(ctrlGuestCs, /LocalRedirect\(BuildGuestReturnUrl\(/, 'Guest Pass local return redirects must use LocalRedirect');
-        assert.match(ctrlAuthCs, /StreamFlixSessionService\.MaskEmail\(email\)/, 'First-claim log must mask personal email addresses');
+        assert.match(ctrlAuthCs, /first Google sign-in claimed; initial account added to Approved Google Accounts/, 'First-claim log must use a constant message');
+        assert.doesNotMatch(ctrlAuthCs, /sign-in claimed[^\n]*\{Email\}/i, 'First-claim log must not include email addresses');
         assert.match(combinedJs, /CO_WATCH_PROFILES_KEY = 'streamflix_cowatch_profiles_v1'/, 'Co-watch tagged profiles must use per-tab sessionStorage key');
         assert.match(combinedJs, /\/StreamFlix\/WatchParty\/CoWatchProgress/, 'Frontend must POST co-watch playback progress to backend');
         assert.match(combinedJs, /onCoWatchVideoEvent\('ended'/, 'Video player ended event must flush co-watch completion');

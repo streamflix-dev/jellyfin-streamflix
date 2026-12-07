@@ -716,9 +716,8 @@ public class StreamFlixStartupTask : IScheduledTask
     /// </summary>
     public static bool IsUserLinkedToOtherProfile(PluginConfiguration config, StreamFlixProfileConfig? profile, Guid userId)
     {
-        var n = userId.ToString("N");
         return (config.Profiles ?? new List<StreamFlixProfileConfig>())
-            .Any(p => !ReferenceEquals(p, profile) && string.Equals(p.JellyfinUserId, n, StringComparison.OrdinalIgnoreCase));
+            .Any(p => !ReferenceEquals(p, profile) && Controllers.StreamFlixController.IsProfileLinkedToUserId(p, userId));
     }
 
     /// <summary>
@@ -966,15 +965,11 @@ public class StreamFlixStartupTask : IScheduledTask
                     {
                         var staleNonAdmin = user;
                         user = primaryAdmin;
-                        if (staleNonAdmin != null && staleNonAdmin.Id != primaryAdmin.Id)
+                        if (staleNonAdmin != null
+                            && staleNonAdmin.Id != primaryAdmin.Id
+                            && !IsUserLinkedToOtherProfile(config, profile, staleNonAdmin.Id))
                         {
-                            var usedByOther = config.Profiles
-                                .Where(p => !ReferenceEquals(p, profile))
-                                .Any(p => string.Equals(p.JellyfinUserId, staleNonAdmin.Id.ToString("N"), StringComparison.OrdinalIgnoreCase));
-                            if (!usedByOther)
-                            {
-                                await DeleteJellyfinUserCompatAsync(userManager, staleNonAdmin.Id, logger).ConfigureAwait(false);
-                            }
+                            await DeleteJellyfinUserCompatAsync(userManager, staleNonAdmin.Id, logger).ConfigureAwait(false);
                         }
                     }
                 }

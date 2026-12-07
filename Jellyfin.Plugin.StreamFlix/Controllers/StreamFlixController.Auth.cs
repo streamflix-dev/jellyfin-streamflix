@@ -484,7 +484,7 @@ public partial class StreamFlixController
                     config.ApprovedGoogleAccounts = new List<string> { email };
                     config.FirstGoogleAccountClaimed = true;
                     Plugin.Instance?.SaveConfiguration();
-                    _logger.LogInformation("StreamFlix: first sign-in claimed by {Email}; added to Approved Google Accounts.", StreamFlixSessionService.MaskEmail(email));
+                    _logger.LogInformation("StreamFlix: first Google sign-in claimed; initial account added to Approved Google Accounts.");
                 }
                 else if (!config.FirstGoogleAccountClaimed && StreamFlixSessionService.IsEmailApproved(config, email))
                 {
