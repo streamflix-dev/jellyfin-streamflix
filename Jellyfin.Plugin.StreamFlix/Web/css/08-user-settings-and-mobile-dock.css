@@ -1553,6 +1553,13 @@ body.bfx-settings-route button:focus-visible {
         transform: translate(-50%, 22px) !important;
     }
 
+    /* Lift Jellyfin's native Play On .nowPlayingBar and StreamFlix's remote cast bar above the floating mobile dock */
+    html:not(.layout-tv) body.bfx-phone-mode.bfx-mobile-dock-ready:not(.bfx-tv-mode):not(.streamflix-in-video-player):not(.bfx-native-exo-playing):not(.streamflix-gate-locked):not(.bfx-admin-route) .nowPlayingBar,
+    html:not(.layout-tv) body.bfx-phone-mode.bfx-mobile-dock-ready:not(.bfx-tv-mode):not(.streamflix-in-video-player):not(.bfx-native-exo-playing):not(.streamflix-gate-locked):not(.bfx-admin-route) #streamflix-remote-cast-bar {
+        bottom: calc(78px + env(safe-area-inset-bottom, 0px)) !important;
+        z-index: 9986 !important;
+    }
+
     /* Spring-animated gliding inner glass capsule behind the active tab */
     .bfx-dock-glider {
         position: absolute;
@@ -1900,6 +1907,9 @@ body.bfx-settings-route button:focus-visible {
     }
     html:not(.layout-tv) body.bfx-phone-mode.bfx-mobile-dock-ready:not(.bfx-tv-mode) #streamflix-toast-host {
         bottom: calc(82px + env(safe-area-inset-bottom, 0px)) !important;
+    }
+    html:not(.layout-tv) body.bfx-phone-mode.bfx-mobile-dock-ready.bfx-remote-cast-bar-open:not(.bfx-tv-mode) #streamflix-toast-host {
+        bottom: calc(160px + env(safe-area-inset-bottom, 0px)) !important;
     }
 }
 

@@ -67,13 +67,18 @@
                     'bfx-settings-route',
                     'bfx-settings-subpage',
                     'bfx-kids-mode',
-                    'bfx-tv-mode'
+                    'bfx-tv-mode',
+                    'bfx-cast-probing',
+                    'bfx-remote-cast-bar-open'
                 ].forEach(function (cls) {
                     document.body.classList.remove(cls);
                 });
             }
             if (typeof stopStreamFlixAudioMiniPlayer === 'function') {
                 stopStreamFlixAudioMiniPlayer();
+            }
+            if (typeof clearRemoteCastTarget === 'function') {
+                clearRemoteCastTarget(true);
             }
             if (typeof closeEmbeddedStreamFlixSettingsModal === 'function') {
                 closeEmbeddedStreamFlixSettingsModal(true);
@@ -107,6 +112,7 @@
                 '#streamflix-osd-paused',
                 '#streamflix-osd-flash',
                 '#bfx-audio-miniplayer',
+                '#streamflix-remote-cast-bar',
                 '#bfx-audio-engine',
                 '#bfx-net-status-pill',
                 '#bfx-touch-select-backdrop'

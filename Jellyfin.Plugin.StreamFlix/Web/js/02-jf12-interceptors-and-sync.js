@@ -1203,6 +1203,9 @@
         if (typeof stopStreamFlixAudioMiniPlayer === 'function') {
             stopStreamFlixAudioMiniPlayer({ skipReport: true });
         }
+        if (typeof clearRemoteCastTarget === 'function') {
+            clearRemoteCastTarget(true);
+        }
         if (typeof osdState !== 'undefined' && osdState) {
             osdState.episodesCache = {};
             osdState.segmentsCache = {};
@@ -1269,6 +1272,9 @@
         var wasGuest = isGuestPassSession();
         if (typeof stopStreamFlixAudioMiniPlayer === 'function') {
             stopStreamFlixAudioMiniPlayer({ skipReport: true });
+        }
+        if (typeof clearRemoteCastTarget === 'function') {
+            clearRemoteCastTarget(true);
         }
         if (state.activeDetailModal && typeof state.activeDetailModal.close === 'function') {
             try { state.activeDetailModal.close(true); } catch (eDm) {}

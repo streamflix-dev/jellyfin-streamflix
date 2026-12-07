@@ -467,7 +467,8 @@
             }
 
             // If item is a BoxSet (Collection) or Folder, resolve its first resumable or first playable child Movie/Episode
-            if ((t === 'boxset' || t === 'folder' || t === 'collectionfolder' || item.IsFolder) && uid) {
+            // (music albums are expanded to tracks by the audio player or remote cast dispatch instead)
+            if ((t === 'boxset' || t === 'folder' || t === 'collectionfolder' || item.IsFolder) && t !== 'musicalbum' && uid) {
                 return fetchUserItems(uid, 'ParentId=' + encodeURIComponent(item.Id) + '&Recursive=true&IncludeItemTypes=Movie,Episode,Video&Filters=IsResumable&SortBy=DatePlayed&SortOrder=Descending&Limit=1')
                     .then(function (resResume) {
                         if (resResume && Array.isArray(resResume.Items) && resResume.Items.length > 0) {
@@ -548,7 +549,8 @@
             }
             var itemType = (itemObj && itemObj.Type) || 'Movie';
             var isLiveChannel = itemType === 'TvChannel';
-            var isFolder = !isLiveChannel && (itemType === 'Series' || itemType === 'Season' || itemType === 'BoxSet' || itemType === 'Folder');
+            var isAudioType = itemType === 'Audio' || itemType === 'AudioBook' || itemType === 'MusicAlbum';
+            var isFolder = !isLiveChannel && (itemType === 'Series' || itemType === 'Season' || itemType === 'BoxSet' || itemType === 'Folder' || itemType === 'MusicAlbum');
             var hasForcedPos = !isLiveChannel && typeof forcedStartPositionTicks === 'number' && isFinite(forcedStartPositionTicks) && forcedStartPositionTicks >= 0;
             var posTicks = isLiveChannel
                 ? 0
@@ -558,7 +560,7 @@
                         ? Number(itemObj.UserData.PlaybackPositionTicks)
                         : 0));
             var actionName = posTicks > 0 ? 'resume' : 'play';
-            var mediaTypeAttr = (isLiveChannel && itemObj && itemObj.ChannelType === 'Radio') ? 'Audio' : 'Video';
+            var mediaTypeAttr = (isAudioType || (isLiveChannel && itemObj && itemObj.ChannelType === 'Radio')) ? 'Audio' : 'Video';
 
             // IMPORTANT: In Jellyfin Web's shortcuts.js, dom.parentWithAttribute(e.target, 'data-id') stops at the first element with data-id
             // and reads data-serverid, data-type, data-mediatype, data-isfolder, and data-positionticks from THAT element.
@@ -651,31 +653,61 @@
         document.body.classList.remove('streamflix-modal-open');
         hidePlaybackLoader();
 
-        if (itemObj && (itemObj.Type === 'Audio' || itemObj.Type === 'AudioBook' || itemObj.Type === 'MusicAlbum') && typeof playStreamFlixAudioItem === 'function') {
+        var remoteCast = typeof getActiveRemoteCastState === 'function' ? getActiveRemoteCastState() : { connected: false };
+        var isRemoteCasting = Boolean(remoteCast && remoteCast.connected);
+
+        var blocksRemoteAudio = function (candidate) {
+            if (isRemoteCasting && remoteCast.isDirectSession && remoteCast.supportsAudio === false
+                && typeof isRemoteCastAudioItem === 'function' && isRemoteCastAudioItem(candidate)) {
+                showToast((remoteCast.deviceName || 'This remote player') + ' cannot play audio.', 'info');
+                return true;
+            }
+            return false;
+        };
+        if (blocksRemoteAudio(itemObj)) {
+            return;
+        }
+        if (!isRemoteCasting && itemObj && (itemObj.Type === 'Audio' || itemObj.Type === 'AudioBook' || itemObj.Type === 'MusicAlbum') && typeof playStreamFlixAudioItem === 'function') {
             playStreamFlixAudioItem(itemObj);
             return;
         }
-        if (itemObj && (itemObj.Type === 'Book' || isPhotoMediaItem(itemObj))) {
+        if (itemObj && itemObj.Type === 'Book') {
             var bookSrv = itemObj.ServerId || resolveKnownServerId();
             window.location.hash = '#/details?id=' + encodeURIComponent(targetId) + (bookSrv ? '&serverId=' + encodeURIComponent(bookSrv) : '');
             return;
         }
+        if (itemObj && isPhotoMediaItem(itemObj) && !(isRemoteCasting && remoteCast.isDirectSession && remoteCast.supportsPhoto)) {
+            var photoSrv = itemObj.ServerId || resolveKnownServerId();
+            window.location.hash = '#/details?id=' + encodeURIComponent(targetId) + (photoSrv ? '&serverId=' + encodeURIComponent(photoSrv) : '');
+            return;
+        }
 
-        showPlaybackLoader(isWpFollow ? 'Syncing Watch Party…' : 'Starting playback…');
+        if (!isRemoteCasting) {
+            showPlaybackLoader(isWpFollow ? 'Syncing Watch Party…' : 'Starting playback…');
+        }
 
         var hasCustomTracks = (audioStreamIndex !== undefined && audioStreamIndex !== null && audioStreamIndex !== '')
             || (subtitleStreamIndex !== undefined && subtitleStreamIndex !== null && subtitleStreamIndex !== '');
 
         resolvePlayableItem(itemObj || targetId).then(function (playableItem) {
-            if (playableItem && (playableItem.Type === 'Audio' || playableItem.Type === 'AudioBook' || playableItem.Type === 'MusicAlbum') && typeof playStreamFlixAudioItem === 'function') {
+            if (blocksRemoteAudio(playableItem)) {
+                return;
+            }
+            if (!isRemoteCasting && playableItem && (playableItem.Type === 'Audio' || playableItem.Type === 'AudioBook' || playableItem.Type === 'MusicAlbum') && typeof playStreamFlixAudioItem === 'function') {
                 hidePlaybackLoader();
                 playStreamFlixAudioItem(playableItem);
                 return;
             }
-            if (playableItem && (playableItem.Type === 'Book' || isPhotoMediaItem(playableItem))) {
+            if (playableItem && playableItem.Type === 'Book') {
                 hidePlaybackLoader();
                 var resolvedBookSrv = playableItem.ServerId || resolveKnownServerId();
                 window.location.hash = '#/details?id=' + encodeURIComponent(playableItem.Id || targetId) + (resolvedBookSrv ? '&serverId=' + encodeURIComponent(resolvedBookSrv) : '');
+                return;
+            }
+            if (playableItem && isPhotoMediaItem(playableItem) && !(isRemoteCasting && remoteCast.isDirectSession && remoteCast.supportsPhoto)) {
+                hidePlaybackLoader();
+                var resolvedPhotoSrv = playableItem.ServerId || resolveKnownServerId();
+                window.location.hash = '#/details?id=' + encodeURIComponent(playableItem.Id || targetId) + (resolvedPhotoSrv ? '&serverId=' + encodeURIComponent(resolvedPhotoSrv) : '');
                 return;
             }
             var playableId = (playableItem && playableItem.Id) || targetId;
@@ -696,6 +728,37 @@
             }
             state.lastPlayForcedTicks = effectiveForcedTicks;
             var hasForcedStart = typeof effectiveForcedTicks === 'number' && isFinite(effectiveForcedTicks) && effectiveForcedTicks >= 0;
+
+            if (isRemoteCasting) {
+                var castTitle = (playableItem && playableItem.Name) || (itemObj && itemObj.Name) || 'title';
+                var castTargetName = remoteCast.deviceName || remoteCast.client || 'remote player';
+                var startTicks = hasForcedStart
+                    ? Math.floor(effectiveForcedTicks)
+                    : ((playableItem && playableItem.UserData && Number(playableItem.UserData.PlaybackPositionTicks) > 0)
+                        ? Math.floor(Number(playableItem.UserData.PlaybackPositionTicks))
+                        : 0);
+                if (remoteCast.isDirectSession && remoteCast.sessionId && typeof sendRemoteCastPlay === 'function') {
+                    sendRemoteCastPlay(remoteCast.sessionId, playableItem || { Id: playableId, Name: castTitle }, audioStreamIndex, subtitleStreamIndex, startTicks, castTargetName);
+                    return;
+                }
+                if (hasCustomTracks && typeof dispatchPlayToNativeCastSession === 'function') {
+                    dispatchPlayToNativeCastSession(remoteCast, playableItem || { Id: playableId, Name: castTitle }, audioStreamIndex, subtitleStreamIndex, startTicks).then(function (sent) {
+                        if (!sent) {
+                            if (tryInPlaceJellyfinShortcutPlay(playableId, playableItem, effectiveForcedTicks)) {
+                                showToast('Sending "' + castTitle + '" to ' + castTargetName + '…', 'info');
+                            } else {
+                                navigateAndClickDetailPlay();
+                            }
+                        }
+                    });
+                    return;
+                }
+                if (tryInPlaceJellyfinShortcutPlay(playableId, playableItem, effectiveForcedTicks)) {
+                    showToast('Sending "' + castTitle + '" to ' + castTargetName + '…', 'info');
+                    return;
+                }
+            }
+
             var forceFromBeginning = hasForcedStart && Math.floor(effectiveForcedTicks) === 0;
             var detailBtnSelector = forceFromBeginning
                 ? '.btnPlay:not(.hide), .mainDetailButtons button[data-action="play"]:not(.hide), .btnResume:not(.hide), .mainDetailButtons button[data-action="resume"]:not(.hide)'
@@ -719,7 +782,9 @@
             }
 
             function navigateAndClickDetailPlay() {
-                showPlaybackLoader(isWpFollow ? 'Syncing Watch Party…' : 'Starting playback…');
+                if (!isRemoteCasting) {
+                    showPlaybackLoader(isWpFollow ? 'Syncing Watch Party…' : 'Starting playback…');
+                }
                 state.autoPlayPending = {
                     id: playableId,
                     audioIndex: audioStreamIndex,

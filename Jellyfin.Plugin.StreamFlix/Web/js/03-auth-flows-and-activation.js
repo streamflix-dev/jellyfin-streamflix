@@ -1187,6 +1187,9 @@
             activated.accessToken = act.accessToken;
             activated.serverId = act.serverId || (state.config && state.config.serverId) || '';
 
+            if (typeof clearRemoteCastTarget === 'function') {
+                clearRemoteCastTarget(true);
+            }
             saveActiveProfileState(activated, true);
 
             applyJellyfinServerCredentials({
@@ -1501,6 +1504,9 @@
             var normNewUid = normalizeGuid(activated.jellyfinUserId);
             var normPrevUid = normalizeGuid(prevUserId);
             if (activated.id !== prevProfileId || normNewUid !== normPrevUid) {
+                if (typeof clearRemoteCastTarget === 'function') {
+                    clearRemoteCastTarget(true);
+                }
                 if (state.config) {
                     state.config.showcaseItems = [];
                     state.config.serverLibraries = [];

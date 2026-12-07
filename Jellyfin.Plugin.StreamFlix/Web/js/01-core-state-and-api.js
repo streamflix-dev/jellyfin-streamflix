@@ -200,6 +200,9 @@
         },
         activeProfile: initialActiveProfile,
         adminAuth: loadJson(ADMIN_AUTH_KEY, null),
+        remoteCastTarget: null,
+        remoteCastState: null,
+        remoteCastPollTimer: null,
         adminWarmAttempted: false,
         legacyProfileToMigrate: legacyProfileToMigrate,
         manageMode: false,
@@ -432,6 +435,9 @@
     function clearActiveProfileState(clearHouseholdDefault) {
         if (typeof stopStreamFlixAudioMiniPlayer === 'function') {
             try { stopStreamFlixAudioMiniPlayer({ skipReport: true }); } catch (eMp) {}
+        }
+        if (typeof clearRemoteCastTarget === 'function') {
+            try { clearRemoteCastTarget(true); } catch (eRc) {}
         }
         if (state && state.activeDetailModal && typeof state.activeDetailModal.close === 'function') {
             try { state.activeDetailModal.close(true); } catch (eDm) {}
@@ -986,6 +992,8 @@
         episodes: '<rect x="3" y="6.5" width="14" height="11" rx="2"/><path d="M7 3.5h12a2 2 0 0 1 2 2v9.5"/><path d="M8.5 9.8v4.4l3.8-2.2z" fill="currentColor" stroke="none"/>',
         subtitles: '<rect x="2.5" y="4.5" width="19" height="15" rx="2.5"/><path d="M6.5 11h4.5M13.5 11h4M6.5 15h6.5M15.5 15h2"/>',
         skipForward: '<path d="M5 5.5v13l9.5-6.5L5 5.5z" fill="currentColor" stroke="none"/><path d="M18.5 5.5v13"/>',
+        skipBack: '<path d="M19 5.5v13L9.5 12 19 5.5z" fill="currentColor" stroke="none"/><path d="M5.5 5.5v13"/>',
+        stop: '<rect x="6" y="6" width="12" height="12" rx="1.6" fill="currentColor" stroke="none"/>',
         undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
         ticket: '<path d="M3 8a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2.2a2 2 0 0 0 0 3.6V16a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2.2a2 2 0 0 0 0-3.6V8z"/><path d="M9.5 6v12" stroke-dasharray="2.5 2.5"/>',
         qr: '<rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="14" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="3.5" y="14" width="6.5" height="6.5" rx="1"/><path d="M14 14h3v3h-3zM18 18h2.5v2.5H18zM18 14h2.5M14 18.5v2"/>',

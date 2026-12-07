@@ -268,9 +268,18 @@
                 var srv = item.ServerId || (state.config && state.config.serverId) || '';
                 window.location.hash = '#/details?id=' + encodeURIComponent(item.Id) + (srv ? ('&serverId=' + encodeURIComponent(srv)) : '');
             };
-            var openCardDetail = function () {
-                if (isAudioMiniPlayerItem && item.Id && typeof playStreamFlixAudioItem === 'function') {
+            var playAudioCardItem = function () {
+                // While casting, playItemImmediately sends audio to the active remote target instead of the local mini-player
+                var rc = typeof getActiveRemoteCastState === 'function' ? getActiveRemoteCastState() : null;
+                if (rc && rc.connected && typeof playItemImmediately === 'function') {
+                    playItemImmediately(item);
+                } else if (typeof playStreamFlixAudioItem === 'function') {
                     playStreamFlixAudioItem(item);
+                }
+            };
+            var openCardDetail = function () {
+                if (isAudioMiniPlayerItem && item.Id) {
+                    playAudioCardItem();
                     return;
                 }
                 if (isNativeReaderItem && item.Id) {
@@ -290,8 +299,8 @@
                     ev.stopPropagation();
                     var act = actionBtn.getAttribute('data-action');
                     if (act === 'play') {
-                        if (isAudioMiniPlayerItem && item.Id && typeof playStreamFlixAudioItem === 'function') {
-                            playStreamFlixAudioItem(item);
+                        if (isAudioMiniPlayerItem && item.Id) {
+                            playAudioCardItem();
                             return;
                         }
                         if (isNativeReaderItem && item.Id) {

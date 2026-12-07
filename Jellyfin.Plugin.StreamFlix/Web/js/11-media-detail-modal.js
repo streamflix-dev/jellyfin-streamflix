@@ -164,7 +164,9 @@
 
         var hasWatchTogetherOpt = !isLiveTvItem && typeof isWatchTogetherEnabled === 'function' && isWatchTogetherEnabled();
         var wpLiveNow = Boolean(hasWatchTogetherOpt && typeof watchPartyState !== 'undefined' && watchPartyState.activeGroup);
-        var hasInitialMoreActions = Boolean(hasWatchTogetherOpt || showModalDownload || (!isLiveTvItem && canManageMedia));
+        var hasRemoteCastOpt = item.Type !== 'Book' && item.Type !== 'Program'
+            && typeof canUseRemoteCastControl === 'function' && canUseRemoteCastControl();
+        var hasInitialMoreActions = Boolean(hasWatchTogetherOpt || hasRemoteCastOpt || showModalDownload || (!isLiveTvItem && canManageMedia));
 
         var modalBackdrop = document.createElement('div');
         modalBackdrop.className = 'streamflix-modal-backdrop';
@@ -214,6 +216,9 @@
             + '            <div class="bfx-modal-more-menu" id="streamflix-modal-more-menu" role="menu" hidden>'
             + (hasWatchTogetherOpt
                 ? '              <button type="button" class="bfx-more-menu-item' + (wpLiveNow ? ' is-live' : '') + '" id="streamflix-modal-watchparty-btn" role="menuitem">' + icon('party') + '<span>' + (wpLiveNow ? 'Watch Together (Live)' : 'Watch Together') + '</span></button>'
+                : '')
+            + (hasRemoteCastOpt
+                ? '              <button type="button" class="bfx-more-menu-item" id="streamflix-modal-cast-btn" role="menuitem">' + icon('cast') + '<span>Play on Device / MPV Shim</span></button>'
                 : '')
             + '              <button type="button" class="bfx-more-menu-item" id="streamflix-modal-download-btn" role="menuitem"' + (showModalDownload ? '' : ' style="display:none;"') + '>' + icon('download') + '<span>Download</span></button>'
             + (!isLiveTvItem && canManageMedia
@@ -614,6 +619,24 @@
                     openWatchTogetherModal({
                         item: resolvedItem || item,
                         playableTarget: firstPlayableTarget || resolvedItem || item
+                    });
+                }
+            });
+        }
+
+        var castModalBtn = qModal('#streamflix-modal-cast-btn');
+        if (castModalBtn) {
+            castModalBtn.addEventListener('click', function () {
+                closeMoreMenu();
+                if (typeof openRemoteCastPickerModal === 'function') {
+                    openRemoteCastPickerModal({
+                        item: resolvedItem || item,
+                        playableTarget: firstPlayableTarget || resolvedItem || item,
+                        audioStreamIndex: selectedAudioStreamIndex,
+                        subtitleStreamIndex: selectedSubtitleStreamIndex,
+                        onCastStarted: function () {
+                            closeModal(true);
+                        }
                     });
                 }
             });

@@ -570,6 +570,9 @@
                 stopStreamFlixAudioMiniPlayer({ skipReport: Boolean(options.skipServerLogout || options.fromBroadcast) });
             } catch (eMpOut) {}
         }
+        if (typeof clearRemoteCastTarget === 'function') {
+            try { clearRemoteCastTarget(true); } catch (eRcOut) {}
+        }
         if (state.activeDetailModal && typeof state.activeDetailModal.close === 'function') {
             try { state.activeDetailModal.close(true); } catch (eDmOut) {}
             state.activeDetailModal = null;

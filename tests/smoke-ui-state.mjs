@@ -2901,8 +2901,302 @@ console.log('[PASS] QtWebEngine CSS fallbacks, Flexbox gap polyfill, auto-closin
             wallCtx.syncNetflixBackdropWallForView('picker');
             assert.equal(gridEl.getAttribute('data-wall-sig'), '');
             assert.doesNotMatch(gridEl.innerHTML, /Allowed Movie|<img /);
+
+            // Jellyfin MPV Shim & Direct Remote Cast Support checks
+            const headerJs = fs.readFileSync(path.join(jsDir, '06-header-brand-and-account-menu.js'), 'utf8');
+            const detailJs = fs.readFileSync(path.join(jsDir, '11-media-detail-modal.js'), 'utf8');
+            const css03Full = fs.readFileSync(path.join(cssDir, '03-header-hero-and-hub-cards.css'), 'utf8');
+            const css08Full = fs.readFileSync(path.join(cssDir, '08-user-settings-and-mobile-dock.css'), 'utf8');
+
+            assert.match(hubJs, /if \(!isRemoteCasting\) \{\s*showPlaybackLoader\(/, 'playItemImmediately must skip blocking playback loader while remote casting');
+            assert.match(hubJs, /if \(!isRemoteCasting && itemObj && \(itemObj\.Type === 'Audio'/, 'playItemImmediately must not trap audio in local mini-player while remote casting');
+            assert.match(detailJs, /id="streamflix-modal-cast-btn"[\s\S]*?Play on Device \/ MPV Shim/, 'Media detail modal must expose Play on Device / MPV Shim action');
+            assert.match(css03Full, /body\.streamflix-in-video-player #streamflix-remote-cast-bar[\s\S]*?display:\s*none\s*!important;/, 'Remote cast bar must hide inside video player');
+            assert.match(css08Full, /\.nowPlayingBar,[\s\S]*?#streamflix-remote-cast-bar\s*\{\s*bottom:\s*calc\(78px \+ env\(safe-area-inset-bottom, 0px\)\) !important;\s*z-index:\s*9986 !important;/, 'Mobile dock CSS must lift .nowPlayingBar and #streamflix-remote-cast-bar above mobile dock');
+
+            // Behavioral VM test for Play On non-hijacking, MPV Shim discovery/sorting, play URL & 404 recovery
+            const castSlice = headerJs.slice(
+                headerJs.indexOf('    function isGoogleCastMenuItemNode('),
+                headerJs.indexOf('    function openRemoteCastTracksModal(')
+            );
+            const makeChoiceNode = (dataId, text, extraClass) => {
+                let clicked = false;
+                const classes = new Set((extraClass || 'actionSheetMenuItem').split(/\s+/).filter(Boolean));
+                return {
+                    get clicked() { return clicked; },
+                    click() { clicked = true; },
+                    textContent: text,
+                    classList: { contains: (c) => classes.has(c) },
+                    getAttribute: (k) => (k === 'data-id' ? dataId : null),
+                    matches: (sel) => (dataId === 'Google Cast' && sel.includes('data-id="Google Cast"')) || (dataId === 'chromecast' && sel.includes('data-id="chromecast"')),
+                    querySelector: () => null,
+                };
+            };
+            const bodyClasses = new Set();
+            let openSheets = [];
+            let anchored = 0;
+            const fetchLog = [];
+            let nextFetchStatus = 204;
+            const toasts = [];
+            let nativeCastState = { connected: false, deviceName: '' };
+            const castCtx = vm.createContext({
+                state: { activeProfile: { id: 'p1', isKids: false }, remoteCastTarget: null, remoteCastState: null, remoteCastPollTimer: null },
+                window: { isSecureContext: true, ApiClient: { deviceId: () => 'own-browser-dev-1' } },
+                document: {
+                    hidden: false,
+                    body: { classList: { add: (c) => bodyClasses.add(c), remove: (c) => bodyClasses.delete(c), contains: (c) => bodyClasses.has(c) } },
+                    getElementById: () => null,
+                    querySelectorAll: () => [],
+                    dispatchEvent: () => {},
+                },
+                setTimeout: (fn) => { return 1; },
+                clearTimeout: () => {},
+                setInterval: () => 1,
+                clearInterval: () => {},
+                getOpenRemotePlayMenus: () => openSheets,
+                anchorFloatingPlayOnSheetTopRight: () => { anchored++; },
+                getNativeCastState: () => nativeCastState,
+                isStreamFlixRuntimeEnabled: () => true,
+                isGuestPassSession: () => false,
+                isKidsProfileActive: () => Boolean(castCtx.state.activeProfile && castCtx.state.activeProfile.isKids),
+                getJellyfinAuthContext: () => ({ userId: 'u1', token: 'tok1' }),
+                getActiveUserId: () => 'u1',
+                getActiveToken: () => 'tok1',
+                resolveActiveApiClient: () => ({ deviceId: () => 'own-browser-dev-1' }),
+                isSafeJellyfinSessionId: (sid) => /^[a-zA-Z0-9_-]{1,128}$/.test(String(sid || '').trim()),
+                syncHeaderCastIndicator: () => {},
+                syncRemoteCastControlBar: () => {},
+                showToast: (msg, kind) => { toasts.push({ msg, kind }); },
+                apiFetch: (url, opts) => {
+                    fetchLog.push({ url, opts });
+                    if (nextFetchStatus >= 400) {
+                        const err = new Error('HTTP ' + nextFetchStatus);
+                        err.status = nextFetchStatus;
+                        return Promise.reject(err);
+                    }
+                    return Promise.resolve(null);
+                },
+            });
+            vm.runInContext(castSlice, castCtx);
+
+            // Scenario A: Google Cast + Jellyfin MPV Shim both present -> must NOT click Google Cast and must keep sheet visible
+            const gcNodeA = makeChoiceNode('Google Cast', 'Google Cast');
+            const mpvNodeA = makeChoiceNode('sess-mpv-1', 'Living Room PC - Jellyfin MPV Shim');
+            const sheetA = {
+                style: { setProperty: () => {} },
+                querySelectorAll: (sel) => (sel.includes('actionSheetMenuItem') ? [gcNodeA, mpvNodeA] : []),
+            };
+            openSheets = [];
+            castCtx.autoSelectGoogleCastFromPlayOnSheet(() => { openSheets = [sheetA]; });
+            assert.equal(gcNodeA.clicked, false, 'Must NEVER auto-click Google Cast when Jellyfin MPV Shim is also in the Play On sheet');
+            assert.equal(bodyClasses.has('bfx-cast-probing'), false, 'Must uncloak Play On sheet when MPV Shim is present');
+            assert.ok(anchored >= 1, 'Must anchor visible Play On sheet top-right');
+
+            // Scenario B: Only Google Cast (+ Cancel button) -> auto-clicks Google Cast
+            const gcNodeB = makeChoiceNode('Google Cast', 'Google Cast');
+            const cancelNodeB = makeChoiceNode('cancel', 'Cancel', 'actionSheetMenuItem actionSheetCancel');
+            const sheetB = {
+                style: { setProperty: () => {} },
+                querySelectorAll: (sel) => (sel.includes('actionSheetMenuItem') ? [gcNodeB, cancelNodeB] : []),
+            };
+            openSheets = [];
+            castCtx.autoSelectGoogleCastFromPlayOnSheet(() => { openSheets = [sheetB]; });
+            assert.equal(gcNodeB.clicked, true, 'Must still auto-click Google Cast when it is the sole player choice');
+
+            // Session filtering & sorting: MPV Shim first, self deviceId and unsafe IDs excluded
+            const sortedSessions = castCtx.filterAndSortRemoteSessions([
+                { Id: 'own-sess', DeviceId: 'own-browser-dev-1', DeviceName: 'This Browser', Client: 'Jellyfin Web', SupportsRemoteControl: true, PlayableMediaTypes: ['Video'] },
+                { Id: '../evil', DeviceId: 'bad-dev', DeviceName: 'Bad', Client: 'Jellyfin MPV Shim', SupportsRemoteControl: true, PlayableMediaTypes: ['Video'] },
+                { Id: 'sess-tv-1', DeviceId: 'tv-dev', DeviceName: 'Bedroom TV', Client: 'Android TV', SupportsRemoteControl: true, PlayableMediaTypes: ['Video', 'Audio'] },
+                { Id: 'sess-mpv-9', DeviceId: 'mpv-dev', DeviceName: 'HTPC', Client: 'Jellyfin MPV Shim', ApplicationVersion: '3.3.0', SupportsRemoteControl: true, PlayableMediaTypes: ['Video', 'Audio', 'Photo'], SupportedCommands: ['ToggleFullscreen', 'SetVolume', 'Mute', 'Unmute'] },
+            ]);
+            assert.equal(sortedSessions.length, 2, 'Own browser session and unsafe session IDs must be filtered out');
+            assert.equal(sortedSessions[0].sessionId, 'sess-mpv-9', 'Jellyfin MPV Shim must sort first');
+            assert.equal(sortedSessions[0].isMpvShim, true);
+            assert.equal(sortedSessions[0].supportsPhoto, true);
+
+            // Kids & Guest Pass blocking
+            assert.equal(castCtx.canUseRemoteCastControl(), true);
+            castCtx.state.activeProfile.isKids = true;
+            assert.equal(castCtx.canUseRemoteCastControl(), false, 'Kids profile must not access remote cast controls');
+            castCtx.state.activeProfile.isKids = false;
+
+            // Play URL & GeneralCommand payload + 404 cleanup
+            const playUrl = castCtx.buildRemoteCastPlayUrl('sess-mpv-9', { Id: 'movie_123', MediaSources: [{ Id: 'src_456' }] }, 2, -1, 123456789.9, 'PlayNow');
+            assert.equal(playUrl, '/Sessions/sess-mpv-9/Playing?PlayCommand=PlayNow&ItemIds=movie_123&StartPositionTicks=123456789&AudioStreamIndex=2&SubtitleStreamIndex=-1&MediaSourceId=src_456');
+
+            castCtx.setRemoteCastTarget(sortedSessions[0], { silent: true });
+            await castCtx.sendRemoteCastCommand('SetVolume', { Volume: 65 });
+            assert.equal(fetchLog[fetchLog.length - 1].url, '/Sessions/sess-mpv-9/Command');
+            assert.equal(fetchLog[fetchLog.length - 1].opts.body, JSON.stringify({ Name: 'SetVolume', Arguments: { Volume: '65' } }));
+            const blockedCmd = await castCtx.sendRemoteCastCommand('EvilCommand', {});
+            assert.equal(blockedCmd, false, 'Unlisted general commands must be rejected');
+
+            nextFetchStatus = 404;
+            const playRes = await castCtx.sendRemoteCastPlay('sess-mpv-9', { Id: 'movie_123', Name: 'Test Film' }, null, null, 0, 'HTPC (MPV Shim)', 'PlayNow');
+            assert.equal(playRes, false);
+            assert.equal(castCtx.state.remoteCastTarget, null, '404 on remote session play must cleanly clear stale target');
+            nextFetchStatus = 204;
+
+            // Explicit StartPositionTicks=0 (start from beginning) is preserved; never sent for queueing or live TV
+            assert.equal(castCtx.buildRemoteCastPlayUrl('s1', { Id: 'm1' }, null, null, 0, 'PlayNow'), '/Sessions/s1/Playing?PlayCommand=PlayNow&ItemIds=m1&StartPositionTicks=0');
+            assert.equal(castCtx.buildRemoteCastPlayUrl('s1', { Id: 'm1' }, null, null, 0, 'PlayNext'), '/Sessions/s1/Playing?PlayCommand=PlayNext&ItemIds=m1');
+            assert.equal(castCtx.buildRemoteCastPlayUrl('s1', { Id: 'ch1', Type: 'TvChannel' }, null, null, 0, 'PlayNow'), '/Sessions/s1/Playing?PlayCommand=PlayNow&ItemIds=ch1');
+
+            // Session-id data-id named like a Chromecast must never be classified as the Google Cast plugin
+            assert.equal(castCtx.isGoogleCastMenuItemNode(makeChoiceNode('a1b2c3d4', 'Living Room Chromecast')), false);
+            assert.equal(castCtx.isGoogleCastMenuItemNode(makeChoiceNode('', 'Google Cast')), true, 'Menu items without data-id still match by label');
+
+            // MusicAlbum containers expand to ordered, validated track ids before POST /Sessions/{id}/Playing
+            const userItemQueries = [];
+            let albumTracks = [{ Id: 'trk_1' }, { Id: '../bad' }, { Id: 'trk_2' }];
+            castCtx.fetchUserItems = (uid, qs) => { userItemQueries.push({ uid, qs }); return Promise.resolve({ Items: albumTracks }); };
+            castCtx.setRemoteCastTarget(sortedSessions[0], { silent: true });
+            const albumRes = await castCtx.sendRemoteCastPlay('sess-mpv-9', { Id: 'album_1', Type: 'MusicAlbum', Name: 'LP' }, null, null, 0, 'HTPC', 'PlayNow');
+            assert.equal(albumRes, true);
+            assert.equal(fetchLog[fetchLog.length - 1].url, '/Sessions/sess-mpv-9/Playing?PlayCommand=PlayNow&ItemIds=trk_1,trk_2&StartPositionTicks=0');
+            assert.equal(userItemQueries[0].uid, 'u1');
+            assert.match(userItemQueries[0].qs, /^ParentId=album_1&Recursive=true&IncludeItemTypes=Audio&SortBy=ParentIndexNumber,IndexNumber,SortName&SortOrder=Ascending&Limit=80$/);
+            albumTracks = [];
+            const fetchCountBeforeEmpty = fetchLog.length;
+            assert.equal(await castCtx.sendRemoteCastPlay('sess-mpv-9', { Id: 'album_2', Type: 'MusicAlbum', Name: 'Empty' }, null, null, 0, 'HTPC', 'PlayNow'), false);
+            assert.equal(fetchLog.length, fetchCountBeforeEmpty, 'Empty album must not POST a container id');
+            assert.match(toasts[toasts.length - 1].msg, /No playable tracks/);
+
+            // Catalog audio cards route through playItemImmediately while casting; albums skip video child resolution
+            const catalogJs = fs.readFileSync(path.join(jsDir, '09a-smart-collections-and-catalog.js'), 'utf8');
+            assert.match(catalogJs, /rc && rc\.connected && typeof playItemImmediately === 'function'\) \{\s*playItemImmediately\(item\);/);
+            assert.doesNotMatch(catalogJs, /isAudioMiniPlayerItem && item\.Id && typeof playStreamFlixAudioItem/);
+            assert.match(hubJs, /item\.IsFolder\) && t !== 'musicalbum' && uid\)/);
+
+            // Remote cast bar: structural rebuilds only, live values patched in place, optimistic controls, drag unlock
+            const barSlice = headerJs.slice(
+                headerJs.indexOf('    function getRemoteCastLiveTimeline('),
+                headerJs.indexOf("    document.addEventListener('visibilitychange'")
+            );
+            const winListeners = {};
+            castCtx.window.addEventListener = (type, fn) => { (winListeners[type] = winListeners[type] || new Set()).add(fn); };
+            castCtx.window.removeEventListener = (type, fn) => { if (winListeners[type]) { winListeners[type].delete(fn); } };
+            const fireWindow = (type) => Array.from(winListeners[type] || []).forEach((fn) => fn());
+            const makeFakeEl = () => {
+                const attrs = {};
+                const listeners = {};
+                let html = '';
+                let cache = {};
+                const el = {
+                    style: {},
+                    textContent: '',
+                    value: '',
+                    innerHTMLWrites: 0,
+                    get innerHTML() { return html; },
+                    set innerHTML(v) { html = String(v); cache = {}; el.innerHTMLWrites++; },
+                    getAttribute: (k) => (k in attrs ? attrs[k] : null),
+                    setAttribute: (k, v) => { attrs[k] = String(v); },
+                    addEventListener: (type, fn) => { (listeners[type] = listeners[type] || []).push(fn); },
+                    fire: (type, ev) => (listeners[type] || []).forEach((fn) => fn(ev || {})),
+                    getBoundingClientRect: () => ({ left: 0, width: 200 }),
+                    querySelector: (sel) => {
+                        if (!(sel in cache)) {
+                            const act = /^\[data-rc-act="([^"]+)"\]$/.exec(sel);
+                            const cls = /^\.([\w-]+)$/.exec(sel);
+                            const present = act
+                                ? html.includes('data-rc-act="' + act[1] + '"')
+                                : Boolean(cls && new RegExp('class="(?:[^"]*\\s)?' + cls[1] + '(?:\\s[^"]*)?"').test(html));
+                            cache[sel] = present ? makeFakeEl() : null;
+                        }
+                        return cache[sel];
+                    },
+                };
+                return el;
+            };
+            let mountedBar = null;
+            castCtx.document.createElement = () => makeFakeEl();
+            castCtx.document.body.appendChild = (el) => { el.parentNode = { removeChild: () => { mountedBar = null; } }; mountedBar = el; };
+            castCtx.document.getElementById = (id) => (id === 'streamflix-remote-cast-bar' ? mountedBar : null);
+            castCtx.isVideoPlayerActive = () => false;
+            castCtx.isGateOpen = () => false;
+            castCtx.isAdminConfigRoute = () => false;
+            castCtx.icon = (name) => '<svg data-icon="' + name + '"></svg>';
+            castCtx.escapeHtml = (s) => String(s);
+            castCtx.safeHttpOrRelativeUrl = (u) => u;
+            vm.runInContext(barSlice, castCtx);
+
+            castCtx.state.remoteCastState = Object.assign({}, sortedSessions[0], {
+                nowPlayingItem: { Id: 'ep_1', Name: 'Pilot', RunTimeTicks: 36000000000 },
+                playState: { PositionTicks: 600000000, IsPaused: false, IsMuted: false, VolumeLevel: 40, CanSeek: true },
+            });
+            castCtx.syncRemoteCastControlBar();
+            const rcBar = mountedBar;
+            const rcWrites = rcBar.innerHTMLWrites;
+            const rcQ = (sel) => rcBar.querySelector(sel);
+            assert.ok(bodyClasses.has('bfx-remote-cast-bar-open'));
+            assert.equal(rcQ('.bfx-rcast-title').textContent, 'Pilot');
+            assert.equal(rcQ('.bfx-rcast-sub').textContent, 'HTPC · 1:00 / 1:00:00');
+            assert.equal(rcQ('.bfx-rcast-progress-fill').style.width, '1.67%');
+            assert.equal(rcQ('[data-rc-act="playpause"]').getAttribute('aria-label'), 'Pause');
+            assert.equal(rcQ('[data-rc-act="volume"]').value, '40');
+
+            // Poll tick: progress, clock and volume update without rebuilding the bar DOM
+            castCtx.state.remoteCastState.playState.PositionTicks = 1200000000;
+            castCtx.state.remoteCastState.playState.VolumeLevel = 55;
+            castCtx.syncRemoteCastControlBar();
+            assert.equal(rcBar.innerHTMLWrites, rcWrites, 'Live play state changes must not rebuild bar innerHTML');
+            assert.equal(rcQ('.bfx-rcast-progress-fill').style.width, '3.33%');
+            assert.equal(rcQ('.bfx-rcast-sub').textContent, 'HTPC · 2:00 / 1:00:00');
+            assert.equal(rcQ('[data-rc-act="volume"]').value, '55');
+
+            // Rapid seeks accumulate from live optimistic position
+            rcQ('[data-rc-act="seek-fwd"]').fire('click');
+            rcQ('[data-rc-act="seek-fwd"]').fire('click');
+            rcQ('[data-rc-act="seek-back"]').fire('click');
+            assert.deepEqual(fetchLog.slice(-3).map((f) => f.url), [
+                '/Sessions/sess-mpv-9/Playing/Seek?SeekPositionTicks=1500000000',
+                '/Sessions/sess-mpv-9/Playing/Seek?SeekPositionTicks=1800000000',
+                '/Sessions/sess-mpv-9/Playing/Seek?SeekPositionTicks=1700000000',
+            ]);
+            rcQ('[data-rc-act="seekbar"]').fire('click', { clientX: 100 });
+            assert.equal(fetchLog[fetchLog.length - 1].url, '/Sessions/sess-mpv-9/Playing/Seek?SeekPositionTicks=18000000000');
+
+            // Rapid mute and play/pause toggles flip cleanly
+            rcQ('[data-rc-act="mute"]').fire('click');
+            rcQ('[data-rc-act="mute"]').fire('click');
+            assert.deepEqual(fetchLog.slice(-2).map((f) => JSON.parse(f.opts.body).Name), ['Mute', 'Unmute']);
+            rcQ('[data-rc-act="playpause"]').fire('click');
+            assert.equal(fetchLog[fetchLog.length - 1].url, '/Sessions/sess-mpv-9/Playing/PlayPause');
+            assert.equal(rcQ('[data-rc-act="playpause"]').getAttribute('aria-label'), 'Play');
+            assert.equal(rcBar.innerHTMLWrites, rcWrites, 'Optimistic control updates must not rebuild bar innerHTML');
+
+            // Volume drag released outside the slider (pointercancel) must unlock live updates
+            const rcVol = rcQ('[data-rc-act="volume"]');
+            rcVol.fire('pointerdown');
+            assert.equal(castCtx.remoteCastVolumeDragging, true);
+            castCtx.state.remoteCastState.playState.VolumeLevel = 90;
+            castCtx.syncRemoteCastControlBar();
+            assert.equal(rcVol.value, '55', 'Volume slider must not jump while dragging');
+            fireWindow('pointercancel');
+            assert.equal(castCtx.remoteCastVolumeDragging, false);
+            assert.equal((winListeners.pointerup || new Set()).size + (winListeners.pointercancel || new Set()).size, 0, 'Drag release listeners must be one-shot');
+            castCtx.syncRemoteCastControlBar();
+            assert.equal(rcVol.value, '90');
+
+            // Structural change (new item) rebuilds once
+            castCtx.state.remoteCastState.nowPlayingItem = { Id: 'ep_2', Name: 'Second', RunTimeTicks: 36000000000 };
+            castCtx.syncRemoteCastControlBar();
+            assert.equal(rcBar.innerHTMLWrites, rcWrites + 1);
+            assert.equal(rcQ('.bfx-rcast-title').textContent, 'Second');
+
+            // Native Chromecast / Play On connection takes over and clears the direct session target and caches
+            castCtx.remoteCastItemStreamsCache.ep_2 = [];
+            nativeCastState = { connected: true, deviceName: 'Living Room TV' };
+            castCtx.pollRemoteCastSessionState();
+            assert.equal(castCtx.state.remoteCastTarget, null, 'Native cast connection must clear the direct remote target');
+            assert.equal(castCtx.getActiveRemoteCastState().isDirectSession, false);
+            assert.equal(Object.keys(castCtx.remoteCastItemStreamsCache).length, 0);
+            assert.equal(mountedBar, null);
+            assert.equal(bodyClasses.has('bfx-remote-cast-bar-open'), false);
+            nativeCastState = { connected: false, deviceName: '' };
         }
-        console.log('[PASS] 1.0 hardening audit (palette, Kids caches, #46 hover order, Admin portals, Error-Codes 1:1, wiki drift, security headers, icons, Seerr cards, co-watching, empty-password remediation, video transparency, #53 avatar & detail card fixes, Add to Collection, Watch Party QR, #54 profile switcher library scoping & version parity) verified');
+        console.log('[PASS] 1.0 hardening audit (palette, Kids caches, #46 hover order, Admin portals, Error-Codes 1:1, wiki drift, security headers, icons, Seerr cards, co-watching, empty-password remediation, video transparency, #53 avatar & detail card fixes, Add to Collection, Watch Party QR, #54 profile switcher library scoping, Jellyfin MPV Shim remote cast support & version parity) verified');
     }
 }
 
