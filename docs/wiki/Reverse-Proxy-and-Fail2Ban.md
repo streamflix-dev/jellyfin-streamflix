@@ -10,7 +10,7 @@ Running Jellyfin behind an HTTPS reverse proxy (`Nginx`, `Caddy`, `Traefik`, or 
 
 In **Jellyfin Dashboard → Networking → Known Proxies**, add your reverse proxy's LAN or Docker IP (for example `127.0.0.1`, `172.18.0.0/16`, or your proxy host IP) so Jellyfin and StreamFlix trust `X-Forwarded-For` and `X-Forwarded-Proto: https`.
 
-Verify your setup anytime by clicking **Run 10-Point Health Check** in **StreamFlix → System & Backup** (`SF-HC-06`).
+Verify your setup anytime by clicking **Run 11-Point Health Check** in **StreamFlix → System & Backup** (`SF-HC-06`).
 
 ---
 
@@ -82,6 +82,14 @@ If Jellyfin is hosted at `https://example.com/jellyfin`:
 1. Set **Base URL** to `/jellyfin` in **Jellyfin Dashboard → Networking** and restart Jellyfin.
 2. Forward the full `/jellyfin` path unchanged in your reverse proxy.
 3. Register `/jellyfin/StreamFlix/Oidc/Callback` in your OIDC identity provider (Google Sign-In uses the `/jellyfin/web/` and `/jellyfin/web/index.html` redirect URIs shown in Admin Settings).
+
+---
+
+## 5b. Smart TV & LG webOS (`jellyfin-webos`) HTTPS Iframe Note
+
+Official LG webOS and Samsung Tizen Jellyfin TV apps load your server inside an embedded `<iframe>` hosted from a local TV package origin (`file://` or `http://localhost`).
+- **Avoid global `X-Frame-Options: DENY` or `SAMEORIGIN`** (and overly restrictive `Content-Security-Policy: frame-ancestors 'self'`) on your Jellyfin reverse-proxy virtual host if you connect from LG webOS or Tizen over HTTPS; otherwise the TV shell blocks rendering and shows a blank black screen.
+- StreamFlix's `StreamFlixSameOriginGuardAttribute` still protects browser sessions against CSRF while permitting embedded Smart TV shells only when accompanied by a Smart TV User-Agent, a strict `http`/`https` same-host `Origin`, and an empty or same-host `Referer`.
 
 ---
 

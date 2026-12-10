@@ -11,9 +11,10 @@ You can enable any combination of sign-in methods in **Dashboard → StreamFlix 
 1. **Custom OpenID Connect (`OIDC` + `PKCE`):** Works with **Pocket ID**, **Authentik**, **Authelia**, **Keycloak**, **Kanidm**, **Zitadel**, and **Okta**. Supports Passkeys/WebAuthn, hardware security keys, and 2FA.
 2. **Google Sign-In (`OAuth 2.0`):** One-tap household login verified server-side against your Google OAuth Client ID and **Approved Google Accounts** allowlist.
 3. **Scan with Phone (`QR Device Pairing`):** Displays an instant QR code + short pairing code (`M9X-24P`) on TVs, desktop apps, or living-room browsers. Scanning with an already-signed-in phone unlocks the TV in one tap — zero password typing on remotes.
-4. **Standard Jellyfin Username & Password:** Uses existing Jellyfin credentials with optional **Admin-Only LAN Fallback**.
-5. **Temporary QR Guest Passes:** Time-limited, device-capped invite links and QR codes locked to a single non-admin viewer profile.
-6. **LAN / Tailscale Auto-Bypass (Optional):** Optionally skip the outer household sign-in gate on RFC1918 home LANs (and optionally Tailscale CGNAT `100.64.0.0/10`) while **still enforcing Profile PINs, Account Locks, and Kids Bedtime Locks**.
+4. **Jellyfin Quick Connect (Smart TV Gate):** Displays a 6-digit Jellyfin Quick Connect code directly on Smart TVs (`POST /StreamFlix/Auth/QuickConnect/Begin` and `Poll`) so household members can authorize TVs from any signed-in Jellyfin app.
+5. **Standard Jellyfin Username & Password:** Uses existing Jellyfin credentials with optional **Admin-Only LAN Fallback**.
+6. **Temporary QR Guest Passes:** Time-limited, device-capped invite links and QR codes locked to a single non-admin viewer profile.
+7. **LAN / Tailscale Auto-Bypass (Optional):** Optionally skip the outer household sign-in gate on RFC1918 home LANs (and optionally Tailscale CGNAT `100.64.0.0/10`) while **still enforcing Profile PINs, Account Locks, and Kids Bedtime Locks**.
 
 ---
 
@@ -62,3 +63,14 @@ Generate Guest Passes from the **Account Menu → Guest Passes** (or **Features 
 - Choose a **non-admin** target profile (e.g. `Guest`), an expiration window (`4 hours` up to `30 days`), and a maximum device redemption count (`1`–`10` devices).
 - Share the generated **QR code** or `?sf_guest=...` link (or Pair with a Watch Together room for instant remote movie nights!).
 - Guest Pass viewers are cryptographically locked to that single profile (`SF-GUEST-504`), cannot edit profiles or server settings, and can be revoked in one click at any time.
+
+---
+
+## 6. Smart TV Sign-In Gate (LG webOS, Tizen & D-Pad TVs)
+
+On TV clients, StreamFlix switches the Household Sign-In Gate to a focused remote-friendly layout that shows only TV-appropriate sign-in options:
+- **Scan with Phone** (StreamFlix QR Device Pairing) when enabled.
+- **Jellyfin Quick Connect** (6-digit code authorized from any signed-in Jellyfin client) when Quick Connect is enabled on the Jellyfin server.
+- **Jellyfin Username & Password** only when **Allow Standard Jellyfin Password Login** is enabled in **Sign-In & SSO**.
+
+Browser-redirect OAuth/OIDC popups and Guest Pass forms are omitted from the main TV gate so remote users never hit dead-end embedded WebView redirects. For security, Quick Connect sessions approved by non-admin Jellyfin users cannot elevate to Admin or bypass Owner-Only Setup, PIN locks, or Kids Bedtime. Approvals by a Jellyfin Administrator issue an admin session subject to `AdminFallbackLanOnly`, and the raw Jellyfin token is revoked instead of returned whenever an admin-linked profile is PIN- or Account-Locked. Kids profiles cannot sign in a TV with Quick Connect, and native `POST /QuickConnect/Authorize` requests from Guest Pass devices or Kids profiles are blocked server-side.

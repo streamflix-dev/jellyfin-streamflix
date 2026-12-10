@@ -10,7 +10,7 @@ description: >
   Transforms Jellyfin Web into StreamFlix 1.0 with a Zero-Flash dark cinema UI,
   guided 60-second setup wizard, server-synced per-profile themes, UI sizes & 14 languages,
   full Jellyfin BaseUrl subpath support, Brotli/Gzip pre-compressed assets,
-  admin-only fail-open recovery, 10-point health & proxy doctor, 1-click JSON migration backup,
+  admin-only fail-open recovery, 11-point health & proxy doctor, 1-click JSON migration backup,
   structured SF-* error codes with 1-click sanitized reporting, flexible authentication
   (Google Sign-In, Custom OpenID Connect SSO, Jellyfin login, LAN/Tailscale bypass & QR Guest Passes),
   dedicated Kids Mode, real-time synced Watch Together, Skip Intro & exact-credits Next Episode,
@@ -21,4 +21,4 @@ imageUrl: "https://raw.githubusercontent.com/streamflix-dev/jellyfin-streamflix/
 artifacts:
   - "Jellyfin.Plugin.StreamFlix.dll"
 changelog: >
-  - StreamFlix v1.0.2-dev.1 (1.0.1.2, dev pre-release): Fixed Owner/Admin profile photo upload logout/redirect loop and added scoped HMAC avatar image authorization (#53); fixed native #itemDetailPage card sizing, hero backdrop rendering, Play/Resume button labels, custom brand kickers, and VIDEO/AUDIO/SUBTITLES track selector pills across Jellyfin 10.9-12.x (#53); fixed video playback transparency across all visual presets (Cinema Glass, OLED Pure Black, Midnight), Kids Mode, browsers, and the Jellyfin iOS app; added empty-password linked profile detection (SF-HC-11) with 1-click password randomization in the Admin Console; added Manage Media "Add to collection" support for creating and managing Jellyfin BoxSet memberships; and added scannable local SVG QR codes (with TV/couch zoom view and in-player modal visibility) for Watch Together Household and 6-hour Guest Pass combo invite links. Scheduled for stable release in approximately one week.
+  - StreamFlix v1.0.2-dev.1 (1.0.1.2, dev pre-release): Fixed Owner/Admin profile photo upload logout loops, scoped HMAC avatar tokens, and native #itemDetailPage layout/track selectors (#53); scoped profile switcher showcase artwork to caller libraries and parental limits (#54); added LG webOS/Smart TV HTTPS iframe SameOrigin support, TV Sign-In Gate (Scan with Phone, Jellyfin Quick Connect, optional Jellyfin password), video transparency across presets/Kids/iOS/webOS, and TV header/subnav/OSD overscan fixes; added neutral Remote Casting / Play on Device with Jellyfin MPV Shim compatibility; fixed Watch Together same-profile deduplication, Guest dropdown filtering, local SVG QR invites, and modal scrolling; enabled hybrid/touchscreen laptop hover previews, split :focus-visible rules, fixed Account menu profile clipping and mobile More menu/search/scrollbar polish; enforced SF-* error-code 1:1 parity with SF-HC-11 empty-password remediation; added Manage Media "Add to collection"; modularized client/server/test files; and added an interactive static demo (docs/demo/).

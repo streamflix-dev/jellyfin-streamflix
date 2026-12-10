@@ -351,7 +351,7 @@ Canonical diagnostic reference for `SF-*` error codes emitted by Jellyfin Stream
 
 ## System Health Check Diagnostics (`SF-HC-01`–`SF-HC-11`)
 
-These diagnostic check IDs are emitted by the **11-Point System Health Check** (`GET /StreamFlix/HealthCheck` in **Dashboard -> StreamFlix -> System & Backup**).
+These diagnostic check IDs are emitted by the **11-Point System Health Check** (`GET /StreamFlix/Admin/HealthCheck` in **Dashboard -> StreamFlix -> System & Backup**).
 
 ## SF-HC-01
 - **Title:** Web UI Bundle & Pre-Compression

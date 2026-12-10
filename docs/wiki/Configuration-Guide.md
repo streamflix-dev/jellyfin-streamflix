@@ -18,12 +18,12 @@ When you first open **Jellyfin Dashboard → Plugins → StreamFlix**, click **Q
 
 | Tab | What It Controls |
 | :--- | :--- |
-| **1. Profiles** | Create, reorder, and link Household, External, and Kids profiles to Jellyfin users. |
+| **1. Profiles** | Create, reorder, and link Household, External, and Kids profiles to Jellyfin users, with immediate passwordless-user warnings (`SF-HC-11`) and 1-click password randomization. |
 | **2. Appearance & Home** | Brand name, accent color, default Visual Preset, Card Density (`Compact` / `Standard` / `Large`), Default UI Size (`Standard` / `Large`), Default Language (`14` languages), Hero Billboard & Top 10 modes, Skip Intro toggle, and the collapsible **Browsing, Discovery & Player Experience Controls** drawer (Hover Video Previews, `Ctrl+K` Command Palette, Franchise Collection Showcase, My List & Continue Watching tools, Player Speed/Sleep/PiP, Auto-Skip Segments, and Chapter Strip). |
 | **3. Sign-In & SSO** | Household Sign-In Gate, LAN & Tailscale bypass, Google OAuth 2.0, Custom OpenID Connect (`OIDC` + `PKCE`), Jellyfin password fallback, and quick **Custom Client API (`/StreamFlix/Api/v1`)** master switch. |
-| **4. Features & Requests** | Watch Together, Live TV, Temporary QR Guest Passes, Keyless Seerr / Jellyseerr integration (with `"N Ready"` header notification badge), and the **Custom Client & Third-Party App API (`/StreamFlix/Api/v1`)** card with collapsible per-scope switches. |
+| **4. Features & Requests** | Watch Together (with same-screen Co-Watching and local SVG QR invites), Live TV, Temporary QR Guest Passes, Keyless Seerr / Jellyseerr integration (with `"N Ready"` header notification badge), and the **Custom Client & Third-Party App API (`/StreamFlix/Api/v1`)** card with collapsible per-scope switches. |
 | **5. Active Devices** | Real-time view of signed-in household devices, active profiles, and 1-click global session revocation. |
-| **6. System & Backup** | **10-Point Release Health & Proxy Doctor**, 1-click **Profile Link Repair**, **Reverse Proxy & `fail2ban` Config Generator**, and **1-Click JSON Config Export / Import**. |
+| **6. System & Backup** | **11-Point Release Health & Proxy Doctor** (`SF-HC-01`–`SF-HC-11`, including empty-password linked profile detection & 1-click randomization), 1-click **Profile Link Repair**, **Reverse Proxy & `fail2ban` Config Generator**, and **1-Click JSON Config Export / Import**. |
 | **7. Error Codes** | Sanitized diagnostic summary copier and direct link to the **[GitHub Wiki Error Code Reference](Error-Codes)**. |
 
 ---
@@ -43,3 +43,4 @@ Click **Edit Profile** (in the Account Menu or on **Who's Watching?**) to custom
 Open **Account Menu → Settings** (`#/mypreferencesmenu`) from any profile to adjust personal preferences without opening the Admin Dashboard:
 - **Inline `UI Size` (`Standard` | `Large`) Pills:** Switch UI text and control scale in 1 click right from the *Appearance, Navigation & Home Layout* card.
 - **Appearance, Navigation & Home Layout Modal:** Customize per-profile Theme Preset (`Netflix Classic`, `OLED Pure Black`, `Cinema Frosted Glass`, `Prime Midnight Slate`), Card Density, UI Language (`14` languages), visible top-bar navigation tabs, and Home row order.
+- **Remote Casting (`Cast` / `Play on Device`) & Manage Media Collections:** Non-Kids/non-Guest profiles can cast to Google Cast or Jellyfin remote players (including Jellyfin MPV Shim) directly from the header Cast menu with a live bottom remote control bar. Administrators can also manage Jellyfin BoxSets directly from any title's **Manage Media → Add to collection** menu.
