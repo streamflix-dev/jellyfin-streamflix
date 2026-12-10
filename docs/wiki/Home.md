@@ -2,7 +2,7 @@
 
 Welcome to the official **StreamFlix `1.0`** documentation wiki. StreamFlix turns your self-hosted Jellyfin server (`10.9.x`, `10.10.x`, `10.11.x`, and `12.x`) into a zero-flash cinema streaming platform — complete with Household SSO, per-profile isolation, temporary QR Guest Passes, synchronized Watch Together rooms, keyless Seerr media requests, and an authenticated, rate-limited **Custom Client REST API (`/StreamFlix/Api/v1`)** for native TV, mobile, and desktop apps.
 
-> **Current Stable Release:** StreamFlix **`v1.0.0`** (`1.0.1.0`) is available on the `main` stable repository channel for Jellyfin `10.9.x`, `10.10.x`, `10.11.x`, and `12.x`. Try the static **[Interactive Demo](https://streamflix-dev.github.io/jellyfin-streamflix/demo/)** directly in your browser without a Jellyfin server.
+> **Current Stable Release:** StreamFlix **`v1.0.0`** (`1.0.1.0`) is available on the `main` stable repository channel for Jellyfin `10.9.x`, `10.10.x`, `10.11.x`, and `12.x`.
 
 ---
 

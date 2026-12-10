@@ -1098,30 +1098,6 @@ export async function runIssuesAndPolishChecks() {
         assert.match(js01Full, /seerr_rate_limited:\s*'SF-SEERR-406'/, 'Client error map must map seerr_rate_limited to SF-SEERR-406');
         assert.doesNotMatch(js01Full, /SF-DIAG-INFO/, 'Diagnostic markdown must not emit dead #sf-diag-info Wiki anchor');
         assert.doesNotMatch(js12Full, /function openActiveDevicesModal\s*\(/, 'Dead openActiveDevicesModal must stay removed');
-
-        // 6. Static interactive demo (docs/demo/) self-contained sanity & Wikimedia Commons CC-BY stream checks
-        const demoDir = path.join(rootDir, 'docs', 'demo');
-        const demoHtml = fs.readFileSync(path.join(demoDir, 'index.html'), 'utf8');
-        const demoCss = fs.readFileSync(path.join(demoDir, 'demo.css'), 'utf8');
-        const demoJs = fs.readFileSync(path.join(demoDir, 'demo.js'), 'utf8');
-        new vm.Script(demoJs, { filename: 'docs/demo/demo.js' });
-        assert.ok(!demoHtml.includes('\r') && !demoCss.includes('\r') && !demoJs.includes('\r'), 'docs/demo/* files must use LF line endings');
-        assert.doesNotMatch(demoHtml, /<script[^>]+src=["']?(?:https?:)?\/\//i, 'docs/demo/index.html must not load external or protocol-relative JS');
-        assert.doesNotMatch(demoHtml, /<link[^>]+href=["']?(?:https?:)?\/\//i, 'docs/demo/index.html must not load external or protocol-relative stylesheets');
-        assert.doesNotMatch(demoHtml + demoCss, /fonts\.googleapis\.com|cdn\.jsdelivr\.net|unpkg\.com|cdnjs\.cloudflare\.com/i, 'docs/demo must not rely on external font or CSS CDNs');
-        const blankLinks = (demoHtml + demoJs).match(/<a\b[^>]*target="_blank"[^>]*>/g) || [];
-        assert.ok(blankLinks.length > 0 && blankLinks.every((tag) => tag.includes('rel="noopener noreferrer"')), 'docs/demo target="_blank" links must carry rel="noopener noreferrer"');
-        assert.doesNotMatch(demoJs, /\b(?:const|let)\s+[A-Za-z_$][\w$]*\s*=|=>|`/, 'docs/demo/demo.js must stay ES5 (no const/let, arrow functions, or template literals)');
-        const kidsWorldsZ = Number((demoCss.match(/\.sf-kids-worlds\s*\{[^}]*position:\s*relative;[^}]*z-index:\s*(\d+)/) || [])[1] || 0);
-        assert.ok(kidsWorldsZ > 0, 'docs/demo Kids World filter bar must stack above the overlapping hero billboard');
-        assert.equal((demoCss.match(/\{/g) || []).length, (demoCss.match(/\}/g) || []).length, 'docs/demo/demo.css must have balanced braces');
-        assert.match(demoCss, /\[hidden\]\s*\{\s*display:\s*none\s*!important;\s*\}/, 'docs/demo/demo.css must ensure [hidden] overrides explicit flex displays');
-        const modalZ = Number((demoCss.match(/\.sf-modal-backdrop\s*\{[^}]*z-index:\s*(\d+)/) || [])[1] || 0);
-        const playerZ = Number((demoCss.match(/\.sf-player-overlay\s*\{[^}]*z-index:\s*(\d+)/) || [])[1] || 0);
-        assert.ok(modalZ > playerZ && playerZ > 0, 'docs/demo modal backdrop must stack above video player overlay for in-player Watch Together');
-        const wikimediaStreams = demoJs.match(/https:\/\/upload\.wikimedia\.org\/wikipedia\/commons\/[^\s'"]+\.(?:webm|ogv)/g) || [];
-        assert.ok(wikimediaStreams.length >= 10, 'docs/demo/demo.js must include Wikimedia Commons CC-BY Blender video streams and fallbacks');
-        assert.match(demoJs, /function activateFallbackStage\(/, 'docs/demo/demo.js must provide an interactive fallback cinema stage when streams cannot load');
     }
-    console.log('[PASS] 1.0 hardening audit (palette, Kids caches, #46 hover order, Admin portals, Error-Codes 1:1, wiki drift, security headers, icons, Seerr cards, co-watching, empty-password remediation, video transparency, #53 avatar & detail card fixes, Add to Collection, Watch Party QR, #54 profile switcher library scoping, remote cast, webOS TV, desktop/mobile UI, debloat & static demo) verified');
+    console.log('[PASS] 1.0 hardening audit (palette, Kids caches, #46 hover order, Admin portals, Error-Codes 1:1, wiki drift, security headers, icons, Seerr cards, co-watching, empty-password remediation, video transparency, #53 avatar & detail card fixes, Add to Collection, Watch Party QR, #54 profile switcher library scoping, remote cast, webOS TV, desktop/mobile UI & debloat) verified');
 }

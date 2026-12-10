@@ -15,7 +15,7 @@
 
 Runs entirely inside your existing Jellyfin server (root `/` or any `/jellyfin` subpath) — zero sidecar containers, external databases, or manual HTML file edits required.
 
-**[Interactive Demo](https://streamflix-dev.github.io/jellyfin-streamflix/demo/)** ([local source](docs/demo/index.html)) · **[GitHub Wiki](https://github.com/streamflix-dev/jellyfin-streamflix/wiki)** · **[Custom Client API (`v1`)](https://github.com/streamflix-dev/jellyfin-streamflix/wiki/Custom-Client-API)** · **[Security Architecture](https://github.com/streamflix-dev/jellyfin-streamflix/wiki/Security-Architecture)** · **[Reverse Proxy & `fail2ban`](https://github.com/streamflix-dev/jellyfin-streamflix/wiki/Reverse-Proxy-and-Fail2Ban)** · **[`SF-*` Error Codes](https://github.com/streamflix-dev/jellyfin-streamflix/wiki/Error-Codes)** · **[Changelog](CHANGELOG.md)**
+**[GitHub Wiki](https://github.com/streamflix-dev/jellyfin-streamflix/wiki)** · **[Custom Client API (`v1`)](https://github.com/streamflix-dev/jellyfin-streamflix/wiki/Custom-Client-API)** · **[Security Architecture](https://github.com/streamflix-dev/jellyfin-streamflix/wiki/Security-Architecture)** · **[Reverse Proxy & `fail2ban`](https://github.com/streamflix-dev/jellyfin-streamflix/wiki/Reverse-Proxy-and-Fail2Ban)** · **[`SF-*` Error Codes](https://github.com/streamflix-dev/jellyfin-streamflix/wiki/Error-Codes)** · **[Changelog](CHANGELOG.md)**
 
 </div>
 
@@ -287,7 +287,6 @@ tests/
 ├── smoke-ui-state.mjs                             # Smoke suite entrypoint
 └── smoke/                                         # 01..05 modular UI, CSS, bundle, security & feature smoke checks
 docs/
-├── demo/                                          # Self-contained interactive static demo (Wikimedia CC-BY Blender streams)
 ├── screenshots/                                   # Real Chromium showcase captures (CC-BY Blender Open Movies)
 └── wiki/                                          # Official GitHub Wiki source pages (auto-synced via Actions)
 ```
