@@ -2061,10 +2061,6 @@
             clearTimeout(state.searchDebounce);
             state.searchDebounce = null;
         }
-        if (state.searchRecentTimer) {
-            clearTimeout(state.searchRecentTimer);
-            state.searchRecentTimer = null;
-        }
         abortPendingSearchRequests();
         state.searchSeq = (state.searchSeq || 0) + 1;
         state.searchLocalLoading = false;
@@ -2457,22 +2453,6 @@
         state.seerrSearchLoading = seerrAllowed;
         if (!seerrAllowed) {
             state.seerrSearchResults = null;
-        }
-
-        if (state.searchRecentTimer) {
-            clearTimeout(state.searchRecentTimer);
-            state.searchRecentTimer = null;
-        }
-        if (clean.length >= 3) {
-            state.searchRecentTimer = setTimeout(function () {
-                if (state.searchSeq === seq && state.searchQuery && String(state.searchQuery).trim() === clean) {
-                    var hasAny = (Array.isArray(state.searchResults) && state.searchResults.length > 0)
-                        || (Array.isArray(state.seerrSearchResults) && state.seerrSearchResults.length > 0);
-                    if (hasAny) {
-                        saveRecentSearch(clean);
-                    }
-                }
-            }, 1600);
         }
 
         var localAbort = typeof AbortController === 'function' ? new AbortController() : null;

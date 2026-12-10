@@ -1284,6 +1284,9 @@
         if (typeof stopTvPairSignInPolling === 'function') {
             stopTvPairSignInPolling();
         }
+        if (typeof stopTvQuickConnectPolling === 'function') {
+            stopTvQuickConnectPolling();
+        }
         clearHouseholdSession();
         var openAccess = isOpenWithoutLogin(state.config);
         if (!openAccess && typeof detachEndedWatchPartyCleanly === 'function') {

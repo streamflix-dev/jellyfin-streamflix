@@ -218,7 +218,7 @@
                 ? '              <button type="button" class="bfx-more-menu-item' + (wpLiveNow ? ' is-live' : '') + '" id="streamflix-modal-watchparty-btn" role="menuitem">' + icon('party') + '<span>' + (wpLiveNow ? 'Watch Together (Live)' : 'Watch Together') + '</span></button>'
                 : '')
             + (hasRemoteCastOpt
-                ? '              <button type="button" class="bfx-more-menu-item" id="streamflix-modal-cast-btn" role="menuitem">' + icon('cast') + '<span>Play on Device / MPV Shim</span></button>'
+                ? '              <button type="button" class="bfx-more-menu-item" id="streamflix-modal-cast-btn" role="menuitem">' + icon('cast') + '<span>Play on Device</span></button>'
                 : '')
             + '              <button type="button" class="bfx-more-menu-item" id="streamflix-modal-download-btn" role="menuitem"' + (showModalDownload ? '' : ' style="display:none;"') + '>' + icon('download') + '<span>Download</span></button>'
             + (!isLiveTvItem && canManageMedia

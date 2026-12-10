@@ -137,6 +137,11 @@ public class VerifyAdultPinRequest
     public string? Pin { get; set; }
 }
 
+public class QuickConnectPollRequest
+{
+    public string? Secret { get; set; }
+}
+
 public class SaveProfileRequest
 {
     public string? Id { get; set; }

@@ -345,7 +345,7 @@ public partial class StreamFlixController
         var rateKey = "seerr|" + StreamFlixSessionService.GetRateLimitClientKey(HttpContext);
         if (!AllowSeerrSubmitRate(rateKey))
         {
-            return StatusCode(429, new { ok = false, code = "rate_limited", message = "Too many media requests submitted recently. Please wait a couple of minutes." });
+            return StatusCode(429, new { ok = false, code = "seerr_rate_limited", message = "Too many media requests submitted recently. Please wait a couple of minutes." });
         }
 
         var effectiveAdmin = IsEffectiveActiveAdmin(caller);

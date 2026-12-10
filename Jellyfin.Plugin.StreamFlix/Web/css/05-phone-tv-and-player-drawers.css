@@ -258,7 +258,6 @@
         font-size: 11.5px !important;
         gap: 5px !important;
     }
-    .bfx-shuffle-hide-sm,
     .streamflix-shuffle-btn span {
         display: none;
     }
@@ -390,7 +389,7 @@
 body.bfx-tv-mode,
 html.layout-tv body {
     --bfx-gutter: clamp(48px, 5vw, 96px);
-    --bfx-header-h: 82px;
+    --bfx-header-h: 64px;
 }
 
 body.bfx-tv-mode .streamflix-paddle,
@@ -408,21 +407,35 @@ html.layout-tv [data-streamflix-corner-brand="true"],
 html.layout-tv .streamflix-toolbar-brand-link {
     font-size: 30px !important;
 }
-body.bfx-tv-mode .skinHeader,
-html.layout-tv .skinHeader,
-body.bfx-tv-mode .skinHeader .headerTop,
-html.layout-tv .skinHeader .headerTop {
-    min-height: 76px !important;
+body.bfx-tv-mode .skinHeader:not(.osdHeader),
+html.layout-tv .skinHeader:not(.osdHeader),
+body.bfx-tv-mode .skinHeader:not(.osdHeader) .headerTop,
+html.layout-tv .skinHeader:not(.osdHeader) .headerTop {
+    min-height: 62px !important;
+    background: linear-gradient(180deg, rgba(10, 10, 12, 0.72) 0%, rgba(10, 10, 12, 0) 100%) !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    box-shadow: none !important;
+}
+body.bfx-tv-mode .skinHeader:not(.osdHeader) .headerRight,
+html.layout-tv .skinHeader:not(.osdHeader) .headerRight {
+    padding-right: calc(var(--bfx-gutter, 48px) + 178px) !important;
+    box-sizing: border-box !important;
+}
+body.bfx-tv-mode .skinHeader:not(.osdHeader) .headerClock,
+html.layout-tv .skinHeader:not(.osdHeader) .headerClock {
+    margin-right: 16px !important;
+    white-space: nowrap !important;
 }
 body.bfx-tv-mode #streamflix-header-profile-btn,
 html.layout-tv #streamflix-header-profile-btn {
-    top: 12px !important;
+    top: 10px !important;
     right: var(--bfx-gutter) !important;
-    height: 52px !important;
-    padding: 5px 14px 5px 5px !important;
-    border-radius: 15px !important;
+    height: 46px !important;
+    padding: 4px 14px 4px 4px !important;
+    border-radius: 14px !important;
     gap: 10px !important;
-    font-size: 16.5px !important;
+    font-size: 16px !important;
 }
 body.bfx-tv-mode .streamflix-header-avatar,
 html.layout-tv .streamflix-header-avatar {
@@ -574,14 +587,25 @@ html.layout-tv .streamflix-manage-btn {
 }
 
 /* TV Video Player 10-Foot Controls */
+body.bfx-tv-mode.streamflix-nf-player .videoOsdBottom,
+html.layout-tv body.streamflix-nf-player .videoOsdBottom {
+    bottom: 0 !important;
+    padding-top: 64px !important;
+    padding-bottom: 44px !important;
+    box-sizing: border-box !important;
+}
+body.bfx-tv-mode.streamflix-nf-player .videoOsdBottom .osdControls,
+html.layout-tv body.streamflix-nf-player .videoOsdBottom .osdControls {
+    padding: 0 var(--bfx-gutter, 48px) !important;
+}
 body.bfx-tv-mode.streamflix-nf-player .streamflix-osd-title,
 html.layout-tv body.streamflix-nf-player .streamflix-osd-title {
-    font-size: clamp(19px, 1.5vw, 26px);
+    font-size: clamp(18px, 1.45vw, 24px);
 }
 body.bfx-tv-mode.streamflix-nf-player .videoOsdBottom .buttons button,
 html.layout-tv body.streamflix-nf-player .videoOsdBottom .buttons button {
-    width: 58px;
-    height: 58px;
+    width: 50px;
+    height: 50px;
 }
 body.bfx-tv-mode.streamflix-nf-player .osdPositionSlider,
 html.layout-tv body.streamflix-nf-player .osdPositionSlider {
@@ -612,10 +636,6 @@ body.bfx-tv-mode .streamflix-top10-card:focus .streamflix-card-hover-overlay,
 body.bfx-dpad-nav .streamflix-poster-card:focus .streamflix-card-hover-overlay,
 body.bfx-dpad-nav .streamflix-top10-card:focus .streamflix-card-hover-overlay {
     opacity: 1 !important;
-}
-body.bfx-tv-mode .streamflix-poster-card:focus .streamflix-card-quick-row,
-body.bfx-dpad-nav .streamflix-poster-card:focus .streamflix-card-quick-row {
-    display: none;
 }
 
 body.bfx-tv-mode .streamflix-profile-tile:focus,
@@ -694,7 +714,11 @@ body.bfx-dpad-nav select:focus {
     width: 14px;
     height: 14px;
 }
-.streamflix-toast-undo-btn:hover,
+.streamflix-toast-undo-btn:hover {
+    background: rgba(255, 255, 255, 0.88);
+    transform: scale(1.04);
+    outline: none;
+}
 .streamflix-toast-undo-btn:focus-visible {
     background: rgba(255, 255, 255, 0.88);
     transform: scale(1.04);
@@ -755,7 +779,9 @@ body.streamflix-nf-player .videoOsdBottom .buttons .streamflix-osd-custom-btn .b
     height: 27px;
     transition: transform 0.15s ease;
 }
-body.streamflix-nf-player .videoOsdBottom .buttons .streamflix-osd-custom-btn:hover .bfx-icon,
+body.streamflix-nf-player .videoOsdBottom .buttons .streamflix-osd-custom-btn:hover .bfx-icon {
+    transform: scale(1.18);
+}
 body.streamflix-nf-player .videoOsdBottom .buttons .streamflix-osd-custom-btn:focus-visible .bfx-icon {
     transform: scale(1.18);
 }
@@ -949,7 +975,11 @@ html.layout-tv body.streamflix-nf-player .videoOsdBottom .buttons .streamflix-os
     cursor: pointer;
     transition: background 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
 }
-.bfx-osd-ep-card:hover,
+.bfx-osd-ep-card:hover {
+    background: rgba(255, 255, 255, 0.09);
+    border-color: rgba(255, 255, 255, 0.2);
+    outline: none;
+}
 .bfx-osd-ep-card:focus-visible {
     background: rgba(255, 255, 255, 0.09);
     border-color: rgba(255, 255, 255, 0.2);
@@ -1010,7 +1040,10 @@ html.layout-tv body.streamflix-nf-player .videoOsdBottom .buttons .streamflix-os
     transition: opacity 0.16s ease, transform 0.16s ease;
 }
 .bfx-osd-ep-play .bfx-icon { width: 14px; height: 14px; margin-left: 1px; }
-.bfx-osd-ep-card:hover .bfx-osd-ep-play,
+.bfx-osd-ep-card:hover .bfx-osd-ep-play {
+    opacity: 1;
+    transform: none;
+}
 .bfx-osd-ep-card:focus-visible .bfx-osd-ep-play {
     opacity: 1;
     transform: none;
@@ -1223,7 +1256,11 @@ html.layout-tv body.streamflix-nf-player .videoOsdBottom .buttons .streamflix-os
     cursor: pointer;
     transition: background 0.14s ease, color 0.14s ease;
 }
-.bfx-track-opt:hover,
+.bfx-track-opt:hover {
+    background: rgba(255, 255, 255, 0.09);
+    color: #ffffff;
+    outline: none;
+}
 .bfx-track-opt:focus-visible {
     background: rgba(255, 255, 255, 0.09);
     color: #ffffff;
@@ -1534,7 +1571,11 @@ body.streamflix-nf-player.bfx-skip-pill-enabled .skipbutton {
     overflow: hidden;
     transition: background 0.16s ease, color 0.16s ease;
 }
-.bfx-skip-pill-btn:hover,
+.bfx-skip-pill-btn:hover {
+    background: rgba(255, 255, 255, 0.95);
+    color: #09090b;
+    outline: none;
+}
 .bfx-skip-pill-btn:focus-visible {
     background: rgba(255, 255, 255, 0.95);
     color: #09090b;
@@ -1552,7 +1593,9 @@ body.streamflix-nf-player.bfx-skip-pill-enabled .skipbutton {
     transition: transform 0.3s linear;
     pointer-events: none;
 }
-.bfx-skip-pill-btn:hover .bfx-skip-pill-fill,
+.bfx-skip-pill-btn:hover .bfx-skip-pill-fill {
+    opacity: 0.2;
+}
 .bfx-skip-pill-btn:focus-visible .bfx-skip-pill-fill {
     opacity: 0.2;
 }
@@ -1584,7 +1627,10 @@ html.bfx-no-flex-gap .bfx-skip-pill-content > * + * {
     color: rgba(255, 255, 255, 0.88);
     font-variant-numeric: tabular-nums;
 }
-.bfx-skip-pill-btn:hover .bfx-skip-pill-rem,
+.bfx-skip-pill-btn:hover .bfx-skip-pill-rem {
+    background: rgba(0, 0, 0, 0.12);
+    color: #111827;
+}
 .bfx-skip-pill-btn:focus-visible .bfx-skip-pill-rem {
     background: rgba(0, 0, 0, 0.12);
     color: #111827;
@@ -1604,7 +1650,11 @@ html.bfx-no-flex-gap .bfx-skip-pill-content > * + * {
     border: 1px solid rgba(255, 255, 255, 0.24);
     color: rgba(255, 255, 255, 0.85);
 }
-.bfx-skip-pill-btn:hover .bfx-skip-pill-kbd,
+.bfx-skip-pill-btn:hover .bfx-skip-pill-kbd {
+    background: rgba(0, 0, 0, 0.1);
+    border-color: rgba(0, 0, 0, 0.22);
+    color: #111827;
+}
 .bfx-skip-pill-btn:focus-visible .bfx-skip-pill-kbd {
     background: rgba(0, 0, 0, 0.1);
     border-color: rgba(0, 0, 0, 0.22);
@@ -1622,7 +1672,11 @@ html.bfx-no-flex-gap .bfx-skip-pill-content > * + * {
     cursor: pointer;
     transition: background 0.15s ease, color 0.15s ease;
 }
-.bfx-skip-pill-dismiss:hover,
+.bfx-skip-pill-dismiss:hover {
+    background: rgba(255, 255, 255, 0.14);
+    color: #ffffff;
+    outline: none;
+}
 .bfx-skip-pill-dismiss:focus-visible {
     background: rgba(255, 255, 255, 0.14);
     color: #ffffff;

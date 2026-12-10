@@ -348,7 +348,9 @@
                 }
                 if (res.status === 'complete' && res.verified && res.sessionToken) {
                     stopTvPairSignInPolling();
+                    stopTvQuickConnectPolling();
                     state.tvPairData = null;
+                    state.tvQuickConnectData = null;
                     state.tvQrExpanded = false;
                     state.explicitAuthPrompt = false;
                     setHouseholdSession({
@@ -368,7 +370,7 @@
                     var pendingId = takePendingProfileId();
                     fetchPublicConfig().then(function () {
                         var pending = pendingId ? findProfileById(pendingId) : null;
-                        if (!pending && res.authKind === 'jellyfin' && !res.isAdmin) {
+                        if (!pending && (res.authKind === 'jellyfin' || res.authKind === 'quickconnect') && !res.isAdmin) {
                             var activatable = getProfiles().filter(function (p) { return p && p.canActivate !== false; });
                             if (activatable.length === 1) {
                                 pending = activatable[0];
@@ -390,6 +392,198 @@
                 }
             });
         }, 2000);
+    }
+
+    var tvQuickConnectPollTimer = null;
+    var tvQuickConnectRestarts = 0;
+
+    function stopTvQuickConnectPolling() {
+        if (tvQuickConnectPollTimer) {
+            clearInterval(tvQuickConnectPollTimer);
+            tvQuickConnectPollTimer = null;
+        }
+        state.tvQuickConnectInFlight = false;
+    }
+
+    function mountTvQuickConnectIntoGate() {
+        var codeEl = document.getElementById('streamflix-tv-qc-code');
+        var statusEl = document.getElementById('streamflix-tv-qc-status');
+        if (!codeEl || !state.tvQuickConnectData) {
+            return;
+        }
+        codeEl.textContent = state.tvQuickConnectData.code || '------';
+        if (statusEl) {
+            statusEl.textContent = 'Enter this code under Quick Connect on your phone or browser to sign in.';
+        }
+    }
+
+    function startOrRefreshTvQuickConnect(forceNew) {
+        if (state.tvQuickConnectStarting) {
+            return;
+        }
+        if (!forceNew && state.tvQuickConnectData && state.tvQuickConnectData.secret && state.tvQuickConnectData.code) {
+            mountTvQuickConnectIntoGate();
+            ensureTvQuickConnectPollLoop();
+            return;
+        }
+        state.tvQuickConnectStarting = true;
+        apiFetch('/StreamFlix/Auth/QuickConnect/Begin', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: '{}'
+        }).then(function (res) {
+            state.tvQuickConnectStarting = false;
+            if (!res || res.enabled === false) {
+                state.tvQuickConnectData = null;
+                var disStatus = document.getElementById('streamflix-tv-qc-status');
+                var disCode = document.getElementById('streamflix-tv-qc-code');
+                if (disCode) { disCode.textContent = 'OFF'; }
+                if (disStatus) { disStatus.textContent = 'Quick Connect is currently disabled in Jellyfin Dashboard -> General.'; }
+                return;
+            }
+            if (!res.secret || !res.code) {
+                return;
+            }
+            state.tvQuickConnectData = {
+                code: String(res.code),
+                secret: String(res.secret)
+            };
+            mountTvQuickConnectIntoGate();
+            ensureTvQuickConnectPollLoop();
+        }).catch(function () {
+            state.tvQuickConnectStarting = false;
+            var errEl = document.getElementById('streamflix-tv-qc-status');
+            if (errEl) {
+                errEl.textContent = 'Could not generate a Quick Connect code right now.';
+            }
+        });
+    }
+
+    function setTvQuickConnectStatus(text) {
+        var stEl = document.getElementById('streamflix-tv-qc-status');
+        if (stEl && text) {
+            stEl.textContent = text;
+        }
+    }
+
+    // Bounded backoff so a broken Quick Connect backend cannot tight-loop Begin/Poll requests.
+    function restartTvQuickConnectWithBackoff() {
+        state.tvQuickConnectData = null;
+        tvQuickConnectRestarts++;
+        if (tvQuickConnectRestarts > 5) {
+            stopTvQuickConnectPolling();
+            setTvQuickConnectStatus('Quick Connect is unavailable right now. Use Refresh Quick Connect code to try again.');
+            return;
+        }
+        setTimeout(function () {
+            if (isGateOpen()) {
+                startOrRefreshTvQuickConnect(true);
+            }
+        }, Math.min(30000, 1000 * Math.pow(2, tvQuickConnectRestarts - 1)));
+    }
+
+    function ensureTvQuickConnectPollLoop() {
+        if (tvQuickConnectPollTimer) {
+            return;
+        }
+        tvQuickConnectPollTimer = setInterval(function () {
+            if (!isGateOpen() || (hasHouseholdAccess() && !state.explicitAuthPrompt)) {
+                stopTvQuickConnectPolling();
+                return;
+            }
+            var d = state.tvQuickConnectData;
+            if (!d || !d.secret || state.tvQuickConnectInFlight) {
+                return;
+            }
+            state.tvQuickConnectInFlight = true;
+            apiFetch('/StreamFlix/Auth/QuickConnect/Poll', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ secret: d.secret })
+            }).then(function (res) {
+                state.tvQuickConnectInFlight = false;
+                if (!res || !res.status || res.status === 'pending') {
+                    tvQuickConnectRestarts = 0;
+                    return;
+                }
+                if (res.status === 'expired' || res.status === 'invalid') {
+                    restartTvQuickConnectWithBackoff();
+                    return;
+                }
+                if (res.status === 'disabled' || res.status === 'denied') {
+                    stopTvQuickConnectPolling();
+                    setTvQuickConnectStatus(res.message);
+                    return;
+                }
+                if (res.status === 'approved' && res.verified && res.sessionToken) {
+                    tvQuickConnectRestarts = 0;
+                    stopTvQuickConnectPolling();
+                    stopTvPairSignInPolling();
+                    state.tvQuickConnectData = null;
+                    state.tvPairData = null;
+                    state.tvQrExpanded = false;
+                    state.explicitAuthPrompt = false;
+                    setHouseholdSession({
+                        token: res.sessionToken,
+                        authKind: res.authKind || 'quickconnect',
+                        providerName: '',
+                        email: '',
+                        username: res.username || '',
+                        userId: res.userId || '',
+                        name: res.name || res.username || '',
+                        picture: '',
+                        isAdmin: Boolean(res.isAdmin),
+                        expiresAt: res.expiresAt || ''
+                    });
+                    clearActiveProfileState(true);
+                    if (res.jellyfinAccessToken && res.userId) {
+                        if (res.isAdmin) {
+                            saveAdminAuth({
+                                userId: res.userId,
+                                userName: res.username || '',
+                                accessToken: res.jellyfinAccessToken,
+                                serverId: res.serverId || (state.config && state.config.serverId),
+                                user: res.user || null
+                            });
+                        }
+                        applyJellyfinServerCredentials({
+                            serverId: res.serverId || (state.config && state.config.serverId),
+                            userId: res.userId,
+                            accessToken: res.jellyfinAccessToken,
+                            user: res.user || null,
+                            sessionInfo: res.sessionInfo || null
+                        });
+                    } else {
+                        clearLocalJellyfinAuth();
+                    }
+                    var pendingId = takePendingProfileId();
+                    fetchPublicConfig().then(function () {
+                        var pending = pendingId ? findProfileById(pendingId) : null;
+                        if (!pending && !res.isAdmin) {
+                            var activatable = getProfiles().filter(function (p) { return p && p.canActivate !== false; });
+                            if (activatable.length === 1) {
+                                pending = activatable[0];
+                            }
+                        }
+                        renderProfilePickerGate();
+                        if (pending) {
+                            handleSelectProfile(pending);
+                        } else {
+                            showToast('Signed in via Quick Connect' + (res.name ? (' as ' + res.name) : ''), 'success');
+                        }
+                    });
+                }
+            }).catch(function (err) {
+                state.tvQuickConnectInFlight = false;
+                var st = err && err.status;
+                if (st === 403) {
+                    stopTvQuickConnectPolling();
+                    setTvQuickConnectStatus((err.rawMessage || err.message) || 'Quick Connect sign-in was denied.');
+                } else if (st === 400 || st === 401 || st === 404) {
+                    restartTvQuickConnectWithBackoff();
+                }
+            });
+        }, 2500);
     }
 
     function canOpenExternalSystemBrowser() {
@@ -485,6 +679,7 @@
         state.guestPassExpanded = false;
         state.tvQrExpanded = false;
         stopTvPairSignInPolling();
+        stopTvQuickConnectPolling();
         state.startingGoogleDesktopRelay = false;
         state.startingOidcRedirect = false;
         clearPendingGoogleDesktopFlow();

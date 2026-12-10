@@ -20,10 +20,12 @@ using MediaBrowser.Controller;
 using MediaBrowser.Controller.Authentication;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Net;
+using MediaBrowser.Controller.QuickConnect;
 using MediaBrowser.Controller.Session;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 #if JF1011 || JF12
@@ -645,6 +647,30 @@ public partial class StreamFlixController : ControllerBase
                 && IsJellyfinUserAllowedStandardLogin(caller.JellyfinUser, caller.IsLocalLan));
     }
 
+    private IQuickConnect? GetQuickConnectService()
+    {
+        try
+        {
+            return HttpContext?.RequestServices?.GetService<IQuickConnect>();
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private bool IsQuickConnectEnabled()
+    {
+        try
+        {
+            return GetQuickConnectService()?.IsEnabled == true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     private ObjectResult GoogleRequired(PluginConfiguration? config = null)
     {
         var cfg = config ?? Config;
@@ -709,6 +735,29 @@ public partial class StreamFlixController : ControllerBase
                     else
                     {
                         sessionIsAdmin = true;
+                    }
+                }
+            }
+            else if (string.Equals(session.AuthKind, StreamFlixSessionService.AuthKindQuickConnect, StringComparison.Ordinal))
+            {
+                if (!IsQuickConnectEnabled() || !Guid.TryParse(session.JellyfinUserId, out var qcUid))
+                {
+                    session = null;
+                }
+                else
+                {
+                    var u = _userManager.GetUserById(qcUid);
+                    if (u == null || StreamFlixStartupTask.IsUserDisabledCompat(u))
+                    {
+                        session = null;
+                    }
+                    else if (StreamFlixStartupTask.IsUserAdminCompat(u))
+                    {
+                        sessionIsAdmin = true;
+                    }
+                    else if (!IsJellyfinUserAllowedStandardLogin(u, isLocalLan))
+                    {
+                        session = null;
                     }
                 }
             }
@@ -837,7 +886,7 @@ public partial class StreamFlixController : ControllerBase
         else if (!caller.IsAdmin)
         {
             var isLanBypassOnly = caller.Session == null && config.BypassLoginGateOnLan && caller.IsLocalLan;
-            var isNonAdminJfSession = (caller.Session != null && string.Equals(caller.Session.AuthKind, StreamFlixSessionService.AuthKindJellyfin, StringComparison.Ordinal))
+            var isNonAdminJfSession = (caller.Session != null && StreamFlixSessionService.IsNonAdminJellyfinAuthKind(caller.Session.AuthKind))
                 || (caller.Session == null && !isLanBypassOnly && caller.IsJellyfinAuthenticated && caller.JellyfinUser != null);
             if (isNonAdminJfSession)
             {
@@ -918,6 +967,7 @@ public partial class StreamFlixController : ControllerBase
             oidcRequireAllowlist = config.OidcRequireAllowlist,
             hasOidcClientSecret = effectiveAdmin && !string.IsNullOrWhiteSpace(config.OidcClientSecret),
             allowStandardJellyfinLogin = config.AllowStandardJellyfinLogin,
+            quickConnectEnabled = IsQuickConnectEnabled(),
             allowAdminFallbackLogin = config.AllowAdminFallbackLogin,
             adminFallbackLanOnly = config.AdminFallbackLanOnly,
             bypassLoginGateOnLan = config.BypassLoginGateOnLan,
@@ -1303,6 +1353,7 @@ public partial class StreamFlixController : ControllerBase
             requireGoogleAuth = true,
             enableGoogleSignIn = config.EnableGoogleSignIn,
             allowStandardJellyfinLogin = config.AllowStandardJellyfinLogin,
+            quickConnectEnabled = IsQuickConnectEnabled(),
             allowAdminFallbackLogin = config.AllowAdminFallbackLogin,
             adminFallbackLanOnly = config.AdminFallbackLanOnly,
             bypassLoginGateOnLan = config.BypassLoginGateOnLan,

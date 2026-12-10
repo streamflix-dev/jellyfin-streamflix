@@ -83,8 +83,19 @@
     } catch (e) {}
 
     function getMyWatchPartyParticipantId() {
-        if (watchPartyState.participantId && watchPartyState.participantId.length >= 8) {
+        var profSuffix = (state.activeProfile && state.activeProfile.id) ? ('_' + state.activeProfile.id) : '';
+        var storageKey = WATCHPARTY_PARTICIPANT_KEY + profSuffix;
+        if (watchPartyState.participantId && watchPartyState.participantId.length >= 8 && watchPartyState.participantKey === storageKey) {
             return watchPartyState.participantId;
+        }
+        var stored = '';
+        try {
+            stored = localStorage.getItem(storageKey) || sessionStorage.getItem(storageKey) || '';
+        } catch (eRead) {}
+        if (stored && stored.length >= 8) {
+            watchPartyState.participantId = stored;
+            watchPartyState.participantKey = storageKey;
+            return stored;
         }
         var bytes = new Uint8Array(6);
         try {
@@ -101,8 +112,10 @@
             hex += ('0' + (bytes[i] & 0xff).toString(16)).slice(-2);
         }
         watchPartyState.participantId = 'wp-' + hex;
+        watchPartyState.participantKey = storageKey;
         try {
-            sessionStorage.setItem(WATCHPARTY_PARTICIPANT_KEY, watchPartyState.participantId);
+            localStorage.setItem(storageKey, watchPartyState.participantId);
+            sessionStorage.setItem(storageKey, watchPartyState.participantId);
         } catch (e) {}
         return watchPartyState.participantId;
     }
@@ -2384,8 +2397,9 @@
         var canCreateGuestCombo = !isGuest && (typeof canActiveProfileManageGuestPasses === 'function' ? canActiveProfileManageGuestPasses() : (isAdmin && areGuestPassesEnabled()));
 
         function getEligibleGuestProfiles() {
+            var activePid = (state.activeProfile && state.activeProfile.id) ? String(state.activeProfile.id) : '';
             return getProfiles().filter(function (p) {
-                return !p.isAdmin && !p.isOwner && !p.isKids;
+                return p && !p.isAdmin && !p.isOwner && !p.isKids && (!activePid || String(p.id) !== activePid);
             });
         }
 
@@ -2565,10 +2579,10 @@
             }
 
             var headerKickerHtml = activeRoom
-                ? ('<span class="bfx-wp-head-kicker is-live"><span class="bfx-wp-pulse-dot" aria-hidden="true"></span><span>LIVE ROOM · ' + connectedCount + ' CONNECTED</span></span>')
+                ? ('<span class="bfx-wp-head-kicker is-live"><span class="bfx-wp-pulse-dot" aria-hidden="true"></span><span>LIVE · ' + connectedCount + '</span></span>')
                 : (activeCoWatch.length > 0
-                    ? ('<span class="bfx-wp-head-kicker is-cowatch"><span>SAME-SCREEN SYNC · +' + activeCoWatch.length + ' TAGGED</span></span>')
-                    : '<span class="bfx-wp-head-kicker">SYNCED CINEMA</span>');
+                    ? ('<span class="bfx-wp-head-kicker is-cowatch"><span>+' + activeCoWatch.length + ' TAGGED</span></span>')
+                    : '');
 
             var html = ''
                 + '<div class="bfx-wp-header">'
@@ -2577,7 +2591,7 @@
                 + '    <div class="bfx-wp-title-copy">'
                 + headerKickerHtml
                 + '      <h2 class="bfx-wp-main-title">Watch Together</h2>'
-                + '      <p class="bfx-wp-main-sub">Mirror progress on one screen or sync live across devices.</p>'
+                + '      <p class="bfx-wp-main-sub">Sync playback across devices or tag profiles on this screen.</p>'
                 + '    </div>'
                 + '  </div>'
                 + '  <div class="bfx-wp-header-actions">'
@@ -2772,6 +2786,11 @@
                             var names = parts.map(function (p) { return p.displayName; }).filter(Boolean).slice(0, 3).join(', ');
                             var statusDetail = mediaText ? ((r.isPlaying ? 'Playing ' : 'Paused · ') + mediaText) : 'Waiting in lobby';
                             var canDeleteRow = canDeleteWatchPartyRoom(r);
+                            var myPartId = getMyWatchPartyParticipantId();
+                            var myProfId = (state.activeProfile && state.activeProfile.id) ? String(state.activeProfile.id) : '';
+                            var alreadyInRow = parts.some(function (pt) {
+                                return pt && (pt.participantId === myPartId || (myProfId && pt.profileId && String(pt.profileId) === myProfId));
+                            });
                             return ''
                                 + '<div class="bfx-wp-room-row">'
                                 + '  <div class="bfx-wp-room-meta">'
@@ -2783,7 +2802,7 @@
                                 + '    <div class="bfx-wp-room-row-sub">' + escapeHtml([countLabel, statusDetail, names].filter(Boolean).join(' · ')) + '</div>'
                                 + '  </div>'
                                 + '  <div class="bfx-wp-room-row-actions">'
-                                + '    <button type="button" class="streamflix-btn-primary bfx-wp-inline-btn" data-join-room-id="' + escapeHtml(r.roomId) + '">' + iconLabel('play', 'Join') + '</button>'
+                                + '    <button type="button" class="streamflix-btn-primary bfx-wp-inline-btn" data-join-room-id="' + escapeHtml(r.roomId) + '">' + iconLabel('play', alreadyInRow ? 'Rejoin' : 'Join') + '</button>'
                                 + (canDeleteRow
                                     ? '    <button type="button" class="streamflix-btn-danger bfx-wp-row-delete-btn" data-delete-room-id="' + escapeHtml(r.roomId) + '" title="Delete Watch Party" aria-label="Delete Watch Party ' + escapeHtml(r.name || r.roomId) + '">' + iconLabel('trash', 'Delete') + '</button>'
                                     : '')

@@ -642,6 +642,9 @@
         if (typeof stopTvPairSignInPolling === 'function') {
             stopTvPairSignInPolling();
         }
+        if (typeof stopTvQuickConnectPolling === 'function') {
+            stopTvQuickConnectPolling();
+        }
         state.startingGoogleDesktopRelay = false;
         state.startingOidcRedirect = false;
         if (typeof clearPendingGoogleDesktopFlow === 'function') {

@@ -20,10 +20,12 @@ using MediaBrowser.Controller;
 using MediaBrowser.Controller.Authentication;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Net;
+using MediaBrowser.Controller.QuickConnect;
 using MediaBrowser.Controller.Session;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 #if JF1011 || JF12
@@ -225,7 +227,8 @@ public partial class StreamFlixController
   }} catch(e){{}}
 
   function mountAdminDeadmanDialog(reasonCode){{
-    if (!explicitRecovery && window.__STREAMFLIX_BOOTSTRAPPED__) return;
+    var bootReady = document.documentElement && document.documentElement.getAttribute('data-sf-ready') === '1';
+    if (!explicitRecovery && window.__STREAMFLIX_BOOTSTRAPPED__ && bootReady) return;
     var c = document.getElementById('sf-boot-curtain');
     if (!c && document.body) {{
       c = document.createElement('div');
@@ -358,7 +361,8 @@ public partial class StreamFlixController
     }}
   }} else {{
     setTimeout(function(){{
-      if (!window.__STREAMFLIX_BOOTSTRAPPED__) {{
+      var ready = document.documentElement && document.documentElement.getAttribute('data-sf-ready') === '1';
+      if (!window.__STREAMFLIX_BOOTSTRAPPED__ || !ready) {{
         mountAdminDeadmanDialog('SF-BOOT-001');
       }}
     }}, 3500);
@@ -791,8 +795,7 @@ public partial class StreamFlixController
             {
                 minted = StreamFlixSessionService.IssueOidcSession(config, src.Email, src.Username ?? string.Empty, src.JellyfinUserId ?? src.Email ?? "oidc_tv", out tvSessionToken);
             }
-            else if (string.Equals(authKind, StreamFlixSessionService.AuthKindJellyfin, StringComparison.Ordinal)
-                || string.Equals(authKind, StreamFlixSessionService.AuthKindJellyfinAdmin, StringComparison.Ordinal))
+            else if (StreamFlixSessionService.IsJellyfinAuthKind(authKind))
             {
                 minted = StreamFlixSessionService.IssueJellyfinSession(config, authKind, src.JellyfinUserId ?? string.Empty, src.Username ?? "User", out tvSessionToken);
             }
@@ -1044,6 +1047,209 @@ public partial class StreamFlixController
             sessionInfo = adminAuth?.SessionInfo,
             serverId = _appHost.SystemId,
         });
+    }
+
+    [HttpPost("Auth/QuickConnect/Begin")]
+    [AllowAnonymous]
+    [Produces(MediaTypeNames.Application.Json)]
+    public async Task<ActionResult<object>> BeginQuickConnectSignIn()
+    {
+        SetNoStoreSecurityHeaders();
+        var lockKey = "qc_begin|" + StreamFlixSessionService.GetRateLimitClientKey(HttpContext);
+        if (!StreamFlixSessionService.TryConsumeRateWindow(lockKey, 20, TimeSpan.FromMinutes(2), out var retryAfter))
+        {
+            var secs = Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds));
+            Response.Headers["Retry-After"] = secs.ToString(CultureInfo.InvariantCulture);
+            return StatusCode(429, new
+            {
+                enabled = true,
+                code = "rate_limited",
+                retryAfterSeconds = secs,
+                message = "Too many Quick Connect requests. Please wait a moment.",
+            });
+        }
+
+        var qc = GetQuickConnectService();
+        if (qc == null || !qc.IsEnabled)
+        {
+            return Ok(new { enabled = false, code = "quickconnect_disabled", message = "Quick Connect is disabled on this Jellyfin server." });
+        }
+
+        try
+        {
+            var authInfo = await _authContext.GetAuthorizationInfo(Request).ConfigureAwait(false);
+            if (string.IsNullOrWhiteSpace(authInfo.Client))
+            {
+                authInfo.Client = "StreamFlix TV";
+            }
+
+            if (string.IsNullOrWhiteSpace(authInfo.Device))
+            {
+                authInfo.Device = "Smart TV";
+            }
+
+            if (string.IsNullOrWhiteSpace(authInfo.DeviceId))
+            {
+                authInfo.DeviceId = "streamflix-tv-" + Convert.ToHexString(RandomNumberGenerator.GetBytes(8)).ToLowerInvariant();
+            }
+
+            if (string.IsNullOrWhiteSpace(authInfo.Version))
+            {
+                authInfo.Version = Plugin.VersionString;
+            }
+
+            var initiated = qc.TryConnect(authInfo);
+            if (initiated == null || string.IsNullOrWhiteSpace(initiated.Secret) || string.IsNullOrWhiteSpace(initiated.Code))
+            {
+                return StatusCode(500, new { enabled = true, code = "quickconnect_invalid", message = "Could not start Quick Connect right now." });
+            }
+
+            return Ok(new
+            {
+                enabled = true,
+                code = initiated.Code,
+                secret = initiated.Secret,
+            });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "StreamFlix: Quick Connect initiation failed.");
+            return StatusCode(400, new { enabled = false, code = "quickconnect_disabled", message = "Quick Connect is unavailable on this server." });
+        }
+    }
+
+    [HttpPost("Auth/QuickConnect/Poll")]
+    [AllowAnonymous]
+    [Produces(MediaTypeNames.Application.Json)]
+    public async Task<ActionResult<object>> PollQuickConnectSignIn([FromBody] QuickConnectPollRequest? request)
+    {
+        SetNoStoreSecurityHeaders();
+        var secret = (request?.Secret ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(secret) || secret.Length > 128)
+        {
+            return StatusCode(400, new { status = "invalid", verified = false, code = "quickconnect_invalid", message = "Missing Quick Connect secret." });
+        }
+
+        var rateKey = "qc_poll|" + StreamFlixSessionService.GetRateLimitClientKey(HttpContext);
+        if (!StreamFlixSessionService.TryConsumeRateWindow(rateKey, 120, TimeSpan.FromMinutes(2), out var retryAfter))
+        {
+            var secs = Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds));
+            Response.Headers["Retry-After"] = secs.ToString(CultureInfo.InvariantCulture);
+            return StatusCode(429, new
+            {
+                status = "rate_limited",
+                verified = false,
+                code = "rate_limited",
+                errorCode = StreamFlixErrorCodes.RateLimitedGeneric,
+                retryAfterSeconds = secs,
+                message = "Polling too fast. Please wait a moment.",
+            });
+        }
+
+        var qc = GetQuickConnectService();
+        if (qc == null || !qc.IsEnabled)
+        {
+            return StatusCode(403, new { status = "disabled", verified = false, code = "quickconnect_disabled", message = "Quick Connect is disabled on this Jellyfin server." });
+        }
+
+        string? mintedToken = null;
+        try
+        {
+            var status = qc.CheckRequestStatus(secret);
+            if (status == null)
+            {
+                return Ok(new { status = "expired", verified = false, code = "quickconnect_expired" });
+            }
+
+            if (!status.Authenticated)
+            {
+                return Ok(new { status = "pending", verified = false, code = status.Code });
+            }
+
+            // GetAuthorizedRequest mints a live Jellyfin token; every non-sharing exit below must revoke it.
+            var authRes = qc.GetAuthorizedRequest(secret);
+            mintedToken = authRes?.AccessToken;
+            var jfUserId = authRes?.User?.Id ?? Guid.Empty;
+            var user = jfUserId != Guid.Empty ? _userManager.GetUserById(jfUserId) : null;
+            if (authRes == null || user == null || StreamFlixStartupTask.IsUserDisabledCompat(user))
+            {
+                await LogoutSingleJellyfinTokenAsync(mintedToken).ConfigureAwait(false);
+                return StatusCode(403, new { status = "denied", verified = false, code = "user_disabled", message = "This Jellyfin user account is disabled or unavailable." });
+            }
+
+            var config = Config;
+            await SyncProfilesAsync(config, force: false).ConfigureAwait(false);
+            var isAdmin = StreamFlixStartupTask.IsUserAdminCompat(user);
+            var isLocalLan = StreamFlixSessionService.IsLocalLanRequest(HttpContext, config.TreatTailscaleAsLocalLan);
+            object? denial = null;
+            if (!isAdmin && !isLocalLan && !StreamFlixStartupTask.HasRemoteAccessCompat(user))
+            {
+                LogFail2BanAuthDenied(user.Username ?? "quickconnect", config);
+                denial = new { status = "denied", verified = false, code = "remote_access_disabled", message = $"Remote connections are disabled for \"{user.Username}\" in Jellyfin User Settings." };
+            }
+            else if (IsJellyfinUserKidsProfile(config, user.Id))
+            {
+                denial = new { status = "denied", verified = false, code = "kids_forbidden", errorCode = StreamFlixErrorCodes.ProfileActivationForbidden, message = "Kids profiles cannot sign in a TV with Quick Connect." };
+            }
+            else if (!isAdmin && IsGateUnconfigured(config))
+            {
+                denial = new { status = "denied", verified = false, code = "admin_required", errorCode = StreamFlixErrorCodes.GateUnconfiguredOrOwnerUnprotected, message = "StreamFlix is in Owner-Only Setup Mode. Only an administrator can sign in until a sign-in method is configured." };
+            }
+            else if (isAdmin && !isLocalLan && config.AdminFallbackLanOnly && !config.AllowStandardJellyfinLogin && !IsGateUnconfigured(config))
+            {
+                // Same rule GetCallerAsync applies to admin sessions; denying here avoids minting a session that is dropped on the next request.
+                denial = new { status = "denied", verified = false, code = "lan_only", message = "Admin Sign-In is restricted to local network (LAN) connections." };
+            }
+
+            if (denial != null)
+            {
+                await LogoutSingleJellyfinTokenAsync(mintedToken).ConfigureAwait(false);
+                return StatusCode(403, denial);
+            }
+
+            await EnsureProfileForJellyfinUserAsync(config, user).ConfigureAwait(false);
+
+            var session = StreamFlixSessionService.IssueJellyfinSession(
+                config,
+                ResolveQuickConnectAuthKind(isAdmin),
+                user.Id.ToString("N"),
+                user.Username ?? "User",
+                out var sessionToken);
+
+            // Mirror StandardLogin: non-admins activate a profile via /Profiles/Activate; admins only receive the raw
+            // Jellyfin token when no admin-linked profile is PIN- or account-locked (holding it would bypass that gate).
+            var shareToken = isAdmin && !(config.Profiles ?? new List<StreamFlixProfileConfig>())
+                .Any(p => p != null && IsProfileLinkedToAdmin(p) && IsProfileUnlockGated(p));
+            if (!shareToken)
+            {
+                await LogoutSingleJellyfinTokenAsync(mintedToken).ConfigureAwait(false);
+            }
+
+            mintedToken = null;
+
+            return Ok(new
+            {
+                status = "approved",
+                verified = true,
+                authKind = session.AuthKind,
+                userId = user.Id.ToString("N"),
+                username = user.Username,
+                name = user.Username,
+                isAdmin,
+                sessionToken,
+                expiresAt = session.ExpiresAt,
+                jellyfinAccessToken = shareToken ? authRes.AccessToken : null,
+                user = shareToken ? authRes.User : null,
+                sessionInfo = shareToken ? authRes.SessionInfo : null,
+                serverId = _appHost.SystemId,
+            });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "StreamFlix: Quick Connect poll/exchange failed.");
+            await LogoutSingleJellyfinTokenAsync(mintedToken).ConfigureAwait(false);
+            return Ok(new { status = "expired", verified = false, code = "quickconnect_expired" });
+        }
     }
 
     [HttpPost("Auth/AdminLogin")]
@@ -1471,6 +1677,12 @@ public partial class StreamFlixController
                 && Guid.TryParse(p.JellyfinUserId, out var linkedUid)
                 && linkedUid == userId);
     }
+
+    internal static string ResolveQuickConnectAuthKind(bool isAdmin) =>
+        isAdmin ? StreamFlixSessionService.AuthKindJellyfinAdmin : StreamFlixSessionService.AuthKindQuickConnect;
+
+    internal static bool IsProfileUnlockGated(StreamFlixProfileConfig profile) =>
+        StreamFlixSessionService.IsConfiguredPin(profile.PinCode) || !string.IsNullOrWhiteSpace(profile.GoogleAccountEmail);
 
     internal static bool IsPluginCreatedProfileUser(PluginConfiguration config, Guid userId)
     {

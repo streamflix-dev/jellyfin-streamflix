@@ -2135,18 +2135,21 @@ console.log('[PASS] QtWebEngine CSS fallbacks, Flexbox gap polyfill, auto-closin
         // isVideoPlayerActive(): foreground playback only (never Theme Videos, background browsing, or reverse-proxy /video/ subpaths)
         const isVideoPlayerActiveSrc = (fs.readFileSync(path.join(jsDir, '06-header-brand-and-account-menu.js'), 'utf8').match(/function isVideoPlayerActive\(\) \{[\s\S]*?\n {4}\}\n/) || [])[0];
         assert.ok(isVideoPlayerActiveSrc, 'isVideoPlayerActive() must exist in 06-header-brand-and-account-menu.js');
-        const probeVideoActive = ({ hash = '', pathname = '/web/index.html', pages = [], onTop = false, video = {}, fs: fsMode = null, withBackdrop = false } = {}) => {
+        const probeVideoActive = ({ hash = '', pathname = '/web/index.html', pages = [], onTop = false, video = {}, fs: fsMode = null, withBackdrop = false, docClasses = [], osdBottom = false } = {}) => {
             const container = { contains: (el) => el === container || el === htmlVideo };
             const htmlVideo = video && { offsetWidth: 1280, offsetHeight: 720, paused: false, ended: false, readyState: 4, closest: () => container, ...video };
             const visiblePage = (pred) => pages.find((p) => !p.hidden && pred(p)) || null;
+            const docClassSet = new Set(docClasses);
             const document = {
+                documentElement: { classList: { contains: (c) => docClassSet.has(c) } },
                 fullscreenElement: fsMode === 'video' ? htmlVideo : fsMode === 'container' ? container : null,
                 querySelector(sel) {
                     if (sel === '#videoOsdPage:not(.hide)') return visiblePage((p) => p.id === 'videoOsdPage');
                     if (sel === '.mainAnimatedPages > .page:not(.hide):not(#videoOsdPage)') return visiblePage((p) => p.id !== 'videoOsdPage');
                     if (sel.includes('.videoPlayerContainer-onTop')) return onTop ? { offsetWidth: 1280, offsetHeight: 720 } : null;
-                    if (sel.endsWith('video.htmlvideoplayer')) return htmlVideo || null;
+                    if (sel.includes('video.htmlvideoplayer')) return htmlVideo || null;
                     if (sel === '.backgroundContainer.withBackdrop') return withBackdrop ? {} : null;
+                    if (sel === '.videoOsdBottom:not(.hide)') return osdBottom ? {} : null;
                     throw new Error(`Unexpected isVideoPlayerActive() selector: ${sel}`);
                 },
             };
@@ -2156,12 +2159,15 @@ console.log('[PASS] QtWebEngine CSS fallbacks, Flexbox gap polyfill, auto-closin
         for (const [label, opts] of [
             ['#/video hash', { hash: '#/video', video: null }],
             ['#!/video hash', { hash: '#!/video', video: null }],
+            ['html.transparentDocument (webOS/TV)', { docClasses: ['transparentDocument'], video: null }],
+            ['html.backgroundContainer-transparent (webOS/TV)', { docClasses: ['backgroundContainer-transparent'], video: null }],
             ['visible #videoOsdPage', { pages: [{ id: 'videoOsdPage' }], video: null }],
             ['.videoPlayerContainer-onTop', { onTop: true, video: null }],
             ['iOS webkitDisplayingFullscreen', { pages: [{ id: 'itemDetailPage' }], video: { paused: true, webkitDisplayingFullscreen: true } }],
             ['document.fullscreenElement on video', { pages: [{ id: 'indexPage' }], fs: 'video' }],
             ['document.fullscreenElement on player container', { withBackdrop: true, fs: 'container' }],
             ['foreground playing HTML5 video', { pages: [osdHidden] }],
+            ['TV layout playing video with visible .videoOsdBottom', { docClasses: ['layout-tv'], pages: [{ id: 'indexPage' }], osdBottom: true }],
         ]) {
             assert.equal(probeVideoActive(opts), true, `isVideoPlayerActive() must return true for ${label}`);
         }
@@ -2910,7 +2916,9 @@ console.log('[PASS] QtWebEngine CSS fallbacks, Flexbox gap polyfill, auto-closin
 
             assert.match(hubJs, /if \(!isRemoteCasting\) \{\s*showPlaybackLoader\(/, 'playItemImmediately must skip blocking playback loader while remote casting');
             assert.match(hubJs, /if \(!isRemoteCasting && itemObj && \(itemObj\.Type === 'Audio'/, 'playItemImmediately must not trap audio in local mini-player while remote casting');
-            assert.match(detailJs, /id="streamflix-modal-cast-btn"[\s\S]*?Play on Device \/ MPV Shim/, 'Media detail modal must expose Play on Device / MPV Shim action');
+            assert.match(detailJs, /id="streamflix-modal-cast-btn"[\s\S]*?Play on Device/, 'Media detail modal must expose neutral Play on Device action');
+            assert.doesNotMatch(detailJs, /Play on Device \/ MPV Shim/, 'Media detail modal must use neutral Cast / Play on Device wording');
+            assert.doesNotMatch(headerJs, /MPV SHIM|Play on Device \/ MPV Shim|findGoogleCastMenuItemInDom/, 'Header JS must not expose MPV Shim branding or dead helpers');
             assert.match(css03Full, /body\.streamflix-in-video-player #streamflix-remote-cast-bar[\s\S]*?display:\s*none\s*!important;/, 'Remote cast bar must hide inside video player');
             assert.match(css08Full, /\.nowPlayingBar,[\s\S]*?#streamflix-remote-cast-bar\s*\{\s*bottom:\s*calc\(78px \+ env\(safe-area-inset-bottom, 0px\)\) !important;\s*z-index:\s*9986 !important;/, 'Mobile dock CSS must lift .nowPlayingBar and #streamflix-remote-cast-bar above mobile dock');
 
@@ -3195,8 +3203,66 @@ console.log('[PASS] QtWebEngine CSS fallbacks, Flexbox gap polyfill, auto-closin
             assert.equal(mountedBar, null);
             assert.equal(bodyClasses.has('bfx-remote-cast-bar-open'), false);
             nativeCastState = { connected: false, deviceName: '' };
+
+            // Phase 1 polish, webOS TV, Desktop/Watch Together, Mobile UI, Error-Code 1:1 & Debloat invariants
+            const css04Full = fs.readFileSync(path.join(cssDir, '04-hover-preview-and-player-osd.css'), 'utf8');
+            const css05Full = fs.readFileSync(path.join(cssDir, '05-phone-tv-and-player-drawers.css'), 'utf8');
+            const css06Full = fs.readFileSync(path.join(cssDir, '06-login-top10-and-detail-modal.css'), 'utf8');
+            const css09Full = fs.readFileSync(path.join(cssDir, '09-kids-and-watch-together.css'), 'utf8');
+            const js01Full = fs.readFileSync(path.join(jsDir, '01-core-state-and-api.js'), 'utf8');
+            const js04Full = fs.readFileSync(path.join(jsDir, '04-modals-and-signin-gate.js'), 'utf8');
+            const js10Full = fs.readFileSync(path.join(jsDir, '10-personalized-rows-and-hover.js'), 'utf8');
+            const js12Full = fs.readFileSync(path.join(jsDir, '12-guest-passes-seerr-and-devices.js'), 'utf8');
+            const js12cFull = fs.readFileSync(path.join(jsDir, '12c-watch-together.js'), 'utf8');
+            const wikiErrMd = fs.readFileSync(path.join(rootDir, 'docs', 'wiki', 'Error-Codes.md'), 'utf8');
+
+            // 1. Zero comma-combined :focus-visible rules across all stylesheets (QtWebEngine/webOS safety)
+            for (const cf of fs.readdirSync(cssDir).filter((f) => f.endsWith('.css'))) {
+                const rawCss = fs.readFileSync(path.join(cssDir, cf), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+                let m;
+                const ruleRe = /([^{};@]+)\{/g;
+                while ((m = ruleRe.exec(rawCss)) !== null) {
+                    const parts = splitTopLevel(m[1]).map((s) => s.trim()).filter(Boolean);
+                    if (parts.length < 2) continue;
+                    const hasFv = parts.some((p) => p.includes(':focus-visible') && !p.includes(':not(:focus-visible)'));
+                    const hasOther = parts.some((p) => !p.includes(':focus-visible'));
+                    assert.ok(!(hasFv && hasOther), `${cf}: must not combine :focus-visible with other selectors (${m[1].trim().slice(0, 80)})`);
+                }
+            }
+
+            // 2. Hybrid/touchscreen laptop hover previews use (any-hover: hover) + touch pointer suppression
+            assert.match(js10Full, /\(any-hover:\s*hover\)/, 'Hover previews must use (any-hover: hover) for hybrid laptops');
+            assert.doesNotMatch(js10Full, /\(hover:\s*hover\)\s*and\s*\(pointer:\s*fine\)/, 'Hover previews must not block touchscreen laptops with (pointer: fine)');
+            assert.match(js10Full, /lastPointerWasTouch/, 'Hover previews must suppress touch taps while allowing mouse/trackpad');
+
+            // 3. Account menu 4-column unclipped profile grid, Watch Together scroll root & copy trim, mobile polish
+            assert.match(css03Full, /\.bfx-dd-profiles\s*\{[\s\S]*?grid-template-columns:\s*repeat\(4,\s*minmax\(0,\s*1fr\)\);[\s\S]*?overflow:\s*visible;/, 'Account dropdown profiles must use unclipped 4-column grid');
+            assert.match(css09Full, /\.bfx-wp-modal\s*\{[^}]*padding:\s*0\s*!important;[^}]*overflow:\s*hidden\s*!important;/, 'Watch Together modal outer shell must clip rounded corners cleanly');
+            assert.match(css09Full, /#bfx-wp-modal-root\s*\{[^}]*overflow-y:\s*auto;/, 'Watch Together modal scrolling must live on #bfx-wp-modal-root');
+            assert.doesNotMatch(js12cFull, /SYNCED CINEMA/, 'Watch Together idle kicker copy bloat must stay trimmed');
+            assert.match(js12cFull, /function getEligibleGuestProfiles\(\)\s*\{[\s\S]{0,300}String\(p\.id\)\s*!==\s*activePid/, 'Guest Party dropdown must exclude active profile');
+            assert.match(css06Full, /\.bfx-modal-more-menu\s*\{[\s\S]*?right:\s*0;\s*left:\s*auto;/, 'Detail modal More menu must right-align to avoid right-edge clipping');
+            assert.doesNotMatch(css01, /::-webkit-scrollbar-thumb\s*\{[^}]*var\(--streamflix-red\)\s*!important/, 'Global scrollbar thumb must not force bright red !important');
+            assert.doesNotMatch(hubJs, /state\.searchRecentTimer\s*=\s*setTimeout/, 'Search input must not auto-save partial mid-typing queries');
+
+            // 4. TV Sign-In Gate (Quick Connect + Scan with Phone + conditional Password) & TV Cinema Hub / OSD polish
+            assert.match(js04Full, /isTvGate\s*&&\s*!state\.guestPassExpanded\s*&&\s*!state\.adminLoginExpanded/, 'TV Sign-In Gate must render dedicated TV-only layout');
+            assert.match(js04Full, /streamflix-tv-qc-code/, 'TV Sign-In Gate must render Quick Connect card');
+            assert.match(css05Full, /body\.bfx-tv-mode \.skinHeader:not\(\.osdHeader\) \.headerClock/, 'TV header must space .headerClock clear of profile pill');
+            assert.match(css05Full, /body\.bfx-tv-mode\.streamflix-nf-player \.videoOsdBottom[\s\S]*?padding-bottom:\s*44px\s*!important;/, 'TV video OSD must apply overscan bottom padding');
+            assert.match(css04Full, /padding-bottom:\s*20px\s*!important;/, 'Video OSD must include non-clamp() fallback padding for legacy engines');
+
+            // 5. Error-Code 1:1 parity: SF-HC-01..11 documented, non-Seerr rate_limited -> SF-REQ-749, no dead #sf-diag-info anchor
+            for (let n = 1; n <= 11; n++) {
+                const hcId = `SF-HC-${String(n).padStart(2, '0')}`;
+                assert.ok(wikiErrMd.includes(`## ${hcId}`), `docs/wiki/Error-Codes.md must document ${hcId}`);
+            }
+            assert.match(js01Full, /rate_limited:\s*'SF-REQ-749'/, 'Client error map must map generic rate_limited to SF-REQ-749');
+            assert.match(js01Full, /seerr_rate_limited:\s*'SF-SEERR-406'/, 'Client error map must map seerr_rate_limited to SF-SEERR-406');
+            assert.doesNotMatch(js01Full, /SF-DIAG-INFO/, 'Diagnostic markdown must not emit dead #sf-diag-info Wiki anchor');
+            assert.doesNotMatch(js12Full, /function openActiveDevicesModal\s*\(/, 'Dead openActiveDevicesModal must stay removed');
         }
-        console.log('[PASS] 1.0 hardening audit (palette, Kids caches, #46 hover order, Admin portals, Error-Codes 1:1, wiki drift, security headers, icons, Seerr cards, co-watching, empty-password remediation, video transparency, #53 avatar & detail card fixes, Add to Collection, Watch Party QR, #54 profile switcher library scoping, Jellyfin MPV Shim remote cast support & version parity) verified');
+        console.log('[PASS] 1.0 hardening audit (palette, Kids caches, #46 hover order, Admin portals, Error-Codes 1:1, wiki drift, security headers, icons, Seerr cards, co-watching, empty-password remediation, video transparency, #53 avatar & detail card fixes, Add to Collection, Watch Party QR, #54 profile switcher library scoping, remote cast, webOS TV, desktop/mobile UI & debloat) verified');
     }
 }
 

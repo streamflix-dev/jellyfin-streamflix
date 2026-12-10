@@ -2,12 +2,16 @@ using System;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Jellyfin.Plugin.StreamFlix.Controllers;
+using MediaBrowser.Controller.Net;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.StreamFlix.Services;
@@ -41,6 +45,11 @@ public class StreamFlixStartupFilter : IStartupFilter
     {
         var reqPath = context.Request.Path.Value;
         var method = reqPath != null ? context.Request.Method : string.Empty;
+        if (IsQuickConnectAuthorizeRequest(method, reqPath) && await TryRejectRestrictedQuickConnectApproverAsync(context).ConfigureAwait(false))
+        {
+            return;
+        }
+
         var isGet = HttpMethods.IsGet(method);
         var isHead = !isGet && HttpMethods.IsHead(method);
         if (!isGet && !isHead)
@@ -216,6 +225,73 @@ public class StreamFlixStartupFilter : IStartupFilter
         {
             await originalBody.WriteAsync(bytes, 0, bytes.Length).ConfigureAwait(false);
         }
+    }
+
+    internal static bool IsQuickConnectAuthorizeRequest(string? method, string? path) =>
+        HttpMethods.IsPost(method ?? string.Empty)
+        && !string.IsNullOrEmpty(path)
+        && path.TrimEnd('/').EndsWith("/QuickConnect/Authorize", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Returns the StreamFlix error code that forbids this caller from approving native Quick Connect requests
+    /// (Guest Pass devices and Kids-linked users could otherwise mint a full, non-guest household session), or null.
+    /// </summary>
+    internal static string? GetRestrictedQuickConnectApproverErrorCode(string? deviceId, bool isKidsUser)
+    {
+        if (!string.IsNullOrEmpty(deviceId) && deviceId.StartsWith("streamflix-guest-", StringComparison.OrdinalIgnoreCase))
+        {
+            return StreamFlixErrorCodes.GuestPassRestricted;
+        }
+
+        return isKidsUser ? StreamFlixErrorCodes.ProfileActivationForbidden : null;
+    }
+
+    private async Task<bool> TryRejectRestrictedQuickConnectApproverAsync(HttpContext context)
+    {
+        var config = Plugin.Instance?.Configuration;
+        var authContext = context.RequestServices?.GetService<IAuthorizationContext>();
+        if (config == null || authContext == null)
+        {
+            return false;
+        }
+
+        string? errorCode;
+        try
+        {
+            var info = await authContext.GetAuthorizationInfo(context).ConfigureAwait(false);
+            if (info == null || !info.IsAuthenticated || info.IsApiKey)
+            {
+                return false;
+            }
+
+            errorCode = GetRestrictedQuickConnectApproverErrorCode(
+                info.DeviceId,
+                info.UserId != Guid.Empty && StreamFlixController.IsJellyfinUserKidsProfile(config, info.UserId));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "StreamFlix: Quick Connect approver check skipped.");
+            return false;
+        }
+
+        if (errorCode == null || context.Response.HasStarted)
+        {
+            return false;
+        }
+
+        var isGuest = string.Equals(errorCode, StreamFlixErrorCodes.GuestPassRestricted, StringComparison.Ordinal);
+        context.Response.StatusCode = StatusCodes.Status403Forbidden;
+        context.Response.ContentType = "application/json; charset=utf-8";
+        context.Response.Headers["Cache-Control"] = "no-store";
+        await context.Response.WriteAsync(JsonSerializer.Serialize(new
+        {
+            code = isGuest ? "guest_pass_restricted" : "kids_forbidden",
+            errorCode,
+            message = isGuest
+                ? "Guest Passes cannot approve Quick Connect sign-ins."
+                : "Kids profiles cannot approve Quick Connect sign-ins.",
+        })).ConfigureAwait(false);
+        return true;
     }
 
     internal static string ResolveSubpathPrefix(string? pathBase, string? requestPath, string? forwardedPrefix = null)

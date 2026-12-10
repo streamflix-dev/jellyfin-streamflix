@@ -2265,4 +2265,290 @@ public class StreamFlixCoreTests
         cfg.Profiles.Remove(other);
         Assert.False(StreamFlixStartupTask.IsUserLinkedToOtherProfile(cfg, self, uid));
     }
+
+    [Fact]
+    public void SameOriginGuard_AllowsSmartTvIframeCrossSiteOnlyWithMatchingOriginAndReferer()
+    {
+        const string webOsUa = "Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/108.0.5359.211 Safari/537.36 WebAppManager";
+        const string desktopUa = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
+
+        // LG webOS HTTPS iframe sends Sec-Fetch-Site: cross-site with same-authority Origin and Referer (or empty Referer)
+        Assert.True(StreamFlixSameOriginGuardAttribute.IsSameOriginOrNativeRequest(
+            requestHost: "media.example.com",
+            forwardedHost: null,
+            originHeader: "https://media.example.com",
+            secFetchSiteHeader: "cross-site",
+            userAgentHeader: webOsUa,
+            refererHeader: "https://media.example.com/web/index.html"));
+        Assert.True(StreamFlixSameOriginGuardAttribute.IsSameOriginOrNativeRequest(
+            requestHost: "media.example.com",
+            forwardedHost: null,
+            originHeader: "https://media.example.com",
+            secFetchSiteHeader: "cross-site",
+            userAgentHeader: webOsUa,
+            refererHeader: string.Empty));
+
+        // Desktop browser cross-site POST must remain strictly blocked even with matching Origin
+        Assert.False(StreamFlixSameOriginGuardAttribute.IsSameOriginOrNativeRequest(
+            requestHost: "media.example.com",
+            forwardedHost: null,
+            originHeader: "https://media.example.com",
+            secFetchSiteHeader: "cross-site",
+            userAgentHeader: desktopUa,
+            refererHeader: "https://media.example.com/web/index.html"));
+
+        // Smart TV UA with mismatched Origin, mismatched Referer, or missing Origin must remain strictly blocked
+        Assert.False(StreamFlixSameOriginGuardAttribute.IsSameOriginOrNativeRequest(
+            requestHost: "media.example.com",
+            forwardedHost: null,
+            originHeader: "https://evil.example.com",
+            secFetchSiteHeader: "cross-site",
+            userAgentHeader: webOsUa,
+            refererHeader: "https://media.example.com/web/index.html"));
+        Assert.False(StreamFlixSameOriginGuardAttribute.IsSameOriginOrNativeRequest(
+            requestHost: "media.example.com",
+            forwardedHost: null,
+            originHeader: "https://media.example.com",
+            secFetchSiteHeader: "cross-site",
+            userAgentHeader: webOsUa,
+            refererHeader: "https://evil.example.com/phish"));
+        Assert.False(StreamFlixSameOriginGuardAttribute.IsSameOriginOrNativeRequest(
+            requestHost: "media.example.com",
+            forwardedHost: null,
+            originHeader: string.Empty,
+            secFetchSiteHeader: "cross-site",
+            userAgentHeader: webOsUa,
+            refererHeader: string.Empty));
+    }
+
+    [Fact]
+    public void WatchParty_DeduplicatesSameProfileParticipantAcrossBrowserTabs()
+    {
+        var profileId = "prof-dedup-" + Guid.NewGuid().ToString("N")[..8];
+        var hostPid = "wp-tab1-" + Guid.NewGuid().ToString("N")[..8];
+        var tab2Pid = "wp-tab2-" + Guid.NewGuid().ToString("N")[..8];
+        var (room, err) = StreamFlixWatchPartyService.CreateRoom(
+            new StreamFlixWatchPartyService.CreateRoomInput
+            {
+                Name = "Dedup Test Party",
+                HostControlOnly = false,
+                ItemId = Guid.NewGuid().ToString("N"),
+                ItemName = "Cosmos Laundromat",
+                ItemType = "Movie",
+                IsPlaying = false,
+                StartPositionSeconds = 0,
+            },
+            new StreamFlixWatchPartyService.ParticipantUpdateInput
+            {
+                ParticipantId = hostPid,
+                ProfileId = profileId,
+                DisplayName = "Alice",
+                AvatarEmoji = "A",
+                AvatarColorHex = "#E50914",
+                OwnerScope = "household:test",
+            });
+
+        Assert.Null(err);
+        Assert.NotNull(room);
+        Assert.Single(room!.Participants);
+
+        try
+        {
+            // Same household + same profile joining from a second tab with a brand-new participantId must migrate in place
+            var (joined, joinErr) = StreamFlixWatchPartyService.JoinRoom(
+                room.RoomId,
+                new StreamFlixWatchPartyService.ParticipantUpdateInput
+                {
+                    ParticipantId = tab2Pid,
+                    ProfileId = profileId,
+                    DisplayName = "Alice Tab 2",
+                    AvatarEmoji = "A",
+                    AvatarColorHex = "#E50914",
+                    OwnerScope = "household:test",
+                });
+
+            Assert.Null(joinErr);
+            Assert.NotNull(joined);
+            Assert.Single(joined!.Participants);
+            Assert.Equal(tab2Pid, joined.HostParticipantId);
+            Assert.Equal("Alice Tab 2", joined.Participants[0].DisplayName);
+        }
+        finally
+        {
+            StreamFlixWatchPartyService.LeaveRoom(room.RoomId, tab2Pid, closeRoomIfHost: true, profileId: profileId, isHouseholdAdmin: true, ownerScope: "household:test");
+        }
+    }
+
+    [Fact]
+    public void QuickConnectSessionKind_ValidatesAndScopesNonAdminIdenticallyToJellyfinAuth()
+    {
+        var cfg = new PluginConfiguration
+        {
+            SessionSigningKey = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            SessionLifetimeDays = 7,
+        };
+        var uid = Guid.NewGuid().ToString("N");
+        StreamFlixSessionService.IssueJellyfinSession(cfg, StreamFlixSessionService.AuthKindQuickConnect, uid, "tvuser", out var token);
+
+        var session = StreamFlixSessionService.Validate(cfg, token);
+        Assert.NotNull(session);
+        Assert.Equal(StreamFlixSessionService.AuthKindQuickConnect, session!.AuthKind);
+        Assert.True(StreamFlixSessionService.IsJellyfinAuthKind(session.AuthKind));
+        Assert.True(StreamFlixSessionService.IsNonAdminJellyfinAuthKind(session.AuthKind));
+        Assert.False(StreamFlixSessionService.IsNonAdminJellyfinAuthKind(StreamFlixSessionService.AuthKindJellyfinAdmin));
+    }
+
+    [Fact]
+    public void ErrorCodes_RateLimitedIsScopedAndEveryControllerSymbolicCodeMapsCleanly()
+    {
+        // Generic rate_limited must map to SF-REQ-749; Seerr paths map to SF-SEERR-406
+        Assert.Equal(StreamFlixErrorCodes.RateLimitedGeneric, StreamFlixErrorCodes.Resolve("rate_limited", 429, "/StreamFlix/Auth/TvPair/Begin"));
+        Assert.Equal(StreamFlixErrorCodes.SeerrRateLimited, StreamFlixErrorCodes.Resolve("rate_limited", 429, "/StreamFlix/Seerr/Request"));
+        Assert.Equal(StreamFlixErrorCodes.SeerrRateLimited, StreamFlixErrorCodes.Resolve("seerr_rate_limited", 429, "/StreamFlix/Seerr/Request"));
+        Assert.Equal(StreamFlixErrorCodes.ClientApiRateLimited, StreamFlixErrorCodes.Resolve(null, 429, "/StreamFlix/Api/v1/Discovery"));
+
+        // Verify all 11 Health Check constants exist
+        Assert.Equal("SF-HC-01", StreamFlixErrorCodes.HealthCheckWebBundle);
+        Assert.Equal("SF-HC-11", StreamFlixErrorCodes.HealthCheckEmptyProfilePasswords);
+
+        // Scan every Controllers/*.cs file to guarantee every emitted `code = "..."` is mapped in BySymbolicCode
+        var repoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
+        var controllersDir = Path.Combine(repoRoot, "Jellyfin.Plugin.StreamFlix", "Controllers");
+        Assert.True(Directory.Exists(controllersDir), $"Controllers dir not found: {controllersDir}");
+
+        var codeRegex = new System.Text.RegularExpressions.Regex(@"\bcode\s*=\s*""([a-z0-9_]+)""", System.Text.RegularExpressions.RegexOptions.Compiled);
+        var unmapped = new List<string>();
+        foreach (var file in Directory.GetFiles(controllersDir, "*.cs"))
+        {
+            var src = File.ReadAllText(file);
+            foreach (System.Text.RegularExpressions.Match m in codeRegex.Matches(src))
+            {
+                var sym = m.Groups[1].Value;
+                if (!StreamFlixErrorCodes.HasSymbolicCode(sym))
+                {
+                    unmapped.Add($"{Path.GetFileName(file)}:{sym}");
+                }
+            }
+        }
+
+        Assert.True(unmapped.Count == 0, "Unmapped controller symbolic error codes: " + string.Join(", ", unmapped));
+    }
+
+    [Fact]
+    public async System.Threading.Tasks.Task WatchParty_GuestPartyLinkKeepsDistinctGuestsAndPollsNeverEvict()
+    {
+        var hostProfile = "prof-host-" + Guid.NewGuid().ToString("N")[..8];
+        var guestProfile = "prof-guest-" + Guid.NewGuid().ToString("N")[..8];
+        var guestScope = "guest:" + Guid.NewGuid().ToString("N")[..12];
+        var hostPid = "wp-host-" + Guid.NewGuid().ToString("N")[..8];
+        StreamFlixWatchPartyService.ParticipantUpdateInput Guest(string pid) => new()
+        {
+            ParticipantId = pid,
+            ProfileId = guestProfile,
+            DisplayName = "Guest",
+            AvatarEmoji = "G",
+            AvatarColorHex = "#E50914",
+            OwnerScope = guestScope,
+            IsGuestSession = true,
+        };
+
+        var (room, err) = StreamFlixWatchPartyService.CreateRoom(
+            new StreamFlixWatchPartyService.CreateRoomInput { Name = "Guest Party", ItemId = Guid.NewGuid().ToString("N"), ItemType = "Movie" },
+            new StreamFlixWatchPartyService.ParticipantUpdateInput
+            {
+                ParticipantId = hostPid,
+                ProfileId = hostProfile,
+                DisplayName = "Host",
+                AvatarEmoji = "H",
+                AvatarColorHex = "#E50914",
+                OwnerScope = "household:test",
+            });
+        Assert.Null(err);
+        Assert.NotNull(room);
+
+        try
+        {
+            // Two distinct guests redeeming one shared Guest Party link share (OwnerScope, ProfileId) but must both stay in the room
+            Assert.Null(StreamFlixWatchPartyService.JoinRoom(room!.RoomId, Guest("wp-g1-" + Guid.NewGuid().ToString("N")[..8])).ErrorMessage);
+            var guest2 = Guest("wp-g2-" + Guid.NewGuid().ToString("N")[..8]);
+            var (joined, joinErr) = StreamFlixWatchPartyService.JoinRoom(room.RoomId, guest2);
+            Assert.Null(joinErr);
+            Assert.Equal(3, joined!.Participants.Count);
+
+            // A passive heartbeat from a second same-profile household device must not evict the host's slot
+            var polled = await StreamFlixWatchPartyService.WaitForRoomStateAsync(
+                room.RoomId,
+                new StreamFlixWatchPartyService.ParticipantUpdateInput
+                {
+                    ParticipantId = "wp-host2-" + Guid.NewGuid().ToString("N")[..8],
+                    ProfileId = hostProfile,
+                    DisplayName = "Host Device 2",
+                    OwnerScope = "household:test",
+                },
+                sinceVersion: 0,
+                waitMs: 0,
+                System.Threading.CancellationToken.None);
+            Assert.NotNull(polled);
+            Assert.Equal(4, polled!.Participants.Count);
+            Assert.Contains(polled.Participants, p => p.ParticipantId == hostPid);
+        }
+        finally
+        {
+            StreamFlixWatchPartyService.LeaveRoom(room!.RoomId, hostPid, closeRoomIfHost: true, profileId: hostProfile, isHouseholdAdmin: true, ownerScope: "household:test");
+        }
+    }
+
+    [Fact]
+    public void WatchParty_SameProfileDuplicateRequiresSignedInHouseholdScopeAndProfile()
+    {
+        Assert.True(StreamFlixWatchPartyService.IsSameProfileDuplicate("household:a", "p1", false, "household:a", "p1", false));
+        Assert.False(StreamFlixWatchPartyService.IsSameProfileDuplicate("household:a", "p1", false, "household:b", "p1", false));
+        Assert.False(StreamFlixWatchPartyService.IsSameProfileDuplicate("household:a", "p1", false, "household:a", "p2", false));
+        Assert.False(StreamFlixWatchPartyService.IsSameProfileDuplicate("household:a", "p1", true, "household:a", "p1", false));
+        Assert.False(StreamFlixWatchPartyService.IsSameProfileDuplicate("household:a", "p1", false, "household:a", "p1", true));
+        Assert.False(StreamFlixWatchPartyService.IsSameProfileDuplicate("guest:x", "p1", false, "guest:x", "p1", false));
+        Assert.False(StreamFlixWatchPartyService.IsSameProfileDuplicate(string.Empty, "p1", false, "household:a", "p1", false));
+        Assert.False(StreamFlixWatchPartyService.IsSameProfileDuplicate("household:a", "p1", false, null, "p1", false));
+        Assert.False(StreamFlixWatchPartyService.IsSameProfileDuplicate("household:a", string.Empty, false, "household:a", null, false));
+    }
+
+    [Theory]
+    [InlineData("file://media.example.com", "")]
+    [InlineData("ftp://media.example.com", "")]
+    [InlineData("https://media.example.com", "file://media.example.com/web/index.html")]
+    [InlineData("https://media.example.com", "ftp://media.example.com/web/index.html")]
+    public void SameOriginGuard_SmartTvCrossSiteRejectsNonHttpSchemes(string origin, string referer)
+    {
+        const string webOsUa = "Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/108.0.5359.211 Safari/537.36 WebAppManager";
+        Assert.False(StreamFlixSameOriginGuardAttribute.IsSameOriginOrNativeRequest(
+            requestHost: "media.example.com",
+            forwardedHost: null,
+            originHeader: origin,
+            secFetchSiteHeader: "cross-site",
+            userAgentHeader: webOsUa,
+            refererHeader: referer));
+    }
+
+    [Fact]
+    public void QuickConnect_AdminKindTokenGateAndNativeAuthorizeApproverChecks()
+    {
+        Assert.Equal(StreamFlixSessionService.AuthKindJellyfinAdmin, StreamFlixController.ResolveQuickConnectAuthKind(isAdmin: true));
+        Assert.Equal(StreamFlixSessionService.AuthKindQuickConnect, StreamFlixController.ResolveQuickConnectAuthKind(isAdmin: false));
+
+        Assert.False(StreamFlixController.IsProfileUnlockGated(new StreamFlixProfileConfig { Id = "a", Name = "Owner" }));
+        Assert.True(StreamFlixController.IsProfileUnlockGated(new StreamFlixProfileConfig { Id = "a", Name = "Owner", PinCode = "1234" }));
+        Assert.True(StreamFlixController.IsProfileUnlockGated(new StreamFlixProfileConfig { Id = "a", Name = "Owner", GoogleAccountEmail = "owner@example.com" }));
+
+        Assert.True(StreamFlixStartupFilter.IsQuickConnectAuthorizeRequest("POST", "/QuickConnect/Authorize"));
+        Assert.True(StreamFlixStartupFilter.IsQuickConnectAuthorizeRequest("post", "/jellyfin/quickconnect/authorize/"));
+        Assert.False(StreamFlixStartupFilter.IsQuickConnectAuthorizeRequest("GET", "/QuickConnect/Authorize"));
+        Assert.False(StreamFlixStartupFilter.IsQuickConnectAuthorizeRequest("POST", "/QuickConnect/Initiate"));
+        Assert.False(StreamFlixStartupFilter.IsQuickConnectAuthorizeRequest("POST", null));
+
+        Assert.Equal(StreamFlixErrorCodes.GuestPassRestricted, StreamFlixStartupFilter.GetRestrictedQuickConnectApproverErrorCode("streamflix-guest-abc123-tv", isKidsUser: false));
+        Assert.Equal(StreamFlixErrorCodes.GuestPassRestricted, StreamFlixStartupFilter.GetRestrictedQuickConnectApproverErrorCode("STREAMFLIX-GUEST-abc123-tv", isKidsUser: true));
+        Assert.Equal(StreamFlixErrorCodes.ProfileActivationForbidden, StreamFlixStartupFilter.GetRestrictedQuickConnectApproverErrorCode("streamflix-profile-kids", isKidsUser: true));
+        Assert.Null(StreamFlixStartupFilter.GetRestrictedQuickConnectApproverErrorCode("streamflix-profile-adult", isKidsUser: false));
+        Assert.Null(StreamFlixStartupFilter.GetRestrictedQuickConnectApproverErrorCode(null, isKidsUser: false));
+    }
 }

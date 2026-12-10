@@ -473,8 +473,11 @@ html.layout-tv .streamflix-hero-arrow .bfx-icon {
     border-color: rgba(0, 0, 0, 0.15);
     border-top-color: #141414;
 }
-.streamflix-oidc-btn:focus-visible,
 body.bfx-dpad-nav .streamflix-oidc-btn:focus {
+    outline: 3px solid #ffffff !important;
+    outline-offset: 3px !important;
+}
+.streamflix-oidc-btn:focus-visible {
     outline: 3px solid #ffffff !important;
     outline-offset: 3px !important;
 }
@@ -523,8 +526,11 @@ body.bfx-dpad-nav .streamflix-oidc-btn:focus {
     transform: rotate(18deg) scale(1.08);
     color: #ff2b36;
 }
-.streamflix-surprise-btn:focus-visible,
 body.bfx-dpad-nav .streamflix-surprise-btn:focus {
+    outline: 2px solid #ffffff !important;
+    outline-offset: 2px !important;
+}
+.streamflix-surprise-btn:focus-visible {
     outline: 2px solid #ffffff !important;
     outline-offset: 2px !important;
 }
@@ -595,108 +601,6 @@ body.bfx-dpad-nav .streamflix-surprise-btn:focus {
     font-style: italic;
     color: rgba(255, 255, 255, 0.84);
     letter-spacing: 0.01em;
-}
-
-.streamflix-detail-genre-chips {
-    display: inline-flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-}
-.streamflix-genre-chip {
-    appearance: none;
-    -webkit-appearance: none;
-    padding: 3px 10px;
-    border-radius: 999px;
-    border: 1px solid rgba(255, 255, 255, 0.16);
-    background: rgba(255, 255, 255, 0.06);
-    color: #e5e5e5;
-    font-size: 12px;
-    font-weight: 600;
-    line-height: 1.35;
-    cursor: pointer;
-    transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.14s ease;
-}
-.streamflix-genre-chip:hover {
-    background: rgba(229, 9, 20, 0.2);
-    border-color: rgba(229, 9, 20, 0.6);
-    color: #ffffff;
-    transform: translateY(-1px);
-}
-
-.streamflix-credits-block {
-    font-size: 13px;
-    line-height: 1.6;
-    margin-bottom: 18px;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-}
-.streamflix-credit-line {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-}
-.streamflix-credit-label {
-    color: #8c8c8c;
-    font-weight: 700;
-    margin-right: 2px;
-}
-.streamflix-credit-list {
-    display: inline-flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-}
-.streamflix-credit-chip {
-    appearance: none;
-    -webkit-appearance: none;
-    padding: 2px 9px;
-    border-radius: 6px;
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    background: rgba(255, 255, 255, 0.045);
-    color: #e5e5e5;
-    font-size: 12.5px;
-    font-weight: 600;
-    line-height: 1.4;
-    cursor: pointer;
-    transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
-}
-.streamflix-credit-chip:hover {
-    background: rgba(255, 255, 255, 0.13);
-    border-color: rgba(255, 255, 255, 0.36);
-    color: #ffffff;
-}
-.streamflix-genre-chip:focus-visible,
-.streamflix-credit-chip:focus-visible,
-body.bfx-dpad-nav .streamflix-genre-chip:focus,
-body.bfx-dpad-nav .streamflix-credit-chip:focus {
-    outline: 2px solid #ffffff !important;
-    outline-offset: 2px !important;
-}
-.streamflix-ext-row {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin-top: 4px;
-}
-.streamflix-ext-badge {
-    display: inline-flex;
-    align-items: center;
-    padding: 3px 10px;
-    border-radius: 5px;
-    background: rgba(229, 9, 20, 0.16);
-    border: 1px solid rgba(229, 9, 20, 0.45);
-    color: #ffffff;
-    font-size: 11.5px;
-    font-weight: 800;
-    text-decoration: none;
-    transition: background 0.16s ease, border-color 0.16s ease;
-}
-.streamflix-ext-badge:hover {
-    background: rgba(229, 9, 20, 0.3);
-    border-color: rgba(229, 9, 20, 0.75);
 }
 
 /* Interactive Genre / Person Browse Filter Banner */
@@ -801,9 +705,6 @@ html.layout-tv .streamflix-surprise-btn {
     opacity: 0 !important;
 }
 .streamflix-ep-thumb img.is-broken,
-.streamflix-osd-ep-thumb img.is-broken,
-.streamflix-osd-upnext-thumb img.is-broken,
-.bfx-mn-contender-art img.is-broken,
 .bfx-seerr-hero-img.is-broken {
     opacity: 0.14 !important;
 }
@@ -842,7 +743,12 @@ html.layout-tv .streamflix-surprise-btn {
     height: 15px;
     color: #fbbf24;
 }
-.streamflix-guest-pass-link:hover,
+.streamflix-guest-pass-link:hover {
+    background: rgba(251, 191, 36, 0.14);
+    border-color: rgba(251, 191, 36, 0.55);
+    color: #ffffff;
+    outline: none;
+}
 .streamflix-guest-pass-link:focus-visible {
     background: rgba(251, 191, 36, 0.14);
     border-color: rgba(251, 191, 36, 0.55);
@@ -973,7 +879,11 @@ html.layout-tv .streamflix-surprise-btn {
     font: inherit;
     transition: background 0.15s ease, border-color 0.15s ease;
 }
-.bfx-manage-row:hover,
+.bfx-manage-row:hover {
+    background: rgba(255, 255, 255, 0.13);
+    border-color: rgba(255, 255, 255, 0.24);
+    outline: none;
+}
 .bfx-manage-row:focus-visible {
     background: rgba(255, 255, 255, 0.13);
     border-color: rgba(255, 255, 255, 0.24);
@@ -1011,7 +921,10 @@ html.layout-tv .streamflix-surprise-btn {
 .bfx-manage-row.is-danger {
     border-color: rgba(229, 9, 20, 0.35);
 }
-.bfx-manage-row.is-danger:hover,
+.bfx-manage-row.is-danger:hover {
+    background: rgba(229, 9, 20, 0.16);
+    border-color: rgba(229, 9, 20, 0.55);
+}
 .bfx-manage-row.is-danger:focus-visible {
     background: rgba(229, 9, 20, 0.16);
     border-color: rgba(229, 9, 20, 0.55);
@@ -1249,7 +1162,11 @@ html.bfx-no-flex-gap .bfx-col-list > * + * {
     transition: opacity 0.15s ease, transform 0.15s ease, visibility 0.15s ease;
     z-index: 60;
 }
-[data-bfx-tip]:hover::after,
+[data-bfx-tip]:hover::after {
+    opacity: 1;
+    visibility: visible;
+    transform: translateX(-50%) translateY(0);
+}
 [data-bfx-tip]:focus-visible::after {
     opacity: 1;
     visibility: visible;
@@ -1305,8 +1222,10 @@ body:not(.bfx-tv-mode) #streamflix-surprise-btn span {
 .bfx-modal-more-menu {
     position: absolute;
     bottom: calc(100% + 10px);
-    left: 0;
+    right: 0;
+    left: auto;
     min-width: 224px;
+    max-width: calc(100vw - 32px);
     padding: 6px;
     border-radius: 13px;
     background: rgba(22, 22, 27, 0.96);
@@ -1314,10 +1233,41 @@ body:not(.bfx-tv-mode) #streamflix-surprise-btn span {
     -webkit-backdrop-filter: blur(22px) saturate(160%);
     border: 1px solid rgba(255, 255, 255, 0.14);
     box-shadow: 0 20px 54px rgba(0, 0, 0, 0.72);
-    z-index: 45;
+    z-index: 65;
     display: flex;
     flex-direction: column;
     gap: 2px;
+}
+body.bfx-phone-mode .bfx-modal-more-menu {
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+    top: auto;
+    min-width: 0;
+    max-width: none;
+    padding: 8px;
+    border-radius: 16px;
+    z-index: 100020;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.86);
+}
+@media (max-width: 640px) {
+    .bfx-modal-more-menu {
+        position: fixed;
+        left: 12px;
+        right: 12px;
+        bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+        top: auto;
+        min-width: 0;
+        max-width: none;
+        padding: 8px;
+        border-radius: 16px;
+        z-index: 100020;
+    }
+    .streamflix-detail-modal,
+    .streamflix-detail-scroll {
+        overflow-x: hidden !important;
+    }
 }
 .bfx-modal-more-menu[hidden] {
     display: none !important;
@@ -1355,7 +1305,11 @@ body:not(.bfx-tv-mode) #streamflix-surprise-btn span {
     color: rgba(255, 255, 255, 0.7);
     flex-shrink: 0;
 }
-.bfx-more-menu-item:hover,
+.bfx-more-menu-item:hover {
+    background: rgba(255, 255, 255, 0.1);
+    color: #ffffff;
+    outline: none;
+}
 .bfx-more-menu-item:focus-visible {
     background: rgba(255, 255, 255, 0.1);
     color: #ffffff;
@@ -1428,7 +1382,12 @@ body:not(.bfx-tv-mode) #streamflix-surprise-btn span {
     cursor: pointer;
     transition: color 0.14s ease;
 }
-.bfx-inline-credit-link:hover,
+.bfx-inline-credit-link:hover {
+    color: #ffffff;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    outline: none;
+}
 .bfx-inline-credit-link:focus-visible {
     color: #ffffff;
     text-decoration: underline;
@@ -1521,7 +1480,12 @@ html.bfx-no-flex-gap .bfx-quality-badges-wrap > * {
     width: 14px;
     height: 14px;
 }
-.bfx-ep-shuffle-btn:hover,
+.bfx-ep-shuffle-btn:hover {
+    background: rgba(255, 255, 255, 0.13);
+    border-color: rgba(255, 255, 255, 0.3);
+    color: #ffffff;
+    outline: none;
+}
 .bfx-ep-shuffle-btn:focus-visible {
     background: rgba(255, 255, 255, 0.13);
     border-color: rgba(255, 255, 255, 0.3);

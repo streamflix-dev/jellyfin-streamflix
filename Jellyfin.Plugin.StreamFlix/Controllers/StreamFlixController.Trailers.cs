@@ -341,7 +341,7 @@ public partial class StreamFlixController
     {
         if (string.IsNullOrWhiteSpace(youtubeId) || !YouTubeIdRegex.IsMatch(youtubeId.Trim()))
         {
-            return BadRequest("Invalid YouTube video ID.");
+            return BadRequest(new { code = "invalid_payload", message = "Invalid YouTube video ID." });
         }
 
         var cleanId = youtubeId.Trim();

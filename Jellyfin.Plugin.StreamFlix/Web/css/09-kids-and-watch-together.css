@@ -417,7 +417,8 @@ button.headerSyncButton {
 .bfx-wp-modal {
     max-width: 540px !important;
     width: calc(100vw - 28px) !important;
-    padding: 24px 24px 22px !important;
+    padding: 0 !important;
+    overflow: hidden !important;
     border-radius: 20px !important;
     background:
         radial-gradient(120% 190px at 0% 0%, rgba(229, 9, 20, 0.14) 0%, rgba(18, 18, 22, 0) 68%),
@@ -425,6 +426,15 @@ button.headerSyncButton {
     border: 1px solid rgba(255, 255, 255, 0.11) !important;
     box-shadow: 0 28px 72px rgba(0, 0, 0, 0.78), inset 0 1px 0 rgba(255, 255, 255, 0.07) !important;
     box-sizing: border-box !important;
+}
+#bfx-wp-modal-root {
+    max-height: 90vh;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding: 24px 24px 22px;
+    box-sizing: border-box;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
 }
 .bfx-wp-modal.is-wp-live {
     max-width: 560px !important;
@@ -571,8 +581,7 @@ button.headerSyncButton {
 .bfx-wp-field-block {
     margin-bottom: 13px;
 }
-.bfx-wp-field-label,
-.bfx-wp-section-label {
+.bfx-wp-field-label {
     display: block;
     font-size: 11px;
     font-weight: 800;
@@ -797,14 +806,12 @@ button.headerSyncButton {
     border: 1px solid rgba(255, 255, 255, 0.08);
     margin-bottom: 12px;
 }
-.bfx-wp-join-row,
-.bfx-wp-invite-row {
+.bfx-wp-join-row {
     display: flex;
     align-items: center;
     gap: 8px;
 }
-.bfx-wp-join-row .streamflix-input,
-.bfx-wp-invite-row .streamflix-input {
+.bfx-wp-join-row .streamflix-input {
     flex: 1 1 auto;
     min-width: 0;
 }
@@ -1442,6 +1449,9 @@ html.bfx-no-flex-gap .bfx-wp-qr-zoom-kicker > * + * {
     flex-wrap: wrap;
 }
 .bfx-wp-guest-select {
+    width: auto !important;
+    min-width: 140px;
+    flex: 1 1 140px;
     height: 38px !important;
     padding: 0 28px 0 10px !important;
     border-radius: 10px !important;
@@ -1529,14 +1539,13 @@ html.bfx-no-flex-gap .bfx-wp-qr-zoom-kicker > * + * {
         padding: 0 13px;
         font-size: 12.5px;
     }
-    .bfx-wp-modal {
+    #bfx-wp-modal-root {
         padding: 18px 16px 18px !important;
     }
     .bfx-wp-seg-track {
         grid-template-columns: 1fr;
     }
     .bfx-wp-join-row,
-    .bfx-wp-invite-row,
     .bfx-wp-nowplaying-card,
     .bfx-wp-lobby-ready,
     .bfx-wp-room-row {
@@ -1555,7 +1564,6 @@ html.bfx-no-flex-gap .bfx-wp-qr-zoom-kicker > * + * {
         flex: 1 1 auto;
     }
     .bfx-wp-join-row > .bfx-wp-join-submit-btn,
-    .bfx-wp-invite-row > button,
     .bfx-wp-lobby-ready > button {
         flex: 1 1 auto;
         width: 100%;
@@ -2171,7 +2179,12 @@ html.bfx-no-flex-gap .bfx-sp-mobile-list > * + * {
     transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
-.bfx-ltv-card:hover,
+.bfx-ltv-card:hover {
+    transform: translateY(-3px);
+    border-color: rgba(255, 255, 255, 0.24);
+    box-shadow: 0 14px 30px rgba(0, 0, 0, 0.55);
+    outline: none;
+}
 .bfx-ltv-card:focus-visible {
     transform: translateY(-3px);
     border-color: rgba(255, 255, 255, 0.24);
@@ -2710,7 +2723,10 @@ body.bfx-phone-mode .bfx-livetv-return-btn {
     transition: background 0.15s ease;
 }
 
-.bfx-epg-ch-cell:hover,
+.bfx-epg-ch-cell:hover {
+    background: #222228;
+    outline: none;
+}
 .bfx-epg-ch-cell:focus-visible {
     background: #222228;
     outline: none;
@@ -2804,7 +2820,12 @@ body.bfx-phone-mode .bfx-livetv-return-btn {
     transition: background 0.15s ease, border-color 0.15s ease;
 }
 
-.bfx-epg-prog:hover,
+.bfx-epg-prog:hover {
+    background: rgba(255, 255, 255, 0.11);
+    border-color: rgba(255, 255, 255, 0.25);
+    z-index: 4;
+    outline: none;
+}
 .bfx-epg-prog:focus-visible {
     background: rgba(255, 255, 255, 0.11);
     border-color: rgba(255, 255, 255, 0.25);
@@ -3065,7 +3086,15 @@ body.bfx-active.streamflix-in-video-player .backgroundContainer,
 body.bfx-active.bfx-native-exo-playing .backgroundContainer,
 body.bfx-active.streamflix-in-video-player .mainAnimatedPages,
 body.bfx-active.streamflix-in-video-player #videoOsdPage,
+body.bfx-active.streamflix-in-video-player .videoPlayerContainer,
+body.bfx-active.streamflix-in-video-player .htmlvideoplayer,
 body.bfx-active.bfx-native-exo-playing #videoOsdPage,
+html.transparentDocument .mainAnimatedPages,
+html.transparentDocument #videoOsdPage,
+html.transparentDocument .videoPlayerContainer,
+html.backgroundContainer-transparent .mainAnimatedPages,
+html.backgroundContainer-transparent #videoOsdPage,
+html.backgroundContainer-transparent .videoPlayerContainer,
 .backgroundContainer.backgroundContainer-transparent {
     background: transparent !important;
     background-color: transparent !important;

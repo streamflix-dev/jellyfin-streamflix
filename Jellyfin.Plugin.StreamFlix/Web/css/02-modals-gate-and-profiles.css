@@ -1175,14 +1175,6 @@ body.bfx-active.streamflix-modal-open {
     border: 1px solid rgba(229, 9, 20, 0.5);
     color: #ffb3b3;
 }
-.streamflix-auth-steps {
-    margin: 0 0 22px 0;
-    padding-left: 20px;
-    color: #cfcfcf;
-    font-size: 13.5px;
-    line-height: 1.6;
-}
-.streamflix-auth-steps li { margin-bottom: 6px; }
 .streamflix-auth-code {
     display: block;
     margin-top: 6px;
@@ -1310,7 +1302,6 @@ body.bfx-active.streamflix-modal-open {
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
 }
 .streamflix-tile-badge-lock,
-.streamflix-tile-badge-g,
 .streamflix-glock-badge,
 .streamflix-dd-g {
     background: #ffffff;
@@ -1699,16 +1690,6 @@ body.bfx-active.streamflix-modal-open {
 .bfx-prof-ed-foot .streamflix-modal-actions {
     margin-top: 0 !important;
 }
-.streamflix-editor-section {
-    margin: 18px 0 10px 0;
-    padding-top: 14px;
-    border-top: 1px solid rgba(255, 255, 255, 0.08);
-    font-size: 11px;
-    font-weight: 800;
-    letter-spacing: 1.4px;
-    text-transform: uppercase;
-    color: #8c8c8c;
-}
 .streamflix-field-row { display: flex; align-items: stretch; gap: 12px; }
 .streamflix-field-row .streamflix-field { flex: 1; }
 .streamflix-check {
@@ -1774,9 +1755,6 @@ body.bfx-active.streamflix-modal-open {
 .streamflix-select:disabled, .streamflix-input:disabled { opacity: 0.55; cursor: not-allowed; }
 
 /* Account dropdown additions */
-.streamflix-dd-row-name { flex: 1; font-size: 13px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
-.streamflix-dd-row-state { font-size: 11px; color: #888; }
-.streamflix-dd-profile-row:disabled { cursor: default; }
 .streamflix-dd-admin-pill { font-size: 10px; background: var(--streamflix-red); color: #fff; padding: 1px 6px; border-radius: 4px; }
 
 /* Toasts */
@@ -2069,6 +2047,24 @@ html.bfx-no-flex-gap .streamflix-tv-auth-split > * + * {
     line-height: 1.45;
     color: rgba(255, 255, 255, 0.68);
 }
+.streamflix-tv-qc-card .streamflix-tv-qc-code-pill {
+    display: inline-block;
+    min-width: 184px;
+    box-sizing: border-box;
+    margin: 6px 0 14px;
+    padding: 14px 22px;
+    border-radius: 14px;
+    font-size: 40px;
+    line-height: 1.1;
+    text-align: center;
+    letter-spacing: 0.22em;
+    background: rgba(255, 255, 255, 0.1);
+    border-color: rgba(255, 255, 255, 0.22);
+    box-shadow: 0 12px 34px rgba(0, 0, 0, 0.55);
+}
+.streamflix-tv-qc-card .streamflix-tv-qr-sub {
+    max-width: 420px;
+}
 @media (max-width: 820px) {
     .streamflix-tv-auth-split {
         flex-direction: column;
@@ -2129,37 +2125,6 @@ html.bfx-no-flex-gap .streamflix-tv-auth-split > * + * {
     max-width: 720px !important;
     width: 94vw !important;
 }
-.bfx-err-ref-toolbar {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    flex-wrap: wrap;
-    margin: 10px 0 10px;
-}
-.bfx-err-ref-toolbar input {
-    flex: 1;
-    min-width: 220px;
-}
-.bfx-err-copy-latest-btn {
-    white-space: nowrap;
-    padding: 10px 15px !important;
-    font-size: 13px !important;
-}
-.bfx-err-cat-pills {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex-wrap: wrap;
-    margin-bottom: 12px;
-}
-.bfx-err-ref-list {
-    max-height: 52vh;
-    overflow-y: auto;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    padding-right: 4px;
-}
 .bfx-err-ref-card {
     background: rgba(255, 255, 255, 0.035);
     border: 1px solid rgba(255, 255, 255, 0.1);
@@ -2195,39 +2160,15 @@ html.bfx-no-flex-gap .streamflix-tv-auth-split > * + * {
     border: 1px solid rgba(229, 9, 20, 0.48);
     color: #ffb4b8;
 }
-.bfx-err-cat-tag {
-    font-size: 10.5px;
-    font-weight: 800;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    padding: 2px 7px;
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.09);
-    color: rgba(255, 255, 255, 0.72);
-}
 .bfx-err-ref-title {
     font-size: 14px;
     color: #ffffff;
-}
-.bfx-err-card-copy {
-    padding: 4px 10px !important;
-    font-size: 11.5px !important;
-    min-height: 26px !important;
 }
 .bfx-err-ref-meaning {
     font-size: 13px;
     line-height: 1.45;
     color: rgba(255, 255, 255, 0.78);
     margin-bottom: 5px;
-}
-.bfx-err-ref-fix {
-    font-size: 12.5px;
-    line-height: 1.45;
-    color: #9be4ff;
-    background: rgba(0, 149, 204, 0.1);
-    border-left: 2px solid rgba(0, 180, 240, 0.6);
-    padding: 6px 9px;
-    border-radius: 5px;
 }
 
 /* ---------- v1.0 Custom Photo Avatars, Seerr Ready Pill & My List / Continue Watching Tools ---------- */

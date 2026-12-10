@@ -34,6 +34,9 @@
             if (typeof stopTvPairSignInPolling === 'function') {
                 stopTvPairSignInPolling();
             }
+            if (typeof stopTvQuickConnectPolling === 'function') {
+                stopTvQuickConnectPolling();
+            }
             if (typeof stopWatchPartySyncEngine === 'function') {
                 stopWatchPartySyncEngine();
             }
@@ -902,6 +905,9 @@
                         if (typeof stopTvPairSignInPolling === 'function') {
                             stopTvPairSignInPolling();
                         }
+                        if (typeof stopTvQuickConnectPolling === 'function') {
+                            stopTvQuickConnectPolling();
+                        }
                         renderGoogleAuthGate();
                         return;
                     }
@@ -1462,6 +1468,7 @@
                     || scope.roots[0].querySelector('#streamflix-google-login-btn')
                     || scope.roots[0].querySelector('#streamflix-oidc-login-btn')
                     || scope.roots[0].querySelector('#streamflix-guest-code-input')
+                    || scope.roots[0].querySelector('#streamflix-refresh-tv-qc, #streamflix-refresh-tv-qr')
                     || scope.roots[0].querySelector('#streamflix-login-username')
                     || scope.roots[0].querySelector('#streamflix-password-submit-btn')
                     || scope.roots[0].querySelector('.streamflix-profile-tile');
@@ -1472,7 +1479,7 @@
                     || scope.roots[0].querySelector('.streamflix-btn-primary:not(:disabled)')
                     || scope.roots[0].querySelector('button:not(:disabled)');
             } else if (scope.kind === 'dropdown') {
-                initial = scope.roots[0].querySelector('.streamflix-dd-switch-tile, .streamflix-dd-tile')
+                initial = scope.roots[0].querySelector('.bfx-dd-prof, .bfx-dd-tile')
                     || scope.roots[0].querySelector('.streamflix-dd-item')
                     || scope.roots[0].querySelector('button:not(:disabled)');
             } else if (scope.kind === 'osd-overlay') {
@@ -1737,97 +1744,101 @@
     };
 
     function bootstrap() {
-        if (isBundledLocalProtocolOnly()) {
-            state.pluginDisabled = true;
-            teardownStreamFlixUi();
-            return;
-        }
-        if (document.body && isStreamFlixRuntimeEnabled()) {
-            if (document.documentElement) {
-                document.documentElement.classList.add('bfx-active-html');
+        try {
+            if (isBundledLocalProtocolOnly()) {
+                state.pluginDisabled = true;
+                teardownStreamFlixUi();
+                return;
             }
-            document.body.classList.add('bfx-active');
-        }
-        installStrictCspImageHandlers();
-        syncDeviceLayoutClasses();
-        installJellyfin12FetchInterceptor();
-        patchJellyfinApiClientMethods();
-        installGlobalCardClickInterceptor();
-        if (typeof installTouchSelectBottomSheetInterceptor === 'function') {
-            installTouchSelectBottomSheetInterceptor();
-        }
-        clearStaleHtmlCaches();
-        fixBrokenJellyfinRoutes();
-        installLifecycleWatchers();
+            if (document.body && isStreamFlixRuntimeEnabled()) {
+                if (document.documentElement) {
+                    document.documentElement.classList.add('bfx-active-html');
+                }
+                document.body.classList.add('bfx-active');
+            }
+            installStrictCspImageHandlers();
+            syncDeviceLayoutClasses();
+            installJellyfin12FetchInterceptor();
+            patchJellyfinApiClientMethods();
+            installGlobalCardClickInterceptor();
+            if (typeof installTouchSelectBottomSheetInterceptor === 'function') {
+                installTouchSelectBottomSheetInterceptor();
+            }
+            clearStaleHtmlCaches();
+            fixBrokenJellyfinRoutes();
+            installLifecycleWatchers();
 
-        if (typeof capturePendingWatchPartyFromUrl === 'function') {
-            capturePendingWatchPartyFromUrl();
-        }
-        if (typeof capturePendingTvPairFromUrl === 'function') {
-            capturePendingTvPairFromUrl();
-        }
-        var guestCb = extractGuestCallbackFromUrl();
-        var oidcCb = guestCb ? null : extractOidcCallbackFromUrl();
-        var oauth = (guestCb || oidcCb) ? null : extractGoogleOAuthResultFromUrl();
-        if (guestCb) {
-            fetchPublicConfig().then(function () {
-                if (guestCb.error) {
-                    if (hasHouseholdAccess()) {
-                        state.explicitAuthPrompt = true;
+            if (typeof capturePendingWatchPartyFromUrl === 'function') {
+                capturePendingWatchPartyFromUrl();
+            }
+            if (typeof capturePendingTvPairFromUrl === 'function') {
+                capturePendingTvPairFromUrl();
+            }
+            var guestCb = extractGuestCallbackFromUrl();
+            var oidcCb = guestCb ? null : extractOidcCallbackFromUrl();
+            var oauth = (guestCb || oidcCb) ? null : extractGoogleOAuthResultFromUrl();
+            if (guestCb) {
+                fetchPublicConfig().then(function () {
+                    if (guestCb.error) {
+                        if (hasHouseholdAccess()) {
+                            state.explicitAuthPrompt = true;
+                        }
+                        renderGoogleAuthGate(null, guestCb.error);
+                    } else {
+                        completeGuestHandoff();
                     }
-                    renderGoogleAuthGate(null, guestCb.error);
-                } else {
-                    completeGuestHandoff();
-                }
-            });
-        } else if (oidcCb) {
-            fetchPublicConfig().then(function () {
-                if (oidcCb.error) {
-                    if (typeof clearPendingOidcFlow === 'function') {
-                        clearPendingOidcFlow();
+                });
+            } else if (oidcCb) {
+                fetchPublicConfig().then(function () {
+                    if (oidcCb.error) {
+                        if (typeof clearPendingOidcFlow === 'function') {
+                            clearPendingOidcFlow();
+                        }
+                        takePendingProfileId();
+                        if (hasHouseholdAccess()) {
+                            state.explicitAuthPrompt = true;
+                        }
+                        renderGoogleAuthGate(null, oidcCb.error);
+                    } else {
+                        completeOidcHandoff(oidcCb);
                     }
-                    takePendingProfileId();
-                    if (hasHouseholdAccess()) {
-                        state.explicitAuthPrompt = true;
+                });
+            } else if (oauth) {
+                fetchPublicConfig().then(function () {
+                    if (!oauth.stateOk) {
+                        takePendingProfileId();
+                        if (hasHouseholdAccess()) {
+                            state.explicitAuthPrompt = true;
+                        }
+                        renderGoogleAuthGate(null, 'That sign-in attempt couldn\'t be verified. Please try again.');
+                    } else if (oauth.error || !oauth.token) {
+                        takePendingProfileId();
+                        if (hasHouseholdAccess()) {
+                            state.explicitAuthPrompt = true;
+                        }
+                        renderGoogleAuthGate(null, oauth.error === 'access_denied' ? 'Google sign-in was cancelled.' : ('Google sign-in failed (' + oauth.error + ').'));
+                    } else {
+                        verifyGoogleAccessToken(oauth.token, oauth.desktopRelayStateId);
                     }
-                    renderGoogleAuthGate(null, oidcCb.error);
-                } else {
-                    completeOidcHandoff(oidcCb);
-                }
-            });
-        } else if (oauth) {
-            fetchPublicConfig().then(function () {
-                if (!oauth.stateOk) {
-                    takePendingProfileId();
-                    if (hasHouseholdAccess()) {
-                        state.explicitAuthPrompt = true;
-                    }
-                    renderGoogleAuthGate(null, 'That sign-in attempt couldn\'t be verified. Please try again.');
-                } else if (oauth.error || !oauth.token) {
-                    takePendingProfileId();
-                    if (hasHouseholdAccess()) {
-                        state.explicitAuthPrompt = true;
-                    }
-                    renderGoogleAuthGate(null, oauth.error === 'access_denied' ? 'Google sign-in was cancelled.' : ('Google sign-in failed (' + oauth.error + ').'));
-                } else {
-                    verifyGoogleAccessToken(oauth.token, oauth.desktopRelayStateId);
-                }
-            });
-        } else {
-            evaluateAuthAndProfileGate();
-            fetchPublicConfig().then(function () {
-                if (typeof pollPendingOidcFlowIfActive === 'function') {
-                    pollPendingOidcFlowIfActive();
-                }
-                if (typeof pollPendingGoogleDesktopFlowIfActive === 'function') {
-                    pollPendingGoogleDesktopFlowIfActive();
-                }
-                if (typeof completePendingTvPairApprovalIfAny === 'function') {
-                    completePendingTvPairApprovalIfAny();
-                }
-                rerenderPickerIfOpen();
+                });
+            } else {
                 evaluateAuthAndProfileGate();
-            });
+                fetchPublicConfig().then(function () {
+                    if (typeof pollPendingOidcFlowIfActive === 'function') {
+                        pollPendingOidcFlowIfActive();
+                    }
+                    if (typeof pollPendingGoogleDesktopFlowIfActive === 'function') {
+                        pollPendingGoogleDesktopFlowIfActive();
+                    }
+                    if (typeof completePendingTvPairApprovalIfAny === 'function') {
+                        completePendingTvPairApprovalIfAny();
+                    }
+                    rerenderPickerIfOpen();
+                    evaluateAuthAndProfileGate();
+                });
+            }
+        } catch (eBoot) {
+            dismissStreamFlixBootCurtain();
         }
     }
 

@@ -37,18 +37,33 @@ body.bfx-active ::selection {
     text-shadow: none;
 }
 
-/* Custom Netflix Red Scrollbars */
+/* Subtle Dark-Glass Scrollbars (never bright red on mobile or modals) */
 body.bfx-active ::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
+    width: 7px;
+    height: 7px;
 }
 body.bfx-active ::-webkit-scrollbar-track,
 body.bfx-active ::-webkit-scrollbar-track-piece {
-    background: rgba(10, 10, 10, 0.6) !important;
+    background: transparent;
 }
 body.bfx-active ::-webkit-scrollbar-thumb {
-    background: var(--streamflix-red) !important;
-    border-radius: 4px !important;
+    background: rgba(255, 255, 255, 0.22);
+    border-radius: 999px;
+}
+body.bfx-active ::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.36);
+}
+@media (pointer: coarse) {
+    body.bfx-active ::-webkit-scrollbar {
+        width: 0;
+        height: 0;
+        display: none;
+    }
+}
+body.bfx-phone-mode ::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+    display: none;
 }
 
 /* Global Cinema Dark Background & Netflix Sans Typography */
@@ -80,9 +95,17 @@ html.transparentDocument,
 html.backgroundContainer-transparent,
 body.transparentDocument,
 body.streamflix-in-video-player,
+html.transparentDocument .mainAnimatedPages,
+html.transparentDocument #videoOsdPage,
+html.transparentDocument .videoPlayerContainer,
+html.backgroundContainer-transparent .mainAnimatedPages,
+html.backgroundContainer-transparent #videoOsdPage,
+html.backgroundContainer-transparent .videoPlayerContainer,
 body.streamflix-in-video-player .backgroundContainer,
 body.streamflix-in-video-player .backgroundContainer.withBackdrop,
 body.streamflix-in-video-player .mainAnimatedPages,
+body.streamflix-in-video-player #videoOsdPage,
+body.streamflix-in-video-player .videoPlayerContainer,
 .backgroundContainer.backgroundContainer-transparent {
     background: transparent !important;
     background-color: transparent !important;
@@ -376,51 +399,6 @@ body.bfx-active .MuiToolbar-root a[href="#/home.html"]:not([href*="tab="]) .MuiB
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-}
-.streamflix-dd-section-label {
-    padding: 10px 16px 4px;
-    font-size: 10.5px;
-    font-weight: 800;
-    text-transform: uppercase;
-    letter-spacing: 1.2px;
-    color: #777;
-}
-.streamflix-dd-profiles-list {
-    max-height: 210px;
-    overflow-y: auto;
-    padding: 4px 8px;
-}
-.streamflix-dd-profile-row {
-    width: 100%;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 8px 10px;
-    border: none;
-    background: transparent;
-    color: #e5e5e5;
-    border-radius: 8px;
-    cursor: pointer;
-    text-align: left;
-    transition: background 0.14s ease, color 0.14s ease;
-}
-.streamflix-dd-profile-row:hover {
-    background: rgba(255, 255, 255, 0.09);
-    color: #fff;
-}
-.streamflix-dd-profile-row.current {
-    background: rgba(229, 9, 20, 0.16);
-    color: #fff;
-}
-.streamflix-dd-mini-avatar {
-    width: 28px;
-    height: 28px;
-    border-radius: 6px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 15px;
-    flex-shrink: 0;
 }
 .streamflix-dd-divider {
     height: 1px;
@@ -869,8 +847,12 @@ html body #itemDetailPage .itemName {
     color: #fff !important;
 }
 
-#itemDetailPage .mainDetailButtons .detailButton:not(.btnPlay):not(.btnResume):not(.hide):focus-visible,
 #itemDetailPage .mainDetailButtons .detailButton.show-focus:not(.btnPlay):not(.btnResume):not(.hide):focus {
+    outline: 2px solid rgba(255, 255, 255, 0.9) !important;
+    outline-offset: 2px !important;
+    transform: scale(1.08) !important;
+}
+#itemDetailPage .mainDetailButtons .detailButton:not(.btnPlay):not(.btnResume):not(.hide):focus-visible {
     outline: 2px solid rgba(255, 255, 255, 0.9) !important;
     outline-offset: 2px !important;
     transform: scale(1.08) !important;
@@ -1536,10 +1518,6 @@ body.bfx-active .navMenuOption-selected {
     font-size: 13.5px;
     font-weight: 700;
 }
-.streamflix-match-score {
-    color: var(--streamflix-green);
-    font-weight: 800;
-}
 .streamflix-maturity-pill {
     border: 1px solid rgba(255, 255, 255, 0.45);
     padding: 1px 7px;
@@ -1639,7 +1617,7 @@ html:not(.bfx-in-video):not(.transparentDocument):not(.backgroundContainer-trans
 html:not(.bfx-in-video):not(.transparentDocument):not(.backgroundContainer-transparent):not(.bfx-native-exo-playing) body.bfx-active[data-bfx-preset="oled"]:not(.streamflix-in-video-player):not(.bfx-native-exo-playing) #streamflix-cinema-hub {
     background-color: #000000 !important;
 }
-body.bfx-active[data-bfx-preset="oled"] .streamflix-subnav {
+body.bfx-active[data-bfx-preset="oled"] #streamflix-cinema-hub:not(.streamflix-has-hero) > .streamflix-subnav {
     background: linear-gradient(180deg, rgba(0, 0, 0, 0.96) 0%, rgba(0, 0, 0, 0.45) 100%) !important;
 }
 body.bfx-active[data-bfx-preset="oled"] .streamflix-detail-modal,
@@ -1659,7 +1637,7 @@ html:not(.bfx-in-video):not(.transparentDocument):not(.backgroundContainer-trans
     background-color: #090d16 !important;
     background-image: radial-gradient(ellipse 90% 540px at 50% 0%, rgba(56, 189, 248, 0.08) 0%, rgba(99, 102, 241, 0.06) 42%, rgba(9, 13, 22, 0) 78%) !important;
 }
-body.bfx-active[data-bfx-preset="glass"] .streamflix-subnav {
+body.bfx-active[data-bfx-preset="glass"] #streamflix-cinema-hub:not(.streamflix-has-hero) > .streamflix-subnav {
     background: linear-gradient(180deg, rgba(11, 17, 30, 0.88) 0%, rgba(11, 17, 30, 0.35) 100%) !important;
     backdrop-filter: blur(18px);
     -webkit-backdrop-filter: blur(18px);
@@ -1682,7 +1660,7 @@ html:not(.bfx-in-video):not(.transparentDocument):not(.backgroundContainer-trans
 html:not(.bfx-in-video):not(.transparentDocument):not(.backgroundContainer-transparent):not(.bfx-native-exo-playing) body.bfx-active[data-bfx-preset="midnight"]:not(.streamflix-in-video-player):not(.bfx-native-exo-playing) #indexPage {
     background-color: #0b1120 !important;
 }
-body.bfx-active[data-bfx-preset="midnight"] .streamflix-subnav {
+body.bfx-active[data-bfx-preset="midnight"] #streamflix-cinema-hub:not(.streamflix-has-hero) > .streamflix-subnav {
     background: linear-gradient(180deg, rgba(11, 17, 32, 0.94) 0%, rgba(11, 17, 32, 0.38) 100%) !important;
 }
 body.bfx-active[data-bfx-preset="midnight"] .streamflix-detail-modal,

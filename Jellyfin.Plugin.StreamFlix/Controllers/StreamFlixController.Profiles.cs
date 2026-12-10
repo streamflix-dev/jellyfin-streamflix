@@ -1219,8 +1219,7 @@ public partial class StreamFlixController
 
         if (normKind == "jellyfin")
         {
-            return (string.Equals(sessKind, StreamFlixSessionService.AuthKindJellyfin, StringComparison.Ordinal)
-                    || string.Equals(sessKind, StreamFlixSessionService.AuthKindJellyfinAdmin, StringComparison.Ordinal))
+            return StreamFlixSessionService.IsJellyfinAuthKind(sessKind)
                 && !string.IsNullOrWhiteSpace(s.Username)
                 && string.Equals(s.Username.Trim(), target, StringComparison.OrdinalIgnoreCase);
         }
@@ -1278,9 +1277,8 @@ public partial class StreamFlixController
         // If both SSO methods are disabled and only Standard Jellyfin login is active, allow matching verified Jellyfin username
         if (!config.EnableGoogleSignIn
             && !config.EnableCustomOidc
-            && config.AllowStandardJellyfinLogin
-            && (string.Equals(sessKind, StreamFlixSessionService.AuthKindJellyfin, StringComparison.Ordinal)
-                || string.Equals(sessKind, StreamFlixSessionService.AuthKindJellyfinAdmin, StringComparison.Ordinal))
+            && (config.AllowStandardJellyfinLogin || string.Equals(sessKind, StreamFlixSessionService.AuthKindQuickConnect, StringComparison.Ordinal))
+            && StreamFlixSessionService.IsJellyfinAuthKind(sessKind)
             && !string.IsNullOrWhiteSpace(s.Username)
             && string.Equals(s.Username.Trim(), target, StringComparison.OrdinalIgnoreCase))
         {
@@ -1620,15 +1618,16 @@ public partial class StreamFlixController
 
     private async Task EnsureCallerJellyfinProfileIfNeededAsync(PluginConfiguration config, CallerContext caller)
     {
-        if (!config.AllowStandardJellyfinLogin || IsGuestSession(caller))
+        if (IsGuestSession(caller)
+            || (!config.AllowStandardJellyfinLogin
+                && !(string.Equals(caller.Session?.AuthKind, StreamFlixSessionService.AuthKindQuickConnect, StringComparison.Ordinal) && IsQuickConnectEnabled())))
         {
             return;
         }
 
         JUser? targetUser = null;
         if (caller.Session != null
-            && (string.Equals(caller.Session.AuthKind, StreamFlixSessionService.AuthKindJellyfin, StringComparison.Ordinal)
-                || string.Equals(caller.Session.AuthKind, StreamFlixSessionService.AuthKindJellyfinAdmin, StringComparison.Ordinal))
+            && StreamFlixSessionService.IsJellyfinAuthKind(caller.Session.AuthKind)
             && Guid.TryParse(caller.Session.JellyfinUserId, out var sessUid))
         {
             targetUser = _userManager.GetUserById(sessUid);
@@ -1755,7 +1754,7 @@ public partial class StreamFlixController
         }
 
         var isLanBypassOnly = sess == null && config.BypassLoginGateOnLan && caller.IsLocalLan;
-        var isNonAdminJfLogin = string.Equals(sessKind, StreamFlixSessionService.AuthKindJellyfin, StringComparison.Ordinal)
+        var isNonAdminJfLogin = StreamFlixSessionService.IsNonAdminJellyfinAuthKind(sessKind)
             || (sess == null && !isLanBypassOnly && caller.IsJellyfinAuthenticated && caller.JellyfinUser != null);
 
         if (isNonAdminJfLogin)

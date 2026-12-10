@@ -360,7 +360,7 @@ public partial class StreamFlixController
         {
             visible = allProfiles.Where(p => string.Equals(p.Id, caller.Session?.LockedProfileId, StringComparison.Ordinal) && !IsProfileLinkedToAdmin(p));
         }
-        else if (caller.IsAdmin || (hasHousehold && caller.Session != null && !string.Equals(caller.Session.AuthKind, StreamFlixSessionService.AuthKindJellyfin, StringComparison.Ordinal))
+        else if (caller.IsAdmin || (hasHousehold && caller.Session != null && !StreamFlixSessionService.IsNonAdminJellyfinAuthKind(caller.Session.AuthKind))
             || (caller.Session == null && config.BypassLoginGateOnLan && caller.IsLocalLan))
         {
             var ownUid = caller.JellyfinUser?.Id ?? Guid.Empty;

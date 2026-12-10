@@ -224,8 +224,7 @@ body.bfx-settings-route .bfx-prefs-subpage-enhanced form {
     word-break: break-word;
 }
 
-.bfx-prefs-profile-actions,
-.bfx-prefs-admin-actions {
+.bfx-prefs-profile-actions {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
@@ -312,8 +311,6 @@ body.bfx-settings-route .bfx-prefs-subpage-enhanced form {
 }
 .bfx-prefs-row,
 .bfx-prefs-feature-card,
-.bfx-prefs-client-card,
-.bfx-prefs-admin-card,
 .bfx-prefs-context-card {
     display: flex;
     align-items: center;
@@ -354,13 +351,11 @@ body.bfx-settings-route .bfx-prefs-subpage-enhanced form {
     pointer-events: none;
 }
 .bfx-prefs-row:hover,
-.bfx-prefs-feature-card:hover,
-.bfx-prefs-client-card:hover {
+.bfx-prefs-feature-card:hover {
     background: rgba(255, 255, 255, 0.06);
 }
 .bfx-prefs-row:hover .bfx-prefs-row-chev,
-.bfx-prefs-feature-card:hover .bfx-prefs-row-chev,
-.bfx-prefs-client-card:hover .bfx-prefs-row-chev {
+.bfx-prefs-feature-card:hover .bfx-prefs-row-chev {
     color: #e5e7eb;
     transform: translateX(2px);
 }
@@ -1331,7 +1326,11 @@ body.bfx-settings-route button:focus-visible {
     box-sizing: border-box;
     transition: background 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
 }
-.bfx-cs-row:hover,
+.bfx-cs-row:hover {
+    background: rgba(255, 255, 255, 0.09);
+    border-color: rgba(255, 255, 255, 0.2);
+    outline: none;
+}
 .bfx-cs-row:focus-visible {
     background: rgba(255, 255, 255, 0.09);
     border-color: rgba(255, 255, 255, 0.2);
@@ -1403,7 +1402,6 @@ body.bfx-settings-route button:focus-visible {
 
 @media (max-width: 640px) {
     .bfx-prefs-profile-card,
-    .bfx-prefs-admin-card,
     .bfx-prefs-context-card {
         flex-wrap: wrap;
         align-items: center;
@@ -1420,13 +1418,11 @@ body.bfx-settings-route button:focus-visible {
         flex: 1 1 calc(100% - 76px);
     }
     .bfx-prefs-profile-actions,
-    .bfx-prefs-admin-actions,
     .bfx-prefs-context-card > .bfx-prefs-pill-btn {
         width: 100%;
         padding-top: 4px;
     }
     .bfx-prefs-profile-actions > .bfx-prefs-pill-btn,
-    .bfx-prefs-admin-actions > .bfx-prefs-pill-btn,
     .bfx-prefs-context-card > .bfx-prefs-pill-btn {
         flex: 1 1 136px;
         min-height: 42px;
@@ -1438,7 +1434,6 @@ body.bfx-settings-route button:focus-visible {
     }
     .bfx-prefs-row,
     .bfx-prefs-feature-card,
-    .bfx-prefs-client-card,
     #myPreferencesMenuPage.bfx-prefs-menu-enhanced .listItem,
     #myPreferencesMenuPage.bfx-prefs-menu-enhanced a.emby-button.listItem:not(.hide):not(.bfx-prefs-hidden-row):not([data-bfx-row-kind="quickconnect"]),
     #myPreferencesMenuPage.bfx-prefs-menu-enhanced .listItem.listItem-border:not(.hide):not(.bfx-prefs-hidden-row):not([data-bfx-row-kind="quickconnect"]),
@@ -1740,7 +1735,7 @@ body.bfx-settings-route button:focus-visible {
         height: 22px;
     }
     html:not(.layout-tv) body.bfx-phone-mode:not(.bfx-tv-mode) #streamflix-account-dropdown .bfx-dd-prof-name {
-        max-width: 72px;
+        max-width: 100%;
         font-size: 12.5px;
     }
     html:not(.layout-tv) body.bfx-phone-mode:not(.bfx-tv-mode) #streamflix-account-dropdown .bfx-dd-tiles {

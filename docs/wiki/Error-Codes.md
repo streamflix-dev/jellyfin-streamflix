@@ -155,7 +155,7 @@ Canonical diagnostic reference for `SF-*` error codes emitted by Jellyfin Stream
 
 ## SF-PROF-307
 - **Title:** Profile Switch Not Permitted
-- **Meaning:** Your current sign-in session is not permitted to activate this profile.
+- **Meaning:** Your current sign-in session is not permitted to activate this profile. Kids-linked Jellyfin users also cannot approve or complete Quick Connect sign-ins.
 - **How to Fix:** Sign in with the matching account or set a PIN / Account Lock on the profile.
 
 ## SF-PROF-308
@@ -238,7 +238,7 @@ Canonical diagnostic reference for `SF-*` error codes emitted by Jellyfin Stream
 
 ## SF-GUEST-504
 - **Title:** Action Restricted on Guest Pass
-- **Meaning:** Temporary Guest Passes are locked to one viewer profile and cannot modify household profiles, settings, or layout.
+- **Meaning:** Temporary Guest Passes are locked to one viewer profile and cannot modify household profiles, settings, or layout, or approve Quick Connect sign-ins.
 - **How to Fix:** Sign in with a full household account to manage profiles or preferences.
 
 ## SF-GUEST-505
@@ -282,7 +282,7 @@ Canonical diagnostic reference for `SF-*` error codes emitted by Jellyfin Stream
 ## SF-HUB-701
 - **Title:** Home Hub Bootstrap Failed
 - **Meaning:** StreamFlix could not load initial library data from Jellyfin (or the request timed out during a heavy library scan).
-- **How to Fix:** Retry in a moment, run the **10-Point Health Check** in **System & Backup**, and verify your profile's Jellyfin user has library access.
+- **How to Fix:** Retry in a moment, run the **11-Point Health Check** in **System & Backup**, and verify your profile's Jellyfin user has library access.
 
 ## SF-REQ-740
 - **Title:** Malformed Request Payload
@@ -346,3 +346,64 @@ Canonical diagnostic reference for `SF-*` error codes emitted by Jellyfin Stream
 - **Title:** Browser Origin Not Allowlisted (`CORS`)
 - **Meaning:** A browser-based web app sent a cross-origin request with an `Origin` header that is not listed in **Explicit Browser CORS Origins** (`CustomClientAllowedOrigins`).
 - **How to Fix:** Add the exact `https://origin` (without path or wildcard `*`) to **Explicit Browser CORS Origins** in **Features & Requests**, or use a native non-browser HTTP client which does not send cross-site browser `Origin` headers.
+
+---
+
+## System Health Check Diagnostics (`SF-HC-01`–`SF-HC-11`)
+
+These diagnostic check IDs are emitted by the **11-Point System Health Check** (`GET /StreamFlix/HealthCheck` in **Dashboard -> StreamFlix -> System & Backup**).
+
+## SF-HC-01
+- **Title:** Web UI Bundle & Pre-Compression
+- **Meaning:** Verifies that the embedded StreamFlix JS and CSS bundles are non-empty, pre-compressed, and active via disk `index.html` injection and/or the Zero-Flash `IStartupFilter`.
+- **How to Fix:** If flagged as an error, reinstall or rebuild the StreamFlix plugin DLL and restart Jellyfin so embedded assets load cleanly.
+
+## SF-HC-02
+- **Title:** Config & Signing Persistence
+- **Meaning:** Verifies that `Jellyfin.Plugin.StreamFlix.xml`, its shadow JSON backup, and the HMAC-SHA256 `SessionSigningKey` are initialized on disk.
+- **How to Fix:** Click **Save** once in **Dashboard -> StreamFlix** to initialize the XML config and shadow backup, and ensure Jellyfin's config directory is writable.
+
+## SF-HC-03
+- **Title:** Household Sign-In & Admin Security
+- **Meaning:** Verifies that at least one household sign-in method (Google, Custom OIDC, Jellyfin Username & Password, or LAN bypass) is configured and that all Administrator-linked profiles are protected by a PIN or Account Lock.
+- **How to Fix:** Configure a sign-in method in **Sign-In & SSO** and set a PIN or Account Lock on every Admin-linked profile in **Manage Profiles**.
+
+## SF-HC-04
+- **Title:** Profile to Jellyfin User Links
+- **Meaning:** Checks that every configured StreamFlix profile points to an existing, active (non-disabled) Jellyfin Server User.
+- **How to Fix:** Click **Repair Profile Links** in **System & Backup** or re-link/re-enable the user in **Jellyfin Dashboard -> Users**.
+
+## SF-HC-05
+- **Title:** Media Libraries & Hub Adapter
+- **Meaning:** Verifies that StreamFlix can enumerate Jellyfin media libraries and populate the Home Hub showcase cache on the current Jellyfin ABI.
+- **How to Fix:** Add at least one Movie or Show library in **Jellyfin Dashboard -> Libraries** and run a library scan.
+
+## SF-HC-06
+- **Title:** Origin, Subpath & Proxy Headers
+- **Meaning:** Inspects the incoming host, URL subpath prefix, and HTTPS / `X-Forwarded-Proto` headers for reverse-proxy and OAuth/OIDC callback correctness.
+- **How to Fix:** Configure your reverse proxy to forward `X-Forwarded-Proto`, `X-Forwarded-Host`, and `X-Forwarded-For`, and add the proxy IP to **Jellyfin Dashboard -> Networking -> Known Proxies**.
+
+## SF-HC-07
+- **Title:** Custom OIDC SSO Connectivity
+- **Meaning:** Runs a live discovery check against the configured OIDC provider's `/.well-known/openid-configuration` endpoint when Custom OIDC is enabled.
+- **How to Fix:** Verify the Issuer URL, Client ID, container DNS, and outbound HTTPS connectivity to your identity provider.
+
+## SF-HC-08
+- **Title:** Seerr Integration Connectivity
+- **Meaning:** Runs a live connection check against the configured Seerr / Jellyseerr / Overseerr server when Seerr integration is enabled.
+- **How to Fix:** Confirm the Seerr URL and API key in **Features & Requests**, and verify network reachability from the Jellyfin host.
+
+## SF-HC-09
+- **Title:** Skip Intro & Exact-Credits Engine
+- **Meaning:** Reports whether Skip Intro / Next Episode credits detection is enabled and which segment sources (native Jellyfin `MediaSegments`, Intro Skipper plugin, Chapter markers) are available.
+- **How to Fix:** Informational check; toggle Skip Intro under **Appearance & Home** if desired.
+
+## SF-HC-10
+- **Title:** Cooperative Web Middleware
+- **Meaning:** Detects companion web-rewriting plugins (such as File Transformation or WebGPU Player) and confirms StreamFlix's startup filter cooperates cleanly alongside them.
+- **How to Fix:** Informational check; no action needed unless a third-party plugin strips StreamFlix's `<script>` injection marker.
+
+## SF-HC-11
+- **Title:** Linked Profile Password Security
+- **Meaning:** Audits non-admin Jellyfin server users linked to StreamFlix profiles to detect empty passwords that would allow passwordless sign-in on Jellyfin's native login form.
+- **How to Fix:** Click **Randomize Empty Passwords** in **Dashboard -> StreamFlix -> System & Backup** (or assign passwords manually in **Jellyfin Dashboard -> Users**).

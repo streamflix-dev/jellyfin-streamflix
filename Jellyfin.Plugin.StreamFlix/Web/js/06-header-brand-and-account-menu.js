@@ -120,6 +120,10 @@
         if (h.indexOf('#/video') === 0 || h.indexOf('#!/video') === 0) {
             return true;
         }
+        var docEl = document.documentElement;
+        if (docEl && (docEl.classList.contains('transparentDocument') || docEl.classList.contains('backgroundContainer-transparent'))) {
+            return true;
+        }
         if (document.querySelector('#videoOsdPage:not(.hide)')) {
             return true;
         }
@@ -127,8 +131,8 @@
         if (topPlayer && topPlayer.offsetWidth > 100 && topPlayer.offsetHeight > 100) {
             return true;
         }
-        // Non-onTop HTML5 video counts only in native fullscreen or as foreground playback (excludes Theme Videos / background browsing)
-        var htmlVideo = document.querySelector('.videoPlayerContainer:not(.hide):not(.backdropPlayerContainer) video.htmlvideoplayer');
+        // Non-onTop HTML5 video counts in native fullscreen, webOS/TV foreground playback, or active video without backdrop
+        var htmlVideo = document.querySelector('.videoPlayerContainer:not(.hide):not(.backdropPlayerContainer) video.htmlvideoplayer, .videoPlayerContainer:not(.hide):not(.backdropPlayerContainer) video');
         if (!htmlVideo || htmlVideo.offsetWidth <= 100 || htmlVideo.offsetHeight <= 100) {
             return false;
         }
@@ -137,9 +141,16 @@
         if (htmlVideo.webkitDisplayingFullscreen || (fsEl && (fsEl === htmlVideo || (container && container.contains(fsEl))))) {
             return true;
         }
-        return !htmlVideo.paused && !htmlVideo.ended && htmlVideo.readyState >= 2 &&
-            !document.querySelector('.mainAnimatedPages > .page:not(.hide):not(#videoOsdPage)') &&
-            !document.querySelector('.backgroundContainer.withBackdrop');
+        if (!htmlVideo.paused && !htmlVideo.ended && htmlVideo.readyState >= 2) {
+            if (!document.querySelector('.mainAnimatedPages > .page:not(.hide):not(#videoOsdPage)')
+                && !document.querySelector('.backgroundContainer.withBackdrop')) {
+                return true;
+            }
+            if (docEl && docEl.classList.contains('layout-tv') && document.querySelector('.videoOsdBottom:not(.hide)')) {
+                return true;
+            }
+        }
+        return false;
     }
 
     function neutralizeConflictingBrandingCss() {
@@ -807,11 +818,6 @@
         return { googleChoices: googleChoices, otherChoices: otherChoices };
     }
 
-    function findGoogleCastMenuItemInDom(scopeNodes) {
-        var classified = classifyPlayOnSheetChoices(scopeNodes);
-        return classified.googleChoices.length > 0 ? classified.googleChoices[0] : null;
-    }
-
     function cloakAndDismissIntermediaryCastMenu(root, alsoSendEscape) {
         if (!root) {
             return;
@@ -933,7 +939,7 @@
                     cloakAndDismissIntermediaryCastMenu(sheet, true);
                     finish(false);
                     var castHint = (typeof window.isSecureContext === 'boolean' && !window.isSecureContext)
-                        ? 'Google Cast requires HTTPS (or localhost) in Chrome or Edge. Remote Jellyfin players like MPV Shim can still be used from Play on Device.'
+                        ? 'Google Cast requires HTTPS (or localhost) in Chrome or Edge. Other Jellyfin players can still be used from Cast.'
                         : 'No Google Cast or remote Jellyfin players were found online.';
                     showToast(castHint, 'info');
                     return;
@@ -1082,11 +1088,7 @@
         if (!sess) {
             return 'Remote Player';
         }
-        var name = sess.deviceName || sess.client || 'Remote Player';
-        if (sess.isMpvShim && !/mpv[\s_-]*shim/i.test(name)) {
-            return name + ' (MPV Shim)';
-        }
-        return name;
+        return sess.deviceName || sess.client || 'Remote Player';
     }
 
     function filterAndSortRemoteSessions(rawList) {
@@ -1233,6 +1235,7 @@
     }
 
     function removeRemoteCastControlBar() {
+        remoteCastVolumeDragging = false;
         var existing = document.getElementById('streamflix-remote-cast-bar');
         if (existing && existing.parentNode) {
             existing.parentNode.removeChild(existing);
@@ -1252,7 +1255,6 @@
             clearTimeout(remoteCastVolumeTimer);
             remoteCastVolumeTimer = null;
         }
-        remoteCastVolumeDragging = false;
         remoteCastMissCount = 0;
         remoteCastItemStreamsCache = {};
         remoteCastItemFetchInFlight = {};
@@ -1770,7 +1772,6 @@
             + '    <div class="bfx-rcast-copy">'
             + '      <div class="bfx-rcast-title-row">'
             + '        <span class="bfx-rcast-title"></span>'
-            + (view.isMpvShim ? '<span class="bfx-rcast-mpv-pill">MPV SHIM</span>' : '')
             + '      </div>'
             + '      <div class="bfx-rcast-sub"></div>'
             + '    </div>'
@@ -1966,11 +1967,11 @@
             + '<div class="bfx-cs-head bfx-rcast-modal-head">'
             + '  <div class="bfx-cs-head-ico">' + icon('cast') + '</div>'
             + '  <div class="bfx-cs-head-copy">'
-            + '    <h2>' + (hasItemToCast ? 'Play on Device' : 'Play on Device / MPV Shim') + '</h2>'
+            + '    <h2>Play on Device</h2>'
             + '    <p class="streamflix-modal-text">'
             + (hasItemToCast
                 ? ('Choose a player for &ldquo;' + escapeHtml(itemTitle) + '&rdquo;.')
-                : 'Select Jellyfin MPV Shim or any active Jellyfin player on your network.')
+                : 'Choose an active Jellyfin player on your network.')
             + '</p>'
             + '  </div>'
             + '  <button type="button" class="bfx-rcast-refresh-btn" data-rc-pick="refresh" aria-label="Refresh devices" title="Refresh">' + icon('refresh') + '</button>'
@@ -2005,7 +2006,7 @@
                 listEl.innerHTML = ''
                     + '<div class="bfx-rcast-empty">'
                     + '  <div class="bfx-rcast-empty-title">No controllable players found online</div>'
-                    + '  <p class="bfx-rcast-empty-desc">Launch <strong>Jellyfin MPV Shim</strong> (or another Jellyfin client) signed into your account on this server, then click Refresh.</p>'
+                    + '  <p class="bfx-rcast-empty-desc">Open a remote Jellyfin player signed into your account on this server, then click Refresh.</p>'
                     + '  <button type="button" class="streamflix-btn-secondary bfx-rcast-qc-btn" data-rc-pick="quick-connect">' + icon('tv') + '<span>Authorize with Quick Connect</span></button>'
                     + '</div>';
                 var qcBtn = listEl.querySelector('[data-rc-pick="quick-connect"]');
@@ -2036,13 +2037,12 @@
                 var showQueueNext = hasItemToCast && !unsupported && Boolean(sess.nowPlayingItem)
                     && castItem.Type !== 'TvChannel' && !castIsPhoto;
                 return ''
-                    + '<div class="bfx-rcast-device-row' + (isConn ? ' is-connected' : '') + (sess.isMpvShim ? ' is-mpvshim' : '') + '">'
+                    + '<div class="bfx-rcast-device-row' + (isConn ? ' is-connected' : '') + '">'
                     + '  <button type="button" class="bfx-rcast-device-main" data-rc-idx="' + idx + '"' + (unsupported ? ' disabled aria-disabled="true"' : '') + '>'
                     + '    <span class="bfx-rcast-device-ico">' + icon(devIcon) + '</span>'
                     + '    <span class="bfx-rcast-device-copy">'
                     + '      <span class="bfx-rcast-device-title">'
                     + '        <span>' + escapeHtml(sess.deviceName) + '</span>'
-                    + (sess.isMpvShim ? '<span class="bfx-rcast-mpv-pill">MPV SHIM</span>' : '')
                     + (isConn ? '<span class="bfx-rcast-live-pill">Connected</span>' : '')
                     + '      </span>'
                     + '      <span class="bfx-rcast-device-sub">' + escapeHtml(subLine) + '</span>'
@@ -2464,7 +2464,7 @@
             + (showPhoneMyListTile ? ddTile('streamflix-dd-mylist', 'bookmark', sfT('nav_mylist'), 'Saved movies & shows', 'is-mylist') : '')
             + (canPhoneSurprise ? ddTile('streamflix-dd-surprise', 'shuffle', sfT('surprise_me'), 'Pick something great to watch', 'is-surprise') : '')
             + ((!isGuest && !isKidsActive && (canRemoteCast || castBtnNative))
-                ? ddTile('streamflix-dd-cast', 'cast', castInfo.connected ? sfT('casting') : sfT('cast'), castInfo.connected ? ('Connected to ' + (castInfo.deviceName || 'another device')) : 'Play on MPV Shim, TV, or Chromecast', 'is-cast' + (castInfo.connected ? ' is-live' : ''))
+                ? ddTile('streamflix-dd-cast', 'cast', castInfo.connected ? sfT('casting') : sfT('cast'), castInfo.connected ? ('Connected to ' + (castInfo.deviceName || 'another device')) : 'Play on a TV, Chromecast, or remote player', 'is-cast' + (castInfo.connected ? ' is-live' : ''))
                 : '')
             + (!isGuest && !isKidsActive ? ddTile('streamflix-dd-quick-connect', 'tv', sfT('quick_connect'), 'Sign in on a TV with a 6-digit code', 'is-qc') : '');
 

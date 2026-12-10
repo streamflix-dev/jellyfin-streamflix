@@ -441,7 +441,7 @@ public static class StreamFlixWatchPartyService
                 }
             }
 
-            RemoveParticipantFromOtherRooms(creator.ParticipantId, creator.OwnerScope, exceptRoomId: null, now);
+            RemoveParticipantFromOtherRooms(creator.ParticipantId, creator.OwnerScope, exceptRoomId: null, now, creator);
 
             var roomId = GenerateUniqueRoomCode();
             var cleanName = CleanShortText(input.Name, 64);
@@ -488,7 +488,7 @@ public static class StreamFlixWatchPartyService
                 LastActionAtUtc = now,
             };
 
-            UpsertParticipantNoLock(room, creator, now);
+            UpsertParticipantNoLock(room, creator, now, migrateDuplicate: true);
             Rooms[roomId] = room;
 
             lock (room.SyncRoot)
@@ -519,19 +519,21 @@ public static class StreamFlixWatchPartyService
             ResolveScopedParticipantIdNoLock(room, participant);
         }
 
-        RemoveParticipantFromOtherRooms(participant.ParticipantId, participant.OwnerScope, exceptRoomId: room.RoomId, now);
+        RemoveParticipantFromOtherRooms(participant.ParticipantId, participant.OwnerScope, exceptRoomId: room.RoomId, now, participant);
 
         lock (room.SyncRoot)
         {
             ResolveScopedParticipantIdNoLock(room, participant);
             PruneStaleParticipantsNoLock(room, now);
-            if (!room.Participants.ContainsKey(participant.ParticipantId) && room.Participants.Count >= MaxParticipantsPerRoom)
+            var existingDupId = FindDuplicateParticipantIdNoLock(room, participant);
+            var alreadyPresent = room.Participants.ContainsKey(participant.ParticipantId) || !string.IsNullOrEmpty(existingDupId);
+            if (!alreadyPresent && room.Participants.Count >= MaxParticipantsPerRoom)
             {
                 return (null, "This Watch Party room is full.");
             }
 
-            var isNewMember = !room.Participants.ContainsKey(participant.ParticipantId);
-            UpsertParticipantNoLock(room, participant, now);
+            var isNewMember = !alreadyPresent;
+            UpsertParticipantNoLock(room, participant, now, migrateDuplicate: true);
             room.EmptySinceUtc = null;
             room.LastActivityUtc = now;
 
@@ -1018,7 +1020,11 @@ public static class StreamFlixWatchPartyService
         }
     }
 
-    private static void RemoveParticipantFromOtherRooms(string participantId, string? ownerScope, string? exceptRoomId, DateTimeOffset now)
+    /// <summary>
+    /// Removes the participant from every other room. When <paramref name="dedupInput"/> is supplied (explicit Create/Join only),
+    /// stale same-profile duplicates of a signed-in household caller are removed as well; Guest Pass callers are never deduplicated.
+    /// </summary>
+    private static void RemoveParticipantFromOtherRooms(string participantId, string? ownerScope, string? exceptRoomId, DateTimeOffset now, ParticipantUpdateInput? dedupInput = null)
     {
         if (string.IsNullOrEmpty(participantId))
         {
@@ -1036,9 +1042,23 @@ public static class StreamFlixWatchPartyService
             lock (other.SyncRoot)
             {
                 var effId = ResolveEffectiveExistingParticipantIdNoLock(other, participantId, ownerScope);
-                if (!other.Participants.TryGetValue(effId, out var existing)
-                    || !MatchesOwnerScope(existing.OwnerScope, ownerScope)
-                    || !other.Participants.Remove(effId))
+                var removedAny = other.Participants.TryGetValue(effId, out var existing)
+                    && MatchesOwnerScope(existing.OwnerScope, ownerScope)
+                    && other.Participants.Remove(effId);
+
+                if (dedupInput != null)
+                {
+                    var dupIds = other.Participants
+                        .Where(pkv => IsSameProfileDuplicate(pkv.Value, dedupInput))
+                        .Select(pkv => pkv.Key)
+                        .ToList();
+                    foreach (var did in dupIds)
+                    {
+                        removedAny |= other.Participants.Remove(did);
+                    }
+                }
+
+                if (!removedAny)
                 {
                     continue;
                 }
@@ -1180,8 +1200,61 @@ public static class StreamFlixWatchPartyService
         return false;
     }
 
-    private static void UpsertParticipantNoLock(WatchPartyRoom room, ParticipantUpdateInput input, DateTimeOffset now)
+    /// <summary>
+    /// True when <paramref name="existing"/> is the same signed-in household profile as <paramref name="input"/> (same browser
+    /// re-joining under a new participant id). Guest Pass sessions share one owner scope and profile across distinct guests,
+    /// so they are never treated as duplicates.
+    /// </summary>
+    internal static bool IsSameProfileDuplicate(string? existingOwnerScope, string? existingProfileId, bool existingIsGuest, string? ownerScope, string? profileId, bool isGuest)
     {
+        var cleanProfileId = CleanShortText(profileId, 48);
+        if (isGuest || existingIsGuest
+            || string.IsNullOrEmpty(ownerScope) || string.IsNullOrEmpty(existingOwnerScope) || string.IsNullOrEmpty(cleanProfileId)
+            || ownerScope.StartsWith("guest:", StringComparison.OrdinalIgnoreCase)
+            || existingOwnerScope.StartsWith("guest:", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        return string.Equals(existingOwnerScope, ownerScope, StringComparison.Ordinal)
+            && string.Equals(existingProfileId, cleanProfileId, StringComparison.Ordinal);
+    }
+
+    private static bool IsSameProfileDuplicate(WatchPartyParticipant existing, ParticipantUpdateInput input) =>
+        IsSameProfileDuplicate(existing.OwnerScope, existing.ProfileId, existing.IsGuestSession, input.OwnerScope, input.ProfileId, input.IsGuestSession);
+
+    private static string? FindDuplicateParticipantIdNoLock(WatchPartyRoom room, ParticipantUpdateInput input)
+    {
+        foreach (var kv in room.Participants)
+        {
+            if (!string.Equals(kv.Key, input.ParticipantId, StringComparison.Ordinal) && IsSameProfileDuplicate(kv.Value, input))
+            {
+                return kv.Key;
+            }
+        }
+
+        return null;
+    }
+
+    private static void UpsertParticipantNoLock(WatchPartyRoom room, ParticipantUpdateInput input, DateTimeOffset now, bool migrateDuplicate = false)
+    {
+        var dupId = migrateDuplicate ? FindDuplicateParticipantIdNoLock(room, input) : null;
+        if (!string.IsNullOrEmpty(dupId) && room.Participants.TryGetValue(dupId, out var existingDup))
+        {
+            room.Participants.Remove(dupId);
+            existingDup.ParticipantId = input.ParticipantId;
+            room.Participants[input.ParticipantId] = existingDup;
+            if (string.Equals(room.HostParticipantId, dupId, StringComparison.Ordinal))
+            {
+                room.HostParticipantId = input.ParticipantId;
+            }
+
+            if (string.Equals(room.CreatorParticipantId, dupId, StringComparison.Ordinal))
+            {
+                room.CreatorParticipantId = input.ParticipantId;
+            }
+        }
+
         if (!room.Participants.TryGetValue(input.ParticipantId, out var part))
         {
             part = new WatchPartyParticipant

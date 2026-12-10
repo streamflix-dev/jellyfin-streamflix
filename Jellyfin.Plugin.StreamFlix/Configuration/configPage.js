@@ -2817,6 +2817,7 @@
                             + '        Strict-Transport-Security "max-age=31536000; includeSubDomains"\n'
                             + '        X-Content-Type-Options "nosniff"\n'
                             + '        Referrer-Policy "strict-origin-when-cross-origin"\n'
+                            + '        # Omit X-Frame-Options DENY/SAMEORIGIN so LG webOS / Tizen TV iframe apps load over HTTPS\n'
                             + '    }\n'
                             + '}';
                     }
@@ -2858,7 +2859,8 @@
                         + '    server_name ' + host + ';\n\n'
                         + '    client_max_body_size 20M;\n'
                         + '    add_header X-Content-Type-Options "nosniff" always;\n'
-                        + '    add_header Referrer-Policy "strict-origin-when-cross-origin" always;\n\n'
+                        + '    add_header Referrer-Policy "strict-origin-when-cross-origin" always;\n'
+                        + '    # Omit X-Frame-Options DENY/SAMEORIGIN so LG webOS / Tizen TV iframe apps load over HTTPS\n\n'
                         + '    location ' + loc + ' {\n'
                         + '        proxy_pass http://127.0.0.1:8096' + pathPrefix + ';\n'
                         + '        proxy_set_header Host $host;\n'

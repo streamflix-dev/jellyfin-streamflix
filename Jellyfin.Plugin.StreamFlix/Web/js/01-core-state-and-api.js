@@ -203,6 +203,9 @@
         remoteCastTarget: null,
         remoteCastState: null,
         remoteCastPollTimer: null,
+        tvQuickConnectData: null,
+        tvQuickConnectStarting: false,
+        tvQuickConnectInFlight: false,
         adminWarmAttempted: false,
         legacyProfileToMigrate: legacyProfileToMigrate,
         manageMode: false,
@@ -227,7 +230,6 @@
         searchTypeFilter: 'all',
         searchGenreFilter: '',
         searchDebounce: null,
-        searchRecentTimer: null,
         searchSeq: 0,
         searchLocalLoading: false,
         searchResults: null,
@@ -997,7 +999,6 @@
         undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
         ticket: '<path d="M3 8a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2.2a2 2 0 0 0 0 3.6V16a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2.2a2 2 0 0 0 0-3.6V8z"/><path d="M9.5 6v12" stroke-dasharray="2.5 2.5"/>',
         qr: '<rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="14" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="3.5" y="14" width="6.5" height="6.5" rx="1"/><path d="M14 14h3v3h-3zM18 18h2.5v2.5H18zM18 14h2.5M14 18.5v2"/>',
-        trophy: '<path d="M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M7 6H4.5a1.5 1.5 0 0 0-1.5 1.5v.5a3.5 3.5 0 0 0 3.5 3.5H7M17 6h2.5A1.5 1.5 0 0 1 21 7.5v.5a3.5 3.5 0 0 1-3.5 3.5H17"/><path d="M12 14v4M8.5 20h7"/>',
         copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
         clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.2 2"/>',
         share: '<path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><path d="M16 6l-4-4-4 4M12 2v13"/>',
@@ -1009,7 +1010,6 @@
         dockHot: '<rect x="3.4" y="6.2" width="14.2" height="11.6" rx="2.4"/><path d="M7.2 3.4h11.2a2.2 2.2 0 0 1 2.2 2.2v9.4"/><path d="M9.1 9.6v4.8l4.1-2.4z" fill="currentColor" stroke="none"/>',
         dockSearch: '<circle cx="10.8" cy="10.8" r="6.3"/><path d="M19.8 19.8l-4.1-4.1"/>',
         bookmark: '<path d="M6.2 4.2h11.6a1.3 1.3 0 0 1 1.3 1.3v14.8L12 16l-7.1 4.3V5.5a1.3 1.3 0 0 1 1.3-1.3z"/>',
-        bell: '<path d="M18 8.5a6 6 0 0 0-12 0c0 6.5-2.6 8.2-2.6 8.2h17.2S18 15 18 8.5z"/><path d="M13.8 20a2 2 0 0 1-3.6 0"/>',
         moon: '<path d="M20.4 14.6A8.5 8.5 0 0 1 9.4 3.6a8.5 8.5 0 1 0 11 11z"/>',
         calendar: '<rect x="3.5" y="5" width="17" height="15.5" rx="2.2"/><path d="M8 3.2v3.2M16 3.2v3.2M3.5 9.8h17M8 14h3M13 14h3"/>',
         recordDot: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.2" fill="currentColor" stroke="none"/>',
@@ -1439,18 +1439,26 @@
         invalid_credentials: 'SF-AUTH-102',
         login_locked: 'SF-AUTH-103',
         google_disabled: 'SF-AUTH-104',
+        google_not_configured: 'SF-AUTH-104',
         google_unverified: 'SF-AUTH-105',
         not_approved: 'SF-AUTH-106',
         standard_login_disabled: 'SF-AUTH-107',
         admin_fallback_disabled: 'SF-AUTH-108',
         lan_only: 'SF-AUTH-108',
         remote_access_disabled: 'SF-AUTH-111',
+        cross_origin_forbidden: 'SF-AUTH-112',
+        quickconnect_disabled: 'SF-AUTH-107',
+        quickconnect_invalid: 'SF-AUTH-102',
+        quickconnect_expired: 'SF-AUTH-102',
         oidc_disabled: 'SF-OIDC-201',
         oidc_unconfigured: 'SF-OIDC-201',
         oidc_discovery_failed: 'SF-OIDC-202',
         oidc_state_invalid: 'SF-OIDC-203',
         oidc_handoff_expired: 'SF-OIDC-203',
+        oidc_begin_failed: 'SF-OIDC-204',
         oidc_exchange_failed: 'SF-OIDC-204',
+        oidc_callback_error: 'SF-OIDC-205',
+        oidc_session_invalid: 'SF-OIDC-205',
         oidc_not_approved: 'SF-OIDC-205',
         oidc_poll_invalid: 'SF-OIDC-206',
         profile_not_found: 'SF-PROF-300',
@@ -1466,6 +1474,8 @@
         admin_profile_required: 'SF-PROF-307',
         profile_account_mismatch: 'SF-PROF-307',
         profile_protection_required: 'SF-PROF-307',
+        bedtime_locked: 'SF-PROF-308',
+        profile_bedtime_locked: 'SF-PROF-308',
         pin_required: 'SF-PIN-310',
         adult_pin_required: 'SF-PIN-311',
         pin_invalid: 'SF-PIN-312',
@@ -1477,35 +1487,72 @@
         seerr_timeout: 'SF-SEERR-403',
         seerr_request_failed: 'SF-SEERR-404',
         seerr_cancel_failed: 'SF-SEERR-404',
+        invalid_media: 'SF-SEERR-404',
         seerr_quota_exceeded: 'SF-SEERR-405',
-        rate_limited: 'SF-SEERR-406',
+        seerr_rate_limited: 'SF-SEERR-406',
+        rate_limited: 'SF-REQ-749',
         guest_passes_disabled: 'SF-GUEST-501',
         guest_invalid: 'SF-GUEST-502',
         guest_expired: 'SF-GUEST-502',
         guest_handoff_missing: 'SF-GUEST-502',
+        guest_handoff_expired: 'SF-GUEST-502',
         guest_locked: 'SF-GUEST-503',
         guest_pass_restricted: 'SF-GUEST-504',
         guest_pass_permission_required: 'SF-GUEST-504',
         guest_profile_locked: 'SF-GUEST-504',
+        guest_profile_invalid: 'SF-GUEST-504',
+        guest_user_unavailable: 'SF-GUEST-504',
+        guest_auth_failed: 'SF-GUEST-504',
         guest_admin_forbidden: 'SF-GUEST-505',
+        admin_profile_forbidden: 'SF-GUEST-505',
         admin_required: 'SF-ADMIN-601',
+        admin_only: 'SF-ADMIN-601',
+        admin_not_found: 'SF-REQ-743',
+        admin_token_failed: 'SF-SRV-750',
+        boot_blocked: 'SF-BOOT-001',
         room_not_found: 'SF-WP-622',
         host_only: 'SF-WP-621',
         watch_party_disabled: 'SF-WP-621',
         watchparty_disabled: 'SF-WP-621',
+        watchparty_media_forbidden: 'SF-WP-621',
+        guest_forbidden: 'SF-WP-621',
+        external_profile_forbidden: 'SF-WP-621',
         kids_forbidden: 'SF-WP-621',
+        invalid_position: 'SF-WP-620',
+        invalid_targets: 'SF-WP-620',
+        invalid_payload: 'SF-REQ-740',
         invalid_item_id: 'SF-REQ-740',
         invalid_code: 'SF-REQ-740',
         code_expired: 'SF-REQ-744',
-        item_not_found: 'SF-REQ-744'
+        item_not_found: 'SF-REQ-744',
+        ui_render_fault: 'SF-UI-801',
+        client_api_disabled: 'SF-API-901',
+        client_api_auth_required: 'SF-API-902',
+        client_api_scope_disabled: 'SF-API-903',
+        client_api_rate_limited: 'SF-API-904',
+        client_api_origin_denied: 'SF-API-905'
     };
 
     function resolveStreamFlixErrorCode(status, symbolicCode, path) {
         var sym = String(symbolicCode || '').trim().toLowerCase();
+        var p = String(path || '').toLowerCase();
+        if (sym === 'rate_limited' && p.indexOf('/seerr/') !== -1) {
+            return 'SF-SEERR-406';
+        }
         if (sym && CLIENT_ERROR_CODE_MAP[sym]) {
             return CLIENT_ERROR_CODE_MAP[sym];
         }
-        var p = String(path || '').toLowerCase();
+        if (p.indexOf('/api/v1/') !== -1) {
+            if (status === 400) { return 'SF-REQ-740'; }
+            if (status === 401) { return 'SF-API-902'; }
+            if (status === 403) { return 'SF-API-903'; }
+            if (status === 404) { return 'SF-REQ-744'; }
+            if (status === 429) { return 'SF-API-904'; }
+            return 'SF-SRV-750';
+        }
+        if (p.indexOf('/adminconfig') !== -1) {
+            return status === 403 ? 'SF-ADMIN-601' : 'SF-ADMIN-602';
+        }
         if (p.indexOf('/auth/tvpair/') !== -1) {
             if (status === 429) { return 'SF-AUTH-103'; }
             if (status === 401) { return 'SF-AUTH-101'; }
@@ -1570,13 +1617,14 @@
     function buildDiagnosticReportMarkdown(opts) {
         opts = opts || {};
         var last = state.lastDiagnosticError || {};
-        var code = opts.code || extractStreamFlixErrorCode(opts.message) || last.code || 'SF-DIAG-INFO';
+        var rawCode = opts.code || extractStreamFlixErrorCode(opts.message) || extractStreamFlixErrorCode(last.code) || '';
+        var code = rawCode || 'Manual snapshot';
         var cleanRoute = String(opts.route || last.route || ((window.location && window.location.hash) || '#/home')).split('?')[0];
         var sub = resolveDetectedSubpathPrefix() || '/ (root)';
         var lines = [
             '### StreamFlix Diagnostic Report',
             '- **Error Code:** `' + code + '`',
-            '- **Reference Guide:** ' + getStreamFlixErrorDocsUrl(code),
+            '- **Reference Guide:** ' + getStreamFlixErrorDocsUrl(rawCode),
             '- **StreamFlix Version:** `' + ((state.config && state.config.version) || VERSION) + '`',
             '- **HTTP Status / Endpoint:** `' + (opts.status || last.status || 'n/a') + '` · `' + sanitizeDiagnosticText(cleanRoute) + '`',
             '- **Subpath / Layout:** `' + sub + '` · `' + (isJellyfinMediaPlayerApp() ? 'Desktop (JMP)' : 'Web Browser') + '`',

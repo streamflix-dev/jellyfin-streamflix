@@ -26,6 +26,16 @@ public static class StreamFlixSessionService
     public const string AuthKindOidc = "oidc";
     public const string AuthKindJellyfin = "jellyfin";
     public const string AuthKindJellyfinAdmin = "jellyfin_admin";
+    public const string AuthKindQuickConnect = "quickconnect";
+
+    public static bool IsJellyfinAuthKind(string? kind)
+        => string.Equals(kind, AuthKindJellyfin, StringComparison.Ordinal)
+            || string.Equals(kind, AuthKindJellyfinAdmin, StringComparison.Ordinal)
+            || string.Equals(kind, AuthKindQuickConnect, StringComparison.Ordinal);
+
+    public static bool IsNonAdminJellyfinAuthKind(string? kind)
+        => string.Equals(kind, AuthKindJellyfin, StringComparison.Ordinal)
+            || string.Equals(kind, AuthKindQuickConnect, StringComparison.Ordinal);
     public const string AuthKindGuestPass = "guest_pass";
     public const string GuestHandoffCookieName = "sf_guest_handoff";
     public const string GuestHandoffTokenPurpose = "guest_handoff";
@@ -228,7 +238,9 @@ public static class StreamFlixSessionService
         var expires = DateTimeOffset.UtcNow.AddDays(lifetimeDays);
         var cleanKind = string.Equals(authKind, AuthKindJellyfinAdmin, StringComparison.Ordinal)
             ? AuthKindJellyfinAdmin
-            : AuthKindJellyfin;
+            : (string.Equals(authKind, AuthKindQuickConnect, StringComparison.Ordinal)
+                ? AuthKindQuickConnect
+                : AuthKindJellyfin);
 
         var payload = JsonSerializer.SerializeToUtf8Bytes(new SessionPayload
         {
@@ -620,6 +632,16 @@ public static class StreamFlixSessionService
                 }
 
                 return new SessionInfo(string.Empty, expires, AuthKindJellyfin, payload.U, payload.Un);
+            }
+
+            if (string.Equals(kind, AuthKindQuickConnect, StringComparison.Ordinal))
+            {
+                if (string.IsNullOrWhiteSpace(payload.U))
+                {
+                    return null;
+                }
+
+                return new SessionInfo(string.Empty, expires, AuthKindQuickConnect, payload.U, payload.Un);
             }
 
             if (string.Equals(kind, AuthKindJellyfinAdmin, StringComparison.Ordinal))
