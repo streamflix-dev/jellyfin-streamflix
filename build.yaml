@@ -1,7 +1,7 @@
 ---
 name: "StreamFlix"
 guid: "7cc1a505-91f6-4661-b4f9-7eee8be33b19"
-version: "1.0.1.2"
+version: "1.0.1.3"
 targetAbi: "12.0.0.0"
 framework: "net10.0"
 owner: "StreamFlix"
@@ -21,4 +21,4 @@ imageUrl: "https://raw.githubusercontent.com/streamflix-dev/jellyfin-streamflix/
 artifacts:
   - "Jellyfin.Plugin.StreamFlix.dll"
 changelog: >
-  - StreamFlix v1.0.2-dev.1 (1.0.1.2, dev pre-release): Fixed Owner/Admin profile photo upload logout loops, scoped HMAC avatar tokens, and native #itemDetailPage layout/track selectors (#53); scoped profile switcher showcase artwork to caller libraries and parental limits (#54); added LG webOS/Smart TV HTTPS iframe SameOrigin support, TV Sign-In Gate (Scan with Phone, Jellyfin Quick Connect, optional Jellyfin password), video transparency across presets/Kids/iOS/webOS, and TV header/subnav/OSD overscan fixes; added neutral Remote Casting / Play on Device with Jellyfin MPV Shim compatibility; fixed Watch Together same-profile deduplication, Guest dropdown filtering, local SVG QR invites, and modal scrolling; enabled hybrid/touchscreen laptop hover previews, split :focus-visible rules, fixed Account menu profile clipping and mobile More menu/search/scrollbar polish; enforced SF-* error-code 1:1 parity with SF-HC-11 empty-password remediation; added Manage Media "Add to collection"; modularized client/server/test files; and added an interactive static demo (docs/demo/).
+  - StreamFlix v1.0.2-dev.2 (1.0.1.3, dev pre-release): Scoped profile switcher artwork and server API responses to caller library and parental permissions (#54) and hardened profile GUID/Kids scoping; added LG webOS/Smart TV HTTPS iframe SameOrigin support, dedicated TV Sign-In Gate (Scan with Phone, Jellyfin Quick Connect, and optional Jellyfin password with Kids/Guest Quick Connect blocks), video playback transparency across presets/Kids/iOS/webOS, and TV header/subnav/OSD overscan fixes; added Remote Casting / Play on Device support with Jellyfin MPV Shim compatibility and a live remote control bar; fixed Watch Together same-profile deduplication, Guest Party dropdown filtering, and modal scrolling; enabled hybrid/touchscreen laptop hover previews, split :focus-visible CSS rules, fixed Account menu profile clipping and mobile More menu/search/scrollbar polish; enforced SF-* error-code 1:1 parity across server/client/wiki; removed unused JS/CSS code and modularized client, server, and test files; and added an interactive static demo (docs/demo/) with GitHub Pages deployment.
