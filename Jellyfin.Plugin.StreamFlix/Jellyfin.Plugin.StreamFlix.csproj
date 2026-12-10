@@ -58,6 +58,8 @@
 
   <ItemGroup>
     <None Remove="Configuration\configPage.*" />
+    <None Remove="Configuration\js\*.js" />
+    <ConfigPageJsFiles Include="Configuration\js\*.js" />
     <None Remove="Web\css\*.css" />
     <EmbeddedResource Include="Web\css\*.css" />
     <None Remove="Web\js\*.js" />
@@ -73,19 +75,29 @@
     <ParameterGroup>
       <HtmlPath ParameterType="System.String" Required="true" />
       <CssPath ParameterType="System.String" Required="true" />
-      <JsPath ParameterType="System.String" Required="true" />
+      <JsFiles ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
       <OutputPath ParameterType="System.String" Required="true" />
     </ParameterGroup>
     <Task>
       <Using Namespace="System" />
       <Using Namespace="System.IO" />
+      <Using Namespace="System.Linq" />
       <Using Namespace="System.Text" />
       <Code Type="Fragment" Language="cs">
         <![CDATA[
           var utf8NoBom = new UTF8Encoding(false);
           var html = File.ReadAllText(HtmlPath, Encoding.UTF8);
           var css = File.ReadAllText(CssPath, Encoding.UTF8);
-          var js = File.ReadAllText(JsPath, Encoding.UTF8);
+          var orderedJs = (JsFiles ?? Array.Empty<Microsoft.Build.Framework.ITaskItem>())
+              .Select(i => i.GetMetadata("FullPath"))
+              .OrderBy(p => Path.GetFileName(p), StringComparer.Ordinal)
+              .ToArray();
+          if (orderedJs.Length == 0)
+          {
+              Log.LogError("No Configuration/js/*.js files were found to assemble configPage.html.");
+              return false;
+          }
+          var js = string.Join("\n", orderedJs.Select(p => File.ReadAllText(p, Encoding.UTF8).Replace("\r\n", "\n")));
           foreach (var placeholder in new[] { "/*__STREAMFLIX_CONFIG_CSS__*/", "/*__STREAMFLIX_CONFIG_JS__*/" })
           {
               if (html.IndexOf(placeholder, StringComparison.Ordinal) < 0)
@@ -111,11 +123,11 @@
     </Task>
   </UsingTask>
 
-  <Target Name="AssembleStreamFlixConfigPage" BeforeTargets="IncludeStreamFlixConfigPageResource" Inputs="Configuration/configPage.html;Configuration/configPage.css;Configuration/configPage.js" Outputs="$(IntermediateOutputPath)configPage.assembled.html">
+  <Target Name="AssembleStreamFlixConfigPage" BeforeTargets="IncludeStreamFlixConfigPageResource" Inputs="Configuration/configPage.html;Configuration/configPage.css;@(ConfigPageJsFiles);$(MSBuildThisFileFullPath)" Outputs="$(IntermediateOutputPath)configPage.assembled.html">
     <AssembleStreamFlixConfigPageTask
       HtmlPath="$(MSBuildProjectDirectory)/Configuration/configPage.html"
       CssPath="$(MSBuildProjectDirectory)/Configuration/configPage.css"
-      JsPath="$(MSBuildProjectDirectory)/Configuration/configPage.js"
+      JsFiles="@(ConfigPageJsFiles)"
       OutputPath="$(IntermediateOutputPath)configPage.assembled.html" />
   </Target>
 
