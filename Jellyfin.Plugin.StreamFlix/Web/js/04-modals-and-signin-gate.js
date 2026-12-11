@@ -234,12 +234,13 @@
             + '<div class="streamflix-modal-actions streamflix-modal-actions-end">'
             + '  <button type="button" class="streamflix-ghost-btn" id="bfx-err-copy-url">Copy GitHub Link</button>'
             + '  <button type="button" class="streamflix-ghost-btn" id="bfx-err-copy-latest">Copy Diagnostic Report</button>'
-            + '  <a class="streamflix-btn-primary" href="' + escapeHtml(docsUrl) + '" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">Open on GitHub &#8599;</a>'
+            + '  <a class="streamflix-btn-primary" id="bfx-err-open-github" href="' + escapeHtml(docsUrl) + '" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">Open on GitHub &#8599;</a>'
             + '  <button type="button" class="streamflix-ghost-btn" data-err-close="1">Close</button>'
             + '</div>', { className: 'bfx-err-ref-modal' });
 
         var copyUrlBtn = m.modal.querySelector('#bfx-err-copy-url');
         var copyLatestBtn = m.modal.querySelector('#bfx-err-copy-latest');
+        var openGhBtn = m.modal.querySelector('#bfx-err-open-github');
         var closeBtn = m.modal.querySelector('[data-err-close="1"]');
         if (copyUrlBtn) {
             copyUrlBtn.addEventListener('click', function () {
@@ -250,6 +251,14 @@
             copyLatestBtn.addEventListener('click', function () {
                 var md = buildDiagnosticReportMarkdown({ code: cleanCode || undefined });
                 copyTextToClipboard(md, 'Diagnostic report copied to clipboard.');
+            });
+        }
+        if (openGhBtn && window.NativeShell && typeof window.NativeShell.openUrl === 'function') {
+            openGhBtn.addEventListener('click', function (ev) {
+                ev.preventDefault();
+                try {
+                    window.NativeShell.openUrl(docsUrl);
+                } catch (eOpen) {}
             });
         }
         if (closeBtn) {
@@ -1338,12 +1347,25 @@
         var hasPendingOidcNow = typeof loadPendingOidcFlow === 'function' && Boolean(loadPendingOidcFlow());
         transitionAppPhase(hasPendingOidcNow ? APP_PHASES.OIDC_PENDING : APP_PHASES.AUTH_REQUIRED);
 
-        var authActionsHtml = (typeof canCancelExplicitAuthToPicker === 'function' && canCancelExplicitAuthToPicker())
-            ? ('<button type="button" class="streamflix-ghost-btn" id="streamflix-cancel-explicit-auth-btn">'
-                + icon('chevronLeft') + '<span>Back to Profiles</span></button>')
-            : '';
+        var canSwitchSrv = canSwitchJellyfinServer();
+        var authActionsHtml = ''
+            + (canSwitchSrv
+                ? ('<button type="button" class="streamflix-ghost-btn" id="streamflix-gate-switch-server-btn" title="Switch Jellyfin Server">'
+                    + icon('server') + '<span>' + escapeHtml(sfT('switch_server')) + '</span></button>')
+                : '')
+            + ((typeof canCancelExplicitAuthToPicker === 'function' && canCancelExplicitAuthToPicker())
+                ? ('<button type="button" class="streamflix-ghost-btn" id="streamflix-cancel-explicit-auth-btn">'
+                    + icon('chevronLeft') + '<span>Back to Profiles</span></button>')
+                : '');
 
         var root = setGateView(viewKey, authActionsHtml, stageHtml);
+
+        var gateSwitchServerBtn = root.querySelector('#streamflix-gate-switch-server-btn');
+        if (gateSwitchServerBtn) {
+            gateSwitchServerBtn.addEventListener('click', function () {
+                openJellyfinServerSelector();
+            });
+        }
 
         var cancelExplicitAuthBtn = root.querySelector('#streamflix-cancel-explicit-auth-btn');
         if (cancelExplicitAuthBtn) {

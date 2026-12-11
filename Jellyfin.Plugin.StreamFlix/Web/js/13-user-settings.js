@@ -468,7 +468,7 @@
         var rows = menuPage.querySelectorAll(PREFS_ROW_SELECTOR);
         for (var i = 0; i < rows.length; i++) {
             var row = rows[i];
-            if (!row || (row.closest && (row.closest('#bfx-prefs-hero') || row.closest('#bfx-prefs-admin-group')))) {
+            if (!row || row.getAttribute('data-bfx-synth-row') || (row.closest && (row.closest('#bfx-prefs-hero') || row.closest('#bfx-prefs-admin-group')))) {
                 continue;
             }
             if (row.parentElement && row.parentElement.closest && row.parentElement.closest(PREFS_ROW_SELECTOR)) {
@@ -504,7 +504,7 @@
                 if (hasNativeClientApi) {
                     row.classList.remove('hide');
                 }
-            } else if (rowKind === 'downloads' || (!rowKind && (cls.indexOf('downloadsettings') !== -1 || cls.indexOf('lnkdownloadpreferences') !== -1 || rawLabel === 'downloads' || rawLabel === 'download settings'))) {
+            } else if (rowKind === 'downloads' || (!rowKind && (cls.indexOf('downloadsettings') !== -1 || cls.indexOf('downloadmanager') !== -1 || cls.indexOf('lnkdownloadpreferences') !== -1 || rawLabel === 'downloads' || rawLabel === 'download settings' || rawLabel === 'download manager'))) {
                 rowKind = 'downloads';
                 rowIcon = 'download';
                 rowSub = 'Offline media storage & sync preferences';
@@ -555,12 +555,22 @@
                 rowSub = (isGuestPassSession() ? 'Exit Guest Pass on ' : 'Sign out of ') + brandName + ' on this device';
                 rowGroup = 'account';
                 rowRank = 30;
-            } else if (rowKind === 'server' || (!rowKind && (cls.indexOf('btnselectserver') !== -1 || cls.indexOf('selectserver') !== -1 || rawLabel === 'select server'))) {
+            } else if (rowKind === 'server' || (!rowKind && (cls.indexOf('btnselectserver') !== -1 || cls.indexOf('selectserver') !== -1 || rawLabel === 'select server' || rawLabel === 'switch server'))) {
                 rowKind = 'server';
-                rowIcon = 'gear';
-                rowSub = 'Switch or manage connected Jellyfin servers';
+                rowIcon = 'server';
+                rowTitleOverride = sfT('switch_server');
+                rowSub = 'Switch Jellyfin servers or return to server selection';
                 rowGroup = 'account';
                 rowRank = 20;
+                if (canSwitchJellyfinServer()) {
+                    row.classList.remove('hide');
+                }
+            } else if (rowKind === 'exitapp' || (!rowKind && (cls.indexOf('exitapp') !== -1 || rawLabel === 'exit' || rawLabel === 'exit app'))) {
+                rowKind = 'exitapp';
+                rowIcon = 'close';
+                rowSub = 'Close the desktop app';
+                rowGroup = 'account';
+                rowRank = 40;
             } else if (rowKind === 'twofactor' || (!rowKind && (rowIdLow === '__twofactor_settings_tile' || rowIdLow.indexOf('twofactor') !== -1 || cls.indexOf('twofactor') !== -1 || href.indexOf('twofactor') !== -1 || rawLabel.indexOf('two-factor') !== -1 || rawLabel.indexOf('2fa') !== -1))) {
                 rowKind = 'twofactor';
                 rowIcon = 'shield';
@@ -571,6 +581,7 @@
                 rowIcon = 'film';
                 rowGroup = 'other';
                 rowRank = 30;
+                row.classList.toggle('bfx-prefs-hidden-row', !isAdmin);
             }
 
             if (rowKind && row.getAttribute('data-bfx-row-kind') !== rowKind) {
@@ -578,6 +589,15 @@
             }
             if (rowKind === 'quickconnect' || rowKind === 'dashboard') {
                 continue;
+            }
+
+            if (rowKind === 'server' && row.getAttribute('data-bfx-server-bound') !== '1') {
+                row.setAttribute('data-bfx-server-bound', '1');
+                row.addEventListener('click', function (ev) {
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                    openJellyfinServerSelector();
+                }, true);
             }
 
             if (rowKind === 'logout' && row.getAttribute('data-bfx-logout-bound') !== '1') {
@@ -638,7 +658,7 @@
                         extraIcons[ei].style.display = 'none';
                         extraIcons[ei].setAttribute('aria-hidden', 'true');
                     }
-                    if (rowKind !== 'logout' && !row.querySelector('.bfx-prefs-row-chev')) {
+                    if (rowKind !== 'logout' && rowKind !== 'exitapp' && !row.querySelector('.bfx-prefs-row-chev')) {
                         var chev = document.createElement('span');
                         chev.className = 'bfx-prefs-row-chev';
                         chev.setAttribute('aria-hidden', 'true');
@@ -647,10 +667,10 @@
                         innerItem.appendChild(chev);
                     }
                 }
-            } else if (rowKind === 'logout') {
-                var logoutTitleNode = row.querySelector('.listItemBodyText');
-                if (logoutTitleNode && rowTitleOverride && logoutTitleNode.textContent !== rowTitleOverride) {
-                    logoutTitleNode.textContent = rowTitleOverride;
+            } else if (rowKind === 'logout' || rowKind === 'server') {
+                var dynTitleNode = row.querySelector('.listItemBodyText');
+                if (dynTitleNode && rowTitleOverride && dynTitleNode.textContent !== rowTitleOverride) {
+                    dynTitleNode.textContent = rowTitleOverride;
                 }
             }
 
@@ -662,6 +682,101 @@
         }
 
         if (groupsRoot) {
+            var isKidsActiveNow = typeof isKidsProfileActive === 'function' && isKidsProfileActive();
+            var hasVisibleRowKind = function (list, kindName) {
+                for (var idxCheck = 0; idxCheck < list.length; idxCheck++) {
+                    var candidate = list[idxCheck] && list[idxCheck].row;
+                    if (candidate
+                        && candidate.getAttribute('data-bfx-row-kind') === kindName
+                        && !candidate.classList.contains('hide')
+                        && !candidate.classList.contains('bfx-prefs-hidden-row')) {
+                        return true;
+                    }
+                }
+                return false;
+            };
+
+            var ensureSynthPrefsRow = function (synthKey, shouldShow, cfg) {
+                var existingSynth = groupsRoot.querySelector('[data-bfx-synth-row="' + synthKey + '"]');
+                if (!shouldShow) {
+                    if (existingSynth && existingSynth.parentNode) {
+                        existingSynth.parentNode.removeChild(existingSynth);
+                    }
+                    return;
+                }
+                if (!existingSynth) {
+                    existingSynth = document.createElement('button');
+                    existingSynth.type = 'button';
+                    existingSynth.className = 'bfx-prefs-row';
+                    existingSynth.setAttribute('data-bfx-synth-row', synthKey);
+                    existingSynth.setAttribute('data-bfx-row-kind', cfg.kind);
+                    existingSynth.innerHTML = ''
+                        + '<div class="bfx-prefs-feature-ico">' + icon(cfg.iconName) + '</div>'
+                        + '<div class="bfx-prefs-feature-copy">'
+                        + '  <div class="bfx-prefs-feature-title">' + escapeHtml(cfg.title) + '</div>'
+                        + '  <div class="bfx-prefs-feature-desc">' + escapeHtml(cfg.desc) + '</div>'
+                        + '</div>'
+                        + '<span class="bfx-prefs-row-chev" aria-hidden="true">' + icon('chevronRight') + '</span>';
+                    existingSynth.addEventListener('click', function (ev) {
+                        ev.preventDefault();
+                        ev.stopPropagation();
+                        cfg.onClick();
+                    });
+                } else {
+                    var tEl = existingSynth.querySelector('.bfx-prefs-feature-title');
+                    var dEl = existingSynth.querySelector('.bfx-prefs-feature-desc');
+                    if (tEl && tEl.textContent !== cfg.title) {
+                        tEl.textContent = cfg.title;
+                    }
+                    if (dEl && dEl.textContent !== cfg.desc) {
+                        dEl.textContent = cfg.desc;
+                    }
+                }
+                buckets[cfg.group].push({ row: existingSynth, rank: cfg.rank, idx: 1000 + cfg.rank });
+            };
+
+            var canSwitchSrv = !isKidsActiveNow && canSwitchJellyfinServer();
+            var hasJmpSwitcher = !isKidsActiveNow && hasJmpSavedServerSwitcher();
+            var savedJmpHost = hasJmpSwitcher ? getJmpSavedServerUrl() : '';
+
+            ensureSynthPrefsRow('clientsettings', !isKidsActiveNow && hasNativeClientApi && !hasVisibleRowKind(buckets.display, 'clientsettings'), {
+                kind: 'clientsettings',
+                iconName: 'smartphone',
+                title: sfT('client_settings'),
+                desc: 'App video player, downloads & device options',
+                group: 'display',
+                rank: 40,
+                onClick: function () {
+                    if (typeof openClientSettingsAction === 'function') {
+                        openClientSettingsAction();
+                    }
+                }
+            });
+
+            ensureSynthPrefsRow('server', canSwitchSrv && !hasVisibleRowKind(buckets.account, 'server'), {
+                kind: 'server',
+                iconName: 'server',
+                title: sfT('switch_server'),
+                desc: 'Switch Jellyfin servers or return to server selection',
+                group: 'account',
+                rank: 20,
+                onClick: function () {
+                    openJellyfinServerSelector();
+                }
+            });
+
+            ensureSynthPrefsRow('jmp-server', hasJmpSwitcher, {
+                kind: 'jmp-server',
+                iconName: 'laptop',
+                title: 'Change Desktop Server Address',
+                desc: savedJmpHost ? ('Connected to ' + savedJmpHost + ' · Return to server address screen') : 'Return to Jellyfin Media Player server address screen',
+                group: 'account',
+                rank: 22,
+                onClick: function () {
+                    resetJmpSavedServer(false);
+                }
+            });
+
             ['playback', 'display', 'account', 'other'].forEach(function (gKey) {
                 var groupWrap = groupsRoot.querySelector('[data-bfx-group="' + gKey + '"]');
                 var listHost = groupsRoot.querySelector('[data-bfx-group-list="' + gKey + '"]');
@@ -717,8 +832,81 @@
 
     function clearUserPreferencesEnhancements() {
         if (document.body) {
-            document.body.classList.remove('bfx-settings-route', 'bfx-settings-subpage');
+            document.body.classList.remove('bfx-settings-route', 'bfx-settings-subpage', 'bfx-settings-offset-header');
         }
+    }
+
+    function clearServerSelectionEnhancements() {
+        var bar = document.getElementById('bfx-server-select-bar');
+        if (bar && bar.parentNode) {
+            bar.parentNode.removeChild(bar);
+        }
+        if (document.body) {
+            document.body.classList.remove('bfx-settings-offset-header');
+        }
+    }
+
+    // Signed out, a multi-server router bounces unauthenticated #/home straight back to #/selectserver: use the server login page.
+    function leaveServerSelectionPage() {
+        if (hasHouseholdAccess()) {
+            window.location.hash = '#/home';
+        } else {
+            var sid = getApiClientNativeServerId(window.ApiClient);
+            window.location.hash = '#/login.html' + (sid ? ('?serverid=' + encodeURIComponent(sid)) : '');
+        }
+        scheduleLifecycleTick(0);
+    }
+
+    function enhanceServerSelectionPage() {
+        try {
+            var targetPage = document.querySelector('#selectServerPage:not(.hide)');
+            if (!targetPage) {
+                var addForm = document.querySelector('.page:not(.hide) .addServerForm');
+                targetPage = addForm && addForm.closest ? addForm.closest('.page') : null;
+            }
+            if (!targetPage) {
+                return;
+            }
+            if (document.body) {
+                document.body.classList.toggle('bfx-settings-offset-header', Boolean(document.querySelector('header.MuiAppBar-root') && targetPage.closest('main')));
+            }
+            var host = targetPage.querySelector('.margin-auto-y, .padded-left') || targetPage;
+            var brandName = getBrandName();
+            var hasJmpSwitcher = hasJmpSavedServerSwitcher();
+            var isSignedIn = hasHouseholdAccess();
+            var sig = [brandName, hasJmpSwitcher, isSignedIn].join('|');
+
+            var bar = document.getElementById('bfx-server-select-bar');
+            if (bar && bar.parentNode !== host) {
+                if (bar.parentNode) {
+                    bar.parentNode.removeChild(bar);
+                }
+                bar = null;
+            }
+            if (!bar || bar.getAttribute('data-sig') !== sig) {
+                if (!bar) {
+                    bar = document.createElement('div');
+                    bar.id = 'bfx-server-select-bar';
+                    bar.className = 'bfx-server-select-bar';
+                    host.insertBefore(bar, host.firstChild);
+                }
+                bar.setAttribute('data-sig', sig);
+                var backLabel = isSignedIn ? ('Back to ' + brandName) : ('Back to ' + brandName + ' Sign-In');
+                bar.innerHTML = ''
+                    + '<button type="button" class="bfx-prefs-back-btn" id="bfx-server-select-back">' + icon('chevronLeft') + '<span>' + escapeHtml(backLabel) + '</span></button>'
+                    + (hasJmpSwitcher
+                        ? '<button type="button" class="bfx-prefs-pill-btn is-primary" id="bfx-server-select-jmp-reset">' + icon('laptop') + '<span>Change Desktop Server Address</span></button>'
+                        : '');
+
+                bar.querySelector('#bfx-server-select-back').addEventListener('click', leaveServerSelectionPage);
+                var resetBtn = bar.querySelector('#bfx-server-select-jmp-reset');
+                if (resetBtn) {
+                    resetBtn.addEventListener('click', function () {
+                        resetJmpSavedServer(false);
+                    });
+                }
+            }
+        } catch (e) {}
     }
 
     function enhanceUserPreferencesPages() {
@@ -754,6 +942,10 @@
                 var menuPage = findActiveUserPreferencesPageEl('menu');
                 if (!menuPage) {
                     return;
+                }
+                if (document.body) {
+                    var hasMuiOffset = Boolean(document.querySelector('header.MuiAppBar-root') && menuPage.closest && menuPage.closest('main'));
+                    document.body.classList.toggle('bfx-settings-offset-header', hasMuiOffset);
                 }
                 var heroHost = findPrefsContentHost(menuPage);
 
@@ -869,6 +1061,10 @@
             var subPage = findActiveUserPreferencesPageEl(kind);
             if (!subPage) {
                 return;
+            }
+            if (document.body) {
+                var hasSubMuiOffset = Boolean(document.querySelector('header.MuiAppBar-root') && subPage.closest && subPage.closest('main'));
+                document.body.classList.toggle('bfx-settings-offset-header', hasSubMuiOffset);
             }
             subPage.classList.add('bfx-prefs-subpage-enhanced');
 
@@ -1415,8 +1611,10 @@
                     }
                 }
 
-                // Ignore other clicks inside #itemDetailPage, user settings pages, video player, WebGPU Player floating windows, StreamFlix modals, Cinema Hub, mobile dock, top bar, side drawer, or dialogs
-                if (isUserPreferencesRoute() || target.closest('#itemDetailPage, #myPreferencesMenuPage, #userProfilePage, #displayPreferencesPage, #homePreferencesPage, #languagePreferencesPage, #playbackPreferencesPage, #subtitlePreferencesPage, #controlsPreferencesPage, #myPreferencesQuickConnectPage, #bfx-prefs-hero, #bfx-prefs-subbar, #videoOsdPage, .videoPlayerContainer, .webgpuSettingsWindows, .webgpuWindow, .webgpuFailureDialog, .streamflix-modal-backdrop, #streamflix-cinema-hub, #streamflix-library-page-fallback, #streamflix-overlay-root, #streamflix-account-dropdown, #streamflix-header-profile-btn, #streamflix-mobile-dock, .MuiDrawer-root, .skinHeader, .videoOsdBottom, .actionSheet, .dialogContainer')) {
+                // Ignore other clicks inside #itemDetailPage, user settings pages, server selection pages, video player, WebGPU Player floating windows, StreamFlix modals, Cinema Hub, mobile dock, top bar, side drawer, or dialogs
+                if (isUserPreferencesRoute()
+                    || isServerSelectionRoute()
+                    || target.closest('#itemDetailPage, #selectServerPage, #addServerPage, .addServerForm, #bfx-server-select-bar, #myPreferencesMenuPage, #userProfilePage, #displayPreferencesPage, #homePreferencesPage, #languagePreferencesPage, #playbackPreferencesPage, #subtitlePreferencesPage, #controlsPreferencesPage, #myPreferencesQuickConnectPage, #bfx-prefs-hero, #bfx-prefs-subbar, #videoOsdPage, .videoPlayerContainer, .webgpuSettingsWindows, .webgpuWindow, .webgpuFailureDialog, .streamflix-modal-backdrop, #streamflix-cinema-hub, #streamflix-library-page-fallback, #streamflix-overlay-root, #streamflix-account-dropdown, #streamflix-header-profile-btn, #streamflix-mobile-dock, .MuiDrawer-root, .skinHeader, .videoOsdBottom, .actionSheet, .dialogContainer')) {
                     return;
                 }
 

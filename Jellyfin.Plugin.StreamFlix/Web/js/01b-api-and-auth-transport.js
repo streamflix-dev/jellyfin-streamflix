@@ -16,6 +16,239 @@
         return false;
     }
 
+    function getApiClientNativeServerId(ac) {
+        try {
+            if (ac && ac._serverInfo && ac._serverInfo.Id) {
+                return String(ac._serverInfo.Id);
+            }
+            var sidFn = ac && (ac.__origServerId || ac.serverId);
+            if (typeof sidFn === 'function') {
+                return String(sidFn.call(ac) || '');
+            }
+        } catch (e) {}
+        return '';
+    }
+
+    // StreamFlix-managed credentials belong to one Jellyfin server; never hand them to clients bound to another.
+    function isApiClientOnServer(ac, serverId) {
+        var nativeSid = getApiClientNativeServerId(ac);
+        return !nativeSid || !serverId || normalizeGuid(nativeSid) === normalizeGuid(serverId);
+    }
+
+    function hasServerSelectionDom() {
+        try {
+            return Boolean(document.querySelector('#selectServerPage:not(.hide), .page:not(.hide) .addServerForm'));
+        } catch (e) {}
+        return false;
+    }
+
+    function isServerSelectionRoute() {
+        try {
+            if (document.querySelector('#fallbackPage:not(.hide)')) {
+                return false;
+            }
+            if (hasServerSelectionDom()) {
+                return canSwitchJellyfinServer() || hasHouseholdAccess();
+            }
+            var h = String(window.location.hash || '').toLowerCase();
+            return /^#!?\/(selectserver|addserver)(\.html)?([/?#]|$)/.test(h) && canSwitchJellyfinServer();
+        } catch (e) {}
+        return false;
+    }
+
+    function isSafeJmpScriptPath(rawPath) {
+        if (typeof rawPath !== 'string') {
+            return false;
+        }
+        var trimmed = rawPath.trim();
+        if (!trimmed || /[?#\\\r\n\t]/.test(trimmed)) {
+            return false;
+        }
+        if (/^(qrc|file):\/+/i.test(trimmed) || /^https?:\/\//i.test(trimmed)) {
+            return true;
+        }
+        return trimmed.charAt(0) === '/' && trimmed.charAt(1) !== '/';
+    }
+
+    function getJmpSavedServerUrl() {
+        try {
+            var mainCfg = window.jmpInfo && window.jmpInfo.settings && window.jmpInfo.settings.main;
+            return String((mainCfg && mainCfg.userWebClient) || '').trim();
+        } catch (e) {}
+        return '';
+    }
+
+    function hasJmpSavedServerSwitcher() {
+        try {
+            return Boolean(window.jmpInfo && isSafeJmpScriptPath(window.jmpInfo.scriptPath) && getJmpSavedServerUrl());
+        } catch (e) {}
+        return false;
+    }
+
+    function canSwitchJellyfinServer() {
+        try {
+            var ns = window.NativeShell;
+            return Boolean(
+                hasJmpSavedServerSwitcher()
+                || (ns && typeof ns.selectServer === 'function')
+                || (ns && ns.AppHost && typeof ns.AppHost.supports === 'function' && ns.AppHost.supports('multiserver'))
+                || (window.appHost && typeof window.appHost.supports === 'function' && window.appHost.supports('multiserver'))
+                || isJellyfinMediaPlayerApp()
+                || document.querySelector('#myPreferencesMenuPage .btnSelectServer:not(.hide), #myPreferencesMenuPage .selectServer:not(.hide)')
+            );
+        } catch (e) {}
+        return false;
+    }
+
+    // Kids Mode: switching servers counts as leaving Kids Mode (exit lock applies; unlocked Kids profiles get a session stamp).
+    function ensureKidsServerSwitchAllowed(retry) {
+        if (!isKidsProfileActive() || getValidKidsExitSession()) {
+            return true;
+        }
+        if (!isKidsExitLockRequired()) {
+            saveKidsExitSession('');
+            return true;
+        }
+        requestExitKidsVerification(null).then(function (res) {
+            if (res && res.verified) {
+                retry();
+            }
+        });
+        return false;
+    }
+
+    function stopUiForServerSwitch(closeGate) {
+        try {
+            closeAccountDropdown();
+            stopTvPairSignInPolling();
+            stopTvQuickConnectPolling();
+            stopHeroVideoPreview(false);
+            if (closeGate) {
+                closeOverlayGate();
+            }
+        } catch (e) {}
+    }
+
+    var jmpResetBusy = false;
+    var jmpSelectorFallbackTimer = null;
+
+    function resetJmpSavedServer(skipConfirm) {
+        if (!hasJmpSavedServerSwitcher()) {
+            return false;
+        }
+        if (jmpResetBusy) {
+            return true;
+        }
+        if (!ensureKidsServerSwitchAllowed(function () { resetJmpSavedServer(skipConfirm); })) {
+            return false;
+        }
+        var targetUrl = String(window.jmpInfo.scriptPath).trim().replace(/\/+$/, '') + '/find-webclient.html';
+        var currentSavedUrl = getJmpSavedServerUrl();
+
+        var performReset = function () {
+            jmpResetBusy = true;
+            // Keep the Gate up until navigation starts; the lifecycle tick restores state if the page does not unload.
+            stopUiForServerSwitch(false);
+            var navigated = false;
+            var goNow = function () {
+                if (navigated) {
+                    return;
+                }
+                navigated = true;
+                try {
+                    window.location.href = targetUrl;
+                } catch (eNav) {}
+                setTimeout(function () { jmpResetBusy = false; }, 4000);
+                scheduleLifecycleTick(600);
+            };
+            try {
+                window.jmpInfo.settings.main.userWebClient = '';
+            } catch (eSet) {}
+            try {
+                if (window.api && window.api.settings && typeof window.api.settings.setValue === 'function') {
+                    var timer = setTimeout(goNow, 800);
+                    window.api.settings.setValue('main', 'userWebClient', '', function () {
+                        clearTimeout(timer);
+                        goNow();
+                    });
+                    return true;
+                }
+            } catch (eApi) {}
+            goNow();
+            return true;
+        };
+
+        if (skipConfirm) {
+            return performReset();
+        }
+        jmpResetBusy = true;
+        confirmDialog({
+            title: 'Change Desktop Server?',
+            message: (currentSavedUrl ? ('Current server: ' + currentSavedUrl + ' — ') : '')
+                + 'You will return to the Jellyfin Media Player server address screen to connect to another server. Your sign-in session is kept.',
+            confirmText: 'Change Server'
+        }).then(function (ok) {
+            jmpResetBusy = false;
+            if (ok) {
+                performReset();
+            }
+        });
+        return true;
+    }
+
+    function openJellyfinServerSelector(opts) {
+        var options = (opts && typeof opts === 'object') ? opts : {};
+        if (!ensureKidsServerSwitchAllowed(function () { openJellyfinServerSelector(options); })) {
+            return false;
+        }
+        if (options.preferJmpAddressScreen && hasJmpSavedServerSwitcher()) {
+            return resetJmpSavedServer(Boolean(options.skipConfirm));
+        }
+        stopUiForServerSwitch(true);
+
+        try {
+            if (window.NativeShell && typeof window.NativeShell.selectServer === 'function') {
+                window.NativeShell.selectServer();
+                return true;
+            }
+        } catch (eNs) {}
+
+        var navigatedViaNative = false;
+        try {
+            if (window.Dashboard && typeof window.Dashboard.selectServer === 'function') {
+                window.Dashboard.selectServer();
+                navigatedViaNative = true;
+            } else if (window.Emby && window.Emby.Page && typeof window.Emby.Page.show === 'function') {
+                window.Emby.Page.show('/selectserver');
+                navigatedViaNative = true;
+            }
+        } catch (eDash) {
+            navigatedViaNative = false;
+        }
+        if (!navigatedViaNative) {
+            try {
+                window.location.hash = '#/selectserver';
+            } catch (eHash) {}
+        }
+        scheduleLifecycleTick(0);
+
+        if (hasJmpSavedServerSwitcher()) {
+            // JMP web builds without a mounted server list ("Page not found"): fall back to the desktop address screen.
+            clearTimeout(jmpSelectorFallbackTimer);
+            jmpSelectorFallbackTimer = setTimeout(function () {
+                jmpSelectorFallbackTimer = null;
+                if (hasServerSelectionDom()) {
+                    return;
+                }
+                if (/^#!?\/(selectserver|addserver)/i.test(String(window.location.hash || ''))) {
+                    window.location.hash = '#/home';
+                }
+                resetJmpSavedServer(false);
+            }, 700);
+        }
+        return true;
+    }
+
     function isBundledLocalProtocolOnly() {
         try {
             if (window.location && /^(file|qrc):/i.test(window.location.protocol || '')) {
@@ -878,7 +1111,7 @@
             continue_google: 'Continue with Google', scan_phone: 'Scan with Phone', hide_phone_qr: 'Hide Phone QR',
             have_guest_pass: 'Have a Guest Pass?', guest_pass: 'Guest Pass', guest_passes: 'Guest Passes',
             watch_together: 'Watch Together', media_requests: 'Media Requests', settings: 'Settings',
-            client_settings: 'Client Settings', cast: 'Cast', casting: 'Casting', quick_connect: 'Quick Connect',
+            client_settings: 'Client Settings', switch_server: 'Switch Server', cast: 'Cast', casting: 'Casting', quick_connect: 'Quick Connect',
             exit_kids: 'Exit Kids Mode', manage: 'Manage', dashboard: 'Dashboard',
             skip_intro: 'Skip Intro', skip_recap: 'Skip Recap', skip_credits: 'Skip Credits',
             skip_preview: 'Skip Preview', skip_ad: 'Skip Ad',
@@ -909,7 +1142,7 @@
             continue_google: 'Continuar con Google', scan_phone: 'Escanear con el móvil', hide_phone_qr: 'Ocultar QR',
             have_guest_pass: '¿Tienes un pase de invitado?', guest_pass: 'Pase de invitado', guest_passes: 'Pases de invitado',
             watch_together: 'Ver juntos', media_requests: 'Peticiones', settings: 'Ajustes',
-            client_settings: 'Ajustes del cliente', cast: 'Transmitir', casting: 'Transmitiendo', quick_connect: 'Conexión rápida',
+            client_settings: 'Ajustes del cliente', switch_server: 'Cambiar servidor', cast: 'Transmitir', casting: 'Transmitiendo', quick_connect: 'Conexión rápida',
             exit_kids: 'Salir del modo Infantil', manage: 'Editar', dashboard: 'Panel',
             skip_intro: 'Omitir intro', skip_recap: 'Omitir resumen', skip_credits: 'Omitir créditos',
             skip_preview: 'Omitir avance', skip_ad: 'Omitir anuncio',
@@ -940,7 +1173,7 @@
             continue_google: 'Continuer avec Google', scan_phone: 'Scanner avec mobile', hide_phone_qr: 'Masquer le QR',
             have_guest_pass: 'Vous avez un pass invité ?', guest_pass: 'Pass invité', guest_passes: 'Pass invités',
             watch_together: 'Regarder ensemble', media_requests: 'Demandes', settings: 'Paramètres',
-            client_settings: 'Paramètres client', cast: 'Caster', casting: 'Cast actif', quick_connect: 'Connexion rapide',
+            client_settings: 'Paramètres client', switch_server: 'Changer de serveur', cast: 'Caster', casting: 'Cast actif', quick_connect: 'Connexion rapide',
             exit_kids: 'Quitter l\'espace Jeunesse', manage: 'Gérer', dashboard: 'Tableau de bord',
             skip_intro: 'Ignorer l\'intro', skip_recap: 'Ignorer le résumé', skip_credits: 'Ignorer le générique',
             skip_preview: 'Ignorer l\'aperçu', skip_ad: 'Ignorer la pub',
@@ -971,7 +1204,7 @@
             continue_google: 'Weiter mit Google', scan_phone: 'Mit Handy scannen', hide_phone_qr: 'QR ausblenden',
             have_guest_pass: 'Hast du einen Gastpass?', guest_pass: 'Gastpass', guest_passes: 'Gastpässe',
             watch_together: 'Gemeinsam schauen', media_requests: 'Anfragen', settings: 'Einstellungen',
-            client_settings: 'Client-Einstellungen', cast: 'Streamen', casting: 'Verbunden', quick_connect: 'Schnellverbindung',
+            client_settings: 'Client-Einstellungen', switch_server: 'Server wechseln', cast: 'Streamen', casting: 'Verbunden', quick_connect: 'Schnellverbindung',
             exit_kids: 'Kinderbereich verlassen', manage: 'Verwalten', dashboard: 'Dashboard',
             skip_intro: 'Intro überspringen', skip_recap: 'Rückblick überspringen', skip_credits: 'Abspann überspringen',
             skip_preview: 'Vorschau überspringen', skip_ad: 'Werbung überspringen',
@@ -1002,7 +1235,7 @@
             continue_google: 'Continuar com o Google', scan_phone: 'Ler QR com o celular', hide_phone_qr: 'Ocultar QR',
             have_guest_pass: 'Tem um passe de convidado?', guest_pass: 'Passe de convidado', guest_passes: 'Passes de convidado',
             watch_together: 'Assistir juntos', media_requests: 'Pedidos', settings: 'Configurações',
-            client_settings: 'Opções do cliente', cast: 'Transmitir', casting: 'Transmitindo', quick_connect: 'Conexão rápida',
+            client_settings: 'Opções do cliente', switch_server: 'Trocar servidor', cast: 'Transmitir', casting: 'Transmitindo', quick_connect: 'Conexão rápida',
             exit_kids: 'Sair do modo Infantil', manage: 'Editar', dashboard: 'Painel',
             skip_intro: 'Pular abertura', skip_recap: 'Pular resumo', skip_credits: 'Pular créditos',
             skip_preview: 'Pular prévia', skip_ad: 'Pular anúncio',
@@ -1033,7 +1266,7 @@
             continue_google: 'Continua con Google', scan_phone: 'Inquadra con il telefono', hide_phone_qr: 'Nascondi QR',
             have_guest_pass: 'Hai un pass ospite?', guest_pass: 'Pass ospite', guest_passes: 'Pass ospiti',
             watch_together: 'Guarda insieme', media_requests: 'Richieste', settings: 'Impostazioni',
-            client_settings: 'Impostazioni client', cast: 'Trasmetti', casting: 'In trasmissione', quick_connect: 'Accesso rapido',
+            client_settings: 'Impostazioni client', switch_server: 'Cambia server', cast: 'Trasmetti', casting: 'In trasmissione', quick_connect: 'Accesso rapido',
             exit_kids: 'Esci da Bambini', manage: 'Gestisci', dashboard: 'Bacheca',
             skip_intro: 'Salta intro', skip_recap: 'Salta riassunto', skip_credits: 'Salta titoli',
             skip_preview: 'Salta anteprima', skip_ad: 'Salta spot',
@@ -1064,7 +1297,7 @@
             continue_google: 'Doorgaan met Google', scan_phone: 'Scan met telefoon', hide_phone_qr: 'QR verbergen',
             have_guest_pass: 'Heb je een gastpas?', guest_pass: 'Gastpas', guest_passes: 'Gastpassen',
             watch_together: 'Samen kijken', media_requests: 'Aanvragen', settings: 'Instellingen',
-            client_settings: 'Clientinstellingen', cast: 'Casten', casting: 'Verbonden', quick_connect: 'Snel koppelen',
+            client_settings: 'Clientinstellingen', switch_server: 'Server wisselen', cast: 'Casten', casting: 'Verbonden', quick_connect: 'Snel koppelen',
             exit_kids: 'Kids-modus verlaten', manage: 'Beheren', dashboard: 'Dashboard',
             skip_intro: 'Intro overslaan', skip_recap: 'Samenvatting overslaan', skip_credits: 'Aftiteling overslaan',
             skip_preview: 'Voorstukje overslaan', skip_ad: 'Reclame overslaan',
@@ -1095,7 +1328,7 @@
             continue_google: 'Kontynuuj przez Google', scan_phone: 'Zeskanuj telefonem', hide_phone_qr: 'Ukryj kod QR',
             have_guest_pass: 'Masz przepustkę gościa?', guest_pass: 'Przepustka gościa', guest_passes: 'Przepustki gości',
             watch_together: 'Oglądaj razem', media_requests: 'Prośby o tytuły', settings: 'Ustawienia',
-            client_settings: 'Ustawienia klienta', cast: 'Przesyłaj', casting: 'Przesyłanie', quick_connect: 'Szybkie łączenie',
+            client_settings: 'Ustawienia klienta', switch_server: 'Zmień serwer', cast: 'Przesyłaj', casting: 'Przesyłanie', quick_connect: 'Szybkie łączenie',
             exit_kids: 'Wyjdź z trybu Dzieci', manage: 'Edytuj', dashboard: 'Panel',
             skip_intro: 'Pomiń czołówkę', skip_recap: 'Pomiń skrót', skip_credits: 'Pomiń napisy',
             skip_preview: 'Pomiń zapowiedź', skip_ad: 'Pomiń reklamę',
@@ -1126,7 +1359,7 @@
             continue_google: 'Войти через Google', scan_phone: 'Вход по QR с телефона', hide_phone_qr: 'Скрыть QR-код',
             have_guest_pass: 'Есть гостевой код?', guest_pass: 'Гостевой пропуск', guest_passes: 'Гостевые пропуска',
             watch_together: 'Смотреть вместе', media_requests: 'Запросы', settings: 'Настройки',
-            client_settings: 'Настройки клиента', cast: 'Трансляция', casting: 'Транслируется', quick_connect: 'Быстрый вход',
+            client_settings: 'Настройки клиента', switch_server: 'Сменить сервер', cast: 'Трансляция', casting: 'Транслируется', quick_connect: 'Быстрый вход',
             exit_kids: 'Выйти из детского режима', manage: 'Профили', dashboard: 'Панель',
             skip_intro: 'Пропустить заставку', skip_recap: 'Пропустить повтор', skip_credits: 'Пропустить титры',
             skip_preview: 'Пропустить анонс', skip_ad: 'Пропустить рекламу',
@@ -1157,7 +1390,7 @@
             continue_google: 'Google ile Devam Et', scan_phone: 'Telefonla Tara', hide_phone_qr: 'QR Kodu Gizle',
             have_guest_pass: 'Misafir geçiş kodun var mı?', guest_pass: 'Misafir Geçişi', guest_passes: 'Misafir Geçişleri',
             watch_together: 'Birlikte İzle', media_requests: 'İstekler', settings: 'Ayarlar',
-            client_settings: 'İstemci Ayarları', cast: 'Yansıt', casting: 'Yansıtılıyor', quick_connect: 'Hızlı Bağlan',
+            client_settings: 'İstemci Ayarları', switch_server: 'Sunucu Değiştir', cast: 'Yansıt', casting: 'Yansıtılıyor', quick_connect: 'Hızlı Bağlan',
             exit_kids: 'Çocuk Modundan Çık', manage: 'Yönet', dashboard: 'Kontrol Paneli',
             skip_intro: 'İntroyu Atla', skip_recap: 'Özeti Atla', skip_credits: 'Jeneriği Atla',
             skip_preview: 'Fragmanı Atla', skip_ad: 'Reklamı Atla',
@@ -1188,7 +1421,7 @@
             continue_google: 'Googleで続行', scan_phone: 'スマホでQRスキャン', hide_phone_qr: 'QRを隠す',
             have_guest_pass: 'ゲストパスをお持ちですか？', guest_pass: 'ゲストパス', guest_passes: 'ゲストパス管理',
             watch_together: '一緒に観る', media_requests: 'リクエスト', settings: '設定',
-            client_settings: 'クライアント設定', cast: 'キャスト', casting: 'キャスト中', quick_connect: 'クイック接続',
+            client_settings: 'クライアント設定', switch_server: 'サーバーを切り替え', cast: 'キャスト', casting: 'キャスト中', quick_connect: 'クイック接続',
             exit_kids: 'キッズモードを終了', manage: '管理', dashboard: 'ダッシュボード',
             skip_intro: 'イントロをスキップ', skip_recap: 'あらすじをスキップ', skip_credits: 'エンディングをスキップ',
             skip_preview: '予告をスキップ', skip_ad: '広告をスキップ',
@@ -1219,7 +1452,7 @@
             continue_google: 'Google로 계속하기', scan_phone: '휴대폰으로 QR 스캔', hide_phone_qr: 'QR 숨기기',
             have_guest_pass: '게스트 패스가 있으신가요?', guest_pass: '게스트 패스', guest_passes: '게스트 패스 관리',
             watch_together: '같이 보기', media_requests: '콘텐츠 요청', settings: '설정',
-            client_settings: '클라이언트 설정', cast: '전송', casting: '전송 중', quick_connect: '빠른 연결',
+            client_settings: '클라이언트 설정', switch_server: '서버 전환', cast: '전송', casting: '전송 중', quick_connect: '빠른 연결',
             exit_kids: '키즈 모드 나가기', manage: '관리', dashboard: '대시보드',
             skip_intro: '오프닝 건너뛰기', skip_recap: '줄거리 건너뛰기', skip_credits: '엔딩 건너뛰기',
             skip_preview: '예고 건너뛰기', skip_ad: '광고 건너뛰기',
@@ -1250,7 +1483,7 @@
             continue_google: '通过 Google 继续', scan_phone: '手机扫码登录', hide_phone_qr: '隐藏二维码',
             have_guest_pass: '有访客通行证？', guest_pass: '访客通行证', guest_passes: '管理访客通行证',
             watch_together: '一起看', media_requests: '求片中心', settings: '设置',
-            client_settings: '客户端设置', cast: '投屏', casting: '投屏中', quick_connect: '快速连接',
+            client_settings: '客户端设置', switch_server: '切换服务器', cast: '投屏', casting: '投屏中', quick_connect: '快速连接',
             exit_kids: '退出少儿模式', manage: '管理', dashboard: '控制台',
             skip_intro: '跳过片头', skip_recap: '跳过前情提要', skip_credits: '跳过片尾',
             skip_preview: '跳过预告', skip_ad: '跳过广告',
@@ -1281,7 +1514,7 @@
             continue_google: 'المتابعة باستخدام Google', scan_phone: 'مسح بالهاتف', hide_phone_qr: 'إخفاء الرمز',
             have_guest_pass: 'هل لديك تصريح ضيف؟', guest_pass: 'تصريح ضيف', guest_passes: 'تصاريح الضيوف',
             watch_together: 'المشاهدة معاً', media_requests: 'الطلبات', settings: 'الإعدادات',
-            client_settings: 'إعدادات التطبيق', cast: 'بث للشاشة', casting: 'جارٍ البث', quick_connect: 'اتصال سريع',
+            client_settings: 'إعدادات التطبيق', switch_server: 'تبديل الخادم', cast: 'بث للشاشة', casting: 'جارٍ البث', quick_connect: 'اتصال سريع',
             exit_kids: 'الخروج من وضع الأطفال', manage: 'إدارة', dashboard: 'لوحة التحكم',
             skip_intro: 'تخطي المقدمة', skip_recap: 'تخطي الملخص', skip_credits: 'تخطي النهاية',
             skip_preview: 'تخطي العرض', skip_ad: 'تخطي الإعلان',

@@ -643,6 +643,17 @@
         } catch (eObs) {}
     }
 
+    function getStreamFlixBoundServerId(adm) {
+        return (adm && adm.serverId)
+            || (state.activeProfile && state.activeProfile.serverId)
+            || (state.config && state.config.serverId)
+            || '';
+    }
+
+    function isStreamFlixBoundApiClient(ac, adm) {
+        return isApiClientOnServer(ac, getStreamFlixBoundServerId(adm));
+    }
+
     function patchSingleApiClientInstance(ac) {
         if (!ac || ac.__streamflixPatched) {
             return ac;
@@ -663,6 +674,9 @@
             ac.__origGetCurrentUserId = origGetCurrentUserId;
             ac.getCurrentUserId = function () {
                 var adm = getActiveAdminAuthForRoute();
+                if (!isStreamFlixBoundApiClient(ac, adm)) {
+                    return origGetCurrentUserId();
+                }
                 if (adm && adm.userId) {
                     return adm.userId;
                 }
@@ -675,6 +689,9 @@
             ac.__origAccessToken = origAccessToken;
             ac.accessToken = function () {
                 var adm = getActiveAdminAuthForRoute();
+                if (!isStreamFlixBoundApiClient(ac, adm)) {
+                    return origAccessToken();
+                }
                 if (adm && adm.accessToken) {
                     return adm.accessToken;
                 }
@@ -686,7 +703,7 @@
             var origIsLoggedIn = ac.isLoggedIn.bind(ac);
             ac.__origIsLoggedIn = origIsLoggedIn;
             ac.isLoggedIn = function () {
-                if (getActiveToken() && getActiveUserId()) {
+                if (isStreamFlixBoundApiClient(ac, getActiveAdminAuthForRoute()) && getActiveToken() && getActiveUserId()) {
                     return true;
                 }
                 return origIsLoggedIn();
@@ -698,7 +715,7 @@
             ac.__origGetCurrentUser = origGetCurrentUser;
             ac.getCurrentUser = function (enableCache) {
                 var adm = getActiveAdminAuthForRoute();
-                if (adm && adm.user && adm.userId) {
+                if (adm && adm.user && adm.userId && isStreamFlixBoundApiClient(ac, adm)) {
                     var sid = resolveKnownServerId(adm.serverId);
                     if (sid && !adm.user.ServerId) {
                         adm.user.ServerId = sid;
@@ -834,7 +851,12 @@
                             try {
                                 var apiRes = origGetApi(itemOrServerId);
                                 if (apiRes) {
-                                    var activeTok = getActiveToken();
+                                    var reqSid = typeof itemOrServerId === 'string'
+                                        ? itemOrServerId
+                                        : String((itemOrServerId && (itemOrServerId.ServerId || itemOrServerId.serverId)) || '');
+                                    var boundSid = getStreamFlixBoundServerId(getActiveAdminAuthForRoute());
+                                    var sameServer = !reqSid || !boundSid || normalizeGuid(reqSid) === normalizeGuid(boundSid);
+                                    var activeTok = sameServer ? getActiveToken() : null;
                                     if (activeTok && typeof apiRes.update === 'function' && apiRes.accessToken !== activeTok) {
                                         try { apiRes.update({ accessToken: activeTok }); } catch (eUpd) {}
                                     }
@@ -904,33 +926,38 @@
                 creds.Servers = [];
             }
 
-            if (creds.Servers.length === 0) {
-                creds.Servers.push({
-                    ManualAddress: address,
-                    LocalAddress: address,
-                    manualAddressOnly: true,
-                    LastConnectionMode: 2,
-                    Id: serverId,
-                    Name: (state.config && state.config.serverName) || 'StreamFlix',
-                    UserId: authPayload.userId,
-                    AccessToken: authPayload.accessToken,
-                    DateLastAccessed: Date.now()
-                });
-            } else {
-                for (var i = 0; i < creds.Servers.length; i++) {
-                    var srv = creds.Servers[i];
-                    srv.ManualAddress = srv.ManualAddress || address;
-                    srv.LocalAddress = srv.LocalAddress || address;
-                    srv.manualAddressOnly = true;
-                    srv.LastConnectionMode = 2;
-                    if (serverId) {
-                        srv.Id = serverId;
-                    }
-                    srv.UserId = authPayload.userId;
-                    srv.AccessToken = authPayload.accessToken;
-                    srv.DateLastAccessed = Date.now();
+            // Only touch the saved entry for this server: other saved servers keep their own Id / UserId / AccessToken.
+            var normAddr = function (a) {
+                return String(a || '').trim().replace(/\/+$/, '').toLowerCase();
+            };
+            var addrKey = normAddr(address);
+            var srv = null;
+            for (var i = 0; i < creds.Servers.length && !srv; i++) {
+                var cand = creds.Servers[i];
+                if (!cand) {
+                    continue;
+                }
+                var isMatch = cand.Id
+                    ? Boolean(serverId && normalizeGuid(cand.Id) === normalizeGuid(serverId))
+                    : Boolean(addrKey && (normAddr(cand.ManualAddress) === addrKey || normAddr(cand.LocalAddress) === addrKey));
+                if (isMatch) {
+                    srv = cand;
                 }
             }
+            if (!srv) {
+                srv = { Name: (state.config && state.config.serverName) || 'StreamFlix' };
+                creds.Servers.push(srv);
+            }
+            srv.ManualAddress = srv.ManualAddress || address;
+            srv.LocalAddress = srv.LocalAddress || address;
+            srv.manualAddressOnly = true;
+            srv.LastConnectionMode = 2;
+            if (serverId) {
+                srv.Id = serverId;
+            }
+            srv.UserId = authPayload.userId;
+            srv.AccessToken = authPayload.accessToken;
+            srv.DateLastAccessed = Date.now();
 
             localStorage.setItem('jellyfin_credentials', JSON.stringify(creds));
         } catch (e) {}
@@ -980,6 +1007,10 @@
 
             for (var tIdx = 0; tIdx < targetClients.length; tIdx++) {
                 var client = targetClients[tIdx];
+                // Clients bound to another saved server keep their own credentials
+                if (!isApiClientOnServer(client, serverId)) {
+                    continue;
+                }
                 patchSingleApiClientInstance(client);
                 if (client._serverInfo) {
                     if (serverId) {

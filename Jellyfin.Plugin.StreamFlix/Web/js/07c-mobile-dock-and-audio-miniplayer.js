@@ -57,9 +57,10 @@
             btn.removeAttribute('title');
         }
 
-        ensureMobileDock(overlayOpen, inVideo);
+        var onServerSelect = isServerSelectionRoute();
+        ensureMobileDock(overlayOpen || onServerSelect, inVideo);
 
-        if (overlayOpen || inVideo || isMobileDockViewportActive()) {
+        if (overlayOpen || inVideo || onServerSelect || isMobileDockViewportActive()) {
             btn.style.setProperty('display', 'none', 'important');
         } else {
             btn.style.removeProperty('display');
@@ -93,7 +94,8 @@
         }
         if (document.body.classList.contains('bfx-tv-mode')
             || (document.documentElement && document.documentElement.classList.contains('layout-tv'))
-            || isAdminConfigRoute()) {
+            || isAdminConfigRoute()
+            || isServerSelectionRoute()) {
             return false;
         }
         var w = window.innerWidth || 1024;

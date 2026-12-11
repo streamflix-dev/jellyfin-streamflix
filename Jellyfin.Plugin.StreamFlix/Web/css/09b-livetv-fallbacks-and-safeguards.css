@@ -26,7 +26,6 @@ html.bfx-no-flex-gap .streamflix-hero-genres > * + *,
 html.bfx-no-flex-gap .streamflix-hero-dots > * + *,
 html.bfx-no-flex-gap .streamflix-row-title > * + *,
 html.bfx-no-flex-gap .streamflix-wide-actions > * + *,
-html.bfx-no-flex-gap .bfx-dd-tiles > * + *,
 html.bfx-no-flex-gap .streamflix-ghost-btn > * + *,
 html.bfx-no-flex-gap .streamflix-manage-btn > * + *,
 html.bfx-no-flex-gap .streamflix-btn-primary > * + *,
@@ -64,11 +63,70 @@ html.bfx-no-flex-gap .streamflix-pin-boxes > * + * {
 html.bfx-no-flex-gap .streamflix-episode-row > * + * {
     margin-left: 16px;
 }
-html.bfx-no-flex-gap .bfx-dd-profiles > * + * {
-    margin-top: 4px;
-}
-html.bfx-no-flex-gap .bfx-dd-tile > * + * {
+html.bfx-no-flex-gap .bfx-dd-prof > * + * {
     margin-top: 6px;
+}
+/* .bfx-dd-tile is overridden to flex-direction: row (gap 10px; 11px in phone mode) */
+html.bfx-no-flex-gap .bfx-dd-tile > * + * {
+    margin-left: 10px;
+}
+html.bfx-no-flex-gap body.bfx-phone-mode #streamflix-account-dropdown .bfx-dd-tile > * + * {
+    margin-left: 11px;
+}
+html.bfx-no-flex-gap .bfx-dd-duo-btn > * + *,
+html.bfx-no-flex-gap .bfx-prefs-pill-btn > * + * {
+    margin-left: 7px;
+}
+html.bfx-no-flex-gap .streamflix-profile-linked > * + *,
+html.bfx-no-flex-gap .bfx-prefs-badge > * + *,
+html.bfx-no-flex-gap .bfx-prefs-inline-pills > * + *,
+html.bfx-no-flex-gap .bfx-density-pills > * + * {
+    margin-left: 4px;
+}
+html.bfx-no-flex-gap .bfx-prefs-back-btn > * + *,
+html.bfx-no-flex-gap .bfx-prefs-home-chip > * + *,
+html.bfx-no-flex-gap .bfx-prefs-tabs > * + *,
+html.bfx-no-flex-gap .streamflix-admin-fallback-link > * + * {
+    margin-left: 6px;
+}
+html.bfx-no-flex-gap .bfx-prefs-profile-title-row > * + *,
+html.bfx-no-flex-gap .bfx-prefs-profile-actions > * + *,
+html.bfx-no-flex-gap .bfx-prefs-feature-title-row > * + *,
+html.bfx-no-flex-gap .bfx-prefs-row-trail > * + * {
+    margin-left: 8px;
+}
+html.bfx-no-flex-gap .bfx-prefs-topbar > * + *,
+html.bfx-no-flex-gap .bfx-prefs-subtop > * + *,
+html.bfx-no-flex-gap .bfx-server-select-bar > * + *,
+html.bfx-no-flex-gap .streamflix-auth-foot-row > * + *,
+html.bfx-no-flex-gap body.bfx-settings-subpage #userProfilePage #fldImage > div:not(#image) > * + *,
+html.bfx-no-flex-gap body.bfx-settings-subpage .userPreferencesPage form .MuiFormControlLabel-root > * + * {
+    margin-left: 10px;
+}
+html.bfx-no-flex-gap .bfx-cs-row > * + * {
+    margin-left: 12px;
+}
+html.bfx-no-flex-gap .bfx-prefs-row > * + *,
+html.bfx-no-flex-gap .bfx-prefs-feature-card > * + *,
+html.bfx-no-flex-gap .bfx-prefs-context-card > * + *,
+html.bfx-no-flex-gap #myPreferencesMenuPage.bfx-prefs-menu-enhanced .listItem > * + *,
+html.bfx-no-flex-gap .bfx-prefs-subhead > * + *,
+html.bfx-no-flex-gap .bfx-cs-head > * + * {
+    margin-left: 14px;
+}
+html.bfx-no-flex-gap .bfx-prefs-profile-card > * + *,
+html.bfx-no-flex-gap body.bfx-settings-subpage #userProfilePage #fldImage > * + * {
+    margin-left: 16px;
+}
+html.bfx-no-flex-gap .bfx-cs-list > * + * {
+    margin-top: 8px;
+}
+@media (max-width: 640px) {
+    html.bfx-no-flex-gap .bfx-prefs-profile-card > .bfx-prefs-profile-actions,
+    html.bfx-no-flex-gap .bfx-prefs-context-card > .bfx-prefs-pill-btn {
+        margin-left: 0;
+        margin-top: 10px;
+    }
 }
 html.bfx-no-flex-gap .streamflix-sso-stack > * + * {
     margin-top: 12px;

@@ -79,6 +79,7 @@
                 '.MuiToolbar-root .MuiAvatar-root, '
                 + '.skinHeader .headerUserButton, '
                 + '.skinHeader .headerSearchButton, '
+                + '.skinHeader:not(.osdHeader) .headerClock, '
                 + '.skinHeader .headerTabs, '
                 + '.skinHeader .sectionTabs, '
                 + '.MuiToolbar-root a[href*="mypreferencesmenu"], '
@@ -514,10 +515,7 @@
         var uid = getActiveUserId() || active.jellyfinUserId || '';
         var uidSuffix = uid ? ('?userId=' + encodeURIComponent(uid)) : '';
         var hubOn = state.cinemaHubEnabled !== false;
-        var canSelectServer = Boolean(
-            (window.NativeShell && typeof window.NativeShell.selectServer === 'function')
-            || document.querySelector('#myPreferencesMenuPage .btnSelectServer:not(.hide), #myPreferencesMenuPage .selectServer:not(.hide)')
-        );
+        var canSelectServer = canSwitchJellyfinServer();
 
         var m = openModal(''
             + '<div class="bfx-cs-head">'
@@ -570,9 +568,9 @@
             + '  </button>'
             + (canSelectServer
                 ? ('  <button type="button" class="bfx-cs-row" data-cs-act="select-server">'
-                    + '    <span class="bfx-cs-row-ico is-srv">' + icon('gear') + '</span>'
+                    + '    <span class="bfx-cs-row-ico is-srv">' + icon('server') + '</span>'
                     + '    <span class="bfx-cs-row-body">'
-                    + '      <span class="bfx-cs-row-title">Select Server</span>'
+                    + '      <span class="bfx-cs-row-title">' + escapeHtml(sfT('switch_server')) + '</span>'
                     + '      <span class="bfx-cs-row-sub">Switch or manage connected Jellyfin servers</span>'
                     + '    </span>'
                     + '    <span class="bfx-cs-row-chev">' + icon('chevronRight') + '</span>'
@@ -617,16 +615,7 @@
         if (srvBtn) {
             srvBtn.addEventListener('click', function () {
                 m.close(true);
-                try {
-                    if (window.NativeShell && typeof window.NativeShell.selectServer === 'function') {
-                        window.NativeShell.selectServer();
-                        return;
-                    }
-                    var nativeSrv = document.querySelector('#myPreferencesMenuPage .btnSelectServer:not(.hide), #myPreferencesMenuPage .selectServer:not(.hide)');
-                    if (nativeSrv) {
-                        nativeSrv.click();
-                    }
-                } catch (e) {}
+                openJellyfinServerSelector();
             });
         }
         var doneBtn = m.modal.querySelector('[data-cs-act="done"]');
@@ -930,6 +919,7 @@
             && isLiveTvEnabledForCurrentProfile()
             && !(state.liveTvData && state.liveTvData.forbidden);
         var showClientSettingsRow = !isGuest && !isKidsActive && shouldShowClientSettingsAction();
+        var showSwitchServerRow = !isKidsActive && canSwitchJellyfinServer();
 
         var showPhoneMyListTile = isPhoneSheet
             && state.cinemaHubEnabled !== false
@@ -998,9 +988,10 @@
                     + (wpEnabled ? ddItem('streamflix-dd-watch-party', 'party', sfT('watch_together'), wpSubLabel, wpRowLive ? 'is-watchparty-live' : '', wpTrailingHtml) : '')
                     + (isCurrentProfileSeerrAllowed() ? ddItem('streamflix-dd-seerr-requests', 'seerrIcon', sfT('media_requests'), '', '', seerrTrailingHtml) : '')
                     + (canManageGuests ? ddItem('streamflix-dd-guest-passes', 'ticket', sfT('guest_passes'), '', '') : '')
-                    + (!isGuest ? '<div class="streamflix-dd-divider"></div>' : '')
+                    + ((!isGuest || showSwitchServerRow) ? '<div class="streamflix-dd-divider"></div>' : '')
                     + (!isGuest ? ddItem('streamflix-dd-user-prefs', 'gear', sfT('settings'), '', '') : '')
                     + (showClientSettingsRow ? ddItem('streamflix-dd-client-settings', 'smartphone', sfT('client_settings'), '', 'is-client-settings') : '')
+                    + (showSwitchServerRow ? ddItem('streamflix-dd-switch-server', 'server', sfT('switch_server'), '', 'is-switch-server') : '')
                     + adminDuoHtml
                     + '<div class="streamflix-dd-divider"></div>'
                     + ddItem('streamflix-dd-signout', 'logout', isGuest ? sfT('exit_guest') : sfT('sign_out'), '', 'danger')));
@@ -1113,6 +1104,9 @@
         });
         bind('streamflix-dd-client-settings', function () {
             openClientSettingsAction();
+        });
+        bind('streamflix-dd-switch-server', function () {
+            openJellyfinServerSelector();
         });
         bind('streamflix-dd-seerr-requests', function () {
             openSeerrRequestsModal();
@@ -1273,6 +1267,7 @@
             || isVideoPlayerActive()
             || isGateOpen()
             || isAdminConfigRoute()
+            || isServerSelectionRoute()
             || (state.cinemaHubEnabled === false && !isUserPreferencesRoute());
 
         if (suppressFallback) {

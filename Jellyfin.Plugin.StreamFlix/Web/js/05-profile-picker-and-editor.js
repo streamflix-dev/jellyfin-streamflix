@@ -277,8 +277,12 @@
                 || (state.config.enableCustomOidc && state.config.oidcConfigured)
                 || state.config.allowStandardJellyfinLogin
                 || state.config.canShowAdminFallback));
+        var canSwitchSrv = canSwitchJellyfinServer();
         var resumeLabel = onAdminPage ? 'Back to Settings' : ('Back to ' + escapeHtml(getBrandName()));
         var actionsHtml = buildAccountChipHtml()
+            + (canSwitchSrv
+                ? '<button type="button" class="streamflix-ghost-btn" id="streamflix-picker-switch-server-btn" title="Switch Jellyfin Server">' + icon('server') + '<span>' + escapeHtml(sfT('switch_server')) + '</span></button>'
+                : '')
             + (canOpenPluginSettings
                 ? '<button type="button" class="streamflix-ghost-btn" id="streamflix-open-plugin-cfg-btn" title="Open StreamFlix Plugin Settings">' + icon('gear') + '<span>Plugin Settings</span></button>'
                 : '')
@@ -467,6 +471,13 @@
             lanSignInBtn.addEventListener('click', function () {
                 state.explicitAuthPrompt = true;
                 renderGoogleAuthGate();
+            });
+        }
+
+        var pickerSwitchServerBtn = root.querySelector('#streamflix-picker-switch-server-btn');
+        if (pickerSwitchServerBtn) {
+            pickerSwitchServerBtn.addEventListener('click', function () {
+                openJellyfinServerSelector();
             });
         }
 

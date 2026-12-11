@@ -1787,7 +1787,16 @@ body.bfx-active[data-bfx-preset="midnight"] #streamflix-account-dropdown {
 }
 .bfx-prefs-inline-pills {
     display: inline-flex;
-    gap: 6px;
+    align-items: center;
+    padding: 3px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    gap: 4px;
+}
+.bfx-density-pill:not(.is-active):hover {
+    color: #ffffff;
+    background: rgba(255, 255, 255, 0.08);
 }
 
 @media (max-width: 680px) {

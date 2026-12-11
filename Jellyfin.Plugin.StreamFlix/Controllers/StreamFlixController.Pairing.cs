@@ -536,6 +536,15 @@ public partial class StreamFlixController
   var okIco = document.getElementById('sf-ok-ico');
   var codePill = document.getElementById('sf-code-pill');
 
+  function tryCloseQrTab() {{
+    try {{ window.close(); }} catch (e1) {{}}
+    try {{
+      var selfWin = window.open('', '_self');
+      if (selfWin) selfWin.close();
+    }} catch (e2) {{}}
+    try {{ window.close(); }} catch (e3) {{}}
+  }}
+
   if (!isPending) {{
     titleEl.textContent = 'QR code expired';
     descEl.textContent = 'This pairing code has expired or was already used. Scan the fresh QR code shown on screen.';
@@ -587,7 +596,7 @@ public partial class StreamFlixController
       var pendingPayload = JSON.stringify({{ code: code, savedAt: Date.now() }});
       try {{ sessionStorage.setItem('streamflix_pending_tv_pair_v1', pendingPayload); }} catch (e1) {{}}
       try {{ localStorage.setItem('streamflix_pending_tv_pair_v1', pendingPayload); }} catch (e2) {{}}
-      window.location.assign(webUrl + '?tvpair=' + encodeURIComponent(code) + '#/home');
+      window.location.replace(webUrl + '?tvpair=' + encodeURIComponent(code) + '#/home');
     }});
     return;
   }}
@@ -596,8 +605,13 @@ public partial class StreamFlixController
   var who = (hasSessionToken && (sess.email || sess.username || sess.name)) || jfUserLabel || (activeProf && activeProf.name) || 'your account';
   var safeWho = String(who).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/""/g, '&quot;');
   descEl.innerHTML = 'Approve signing in this device as <strong>' + safeWho + '</strong>.';
+  var approved = false;
   btnEl.textContent = 'Unlock Device Now';
   btnEl.addEventListener('click', function() {{
+    if (approved) {{
+      tryCloseQrTab();
+      return;
+    }}
     btnEl.disabled = true;
     btnEl.textContent = 'Unlocking…';
     errEl.textContent = '';
@@ -618,11 +632,23 @@ public partial class StreamFlixController
     }})
     .then(function(res) {{
       if (res.ok && res.data && res.data.ok) {{
+        approved = true;
         okIco.classList.remove('hide');
         codePill.classList.add('hide');
         titleEl.textContent = 'Device Unlocked!';
-        descEl.textContent = 'Your screen is now signed in — pick who is watching.';
+        descEl.textContent = 'Your screen is now signed in — closing this tab…';
         btnEl.classList.add('hide');
+        tryCloseQrTab();
+        setTimeout(tryCloseQrTab, 180);
+        setTimeout(tryCloseQrTab, 650);
+        setTimeout(function() {{
+          if (!window.closed) {{
+            descEl.textContent = 'Your screen is now signed in — pick who is watching. You can close this tab.';
+            btnEl.disabled = false;
+            btnEl.textContent = 'Close Tab';
+            btnEl.classList.remove('hide');
+          }}
+        }}, 900);
         return;
       }}
       if (res.data && res.data.code === 'auth_required') {{
@@ -630,7 +656,7 @@ public partial class StreamFlixController
         try {{ localStorage.removeItem('streamflix_session_v7'); }} catch (eR) {{}}
         try {{ sessionStorage.setItem('streamflix_pending_tv_pair_v1', pendingPayload2); }} catch (eS1) {{}}
         try {{ localStorage.setItem('streamflix_pending_tv_pair_v1', pendingPayload2); }} catch (eS2) {{}}
-        window.location.assign(webUrl + '?tvpair=' + encodeURIComponent(code) + '#/home');
+        window.location.replace(webUrl + '?tvpair=' + encodeURIComponent(code) + '#/home');
         return;
       }}
       btnEl.disabled = false;

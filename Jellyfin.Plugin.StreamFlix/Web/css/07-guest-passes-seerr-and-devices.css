@@ -1466,7 +1466,7 @@ body.bfx-active .MuiToolbar-root .bfx-mui-back-btn {
     color: #ffffff !important;
 }
 @supports selector(:has(*)) {
-    body.bfx-active:has(.MuiToolbar-root svg[data-testid="ArrowBackIcon"]) #bfx-fixed-corner-brand {
+    body.bfx-active:not(.bfx-settings-route):has(.MuiToolbar-root svg[data-testid="ArrowBackIcon"]) #bfx-fixed-corner-brand {
         left: 64px !important;
     }
     body.bfx-active .MuiToolbar-root .MuiIconButton-root:has(> svg[data-testid="ArrowBackIcon"]) {

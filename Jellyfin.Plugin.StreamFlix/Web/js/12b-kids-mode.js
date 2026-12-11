@@ -89,18 +89,8 @@
         if (!h) {
             return false;
         }
-        return h.indexOf('#/dashboard') === 0
-            || h.indexOf('#!/dashboard') === 0
-            || h.indexOf('#/configurationpage') === 0
-            || h.indexOf('#!/configurationpage') === 0
-            || h.indexOf('#/mypreferences') === 0
-            || h.indexOf('#!/mypreferences') === 0
-            || h.indexOf('#/userprofile') === 0
-            || h.indexOf('#!/userprofile') === 0
-            || h.indexOf('#/quickconnect') === 0
-            || h.indexOf('#!/quickconnect') === 0
-            || h.indexOf('#/livetv') === 0
-            || h.indexOf('#!/livetv') === 0;
+        return /^#!?\/(dashboard|configurationpage|mypreferences|userprofile|quickconnect|livetv)/.test(h)
+            || (/^#!?\/(selectserver|addserver)/.test(h) && !getValidKidsExitSession());
     }
 
     function enforceKidsRouteGuard() {
@@ -271,10 +261,10 @@
 
         var overlayOpen = isGateOpen();
         var inVideo = isVideoPlayerActive();
-        var onAdmin = isAdminConfigRoute();
+        var hideOnRoute = isAdminConfigRoute() || isServerSelectionRoute();
 
         // 1. Top-left KIDS pill next to the brand wordmark
-        var showBrandPill = kidsActive && !overlayOpen && !inVideo && !onAdmin;
+        var showBrandPill = kidsActive && !overlayOpen && !inVideo && !hideOnRoute;
         var existingPill = document.getElementById('bfx-kids-brand-pill');
         if (!showBrandPill) {
             if (existingPill && existingPill.parentNode) {
@@ -329,7 +319,7 @@
 
         // 2. Top-right Exit Kids button on desktop / tablet / Smart TV (phones use the Kids sheet via mobile dock)
         var isGuest = isGuestPassSession();
-        var showExitBtn = kidsActive && !isGuest && !overlayOpen && !inVideo && !onAdmin && !isMobileDockViewportActive();
+        var showExitBtn = kidsActive && !isGuest && !overlayOpen && !inVideo && !hideOnRoute && !isMobileDockViewportActive();
         var exitBtn = document.getElementById('bfx-exit-kids-btn');
         if (!showExitBtn) {
             if (exitBtn && exitBtn.parentNode) {

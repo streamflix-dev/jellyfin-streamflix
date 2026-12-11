@@ -1096,7 +1096,7 @@ export async function runIssuesAndPolishChecks() {
         assert.match(js04Full, /streamflix-expand-tv-qc/, 'TV Sign-In Gate must gate Quick Connect behind an opt-in button');
         assert.match(js04Full, /viewKey = 'auth-tv-qc'[\s\S]*?streamflix-tv-qc-code/, 'TV Sign-In Gate must only show Quick Connect code when explicitly opened');
         assert.match(cfgHtmlFull, /id="AllowTvQuickConnect"/, 'Admin Console Sign-In & SSO must expose opt-in AllowTvQuickConnect toggle');
-        assert.match(css05Full, /body\.bfx-tv-mode \.skinHeader:not\(\.osdHeader\) \.headerClock/, 'TV header must space .headerClock clear of profile pill');
+        assert.match(css05Full, /body\.bfx-tv-mode \.skinHeader:not\(\.osdHeader\) \.headerClock,[\s\S]*?display:\s*none\s*!important;/, 'TV header must hide native .headerClock outside video OSD');
         assert.match(css05Full, /body\.bfx-tv-mode\.streamflix-nf-player \.videoOsdBottom[\s\S]*?padding-bottom:\s*44px\s*!important;/, 'TV video OSD must apply overscan bottom padding');
         assert.match(css04Full, /padding-bottom:\s*20px\s*!important;/, 'Video OSD must include non-clamp() fallback padding for legacy engines');
 
@@ -1116,6 +1116,94 @@ export async function runIssuesAndPolishChecks() {
         assert.match(js01Full, /seerr_rate_limited:\s*'SF-SEERR-406'/, 'Client error map must map seerr_rate_limited to SF-SEERR-406');
         assert.doesNotMatch(js01Full, /SF-DIAG-INFO/, 'Diagnostic markdown must not emit dead #sf-diag-info Wiki anchor');
         assert.doesNotMatch(js12Full, /function openActiveDevicesModal\s*\(/, 'Dead openActiveDevicesModal must stay removed');
+
+        // 6. Windows JMP Server Switching, Non-Admin Settings QtWebEngine Polish, LG TV Clock Removal & QR Auto-Close
+        const js03Full = fs.readFileSync(path.join(jsDir, '03-auth-flows-and-activation.js'), 'utf8');
+        const js05Full = fs.readFileSync(path.join(jsDir, '05-profile-picker-and-editor.js'), 'utf8');
+        const js06aFull = fs.readFileSync(path.join(jsDir, '06a-header-brand-and-account-menu.js'), 'utf8');
+        const js12bFull = fs.readFileSync(path.join(jsDir, '12b-kids-mode.js'), 'utf8');
+        const js13Full = fs.readFileSync(path.join(jsDir, '13-user-settings.js'), 'utf8');
+        const js14aFull = fs.readFileSync(path.join(jsDir, '14a-bootstrap-and-lifecycle.js'), 'utf8');
+        const css08aFull = fs.readFileSync(path.join(cssDir, '08a-user-settings-and-theme.css'), 'utf8');
+        const css09bFull = fs.readFileSync(path.join(cssDir, '09b-livetv-fallbacks-and-safeguards.css'), 'utf8');
+        const pairingCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix', 'Controllers', 'StreamFlixController.Pairing.cs'), 'utf8');
+
+        assert.match(js01Full, /function isServerSelectionRoute\(\)/, 'Server selection route detector must exist');
+        assert.match(js01Full, /function hasJmpSavedServerSwitcher\(\)/, 'JMP saved server switcher detector must exist');
+        assert.match(js01Full, /function isSafeJmpScriptPath\(rawPath\)/, 'JMP scriptPath scheme validator must exist');
+        assert.match(js01Full, /function canSwitchJellyfinServer\(\)/, 'Multi-server capability detector must exist');
+        assert.match(js01Full, /function resetJmpSavedServer\(skipConfirm\)/, 'JMP find-webclient reset helper must exist');
+        assert.match(js01Full, /function openJellyfinServerSelector\(opts\)/, 'Unified server selector launcher must exist');
+        assert.match(js12bFull, /\(selectserver\|addserver\)\/\.test\(h\) && !getValidKidsExitSession\(\)/, 'Kids Mode must block unverified navigation to #/selectserver and #/addserver');
+        assert.match(js14aFull, /onServerSelect && !kidsBlockedOnServerSelect[\s\S]*?APP_PHASES\.SERVER_SELECT/, 'Gate lifecycle must step aside cleanly on #/selectserver and #/addserver');
+        assert.doesNotMatch(js14aFull, /activeClientServerId/, 'Late post-picker server mismatch check must be replaced by the early reset');
+
+        // 7. Multi-server isolation, server selection route hardening, Kids Mode guards & UI polish
+        const css07Full = fs.readFileSync(path.join(cssDir, '07-guest-passes-seerr-and-devices.css'), 'utf8');
+        const evalHelper = (src, name, deps = '') => {
+            const m = src.match(new RegExp('function ' + name + '\\([^)]*\\) \\{[\\s\\S]*?\\n    \\}\\n'));
+            assert.ok(m, name + ' source must be extractable');
+            return new Function(deps + m[0] + '\nreturn ' + name + ';')();
+        };
+        const isSafeJmp = evalHelper(js01Full, 'isSafeJmpScriptPath');
+        assert.equal(isSafeJmp('qrc:///web-client/extension'), true, 'JMP qrc:// scriptPath must be accepted');
+        assert.equal(isSafeJmp('/web-client/extension'), true, 'JMP absolute-path scriptPath must be accepted');
+        ['//evil.example', '/\\evil.example', '/x?y', '/x#y', '/x\ny', '/x\ty', 'javascript:alert(1)', ''].forEach((bad) => {
+            assert.equal(isSafeJmp(bad), false, 'JMP scriptPath must reject ' + JSON.stringify(bad));
+        });
+        const js14aEarlyIdx = js14aFull.indexOf('if (resetStateForSwitchedJellyfinServer())');
+        assert.ok(js14aEarlyIdx !== -1 && js14aEarlyIdx < js14aFull.indexOf('if (isAdminConfigRoute()) {\n            state.wasOnAdminRoute = true;')
+            && js14aEarlyIdx < js14aFull.indexOf('if (!hasHouseholdAccess() || state.explicitAuthPrompt)'),
+            'Switched-server reset must run before admin route, Sign-In Gate and Profile Picker logic');
+        assert.match(js14aFull, /function resetStateForSwitchedJellyfinServer\(\)[\s\S]*?switchedServerResetFor === clientSid[\s\S]*?clearHouseholdSession\(\);[\s\S]*?clearActiveProfileState\(true\);[\s\S]*?clearShowcaseAndMediaCaches\(\);[\s\S]*?clearKidsExitSession\(\);[\s\S]*?localStorage\.removeItem\(CACHED_CONFIG_KEY\);[\s\S]*?state\.config = DEFAULT_CONFIG;[\s\S]*?state\.configAttempted = false;/, 'Switched-server reset must clear household session, profile, caches, Kids exit and cached config once per server');
+        assert.match(js01Full, /function isApiClientOnServer\(ac, serverId\)[\s\S]*?normalizeGuid\(nativeSid\) === normalizeGuid\(serverId\)/, 'ApiClient server binding helper must compare native server ids');
+        assert.match(js02Full, /ac\.accessToken = function \(\) \{\s*var adm = getActiveAdminAuthForRoute\(\);\s*if \(!isStreamFlixBoundApiClient\(ac, adm\)\) \{\s*return origAccessToken\(\);/, 'Patched accessToken must delegate to native token on other-server clients');
+        assert.match(js02Full, /ac\.getCurrentUserId = function \(\) \{\s*var adm = getActiveAdminAuthForRoute\(\);\s*if \(!isStreamFlixBoundApiClient\(ac, adm\)\) \{\s*return origGetCurrentUserId\(\);/, 'Patched getCurrentUserId must delegate on other-server clients');
+        assert.match(js02Full, /ac\.isLoggedIn = function \(\) \{\s*if \(isStreamFlixBoundApiClient\(ac, getActiveAdminAuthForRoute\(\)\)/, 'Patched isLoggedIn must be scoped to the bound server');
+        assert.match(js02Full, /adm && adm\.user && adm\.userId && isStreamFlixBoundApiClient\(ac, adm\)/, 'Patched getCurrentUser must be scoped to the bound server');
+        assert.match(js02Full, /var activeTok = sameServer \? getActiveToken\(\) : null;/, 'cm.getApi must not stamp the active token onto other-server SDK clients');
+        assert.doesNotMatch(js02Full, /for \(var i = 0; i < creds\.Servers\.length; i\+\+\) \{\s*var srv = creds\.Servers\[i\];\s*srv\.ManualAddress/, 'Saved jellyfin_credentials must not overwrite every server entry');
+        assert.match(js02Full, /var isMatch = cand\.Id\s*\? Boolean\(serverId && normalizeGuid\(cand\.Id\) === normalizeGuid\(serverId\)\)\s*: Boolean\(addrKey/, 'Saved jellyfin_credentials must update only the matching server entry');
+        assert.match(js02Full, /if \(!isApiClientOnServer\(client, serverId\)\) \{\s*continue;/, 'applyJellyfinServerCredentials must skip ApiClients bound to other servers');
+        assert.match(js01Full, /function isServerSelectionRoute\(\) \{[\s\S]*?#fallbackPage:not\(\.hide\)[\s\S]*?return false;[\s\S]*?\.test\(h\) && canSwitchJellyfinServer\(\);/, 'Server selection route must ignore #fallbackPage and only trust hash-only matches on multi-server clients');
+        assert.match(js01Full, /clearTimeout\(jmpSelectorFallbackTimer\);[\s\S]*?if \(hasServerSelectionDom\(\)\) \{\s*return;\s*\}[\s\S]*?window\.location\.hash = '#\/home';[\s\S]*?resetJmpSavedServer\(false\);/, 'JMP selector fallback must dedupe, require mounted server list DOM, and reset to the desktop address screen');
+        assert.match(js01Full, /function resetJmpSavedServer\(skipConfirm\) \{[\s\S]*?if \(jmpResetBusy\) \{[\s\S]*?ensureKidsServerSwitchAllowed\(/, 'JMP reset must dedupe confirm dialogs and enforce the Kids exit guard');
+        assert.match(js01Full, /function openJellyfinServerSelector\(opts\) \{[\s\S]*?ensureKidsServerSwitchAllowed\(/, 'Server selector must enforce the Kids exit guard');
+        assert.match(js01Full, /function ensureKidsServerSwitchAllowed\(retry\) \{[\s\S]*?if \(!isKidsExitLockRequired\(\)\) \{\s*saveKidsExitSession\(''\);/, 'Unlocked Kids profiles must stamp a Kids exit session before switching servers');
+        assert.match(js01Full, /setTimeout\(goNow, 800\)/, 'JMP setValue fallback must allow slower settings flushes');
+        assert.match(js01Full, /window\.location\.href = targetUrl;[\s\S]*?scheduleLifecycleTick\(600\);/, 'JMP reset must re-evaluate the Gate if navigation does not unload');
+        assert.match(js01Full, /var performReset = function \(\) \{[\s\S]*?stopUiForServerSwitch\(false\);/, 'JMP reset must keep the Gate up until navigation starts');
+        assert.equal((js01Full.match(/switch_server: '/g) || []).length, 14, 'switch_server must be translated in every SF_I18N locale');
+        assert.match(js12bFull, /var hideOnRoute = isAdminConfigRoute\(\) \|\| isServerSelectionRoute\(\);[\s\S]*?!inVideo && !hideOnRoute;[\s\S]*?!inVideo && !hideOnRoute && !isMobileDockViewportActive\(\)/, 'Kids brand pill and Exit Kids button must hide on server selection screens');
+        assert.match(js14aFull, /APP_PHASES\.SERVER_SELECT\);[\s\S]{0,200}?if \(state\.accountDropdownOpen\) \{\s*closeAccountDropdown\(\);/, 'Entering server selection must close the account dropdown');
+        assert.match(js14aFull, /isServerSelectionRoute\(\) && document\.querySelector\('#selectServerPage:not\(\.hide\)'\)\) \{\s*ev\.preventDefault\(\);\s*leaveServerSelectionPage\(\);/, 'Remote Back on server selection must use the StreamFlix return path');
+        assert.match(js13Full, /function leaveServerSelectionPage\(\) \{[\s\S]*?'#\/login\.html' \+ \(sid \? \('\?serverid=' \+ encodeURIComponent\(sid\)\) : ''\)/, 'Signed-out server selection Back must go to the server login page instead of bouncing via #/home');
+        assert.match(js13Full, /row\.classList\.toggle\('bfx-prefs-hidden-row', !isAdmin\);/, 'Metadata Manager row visibility must follow the active profile admin state');
+        assert.match(js13Full, /function enhanceServerSelectionPage\(\) \{[\s\S]*?classList\.toggle\('bfx-settings-offset-header'/, 'Server selection must detect MUI OffsetAppBar layout');
+        assert.match(css08aFull, /body\.bfx-server-select-route:not\(\.bfx-settings-offset-header\) #selectServerPage:not\(\.hide\) \{\s*padding-top: 72px !important;/, 'Classic #selectServerPage must clear the fixed header');
+        assert.match(css07Full, /body\.bfx-active:not\(\.bfx-settings-route\):has\(\.MuiToolbar-root svg\[data-testid="ArrowBackIcon"\]\) #bfx-fixed-corner-brand/, 'ArrowBackIcon corner-brand shift must not apply on Settings');
+        assert.match(css08aFull, /body\.bfx-active\.bfx-settings-route #bfx-fixed-corner-brand \{\s*left: max\(16px, var\(--bfx-gutter, 4%\)\) !important;[\s\S]*?@media \(max-width: 600px\) \{\s*body\.bfx-active\.bfx-settings-route #bfx-fixed-corner-brand \{\s*left: 14px !important;/, 'Settings must restore the default corner-brand offset on desktop and phones');
+        assert.match(css09bFull, /html\.bfx-no-flex-gap \.bfx-dd-tile > \* \+ \* \{\s*margin-left: 10px;/, 'Row-direction .bfx-dd-tile flex-gap fallback must use a horizontal margin');
+        assert.match(js06aFull, /\(\(!isGuest \|\| showSwitchServerRow\) \? '<div class="streamflix-dd-divider"><\/div>' : ''\)/, 'Guest Pass dropdown must keep a divider above Switch Server');
+        assert.match(js03Full, /if \(!window\.closed\) \{\s*showToast\('Your screen is signed in\. You can close this tab\.'/, 'TV QR approval must tell the user to close the tab when window.close() is blocked');
+        assert.match(js04Full, /streamflix-gate-switch-server-btn/, 'Sign-In Gate must expose Switch Server button on JMP/multi-server clients');
+        assert.match(js05Full, /streamflix-picker-switch-server-btn/, 'Profile Picker must expose Switch Server button on JMP/multi-server clients');
+        assert.match(js06aFull, /streamflix-dd-switch-server/, 'Account dropdown must expose Switch Server row on JMP/multi-server clients');
+        assert.match(js06aFull, /\.skinHeader:not\(\.osdHeader\) \.headerClock/, 'Header cleaner must suppress native .headerClock outside OSD');
+        assert.match(js13Full, /ensureSynthPrefsRow\('server'/, 'Settings must synthesize Switch Server row when multi-server/JMP lacks a native row');
+        assert.match(js13Full, /ensureSynthPrefsRow\('jmp-server'/, 'Settings must expose Change Desktop Server Address row when JMP userWebClient is set');
+        assert.match(js13Full, /function enhanceServerSelectionPage\(\)/, 'Server selection screen must mount return & JMP desktop reset bar');
+        assert.match(js13Full, /#selectServerPage, #addServerPage, \.addServerForm, #bfx-server-select-bar/, 'Global card click interceptor must ignore #selectServerPage server cards');
+        assert.match(css08aFull, /body\.bfx-settings-route\.bfx-settings-offset-header #myPreferencesMenuPage:not\(\.hide\)/, 'MUI OffsetAppBar settings layout must avoid double top padding');
+        assert.match(css08aFull, /body\.bfx-settings-route \.MuiToolbar-root \.bfx-mui-back-btn/, 'Settings pages must hide redundant MUI header back arrow');
+        assert.match(css08aFull, /\.bfx-server-select-bar\s*\{/, 'Server selection action bar styles must be present');
+        assert.match(css09bFull, /html\.bfx-no-flex-gap \.bfx-prefs-profile-card > \* \+ \*/, 'QtWebEngine/JMP flex-gap fallback must space Settings profile card');
+        assert.match(css09bFull, /html\.bfx-no-flex-gap \.bfx-prefs-feature-card > \* \+ \*/, 'QtWebEngine/JMP flex-gap fallback must space Settings feature rows');
+        assert.doesNotMatch(css09bFull, /html\.bfx-no-flex-gap \.bfx-dd-profiles > \* \+ \*/, 'CSS grid .bfx-dd-profiles must not receive legacy flex margin stagger');
+        assert.doesNotMatch(css09bFull, /html\.bfx-no-flex-gap \.bfx-dd-tiles > \* \+ \*/, 'CSS grid .bfx-dd-tiles must not receive legacy flex margin stagger');
+        assert.match(pairingCs, /function tryCloseQrTab\(\)/, 'Standalone TV QR approval page must auto-close tab after approval');
+        assert.match(pairingCs, /var approved = false;[\s\S]*?if \(approved\)\s*\{\{[\s\S]*?tryCloseQrTab\(\);/, 'Standalone TV QR approval button must guard against duplicate POST after approval');
+        assert.match(js03Full, /Device \(' \+ \(res\.code \|\| code\) \+ '\) unlocked! Closing this tab…[\s\S]*?tryCloseCurrentBrowserTab\(\);/, 'Redirected TV QR approval modal must attempt to auto-close tab after approval');
     }
     console.log('[PASS] 1.0 hardening audit (palette, Kids caches, #46 hover order, Admin portals, Error-Codes 1:1, wiki drift, security headers, icons, Seerr cards, co-watching, empty-password remediation, video transparency, #53 avatar & detail card fixes, Add to Collection, Watch Party QR, #54 profile switcher library scoping, remote cast, webOS TV, desktop/mobile UI & debloat) verified');
 }

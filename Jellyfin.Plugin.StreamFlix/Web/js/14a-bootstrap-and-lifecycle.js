@@ -69,6 +69,8 @@
                     'bfx-classic-home',
                     'bfx-settings-route',
                     'bfx-settings-subpage',
+                    'bfx-settings-offset-header',
+                    'bfx-server-select-route',
                     'bfx-kids-mode',
                     'bfx-tv-mode',
                     'bfx-cast-probing',
@@ -118,6 +120,7 @@
                 '#streamflix-remote-cast-bar',
                 '#bfx-audio-engine',
                 '#bfx-net-status-pill',
+                '#bfx-server-select-bar',
                 '#bfx-touch-select-backdrop'
             ].forEach(function (sel) {
                 var el = document.querySelector(sel);
@@ -403,6 +406,35 @@
             || Boolean(document.querySelector('#loginPage:not(.hide)'));
     }
 
+    // Multi-server clients: once the active ApiClient points at another Jellyfin server, drop every StreamFlix
+    // session, profile, admin token and cache bound to the previous server before any route/gate logic runs.
+    var switchedServerResetFor = '';
+    function resetStateForSwitchedJellyfinServer() {
+        var clientSid = normalizeGuid(getApiClientNativeServerId(window.ApiClient));
+        var boundSid = normalizeGuid((state.activeProfile && state.activeProfile.serverId)
+            || (state.adminAuth && state.adminAuth.serverId)
+            || (state.config && state.config.serverId));
+        if (!clientSid || !boundSid || clientSid === boundSid || switchedServerResetFor === clientSid) {
+            return false;
+        }
+        switchedServerResetFor = clientSid;
+        clearHouseholdSession(); // also clears adminAuth
+        clearActiveProfileState(true);
+        clearShowcaseAndMediaCaches();
+        clearKidsExitSession();
+        try {
+            localStorage.removeItem(CACHED_CONFIG_KEY);
+        } catch (eCache) {}
+        state.config = DEFAULT_CONFIG;
+        state.sessionVerifiedOnce = false;
+        state.configFresh = false;
+        state.configAttempted = false;
+        fetchPublicConfig().then(function () {
+            scheduleLifecycleTick(0);
+        }).catch(function () {});
+        return true;
+    }
+
     function evaluateAuthAndProfileGate() {
         if (!isStreamFlixRuntimeEnabled()) {
             teardownStreamFlixUi();
@@ -438,6 +470,40 @@
 
         if (state.embeddedAdminModalOpen) {
             transitionAppPhase(APP_PHASES.EMBEDDED_ADMIN);
+            return;
+        }
+
+        var onServerSelect = isServerSelectionRoute();
+        var kidsBlockedOnServerSelect = onServerSelect && isKidsProfileActive() && !getValidKidsExitSession();
+        if (onServerSelect && !kidsBlockedOnServerSelect) {
+            transitionAppPhase(APP_PHASES.SERVER_SELECT);
+            clearUserPreferencesEnhancements();
+            if (state.accountDropdownOpen) {
+                closeAccountDropdown();
+            }
+            stopTvPairSignInPolling();
+            stopTvQuickConnectPolling();
+            stopHeroVideoPreview(false);
+            if (isGateOpen()) {
+                closeOverlayGate();
+            }
+            var existingHubOnServerSelect = document.getElementById('streamflix-cinema-hub');
+            if (existingHubOnServerSelect) {
+                existingHubOnServerSelect.style.display = 'none';
+            }
+            if (document.body) {
+                document.body.classList.remove('streamflix-hub-filtered', 'streamflix-hub-active');
+                document.body.classList.add('bfx-server-select-route');
+            }
+            enhanceServerSelectionPage();
+            return;
+        }
+        if (document.body && document.body.classList.contains('bfx-server-select-route')) {
+            document.body.classList.remove('bfx-server-select-route');
+            clearServerSelectionEnhancements();
+        }
+
+        if (resetStateForSwitchedJellyfinServer()) {
             return;
         }
 
@@ -720,7 +786,7 @@
     }
 
     var OWN_UI_SELECTOR = '#streamflix-overlay-root, #streamflix-overlay-root-closing, #streamflix-cinema-hub, #streamflix-account-dropdown, #streamflix-notif-dropdown, '
-        + '#streamflix-header-profile-btn, #streamflix-header-bell-btn, #bfx-exit-kids-btn, #bfx-kids-brand-pill, #bfx-bedtime-lock-overlay, #bfx-embedded-admin-modal, #streamflix-mobile-dock, #streamflix-toast-host, .streamflix-modal-backdrop, #streamflix-library-page-fallback, #bfx-hover-preview, '
+        + '#streamflix-header-profile-btn, #streamflix-header-bell-btn, #bfx-exit-kids-btn, #bfx-kids-brand-pill, #bfx-bedtime-lock-overlay, #bfx-embedded-admin-modal, #bfx-server-select-bar, #streamflix-mobile-dock, #streamflix-toast-host, .streamflix-modal-backdrop, #streamflix-library-page-fallback, #bfx-hover-preview, '
         + '#streamflix-osd-episodes, #streamflix-osd-tracks, #streamflix-osd-upnext, #streamflix-osd-paused, #streamflix-osd-flash, #bfx-wp-osd-banner, #bfx-wp-autoplay-unlock';
 
     function isOwnNode(node) {
@@ -956,6 +1022,11 @@
                 && !isGateOpen()
                 && !isVideoPlayerActive()
                 && !document.querySelector('.streamflix-modal-backdrop:not(.streamflix-modal-leave), .dialogContainer .dialog:not(.hide), .actionSheet:not(.hide)')) {
+                if (isServerSelectionRoute() && document.querySelector('#selectServerPage:not(.hide)')) {
+                    ev.preventDefault();
+                    leaveServerSelectionPage();
+                    return;
+                }
                 var backPrefsKind = getUserPreferencesRouteKind();
                 if (backPrefsKind) {
                     ev.preventDefault();

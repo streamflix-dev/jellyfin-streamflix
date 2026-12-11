@@ -422,10 +422,10 @@ html.layout-tv .skinHeader:not(.osdHeader) .headerRight {
     padding-right: calc(var(--bfx-gutter, 48px) + 178px) !important;
     box-sizing: border-box !important;
 }
+body.bfx-active .skinHeader:not(.osdHeader) .headerClock,
 body.bfx-tv-mode .skinHeader:not(.osdHeader) .headerClock,
 html.layout-tv .skinHeader:not(.osdHeader) .headerClock {
-    margin-right: 16px !important;
-    white-space: nowrap !important;
+    display: none !important;
 }
 body.bfx-tv-mode #streamflix-header-profile-btn,
 html.layout-tv #streamflix-header-profile-btn {

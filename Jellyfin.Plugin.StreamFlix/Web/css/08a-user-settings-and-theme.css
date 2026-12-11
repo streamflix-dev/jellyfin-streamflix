@@ -1,8 +1,18 @@
 /* StreamFlix Styles (08/08) — Redesigned User Settings & Mobile Floating Liquid-Glass Dock */
 /* Prevent native Jellyfin header title/back arrow from colliding with top-left brand on Settings screens */
 body.bfx-settings-route .skinHeader:not(.osdHeader) .pageTitle,
-body.bfx-settings-route .skinHeader:not(.osdHeader) .headerBackButton {
+body.bfx-settings-route .skinHeader:not(.osdHeader) .headerBackButton,
+body.bfx-settings-route .MuiToolbar-root .bfx-mui-back-btn {
     display: none !important;
+}
+/* Settings hides the MUI back arrow: restore the default corner-brand offset (overrides the 07 back-arrow shift) */
+body.bfx-active.bfx-settings-route #bfx-fixed-corner-brand {
+    left: max(16px, var(--bfx-gutter, 4%)) !important;
+}
+@media (max-width: 600px) {
+    body.bfx-active.bfx-settings-route #bfx-fixed-corner-brand {
+        left: 14px !important;
+    }
 }
 
 html:not(.bfx-in-video):not(.transparentDocument):not(.backgroundContainer-transparent):not(.bfx-native-exo-playing) body.bfx-settings-route:not(.streamflix-in-video-player):not(.bfx-native-exo-playing) {
@@ -24,6 +34,19 @@ body.bfx-settings-route .bfx-prefs-subpage-enhanced:not(.hide) {
     padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px)) !important;
     overflow-x: hidden !important;
     box-sizing: border-box !important;
+}
+
+/* On Jellyfin 10.11 / 12.x React MUI OffsetAppBar layout, <main> already clears the top bar */
+body.bfx-settings-route.bfx-settings-offset-header #myPreferencesMenuPage:not(.hide),
+body.bfx-settings-route.bfx-settings-offset-header #userProfilePage:not(.hide),
+body.bfx-settings-route.bfx-settings-offset-header #displayPreferencesPage:not(.hide),
+body.bfx-settings-route.bfx-settings-offset-header #homePreferencesPage:not(.hide),
+body.bfx-settings-route.bfx-settings-offset-header #languagePreferencesPage:not(.hide),
+body.bfx-settings-route.bfx-settings-offset-header #playbackPreferencesPage:not(.hide),
+body.bfx-settings-route.bfx-settings-offset-header #subtitlePreferencesPage:not(.hide),
+body.bfx-settings-route.bfx-settings-offset-header #controlsPreferencesPage:not(.hide),
+body.bfx-settings-route.bfx-settings-offset-header .bfx-prefs-subpage-enhanced:not(.hide) {
+    padding-top: 16px !important;
 }
 
 body.bfx-settings-route #myPreferencesMenuPage > .padded-left,
@@ -354,6 +377,12 @@ body.bfx-settings-route .bfx-prefs-subpage-enhanced form {
 .bfx-prefs-feature-card:hover {
     background: rgba(255, 255, 255, 0.06);
 }
+.bfx-prefs-row:focus-visible,
+.bfx-prefs-feature-card:focus-visible {
+    background: rgba(255, 255, 255, 0.07);
+    outline: 2px solid #ffffff;
+    outline-offset: -2px;
+}
 .bfx-prefs-row:hover .bfx-prefs-row-chev,
 .bfx-prefs-feature-card:hover .bfx-prefs-row-chev {
     color: #e5e7eb;
@@ -563,6 +592,11 @@ body.bfx-settings-route .bfx-prefs-subpage-enhanced form {
 }
 #myPreferencesMenuPage.bfx-prefs-menu-enhanced [data-bfx-row-kind="logout"] .listItemBodyText {
     color: #fca5a5 !important;
+}
+#myPreferencesMenuPage.bfx-prefs-menu-enhanced [data-bfx-row-kind="exitapp"] .listItemIcon {
+    background: rgba(255, 255, 255, 0.06) !important;
+    border-color: rgba(255, 255, 255, 0.14) !important;
+    color: #d1d5db !important;
 }
 
 #myPreferencesMenuPage.bfx-prefs-menu-enhanced .listItemBody {
@@ -1478,4 +1512,84 @@ body.bfx-settings-route button:focus-visible {
     .bfx-prefs-status-pill[data-bfx-vis-preset-pill="1"] {
         display: none;
     }
+}
+
+/* ---------- Server Selection & Add Server Screens (JMP / Multi-Server Clients) ---------- */
+.bfx-server-select-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+    max-width: 880px;
+    width: 100%;
+    margin: 0 auto 24px auto;
+    padding: 0 clamp(16px, 4vw, 32px);
+    box-sizing: border-box;
+}
+body.bfx-server-select-route #selectServerPage:not(.hide),
+body.bfx-server-select-route .page:not(.hide) {
+    padding-top: 24px !important;
+    padding-bottom: 48px !important;
+    box-sizing: border-box !important;
+}
+/* Classic 10.9 / 10.10 layout: clear the fixed .skinHeader (MUI OffsetAppBar <main> already does) */
+body.bfx-server-select-route:not(.bfx-settings-offset-header) #selectServerPage:not(.hide) {
+    padding-top: 72px !important;
+}
+body.bfx-server-select-route #selectServerPage .sectionTitle {
+    color: #ffffff !important;
+    font-size: clamp(22px, 3vw, 28px) !important;
+    font-weight: 800 !important;
+    letter-spacing: -0.02em !important;
+}
+body.bfx-server-select-route #selectServerPage .cardBox {
+    background: rgba(255, 255, 255, 0.05) !important;
+    border: 1px solid rgba(255, 255, 255, 0.12) !important;
+    border-radius: 16px !important;
+    overflow: hidden !important;
+    transition: border-color 0.16s ease, transform 0.16s ease, background 0.16s ease !important;
+}
+body.bfx-server-select-route #selectServerPage .card:hover .cardBox {
+    background: rgba(255, 255, 255, 0.09) !important;
+    border-color: rgba(255, 255, 255, 0.32) !important;
+    transform: translateY(-2px);
+}
+body.bfx-server-select-route #selectServerPage .card:focus-visible .cardBox {
+    background: rgba(255, 255, 255, 0.09) !important;
+    border-color: #ffffff !important;
+    outline: 2px solid #ffffff;
+    outline-offset: 2px;
+}
+body.bfx-server-select-route #selectServerPage .btnAddServer,
+body.bfx-server-select-route .addServerForm .button-cancel {
+    border-radius: 10px !important;
+    background: rgba(255, 255, 255, 0.08) !important;
+    border: 1px solid rgba(255, 255, 255, 0.16) !important;
+    color: #ffffff !important;
+    font-weight: 700 !important;
+    min-height: 42px !important;
+    padding: 0 20px !important;
+}
+body.bfx-server-select-route #selectServerPage .btnAddServer:hover,
+body.bfx-server-select-route .addServerForm .button-cancel:hover {
+    background: rgba(255, 255, 255, 0.15) !important;
+    border-color: rgba(255, 255, 255, 0.34) !important;
+}
+body.bfx-server-select-route .addServerForm {
+    max-width: 520px !important;
+    width: 100% !important;
+    padding: 24px !important;
+    border-radius: 18px !important;
+    background: rgba(255, 255, 255, 0.04) !important;
+    border: 1px solid rgba(255, 255, 255, 0.1) !important;
+    box-sizing: border-box !important;
+}
+body.bfx-server-select-route .addServerForm .button-submit {
+    background: linear-gradient(135deg, #e50914 0%, #b80710 100%) !important;
+    border: 1px solid rgba(255, 255, 255, 0.14) !important;
+    border-radius: 11px !important;
+    color: #ffffff !important;
+    min-height: 46px !important;
+    font-weight: 800 !important;
 }

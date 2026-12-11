@@ -189,9 +189,18 @@
                     body: JSON.stringify({ code: code })
                 }).then(function (res) {
                     if (res && res.ok) {
-                        showToast('Device (' + (res.code || code) + ') unlocked! Pick who\'s watching on your screen.', 'success', 4500);
+                        showToast('Device (' + (res.code || code) + ') unlocked! Closing this tab…', 'success', 4500);
                         m.close();
                         finish(res);
+                        tryCloseCurrentBrowserTab();
+                        setTimeout(tryCloseCurrentBrowserTab, 120);
+                        setTimeout(tryCloseCurrentBrowserTab, 450);
+                        // Mobile browsers often block window.close() on tabs opened from a camera QR scan
+                        setTimeout(function () {
+                            if (!window.closed) {
+                                showToast('Your screen is signed in. You can close this tab.', 'info', 6000);
+                            }
+                        }, 700);
                         return;
                     }
                     busy = false;
