@@ -614,6 +614,9 @@
         // Prevent duplicate concurrent play calls for the same item on slow mobile/HLS connections
         var isWpFollow = Boolean(playOpts && playOpts.fromWatchPartyFollow);
         var normTarget = normalizeGuid(targetId);
+        if (isPlaybackBlockedByWatchPartyGuestScope(targetId)) {
+            return;
+        }
         var nowTs = Date.now();
         var dedupWindowMs = isWpFollow ? 4500 : 2000;
         if (!(playOpts && playOpts.forceReplay) && state.lastPlayNormId === normTarget && state.lastPlayTimestamp && (nowTs - state.lastPlayTimestamp < dedupWindowMs)) {

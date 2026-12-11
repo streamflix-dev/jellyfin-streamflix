@@ -479,6 +479,7 @@
                     '#EnableCustomOidc',
                     '#OidcRequireAllowlist',
                     '#AllowStandardJellyfinLogin',
+                    '#AllowTvQuickConnect',
                     '#AllowAdminFallbackLogin',
                     '#AdminFallbackLanOnly',
                     '#BypassLoginGateOnLan',
@@ -671,6 +672,10 @@
                     syncAccentUi(cfg.customAccentColor || '#E50914');
                     $('#EnableGoogleSignIn').checked = cfg.enableGoogleSignIn !== false;
                     $('#AllowStandardJellyfinLogin').checked = Boolean(cfg.allowStandardJellyfinLogin);
+                    serverQuickConnectEnabled = Boolean(cfg.serverQuickConnectEnabled);
+                    if ($('#AllowTvQuickConnect')) {
+                        $('#AllowTvQuickConnect').checked = Boolean(cfg.allowTvQuickConnect);
+                    }
                     $('#AllowAdminFallbackLogin').checked = Boolean(cfg.allowAdminFallbackLogin);
                     $('#AdminFallbackLanOnly').checked = Boolean(cfg.adminFallbackLanOnly);
                     $('#BypassLoginGateOnLan').checked = Boolean(cfg.bypassLoginGateOnLan);

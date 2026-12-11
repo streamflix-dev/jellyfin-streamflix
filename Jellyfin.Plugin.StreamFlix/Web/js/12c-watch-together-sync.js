@@ -1215,10 +1215,34 @@
 
     function detachEndedWatchPartyCleanly(notifyViewer) {
         var hadActive = Boolean(watchPartyState.activeGroup);
+        var wpGuestScope = typeof getWatchPartyGuestScope === 'function' ? getWatchPartyGuestScope() : null;
         setJoinedWatchPartyGroupId('');
         watchPartyState.activeGroup = null;
         stopWatchPartySyncEngine();
         syncWatchPartyIndicators();
+        if (wpGuestScope) {
+            if (isVideoPlayerActive()) {
+                try {
+                    if (osdState && osdState.video) {
+                        osdState.video.pause();
+                    }
+                } catch (ePause) {}
+                try { window.location.hash = '#/home'; } catch (eHash) {}
+            }
+            if (typeof clearHouseholdSession === 'function') { clearHouseholdSession(); }
+            if (typeof clearActiveProfileState === 'function') { clearActiveProfileState(true); }
+            if (typeof clearLocalJellyfinAuth === 'function') { clearLocalJellyfinAuth(); }
+            if (typeof fetchPublicConfig === 'function') {
+                fetchPublicConfig().then(function () {
+                    if (typeof renderGoogleAuthGate === 'function') {
+                        renderGoogleAuthGate(null, 'This Watch Party has ended.');
+                    }
+                });
+            } else if (typeof renderGoogleAuthGate === 'function') {
+                renderGoogleAuthGate(null, 'This Watch Party has ended.');
+            }
+            return;
+        }
         if (notifyViewer && hadActive) {
             if (isVideoPlayerActive()) {
                 showWatchPartyOsdBanner('Watch Party ended.');

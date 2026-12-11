@@ -135,6 +135,7 @@ public partial class StreamFlixController
             googleClientId = config.GoogleClientId ?? string.Empty,
             googleClientSecret = includeSecrets ? (config.GoogleClientSecret ?? string.Empty) : null,
             allowStandardJellyfinLogin = config.AllowStandardJellyfinLogin,
+            allowTvQuickConnect = config.AllowTvQuickConnect,
             allowAdminFallbackLogin = config.AllowAdminFallbackLogin,
             adminFallbackLanOnly = config.AdminFallbackLanOnly,
             bypassLoginGateOnLan = config.BypassLoginGateOnLan,
@@ -252,6 +253,11 @@ public partial class StreamFlixController
                 if (request.AllowStandardJellyfinLogin.HasValue)
                 {
                     config.AllowStandardJellyfinLogin = request.AllowStandardJellyfinLogin.Value;
+                }
+
+                if (request.AllowTvQuickConnect.HasValue)
+                {
+                    config.AllowTvQuickConnect = request.AllowTvQuickConnect.Value;
                 }
 
                 if (request.AllowAdminFallbackLogin.HasValue)

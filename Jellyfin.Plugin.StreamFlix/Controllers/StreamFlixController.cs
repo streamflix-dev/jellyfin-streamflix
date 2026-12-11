@@ -276,6 +276,7 @@ public partial class StreamFlixController : ControllerBase
             config.RequireGoogleAuth = true;
             config.EnableGoogleSignIn = request.EnableGoogleSignIn;
             config.AllowStandardJellyfinLogin = request.AllowStandardJellyfinLogin;
+            config.AllowTvQuickConnect = request.AllowTvQuickConnect;
             config.AllowAdminFallbackLogin = request.AllowAdminFallbackLogin;
             config.AdminFallbackLanOnly = request.AdminFallbackLanOnly;
             config.BypassLoginGateOnLan = request.BypassLoginGateOnLan;
@@ -659,7 +660,7 @@ public partial class StreamFlixController : ControllerBase
         }
     }
 
-    private bool IsQuickConnectEnabled()
+    private bool IsServerQuickConnectEnabled()
     {
         try
         {
@@ -669,6 +670,11 @@ public partial class StreamFlixController : ControllerBase
         {
             return false;
         }
+    }
+
+    private bool IsQuickConnectEnabled(PluginConfiguration? config = null)
+    {
+        return (config ?? Config).AllowTvQuickConnect && IsServerQuickConnectEnabled();
     }
 
     private ObjectResult GoogleRequired(PluginConfiguration? config = null)
@@ -740,7 +746,7 @@ public partial class StreamFlixController : ControllerBase
             }
             else if (string.Equals(session.AuthKind, StreamFlixSessionService.AuthKindQuickConnect, StringComparison.Ordinal))
             {
-                if (!IsQuickConnectEnabled() || !Guid.TryParse(session.JellyfinUserId, out var qcUid))
+                if (!IsQuickConnectEnabled(config) || !Guid.TryParse(session.JellyfinUserId, out var qcUid))
                 {
                     session = null;
                 }
@@ -933,7 +939,8 @@ public partial class StreamFlixController : ControllerBase
             StreamFlixOidcService.WarmDiscoveryInBackground(config);
         }
         var seerrConfigured = StreamFlixSeerrService.IsConfigured(config);
-        var seerrEnabled = hasAccess && seerrConfigured && (!isGuestPass || config.SeerrAllowGuests);
+        var seerrEnabled = hasAccess && seerrConfigured
+            && (!isGuestPass || (config.SeerrAllowGuests && string.IsNullOrWhiteSpace(activeGuestPass?.WatchPartyRoomId)));
         var heroLibrariesSnapshot = (config.HeroLibraryIds ?? new List<string>())
             .Where(id => !string.IsNullOrWhiteSpace(id))
             .Select(id => id.Trim())
@@ -967,7 +974,8 @@ public partial class StreamFlixController : ControllerBase
             oidcRequireAllowlist = config.OidcRequireAllowlist,
             hasOidcClientSecret = effectiveAdmin && !string.IsNullOrWhiteSpace(config.OidcClientSecret),
             allowStandardJellyfinLogin = config.AllowStandardJellyfinLogin,
-            quickConnectEnabled = IsQuickConnectEnabled(),
+            allowTvQuickConnect = config.AllowTvQuickConnect,
+            quickConnectEnabled = IsQuickConnectEnabled(config),
             allowAdminFallbackLogin = config.AllowAdminFallbackLogin,
             adminFallbackLanOnly = config.AdminFallbackLanOnly,
             bypassLoginGateOnLan = config.BypassLoginGateOnLan,
@@ -987,6 +995,9 @@ public partial class StreamFlixController : ControllerBase
             isGuestPass,
             guestPassLabel = activeGuestPass?.Label,
             guestPassExpiresAt = activeGuestPass?.ExpiresAtUtc ?? caller.Session?.ExpiresAt.ToString("O"),
+            guestPassWatchPartyRoomId = isGuestPass ? (activeGuestPass?.WatchPartyRoomId ?? string.Empty) : null,
+            guestPassWatchPartyItemId = isGuestPass ? (activeGuestPass?.WatchPartyItemId ?? string.Empty) : null,
+            guestPassWatchPartyItemName = isGuestPass ? (activeGuestPass?.WatchPartyItemName ?? string.Empty) : null,
             lockedProfileId = isGuestPass ? caller.Session?.LockedProfileId : null,
             seerrConfigured = effectiveAdmin && seerrConfigured,
             seerrEnabled,
@@ -1353,7 +1364,9 @@ public partial class StreamFlixController : ControllerBase
             requireGoogleAuth = true,
             enableGoogleSignIn = config.EnableGoogleSignIn,
             allowStandardJellyfinLogin = config.AllowStandardJellyfinLogin,
-            quickConnectEnabled = IsQuickConnectEnabled(),
+            allowTvQuickConnect = config.AllowTvQuickConnect,
+            serverQuickConnectEnabled = IsServerQuickConnectEnabled(),
+            quickConnectEnabled = IsQuickConnectEnabled(config),
             allowAdminFallbackLogin = config.AllowAdminFallbackLogin,
             adminFallbackLanOnly = config.AdminFallbackLanOnly,
             bypassLoginGateOnLan = config.BypassLoginGateOnLan,

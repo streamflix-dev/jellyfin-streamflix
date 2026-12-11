@@ -351,6 +351,7 @@
                     stopTvQuickConnectPolling();
                     state.tvPairData = null;
                     state.tvQuickConnectData = null;
+                    state.tvQuickConnectExpanded = false;
                     state.tvQrExpanded = false;
                     state.explicitAuthPrompt = false;
                     setHouseholdSession({
@@ -476,7 +477,7 @@
             return;
         }
         setTimeout(function () {
-            if (isGateOpen()) {
+            if (isGateOpen() && state.tvQuickConnectExpanded) {
                 startOrRefreshTvQuickConnect(true);
             }
         }, Math.min(30000, 1000 * Math.pow(2, tvQuickConnectRestarts - 1)));
@@ -520,6 +521,7 @@
                     stopTvQuickConnectPolling();
                     stopTvPairSignInPolling();
                     state.tvQuickConnectData = null;
+                    state.tvQuickConnectExpanded = false;
                     state.tvPairData = null;
                     state.tvQrExpanded = false;
                     state.explicitAuthPrompt = false;
@@ -1340,6 +1342,7 @@
         };
         var okFlag = param('sf_guest');
         var errMsg = param('sf_guest_error');
+        var wpCode = param('watchparty');
         if (!okFlag && !errMsg) {
             return null;
         }
@@ -1354,7 +1357,8 @@
         }
         return {
             complete: okFlag === '1',
-            error: errMsg
+            error: errMsg,
+            watchPartyCode: wpCode
         };
     }
 

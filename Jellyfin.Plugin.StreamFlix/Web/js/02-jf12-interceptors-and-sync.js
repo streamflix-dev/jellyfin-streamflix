@@ -1174,6 +1174,39 @@
         );
     }
 
+    function getWatchPartyGuestScope() {
+        if (!isGuestPassSession() || !state.config) {
+            return null;
+        }
+        var roomId = String(state.config.guestPassWatchPartyRoomId || '').trim().toUpperCase();
+        if (!roomId) {
+            return null;
+        }
+        return {
+            roomId: roomId,
+            itemId: String(state.config.guestPassWatchPartyItemId || '').trim(),
+            itemName: String(state.config.guestPassWatchPartyItemName || '').trim()
+        };
+    }
+
+    // Watch-Party-scoped Guest Passes may only play the active Watch Party title; shows a toast and returns true when blocked.
+    function isPlaybackBlockedByWatchPartyGuestScope(itemId) {
+        var scope = getWatchPartyGuestScope();
+        if (!scope) {
+            return false;
+        }
+        var allowedNorm = scope.itemId
+            ? normalizeGuid(scope.itemId)
+            : ((typeof watchPartyState !== 'undefined' && watchPartyState && watchPartyState.activeGroup && watchPartyState.activeGroup.itemId)
+                ? normalizeGuid(watchPartyState.activeGroup.itemId)
+                : '');
+        if (allowedNorm && normalizeGuid(itemId) === allowedNorm) {
+            return false;
+        }
+        showToast('This Guest Pass is limited to the active Watch Party movie.', 'info');
+        return true;
+    }
+
     function areGuestPassesEnabled() {
         return !(state.config && state.config.enableGuestPasses === false);
     }
@@ -1183,7 +1216,7 @@
         if (!cfg || !cfg.seerrEnabled) {
             return false;
         }
-        if (isGuestPassSession() && !cfg.seerrAllowGuests) {
+        if (isGuestPassSession() && (!cfg.seerrAllowGuests || getWatchPartyGuestScope())) {
             return false;
         }
         if (state.activeProfile && state.activeProfile.isKids && !cfg.seerrAllowKids) {
@@ -1287,6 +1320,7 @@
         if (typeof stopTvQuickConnectPolling === 'function') {
             stopTvQuickConnectPolling();
         }
+        state.tvQuickConnectExpanded = false;
         clearHouseholdSession();
         var openAccess = isOpenWithoutLogin(state.config);
         if (!openAccess && typeof detachEndedWatchPartyCleanly === 'function') {
@@ -1299,10 +1333,7 @@
             state.config.hasAccess = openAccess;
             state.config.session = null;
             state.config.isAdmin = false;
-            state.config.isGuestPass = false;
-            state.config.guestPassLabel = '';
-            state.config.guestPassExpiresAt = null;
-            state.config.lockedProfileId = null;
+            clearGuestPassConfigFields(state.config);
             clearShowcaseAndMediaCaches();
             persistCachedConfigSnapshot(state.config);
         }
@@ -1495,6 +1526,8 @@
             oidcRequireAllowlist: Boolean(cfg.oidcRequireAllowlist),
             hasOidcClientSecret: Boolean(cfg.hasOidcClientSecret),
             allowStandardJellyfinLogin: Boolean(cfg.allowStandardJellyfinLogin),
+            allowTvQuickConnect: Boolean(cfg.allowTvQuickConnect),
+            quickConnectEnabled: Boolean(cfg.quickConnectEnabled),
             allowAdminFallbackLogin: Boolean(cfg.allowAdminFallbackLogin),
             adminFallbackLanOnly: Boolean(cfg.adminFallbackLanOnly),
             bypassLoginGateOnLan: bypassLan,
@@ -1515,6 +1548,9 @@
             isGuestPass: Boolean(cfg.isGuestPass),
             guestPassLabel: typeof cfg.guestPassLabel === 'string' ? cfg.guestPassLabel : '',
             guestPassExpiresAt: cfg.guestPassExpiresAt || null,
+            guestPassWatchPartyRoomId: typeof cfg.guestPassWatchPartyRoomId === 'string' ? cfg.guestPassWatchPartyRoomId : '',
+            guestPassWatchPartyItemId: typeof cfg.guestPassWatchPartyItemId === 'string' ? cfg.guestPassWatchPartyItemId : '',
+            guestPassWatchPartyItemName: typeof cfg.guestPassWatchPartyItemName === 'string' ? cfg.guestPassWatchPartyItemName : '',
             lockedProfileId: cfg.lockedProfileId || null,
             seerrEnabled: Boolean(cfg.seerrEnabled),
             seerrAllowKids: Boolean(cfg.seerrAllowKids),

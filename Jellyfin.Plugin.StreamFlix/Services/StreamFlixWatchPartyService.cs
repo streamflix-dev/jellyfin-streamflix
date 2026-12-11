@@ -9,6 +9,7 @@ using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using Jellyfin.Plugin.StreamFlix.Configuration;
 
 namespace Jellyfin.Plugin.StreamFlix.Services;
 
@@ -399,8 +400,17 @@ public static class StreamFlixWatchPartyService
             .ToList();
     }
 
-    public static bool IsRoomActive(string? rawRoomId)
+    public static string NormalizeGuidId(string? rawId)
     {
+        return Guid.TryParse((rawId ?? string.Empty).Trim(), out var parsed) && parsed != Guid.Empty
+            ? parsed.ToString("N")
+            : string.Empty;
+    }
+
+    public static bool TryGetActiveRoomMediaScope(string? rawRoomId, out string itemId, out string itemName)
+    {
+        itemId = string.Empty;
+        itemName = string.Empty;
         var code = SanitizeRoomCode(rawRoomId);
         if (string.IsNullOrEmpty(code) || !Rooms.TryGetValue(code, out var room))
         {
@@ -421,8 +431,45 @@ public static class StreamFlixWatchPartyService
                 return false;
             }
 
+            itemId = NormalizeGuidId(room.ItemId);
+            itemName = room.ItemName ?? string.Empty;
             return true;
         }
+    }
+
+    /// <summary>
+    /// Validates whether a Watch-Party-scoped Guest Pass is still bound to an active room and its original movie/title.
+    /// Non-Watch-Party Guest Passes always return <see langword="true"/>.
+    /// </summary>
+    public static bool IsWatchPartyGuestPassActive(StreamFlixGuestPass? pass, out string? failureReason)
+    {
+        failureReason = null;
+        if (pass == null || string.IsNullOrWhiteSpace(pass.WatchPartyRoomId))
+        {
+            return true;
+        }
+
+        if (!TryGetActiveRoomMediaScope(pass.WatchPartyRoomId, out var liveItemId, out _))
+        {
+            failureReason = "This Watch Party has ended.";
+            return false;
+        }
+
+        var lockedItem = NormalizeGuidId(pass.WatchPartyItemId);
+        if (!string.IsNullOrEmpty(lockedItem)
+            && !string.IsNullOrEmpty(liveItemId)
+            && !string.Equals(lockedItem, liveItemId, StringComparison.OrdinalIgnoreCase))
+        {
+            failureReason = "This Watch Party movie has ended.";
+            return false;
+        }
+
+        return true;
+    }
+
+    public static bool IsRoomActive(string? rawRoomId)
+    {
+        return TryGetActiveRoomMediaScope(rawRoomId, out _, out _);
     }
 
     public static (RoomSnapshot? Room, string? ErrorMessage) CreateRoom(CreateRoomInput input, ParticipantUpdateInput creator)
@@ -1131,8 +1178,10 @@ public static class StreamFlixWatchPartyService
             return;
         }
 
+        // Household members always inherit host before Guest Pass participants.
         var nextHost = room.Participants.Values
-            .OrderBy(p => p.JoinedAtUtc)
+            .OrderBy(p => p.IsGuestSession || (p.OwnerScope ?? string.Empty).StartsWith("guest:", StringComparison.OrdinalIgnoreCase) ? 1 : 0)
+            .ThenBy(p => p.JoinedAtUtc)
             .FirstOrDefault();
 
         if (nextHost != null)

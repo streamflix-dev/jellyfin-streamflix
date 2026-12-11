@@ -52,6 +52,11 @@ public partial class StreamFlixController
             return authError;
         }
 
+        if (GetActiveWatchPartyGuestPass(config, caller) != null)
+        {
+            return StatusCode(403, new { code = "guest_pass_restricted", message = "Watch Party Guest Passes cannot create new Watch Parties." });
+        }
+
         var participant = BuildParticipantIdentity(
             caller,
             resolvedProfile,
@@ -191,6 +196,7 @@ public partial class StreamFlixController
             positionSeconds: null,
             isBuffering: null);
 
+        var cleanLeaveRoom = StreamFlixWatchPartyService.SanitizeRoomCode(request?.RoomId);
         StreamFlixWatchPartyService.LeaveRoom(
             request?.RoomId,
             participant.ParticipantId,
@@ -199,6 +205,11 @@ public partial class StreamFlixController
             isLeaveAdmin,
             participant.OwnerScope,
             participant.IsGuestSession);
+        if (!string.IsNullOrEmpty(cleanLeaveRoom) && !StreamFlixWatchPartyService.IsRoomActive(cleanLeaveRoom))
+        {
+            await RevokeWatchPartyGuestPassesAsync(config, cleanLeaveRoom).ConfigureAwait(false);
+        }
+
         return Ok(new
         {
             active = false,
@@ -257,6 +268,8 @@ public partial class StreamFlixController
                 rooms = ListWatchPartyRoomsForCaller(caller, resolvedProfile),
             });
         }
+
+        await RevokeWatchPartyGuestPassesAsync(config, request.RoomId).ConfigureAwait(false);
 
         return Ok(new
         {
@@ -340,6 +353,20 @@ public partial class StreamFlixController
             request.IsBuffering);
 
         var isSetMedia = string.Equals(request.Action.Trim(), "set_media", StringComparison.OrdinalIgnoreCase);
+        var scopedWpPass = GetActiveWatchPartyGuestPass(config, caller);
+        if (scopedWpPass != null)
+        {
+            var reqRoom = StreamFlixWatchPartyService.SanitizeRoomCode(request.RoomId);
+            if (!string.Equals(reqRoom, scopedWpPass.WatchPartyRoomId, StringComparison.OrdinalIgnoreCase))
+            {
+                return StatusCode(403, new { active = false, code = "guest_pass_restricted", message = "This Guest Pass is restricted to its assigned Watch Party." });
+            }
+
+            if (isSetMedia)
+            {
+                return StatusCode(403, new { active = true, code = "guest_pass_restricted", message = "Watch Party Guest Passes cannot change the Watch Party movie." });
+            }
+        }
         string? itemId = request.ItemId;
         string? itemName = request.ItemName;
         string? seriesName = request.SeriesName;
@@ -411,6 +438,11 @@ public partial class StreamFlixController
             return WatchPartyMediaForbidden();
         }
 
+        if (isSetMedia && !string.IsNullOrWhiteSpace(room.ItemId))
+        {
+            await BindOrRevokeWatchPartyGuestPassesOnMediaChangeAsync(config, room.RoomId, room.ItemId, room.ItemName).ConfigureAwait(false);
+        }
+
         return Ok(new
         {
             active = true,
@@ -443,6 +475,13 @@ public partial class StreamFlixController
         if (authError != null)
         {
             return authError;
+        }
+
+        var scopedStatePass = GetActiveWatchPartyGuestPass(config, caller);
+        if (scopedStatePass != null
+            && !string.Equals(StreamFlixWatchPartyService.SanitizeRoomCode(roomId), scopedStatePass.WatchPartyRoomId, StringComparison.OrdinalIgnoreCase))
+        {
+            return StatusCode(403, new { active = false, code = "guest_pass_restricted", message = "This Guest Pass is restricted to its assigned Watch Party." });
         }
 
         var participant = !string.IsNullOrWhiteSpace(participantId)
@@ -778,13 +817,38 @@ public partial class StreamFlixController
     internal static bool IsWatchPartyRoomMediaVisible(StreamFlixWatchPartyService.RoomSnapshot? room, Func<string, bool> canSeeItem) =>
         room != null && (string.IsNullOrEmpty(room.ItemId) || canSeeItem(room.ItemId));
 
+    private StreamFlixGuestPass? GetActiveWatchPartyGuestPass(PluginConfiguration config, CallerContext caller)
+    {
+        if (!IsGuestSession(caller) || string.IsNullOrWhiteSpace(caller.Session?.GuestPassId))
+        {
+            return null;
+        }
+
+        var pass = (config.GuestPasses ?? new List<StreamFlixGuestPass>())
+            .FirstOrDefault(g => string.Equals(g.Id, caller.Session.GuestPassId, StringComparison.Ordinal));
+        return pass != null && !string.IsNullOrWhiteSpace(pass.WatchPartyRoomId) ? pass : null;
+    }
+
     private bool IsWatchPartyRoomVisibleToCaller(
         CallerContext caller,
         StreamFlixProfileConfig? resolvedProfile,
-        StreamFlixWatchPartyService.RoomSnapshot? room) =>
-        IsWatchPartyRoomMediaVisible(
+        StreamFlixWatchPartyService.RoomSnapshot? room)
+    {
+        if (room == null)
+        {
+            return false;
+        }
+
+        var wpPass = GetActiveWatchPartyGuestPass(Config, caller);
+        if (wpPass != null && !string.Equals(room.RoomId, wpPass.WatchPartyRoomId, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        return IsWatchPartyRoomMediaVisible(
             room,
             itemId => TryResolveAuthorizedWatchPartyMedia(caller, resolvedProfile, false, itemId, null, null, null, null, null, null).Error == null);
+    }
 
     private List<StreamFlixWatchPartyService.RoomSnapshot> ListWatchPartyRoomsForCaller(
         CallerContext caller,

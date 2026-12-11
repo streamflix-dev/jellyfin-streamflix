@@ -99,6 +99,8 @@
         oidcRequireAllowlist: false,
         hasOidcClientSecret: false,
         allowStandardJellyfinLogin: false,
+        allowTvQuickConnect: false,
+        quickConnectEnabled: false,
         allowAdminFallbackLogin: false,
         adminFallbackLanOnly: false,
         bypassLoginGateOnLan: false,
@@ -117,6 +119,9 @@
         isGuestPass: false,
         guestPassLabel: '',
         guestPassExpiresAt: '',
+        guestPassWatchPartyRoomId: '',
+        guestPassWatchPartyItemId: '',
+        guestPassWatchPartyItemName: '',
         lockedProfileId: '',
         seerrEnabled: false,
         seerrAllowKids: false,
@@ -204,6 +209,7 @@
         remoteCastState: null,
         remoteCastPollTimer: null,
         tvQuickConnectData: null,
+        tvQuickConnectExpanded: false,
         tvQuickConnectStarting: false,
         tvQuickConnectInFlight: false,
         adminWarmAttempted: false,
@@ -365,18 +371,34 @@
         }
     }
 
-    // CACHED_CONFIG_KEY is shared across users/profiles: never persist or hydrate scoped artwork/library lists through it.
+    // CACHED_CONFIG_KEY is shared across users/profiles: never persist or hydrate scoped artwork/library lists
+    // or Guest Pass Watch Party scope through it.
     function stripScopedConfigFields(cfg) {
         if (!cfg || typeof cfg !== 'object') {
             return cfg;
         }
+        var scopedKeys = ['showcaseItems', 'serverLibraries', 'guestPassWatchPartyRoomId', 'guestPassWatchPartyItemId', 'guestPassWatchPartyItemName'];
         var copy = {};
         Object.keys(cfg).forEach(function (k) {
-            if (k !== 'showcaseItems' && k !== 'serverLibraries') {
+            if (scopedKeys.indexOf(k) === -1) {
                 copy[k] = cfg[k];
             }
         });
         return copy;
+    }
+
+    // Resets every Guest Pass field on a config snapshot (sign-out / session loss).
+    function clearGuestPassConfigFields(cfg) {
+        if (!cfg) {
+            return;
+        }
+        cfg.isGuestPass = false;
+        cfg.guestPassLabel = '';
+        cfg.guestPassExpiresAt = null;
+        cfg.guestPassWatchPartyRoomId = '';
+        cfg.guestPassWatchPartyItemId = '';
+        cfg.guestPassWatchPartyItemName = '';
+        cfg.lockedProfileId = null;
     }
 
     function persistCachedConfigSnapshot(cfg) {
@@ -1028,6 +1050,10 @@
             return false;
         }
         if (typeof isKidsProfileActive === 'function' && isKidsProfileActive()) {
+            return false;
+        }
+        // Watch-Party-scoped Guest Passes are denied Live TV server-side.
+        if (typeof getWatchPartyGuestScope === 'function' && getWatchPartyGuestScope()) {
             return false;
         }
         var active = state.activeProfile;

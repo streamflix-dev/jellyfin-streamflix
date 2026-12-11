@@ -119,10 +119,13 @@ public partial class StreamFlixController
 
         // Validate the Watch Party room before persisting so an ended room never leaves an orphaned pass behind.
         string? cleanWpRoom = null;
+        var wpItemId = string.Empty;
+        var wpItemName = string.Empty;
         if (!string.IsNullOrWhiteSpace(request.WatchPartyRoomId))
         {
             cleanWpRoom = StreamFlixWatchPartyService.SanitizeRoomCode(request.WatchPartyRoomId);
-            if (string.IsNullOrEmpty(cleanWpRoom) || !StreamFlixWatchPartyService.IsRoomActive(cleanWpRoom))
+            if (string.IsNullOrEmpty(cleanWpRoom)
+                || !StreamFlixWatchPartyService.TryGetActiveRoomMediaScope(cleanWpRoom, out wpItemId, out wpItemName))
             {
                 return NotFound(new { code = "room_not_found", message = "That Watch Party room is no longer active." });
             }
@@ -145,7 +148,10 @@ public partial class StreamFlixController
             });
         }
 
-        var hours = Math.Clamp(request.DurationHours <= 0 ? 24 : request.DurationHours, 1, 720);
+        var isWatchPartyPass = !string.IsNullOrEmpty(cleanWpRoom);
+        var hours = isWatchPartyPass
+            ? Math.Clamp(request.DurationHours <= 0 ? 6 : request.DurationHours, 1, 6)
+            : Math.Clamp(request.DurationHours <= 0 ? 24 : request.DurationHours, 1, 720);
         var maxRedemptions = Math.Clamp(request.MaxRedemptions, 0, 100);
         var rawLabel = (request.Label ?? string.Empty).Trim();
         if (rawLabel.Length > 48)
@@ -166,6 +172,9 @@ public partial class StreamFlixController
             RedemptionCount = 0,
             Revoked = false,
             SecretNonce = Convert.ToBase64String(RandomNumberGenerator.GetBytes(18)),
+            WatchPartyRoomId = cleanWpRoom ?? string.Empty,
+            WatchPartyItemId = wpItemId,
+            WatchPartyItemName = (wpItemName ?? string.Empty).Trim(),
         };
 
         string code;
@@ -173,6 +182,19 @@ public partial class StreamFlixController
         await SyncLock.WaitAsync().ConfigureAwait(false);
         try
         {
+            // Re-bind under SyncLock: the host may have changed or ended the room since the pre-check above,
+            // and media-change rebinding (also under SyncLock) would otherwise miss this not-yet-inserted pass.
+            if (isWatchPartyPass)
+            {
+                if (!StreamFlixWatchPartyService.TryGetActiveRoomMediaScope(cleanWpRoom, out wpItemId, out wpItemName))
+                {
+                    return NotFound(new { code = "room_not_found", message = "That Watch Party room is no longer active." });
+                }
+
+                pass.WatchPartyItemId = wpItemId;
+                pass.WatchPartyItemName = (wpItemName ?? string.Empty).Trim();
+            }
+
             config.GuestPasses ??= new List<StreamFlixGuestPass>();
             PruneDeadGuestPassesNoLock(config, out prunedCreateIds);
             var activeCount = config.GuestPasses.Count(g => GetGuestPassStatus(g) == "active");
@@ -220,8 +242,7 @@ public partial class StreamFlixController
         string? comboQrSvg = null;
         if (!string.IsNullOrEmpty(cleanWpRoom))
         {
-            var sep = shareUrl.Contains('?', StringComparison.Ordinal) ? "&" : "?";
-            comboUrl = $"{shareUrl}{sep}watchparty={Uri.EscapeDataString(cleanWpRoom)}";
+            comboUrl = BuildGuestPassShareUrl(code, cleanWpRoom);
             comboQrSvg = StreamFlixQrCode.GenerateSvg(comboUrl, borderModules: 3, ariaLabel: "Guest Pass Watch Party QR Code");
         }
 
@@ -257,7 +278,7 @@ public partial class StreamFlixController
         }
 
         var code = StreamFlixSessionService.ComputeGuestPassCode(config, pass);
-        var shareUrl = BuildAbsoluteGuestPassUri(code);
+        var shareUrl = BuildGuestPassShareUrl(code, pass.WatchPartyRoomId);
         var qrSvg = StreamFlixQrCode.GenerateSvg(shareUrl);
 
         return Ok(new
@@ -358,6 +379,11 @@ public partial class StreamFlixController
         if (profile == null || IsProfileLinkedToAdmin(profile))
         {
             return LocalRedirect(BuildGuestReturnUrl(safeWebBase, "This Guest Pass is no longer linked to an eligible profile."));
+        }
+
+        if (!string.IsNullOrWhiteSpace(pass.WatchPartyRoomId))
+        {
+            validWpCode = pass.WatchPartyRoomId;
         }
 
         // Issue a 90-second HttpOnly handoff cookie; RedemptionCount is only incremented when the real browser
@@ -539,6 +565,11 @@ public partial class StreamFlixController
             return "expired";
         }
 
+        if (!StreamFlixWatchPartyService.IsWatchPartyGuestPassActive(pass, out _))
+        {
+            return "expired";
+        }
+
         if (pass.MaxRedemptions > 0 && pass.RedemptionCount >= pass.MaxRedemptions)
         {
             return "exhausted";
@@ -552,7 +583,7 @@ public partial class StreamFlixController
         var liveProfile = FindProfile(config, pass.ProfileId);
         var status = GetGuestPassStatus(pass);
         var code = !pass.Revoked ? StreamFlixSessionService.ComputeGuestPassCode(config, pass) : string.Empty;
-        var shareUrl = !string.IsNullOrEmpty(code) ? BuildAbsoluteGuestPassUri(code) : string.Empty;
+        var shareUrl = !string.IsNullOrEmpty(code) ? BuildGuestPassShareUrl(code, pass.WatchPartyRoomId) : string.Empty;
         return new
         {
             id = pass.Id,
@@ -571,6 +602,9 @@ public partial class StreamFlixController
             status,
             code,
             shareUrl,
+            watchPartyRoomId = pass.WatchPartyRoomId ?? string.Empty,
+            watchPartyItemId = pass.WatchPartyItemId ?? string.Empty,
+            watchPartyItemName = pass.WatchPartyItemName ?? string.Empty,
         };
     }
 
@@ -634,6 +668,22 @@ public partial class StreamFlixController
     {
         return $"{RewriteLoopbackBaseUrlToLanIp(BuildAbsolutePublicBaseUrl())}/StreamFlix/Guest/{Uri.EscapeDataString(code)}";
     }
+
+    /// <summary>Builds the Guest Pass share URL, carrying <c>?watchparty=</c> for Watch-Party-scoped passes.</summary>
+    private string BuildGuestPassShareUrl(string code, string? watchPartyRoomId)
+    {
+        var url = BuildAbsoluteGuestPassUri(code);
+        return string.IsNullOrWhiteSpace(watchPartyRoomId)
+            ? url
+            : $"{url}?watchparty={Uri.EscapeDataString(watchPartyRoomId.Trim())}";
+    }
+
+    private static bool IsWatchPartyScopedGuestPass(PluginConfiguration config, string? guestPassId) =>
+        !string.IsNullOrWhiteSpace(guestPassId)
+        && (config.GuestPasses ?? new List<StreamFlixGuestPass>()).ToArray().Any(g =>
+            g != null
+            && string.Equals(g.Id, guestPassId, StringComparison.Ordinal)
+            && !string.IsNullOrWhiteSpace(g.WatchPartyRoomId));
 
     internal static string RewriteLoopbackBaseUrlToLanIp(string baseUrl)
     {
@@ -866,6 +916,145 @@ public partial class StreamFlixController
         return revokedCount;
     }
 
+    private async Task<int> RevokeWatchPartyGuestPassesAsync(PluginConfiguration config, string? roomId, string? keepItemId = null)
+    {
+        var cleanRoom = StreamFlixWatchPartyService.SanitizeRoomCode(roomId);
+        if (string.IsNullOrEmpty(cleanRoom))
+        {
+            return 0;
+        }
+
+        var normKeep = StreamFlixWatchPartyService.NormalizeGuidId(keepItemId);
+        var revokedIds = new List<string>();
+        await SyncLock.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (config.GuestPasses == null || config.GuestPasses.Count == 0)
+            {
+                return 0;
+            }
+
+            var changed = false;
+            var nowIso = DateTimeOffset.UtcNow.ToString("O");
+            foreach (var pass in config.GuestPasses)
+            {
+                if (pass == null || !string.Equals(pass.WatchPartyRoomId, cleanRoom, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (!string.IsNullOrEmpty(normKeep))
+                {
+                    var locked = StreamFlixWatchPartyService.NormalizeGuidId(pass.WatchPartyItemId);
+                    if (string.IsNullOrEmpty(locked) || string.Equals(locked, normKeep, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+                }
+
+                if (!pass.Revoked)
+                {
+                    pass.Revoked = true;
+                    pass.RevokedAtUtc = nowIso;
+                    changed = true;
+                }
+
+                if (!string.IsNullOrWhiteSpace(pass.Id))
+                {
+                    revokedIds.Add(pass.Id);
+                }
+            }
+
+            if (PruneDeadGuestPassesNoLock(config, out var prunedIds) > 0)
+            {
+                changed = true;
+                foreach (var pid in prunedIds)
+                {
+                    if (!revokedIds.Contains(pid, StringComparer.Ordinal))
+                    {
+                        revokedIds.Add(pid);
+                    }
+                }
+            }
+
+            if (changed)
+            {
+                Plugin.Instance?.SaveConfiguration();
+            }
+        }
+        finally
+        {
+            SyncLock.Release();
+        }
+
+        var terminated = 0;
+        foreach (var gpId in revokedIds)
+        {
+            terminated += await RevokeGuestJellyfinSessionsAsync(gpId).ConfigureAwait(false);
+        }
+
+        return terminated;
+    }
+
+    private async Task BindOrRevokeWatchPartyGuestPassesOnMediaChangeAsync(
+        PluginConfiguration config,
+        string? roomId,
+        string? newItemId,
+        string? newItemName)
+    {
+        var cleanRoom = StreamFlixWatchPartyService.SanitizeRoomCode(roomId);
+        var normItem = StreamFlixWatchPartyService.NormalizeGuidId(newItemId);
+        if (string.IsNullOrEmpty(cleanRoom) || string.IsNullOrEmpty(normItem))
+        {
+            return;
+        }
+
+        var needsRevokeCheck = false;
+        await SyncLock.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (config.GuestPasses == null || config.GuestPasses.Count == 0)
+            {
+                return;
+            }
+
+            var boundAny = false;
+            foreach (var pass in config.GuestPasses)
+            {
+                if (pass == null || pass.Revoked || !string.Equals(pass.WatchPartyRoomId, cleanRoom, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                var locked = StreamFlixWatchPartyService.NormalizeGuidId(pass.WatchPartyItemId);
+                if (string.IsNullOrEmpty(locked))
+                {
+                    pass.WatchPartyItemId = normItem;
+                    pass.WatchPartyItemName = (newItemName ?? string.Empty).Trim();
+                    boundAny = true;
+                }
+                else if (!string.Equals(locked, normItem, StringComparison.OrdinalIgnoreCase))
+                {
+                    needsRevokeCheck = true;
+                }
+            }
+
+            if (boundAny)
+            {
+                Plugin.Instance?.SaveConfiguration();
+            }
+        }
+        finally
+        {
+            SyncLock.Release();
+        }
+
+        if (needsRevokeCheck)
+        {
+            await RevokeWatchPartyGuestPassesAsync(config, cleanRoom, keepItemId: normItem).ConfigureAwait(false);
+        }
+    }
+
     private async Task<ActionResult<object>> RedeemGuestPassAndActivateAsync(
         PluginConfiguration config,
         string rawCode,
@@ -1028,6 +1217,9 @@ public partial class StreamFlixController
             expiresAt = guestSession.ExpiresAt,
             guestPassId = pass.Id,
             guestPassLabel = pass.Label,
+            guestPassWatchPartyRoomId = pass.WatchPartyRoomId ?? string.Empty,
+            guestPassWatchPartyItemId = pass.WatchPartyItemId ?? string.Empty,
+            guestPassWatchPartyItemName = pass.WatchPartyItemName ?? string.Empty,
             lockedProfileId = profile.Id,
             activation = new
             {

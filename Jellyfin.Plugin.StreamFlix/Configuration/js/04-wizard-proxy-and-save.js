@@ -435,6 +435,7 @@
                         requireGoogleAuth: true,
                         enableGoogleSignIn: $('#EnableGoogleSignIn').checked,
                         allowStandardJellyfinLogin: $('#AllowStandardJellyfinLogin').checked,
+                        allowTvQuickConnect: $('#AllowTvQuickConnect') ? $('#AllowTvQuickConnect').checked : false,
                         allowAdminFallbackLogin: $('#AllowAdminFallbackLogin').checked,
                         adminFallbackLanOnly: $('#AdminFallbackLanOnly').checked,
                         bypassLoginGateOnLan: $('#BypassLoginGateOnLan').checked,

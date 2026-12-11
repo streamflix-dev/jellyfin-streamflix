@@ -690,6 +690,12 @@ public partial class StreamFlixController
             });
         }
 
+        var config = Config;
+        if (!config.AllowTvQuickConnect)
+        {
+            return Ok(new { enabled = false, code = "quickconnect_disabled", message = "TV Quick Connect is disabled in StreamFlix settings." });
+        }
+
         var qc = GetQuickConnectService();
         if (qc == null || !qc.IsEnabled)
         {
@@ -767,6 +773,12 @@ public partial class StreamFlixController
             });
         }
 
+        var config = Config;
+        if (!config.AllowTvQuickConnect)
+        {
+            return StatusCode(403, new { status = "disabled", verified = false, code = "quickconnect_disabled", message = "TV Quick Connect is disabled in StreamFlix settings." });
+        }
+
         var qc = GetQuickConnectService();
         if (qc == null || !qc.IsEnabled)
         {
@@ -798,7 +810,6 @@ public partial class StreamFlixController
                 return StatusCode(403, new { status = "denied", verified = false, code = "user_disabled", message = "This Jellyfin user account is disabled or unavailable." });
             }
 
-            var config = Config;
             await SyncProfilesAsync(config, force: false).ConfigureAwait(false);
             var isAdmin = StreamFlixStartupTask.IsUserAdminCompat(user);
             var isLocalLan = StreamFlixSessionService.IsLocalLanRequest(HttpContext, config.TreatTailscaleAsLocalLan);

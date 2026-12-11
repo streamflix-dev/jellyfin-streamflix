@@ -384,6 +384,12 @@ public static class StreamFlixSessionService
             return false;
         }
 
+        if (!StreamFlixWatchPartyService.IsWatchPartyGuestPassActive(pass, out var wpFailure))
+        {
+            failureReason = wpFailure ?? "This Watch Party has ended.";
+            return false;
+        }
+
         if (pass.MaxRedemptions > 0 && pass.RedemptionCount >= pass.MaxRedemptions)
         {
             failureReason = "This Guest Pass has already reached its maximum number of redemptions.";
@@ -667,7 +673,8 @@ public static class StreamFlixSessionService
                     || pass.Revoked
                     || !string.Equals(pass.ProfileId, payload.Lp, StringComparison.Ordinal)
                     || !DateTimeOffset.TryParse(pass.ExpiresAtUtc, out var passExpires)
-                    || passExpires <= DateTimeOffset.UtcNow)
+                    || passExpires <= DateTimeOffset.UtcNow
+                    || !StreamFlixWatchPartyService.IsWatchPartyGuestPassActive(pass, out _))
                 {
                     return null;
                 }

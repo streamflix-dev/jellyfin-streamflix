@@ -713,6 +713,15 @@
                             state.explicitAuthPrompt = true;
                         }
                         renderGoogleAuthGate(null, guestCb.error);
+                    } else if (guestCb.watchPartyCode && hasHouseholdAccess() && !isGuestPassSession()) {
+                        // Already signed in as a household member scanning a universal Watch Party combo QR:
+                        // skip Guest Pass redemption so they keep their own profile and do not burn a guest slot.
+                        if (typeof runLifecycleTick === 'function') {
+                            runLifecycleTick();
+                        }
+                        if (typeof processPendingWatchPartyIfReady === 'function') {
+                            processPendingWatchPartyIfReady();
+                        }
                     } else {
                         completeGuestHandoff();
                     }

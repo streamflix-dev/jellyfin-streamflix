@@ -1061,11 +1061,16 @@
         var isTvGate = (typeof detectTvEnvironment === 'function' && detectTvEnvironment())
             || (typeof isTvOrDpadActive === 'function' && isTvOrDpadActive());
         var isPhoneGate = !isTvGate && (typeof detectPhoneEnvironment === 'function' && detectPhoneEnvironment());
-        var quickConnectEnabled = Boolean(state.config && state.config.quickConnectEnabled);
+        var tvQuickConnectReady = isTvGate && Boolean(state.config && state.config.allowTvQuickConnect && state.config.quickConnectEnabled);
+        var showTvQuickConnect = tvQuickConnectReady && !state.guestPassExpanded && !state.adminLoginExpanded && Boolean(state.tvQuickConnectExpanded);
         var showQrSidePanel = isTvGate
-            ? (!state.guestPassExpanded && !state.adminLoginExpanded)
+            ? (!state.guestPassExpanded && !state.adminLoginExpanded && !showTvQuickConnect)
             : (!state.guestPassExpanded && !state.adminLoginExpanded && (ssoEnabled || stdEnabled) && Boolean(state.tvQrExpanded));
-        var showTvQuickConnect = isTvGate && !state.guestPassExpanded && !state.adminLoginExpanded;
+        var tvQcFootBtnHtml = (tvQuickConnectReady && !showTvQuickConnect)
+            ? ('<button type="button" class="streamflix-admin-fallback-link" id="streamflix-expand-tv-qc">'
+                + icon('link') + '<span>' + escapeHtml(sfT('quick_connect')) + '</span>'
+                + '</button>')
+            : '';
         var qrToggleFootBtnHtml = (!isPhoneGate && !isTvGate && (ssoEnabled || stdEnabled))
             ? ('<button type="button" class="streamflix-admin-fallback-link" id="streamflix-toggle-tv-qr">'
                 + icon('qr') + '<span>' + escapeHtml(state.tvQrExpanded ? sfT('hide_phone_qr') : sfT('scan_phone')) + '</span>'
@@ -1125,36 +1130,66 @@
             : ('Sign in with ' + (oidcEnabled ? escapeHtml(oidcLabel) : 'Google') + ' or your Jellyfin account to unlock ' + escapeHtml(getBrandName()) + ' and choose who\'s watching.');
 
         if (isTvGate && !state.guestPassExpanded && !state.adminLoginExpanded) {
-            // Smart TV Sign-In Gate: Scan with Phone + Quick Connect (+ Jellyfin Password only when enabled)
-            viewKey = stdEnabled ? 'auth-tv-std' : 'auth-tv';
-            var tvQcCardHtml = ''
-                + '  <div class="streamflix-auth-card streamflix-tv-qc-card">'
-                + '    <div class="streamflix-auth-kicker">Quick Connect</div>'
-                + '    <h1>' + escapeHtml(sfT('quick_connect')) + '</h1>'
-                + (quickConnectEnabled
-                    ? ('    <div class="streamflix-tv-qr-code-pill streamflix-tv-qc-code-pill" id="streamflix-tv-qc-code">' + escapeHtml((state.tvQuickConnectData && state.tvQuickConnectData.code) || '••••••') + '</div>'
-                        + '    <p class="streamflix-tv-qr-sub" id="streamflix-tv-qc-status">Enter this code under Quick Connect on your phone or browser to sign in.</p>'
-                        + '    <button type="button" class="streamflix-link-btn" id="streamflix-refresh-tv-qc">Refresh Quick Connect code</button>')
-                    : '    <p class="streamflix-tv-qr-sub" id="streamflix-tv-qc-status">Quick Connect is disabled on this Jellyfin server. Enable it in Jellyfin Dashboard -> General, or use Scan with Phone.</p>')
-                + alertsHtml
-                + (stdEnabled
-                    ? ('    <div class="streamflix-auth-divider"><span>or sign in with Jellyfin password</span></div>'
-                        + buildPasswordLoginFormHtml({
-                            endpoint: '/StreamFlix/Auth/StandardLogin',
-                            buttonLabel: 'Sign In',
-                            usernamePlaceholder: 'Jellyfin username',
-                            passwordPlaceholder: 'Password',
-                            adminOnly: false
-                        }))
-                    : '')
-                + '  </div>';
-            stageHtml = ''
-                + '<div class="streamflix-center-stage">'
-                + '  <div class="streamflix-tv-auth-split">'
-                + tvQrPanelHtml
-                + tvQcCardHtml
-                + '  </div>'
-                + '</div>';
+            // Smart TV Sign-In Gate: Scan with Phone QR (+ Jellyfin Password when enabled; optional Quick Connect behind button)
+            if (showTvQuickConnect) {
+                viewKey = 'auth-tv-qc';
+                stageHtml = ''
+                    + '<div class="streamflix-center-stage">'
+                    + '  <div class="streamflix-auth-single-wrap">'
+                    + '    <div class="streamflix-auth-card streamflix-tv-qc-card">'
+                    + '      <div class="streamflix-auth-kicker">Quick Connect</div>'
+                    + '      <h1>' + escapeHtml(sfT('quick_connect')) + '</h1>'
+                    + '      <div class="streamflix-tv-qr-code-pill streamflix-tv-qc-code-pill" id="streamflix-tv-qc-code">' + escapeHtml((state.tvQuickConnectData && state.tvQuickConnectData.code) || '••••••') + '</div>'
+                    + '      <p class="streamflix-tv-qr-sub" id="streamflix-tv-qc-status">Enter this code under Quick Connect on your phone or browser to sign in.</p>'
+                    + '      <button type="button" class="streamflix-link-btn" id="streamflix-refresh-tv-qc">Refresh Quick Connect code</button>'
+                    + alertsHtml
+                    + '      <div class="streamflix-auth-foot">'
+                    + '        <button type="button" class="streamflix-link-btn" id="streamflix-collapse-tv-qc">← Back to Sign-In</button>'
+                    + '      </div>'
+                    + '    </div>'
+                    + '  </div>'
+                    + '</div>';
+            } else if (stdEnabled) {
+                viewKey = 'auth-tv-std';
+                stageHtml = ''
+                    + '<div class="streamflix-center-stage">'
+                    + '  <div class="streamflix-tv-auth-split">'
+                    + tvQrPanelHtml
+                    + '    <div class="streamflix-auth-card">'
+                    + '      <h1>' + escapeHtml(sfT('sign_in')) + '</h1>'
+                    + '      <p>Sign in with your Jellyfin account to unlock ' + escapeHtml(getBrandName()) + ' on this TV.</p>'
+                    + alertsHtml
+                    + buildPasswordLoginFormHtml({
+                        endpoint: '/StreamFlix/Auth/StandardLogin',
+                        buttonLabel: 'Sign In',
+                        usernamePlaceholder: 'Jellyfin username',
+                        passwordPlaceholder: 'Password',
+                        adminOnly: false
+                    })
+                    + (tvQcFootBtnHtml ? ('      <div class="streamflix-auth-foot streamflix-auth-foot-row">' + tvQcFootBtnHtml + '      </div>') : '')
+                    + '    </div>'
+                    + '  </div>'
+                    + '</div>';
+            } else {
+                viewKey = 'auth-tv';
+                var tvQrOnlyPanelHtml = ''
+                    + '<div class="streamflix-tv-qr-panel">'
+                    + '  <div class="streamflix-auth-kicker">Instant Sign-In</div>'
+                    + '  <h2>' + escapeHtml(sfT('scan_phone')) + '</h2>'
+                    + '  <div class="streamflix-tv-qr-box" id="streamflix-tv-qr-svg"><span class="streamflix-inline-spinner"></span></div>'
+                    + '  <div class="streamflix-tv-qr-code-pill" id="streamflix-tv-qr-code">' + escapeHtml((state.tvPairData && state.tvPairData.code) || '•••-•••') + '</div>'
+                    + '  <p class="streamflix-tv-qr-sub" id="streamflix-tv-qr-status">Point your phone camera at the QR code to unlock ' + escapeHtml(getBrandName()) + ' without typing.</p>'
+                    + alertsHtml
+                    + '  <button type="button" class="streamflix-link-btn" id="streamflix-refresh-tv-qr">Refresh QR code</button>'
+                    + (tvQcFootBtnHtml ? ('  <div class="streamflix-auth-foot streamflix-auth-foot-row">' + tvQcFootBtnHtml + '  </div>') : '')
+                    + '</div>';
+                stageHtml = ''
+                    + '<div class="streamflix-center-stage">'
+                    + '  <div class="streamflix-auth-single-wrap">'
+                    + tvQrOnlyPanelHtml
+                    + '  </div>'
+                    + '</div>';
+            }
         } else if (state.guestPassExpanded) {
             viewKey = 'auth-guest';
             stageHtml = ''
@@ -1359,9 +1394,13 @@
         if (expandAdminBtn) {
             expandAdminBtn.addEventListener('click', function () {
                 state.guestPassExpanded = false;
+                state.tvQuickConnectExpanded = false;
                 state.adminLoginExpanded = true;
                 if (typeof stopTvPairSignInPolling === 'function') {
                     stopTvPairSignInPolling();
+                }
+                if (typeof stopTvQuickConnectPolling === 'function') {
+                    stopTvQuickConnectPolling();
                 }
                 renderGoogleAuthGate();
             });
@@ -1379,9 +1418,13 @@
         if (expandGuestBtn) {
             expandGuestBtn.addEventListener('click', function () {
                 state.adminLoginExpanded = false;
+                state.tvQuickConnectExpanded = false;
                 state.guestPassExpanded = true;
                 if (typeof stopTvPairSignInPolling === 'function') {
                     stopTvPairSignInPolling();
+                }
+                if (typeof stopTvQuickConnectPolling === 'function') {
+                    stopTvQuickConnectPolling();
                 }
                 renderGoogleAuthGate();
             });
@@ -1415,6 +1458,28 @@
             });
         }
 
+        var expandTvQcBtn = root.querySelector('#streamflix-expand-tv-qc');
+        if (expandTvQcBtn) {
+            expandTvQcBtn.addEventListener('click', function () {
+                state.tvQuickConnectExpanded = true;
+                if (typeof stopTvPairSignInPolling === 'function') {
+                    stopTvPairSignInPolling();
+                }
+                renderGoogleAuthGate();
+            });
+        }
+
+        var collapseTvQcBtn = root.querySelector('#streamflix-collapse-tv-qc');
+        if (collapseTvQcBtn) {
+            collapseTvQcBtn.addEventListener('click', function () {
+                state.tvQuickConnectExpanded = false;
+                if (typeof stopTvQuickConnectPolling === 'function') {
+                    stopTvQuickConnectPolling();
+                }
+                renderGoogleAuthGate();
+            });
+        }
+
         var refreshTvQcBtn = root.querySelector('#streamflix-refresh-tv-qc');
         if (refreshTvQcBtn) {
             refreshTvQcBtn.addEventListener('click', function () {
@@ -1430,7 +1495,7 @@
             stopTvPairSignInPolling();
         }
 
-        if (showTvQuickConnect && quickConnectEnabled && typeof startOrRefreshTvQuickConnect === 'function') {
+        if (showTvQuickConnect && typeof startOrRefreshTvQuickConnect === 'function') {
             startOrRefreshTvQuickConnect(false);
         } else if (typeof stopTvQuickConnectPolling === 'function') {
             stopTvQuickConnectPolling();
@@ -1482,9 +1547,11 @@
                 var focusTarget;
                 if (viewKey === 'auth-guest') {
                     focusTarget = root.querySelector('#streamflix-guest-code-input');
+                } else if (viewKey === 'auth-tv-qc') {
+                    focusTarget = root.querySelector('#streamflix-refresh-tv-qc') || root.querySelector('#streamflix-collapse-tv-qc');
                 } else if (viewKey === 'auth-tv' || viewKey === 'auth-tv-std') {
-                    // Never auto-focus the username input on TVs: it pops the full-screen OS keyboard over the QR/Quick Connect codes.
-                    focusTarget = root.querySelector('#streamflix-refresh-tv-qc') || root.querySelector('#streamflix-refresh-tv-qr') || primarySsoBtn;
+                    // Never auto-focus the username input on TVs: it pops the full-screen OS keyboard over the QR code.
+                    focusTarget = root.querySelector('#streamflix-refresh-tv-qr') || root.querySelector('#streamflix-expand-tv-qc') || primarySsoBtn;
                 } else if (viewKey === 'auth' || viewKey === 'auth-hybrid') {
                     focusTarget = primarySsoBtn || root.querySelector('#streamflix-login-username');
                 } else {

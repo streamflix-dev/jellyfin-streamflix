@@ -498,6 +498,7 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
             || !string.IsNullOrWhiteSpace(cfg.CustomBrandName)
             || !string.IsNullOrWhiteSpace(cfg.SessionSigningKey)
             || cfg.AllowStandardJellyfinLogin
+            || cfg.AllowTvQuickConnect
             || cfg.AllowAdminFallbackLogin
             || cfg.AdminFallbackLanOnly
             || cfg.BypassLoginGateOnLan
@@ -686,6 +687,7 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
                 RequireGoogleAuth = true,
                 EnableGoogleSignIn = BoolVal(root, nameof(PluginConfiguration.EnableGoogleSignIn), true),
                 AllowStandardJellyfinLogin = BoolVal(root, nameof(PluginConfiguration.AllowStandardJellyfinLogin), false),
+                AllowTvQuickConnect = BoolVal(root, nameof(PluginConfiguration.AllowTvQuickConnect), false),
                 AllowAdminFallbackLogin = BoolVal(root, nameof(PluginConfiguration.AllowAdminFallbackLogin), false),
                 AdminFallbackLanOnly = BoolVal(root, nameof(PluginConfiguration.AdminFallbackLanOnly), false),
                 BypassLoginGateOnLan = BoolVal(root, nameof(PluginConfiguration.BypassLoginGateOnLan), false),
@@ -930,6 +932,9 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
                         Revoked = BoolVal(gpEl, nameof(StreamFlixGuestPass.Revoked), false),
                         RevokedAtUtc = Val(gpEl, nameof(StreamFlixGuestPass.RevokedAtUtc)),
                         SecretNonce = Val(gpEl, nameof(StreamFlixGuestPass.SecretNonce)) ?? string.Empty,
+                        WatchPartyRoomId = Val(gpEl, nameof(StreamFlixGuestPass.WatchPartyRoomId)) ?? string.Empty,
+                        WatchPartyItemId = Val(gpEl, nameof(StreamFlixGuestPass.WatchPartyItemId)) ?? string.Empty,
+                        WatchPartyItemName = Val(gpEl, nameof(StreamFlixGuestPass.WatchPartyItemName)) ?? string.Empty,
                     });
                 }
             }

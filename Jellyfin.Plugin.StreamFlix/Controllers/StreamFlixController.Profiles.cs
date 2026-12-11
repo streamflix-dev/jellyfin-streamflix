@@ -1617,7 +1617,7 @@ public partial class StreamFlixController
     {
         if (IsGuestSession(caller)
             || (!config.AllowStandardJellyfinLogin
-                && !(string.Equals(caller.Session?.AuthKind, StreamFlixSessionService.AuthKindQuickConnect, StringComparison.Ordinal) && IsQuickConnectEnabled())))
+                && !(string.Equals(caller.Session?.AuthKind, StreamFlixSessionService.AuthKindQuickConnect, StringComparison.Ordinal) && IsQuickConnectEnabled(config))))
         {
             return;
         }

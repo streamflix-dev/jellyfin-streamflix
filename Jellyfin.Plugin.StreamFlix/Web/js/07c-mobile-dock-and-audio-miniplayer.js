@@ -631,7 +631,7 @@
     }
 
     function playStreamFlixAudioItem(item) {
-        if (!item || !item.Id) {
+        if (!item || !item.Id || isPlaybackBlockedByWatchPartyGuestScope(item.Id)) {
             return;
         }
         if (typeof stopHeroVideoPreview === 'function') {

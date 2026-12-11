@@ -719,6 +719,7 @@ public partial class StreamFlixCoreTests
     [Fact]
     public void QuickConnect_AdminKindTokenGateAndNativeAuthorizeApproverChecks()
     {
+        Assert.False(new PluginConfiguration().AllowTvQuickConnect);
         Assert.Equal(StreamFlixSessionService.AuthKindJellyfinAdmin, StreamFlixController.ResolveQuickConnectAuthKind(isAdmin: true));
         Assert.Equal(StreamFlixSessionService.AuthKindQuickConnect, StreamFlixController.ResolveQuickConnectAuthKind(isAdmin: false));
 

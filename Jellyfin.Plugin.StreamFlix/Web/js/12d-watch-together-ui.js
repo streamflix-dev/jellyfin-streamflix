@@ -390,14 +390,19 @@
             raw = sessionStorage.getItem(PENDING_WATCHPARTY_KEY);
         } catch (e) {}
         if (!raw) {
-            if (watchPartyState.joinedGroupId && !watchPartyState.activeGroup && isWatchTogetherEnabled()) {
+            var wpGuestScope = typeof getWatchPartyGuestScope === 'function' ? getWatchPartyGuestScope() : null;
+            var autoRoomId = watchPartyState.joinedGroupId || (wpGuestScope && wpGuestScope.roomId) || '';
+            if (autoRoomId && !watchPartyState.activeGroup && isWatchTogetherEnabled()) {
                 watchPartyState.processingPending = true;
-                joinWatchPartyRoom(watchPartyState.joinedGroupId).then(function () {
+                joinWatchPartyRoom(autoRoomId).then(function () {
                     watchPartyState.processingPending = false;
                 }).catch(function () {
                     watchPartyState.processingPending = false;
                     setJoinedWatchPartyGroupId('');
                     syncWatchPartyIndicators();
+                    if (wpGuestScope && typeof detachEndedWatchPartyCleanly === 'function') {
+                        detachEndedWatchPartyCleanly(true);
+                    }
                 });
             }
             return;
@@ -447,11 +452,11 @@
             return null;
         }
         var isGuestCombo = opts.mode === 'guest';
-        var kickerText = isGuestCombo ? '6-HOUR GUEST PASS + WATCH PARTY' : 'HOUSEHOLD WATCH PARTY';
+        var kickerText = isGuestCombo ? 'WATCH PARTY + MOVIE GUEST PASS' : 'HOUSEHOLD WATCH PARTY';
         var roomTitle = String(opts.roomName || 'Watch Party');
         var roomCode = String(opts.roomCode || '').trim().toUpperCase();
         var subHtml = isGuestCombo
-            ? ('Scan with a phone camera to sign in as <strong>' + escapeHtml(opts.profileName || 'Guest') + '</strong> and jump straight into sync.')
+            ? ('One QR for everyone: signed-in household members join with their own profile; friends sign in as <strong>' + escapeHtml(opts.profileName || 'Guest') + '</strong> for this movie &amp; Watch Party only.')
             : 'Scan with a phone camera to open your server and jump straight into this Watch Party.';
 
         var priorFocus = document.activeElement;
@@ -529,7 +534,9 @@
         var selectedStartMode = inPlayerNow ? 'live' : 'beginning';
         var hostLockCreate = false;
         var draftJoinValue = '';
-        var guestInvitePass = null;
+        watchPartyState.guestInviteByRoomId = watchPartyState.guestInviteByRoomId || {};
+        var initialRoomId = (watchPartyState.activeGroup && watchPartyState.activeGroup.roomId) || '';
+        var guestInvitePass = (initialRoomId && watchPartyState.guestInviteByRoomId[initialRoomId]) || null;
         var householdQrByRoomId = {};
         var selectedGuestProfileId = '';
         var activeQrZoom = null;
@@ -684,6 +691,60 @@
         var isGuest = isGuestPassSession();
         var isAdmin = !isGuest && (typeof isActiveProfileAdmin === 'function' ? isActiveProfileAdmin() : Boolean(state.activeProfile && state.activeProfile.isAdmin));
         var canCreateGuestCombo = !isGuest && (typeof canActiveProfileManageGuestPasses === 'function' ? canActiveProfileManageGuestPasses() : (isAdmin && areGuestPassesEnabled()));
+        var reconciledGuestRoomId = '';
+
+        // Hydrates (or evicts) this room's combo Guest Pass from the server so reloads, other tabs/devices, and external
+        // revokes never show a missing or dead combo QR. Non-blocking and runs once per room while the modal is open.
+        function reconcileGuestComboPass(roomId) {
+            var key = String(roomId || '').trim().toUpperCase();
+            if (!canCreateGuestCombo || !key || reconciledGuestRoomId === key) {
+                return;
+            }
+            reconciledGuestRoomId = key;
+            var cached = watchPartyState.guestInviteByRoomId[roomId] || null;
+            apiFetch('/StreamFlix/GuestPasses', { timeoutMs: 8000 }).then(function (res) {
+                // Skip if the modal closed or this tab created/removed a pass while the list was in flight.
+                if (modalClosed || (watchPartyState.guestInviteByRoomId[roomId] || null) !== cached) {
+                    return null;
+                }
+                var roomPasses = ((res && Array.isArray(res.passes)) ? res.passes : []).filter(function (p) {
+                    return p && p.id && p.status === 'active' && String(p.watchPartyRoomId || '').trim().toUpperCase() === key;
+                });
+                var match = roomPasses.filter(function (p) { return cached && cached.passId === p.id; })[0] || roomPasses[0] || null;
+                if (!match) {
+                    if (cached) {
+                        delete watchPartyState.guestInviteByRoomId[roomId];
+                        if (guestInvitePass === cached) {
+                            guestInvitePass = null;
+                        }
+                        renderModalBody();
+                    }
+                    return null;
+                }
+                if (cached && cached.passId === match.id && cached.qrSvg) {
+                    return null;
+                }
+                return apiFetch('/StreamFlix/GuestPasses/' + encodeURIComponent(match.id) + '/ShareInfo', { timeoutMs: 8000 }).then(function (info) {
+                    var comboUrl = (info && info.shareUrl) || match.shareUrl || '';
+                    if (modalClosed || !comboUrl || (watchPartyState.guestInviteByRoomId[roomId] || null) !== cached) {
+                        return;
+                    }
+                    var hydrated = {
+                        passId: match.id,
+                        roomId: roomId,
+                        itemId: match.watchPartyItemId ? normalizeGuid(match.watchPartyItemId) : '',
+                        profileName: match.profileName || 'Guest',
+                        comboUrl: comboUrl,
+                        qrSvg: (info && info.qrSvg) || ''
+                    };
+                    watchPartyState.guestInviteByRoomId[roomId] = hydrated;
+                    if (!guestInvitePass || guestInvitePass.roomId === roomId) {
+                        guestInvitePass = hydrated;
+                    }
+                    renderModalBody();
+                });
+            }).catch(function () {});
+        }
 
         function getEligibleGuestProfiles() {
             var activePid = (state.activeProfile && state.activeProfile.id) ? String(state.activeProfile.id) : '';
@@ -903,9 +964,24 @@
                 var canControl = canControlWatchPartyRoom(activeRoom);
                 var canDeleteActive = canDeleteWatchPartyRoom(activeRoom);
                 if (guestInvitePass && guestInvitePass.roomId !== activeRoom.roomId) {
-                    guestInvitePass = null;
+                    guestInvitePass = watchPartyState.guestInviteByRoomId[activeRoom.roomId] || null;
+                } else if (!guestInvitePass && watchPartyState.guestInviteByRoomId[activeRoom.roomId]) {
+                    guestInvitePass = watchPartyState.guestInviteByRoomId[activeRoom.roomId];
                 }
-                ensureHouseholdQrLoaded(activeRoom.roomId);
+                if (guestInvitePass && activeRoom.itemId) {
+                    var activeItemNorm = normalizeGuid(activeRoom.itemId);
+                    if (!guestInvitePass.itemId) {
+                        guestInvitePass.itemId = activeItemNorm;
+                    } else if (activeItemNorm && normalizeGuid(guestInvitePass.itemId) !== activeItemNorm) {
+                        delete watchPartyState.guestInviteByRoomId[activeRoom.roomId];
+                        guestInvitePass = null;
+                    }
+                }
+                reconcileGuestComboPass(activeRoom.roomId);
+                var hasActiveComboPass = Boolean(canCreateGuestCombo && guestInvitePass && guestInvitePass.roomId === activeRoom.roomId && guestInvitePass.comboUrl);
+                if (!hasActiveComboPass) {
+                    ensureHouseholdQrLoaded(activeRoom.roomId);
+                }
                 var householdQr = householdQrByRoomId[activeRoom.roomId] || null;
                 var inviteUrl = (householdQr && householdQr.inviteUrl) || buildWatchPartyInviteUrl(activeRoom.roomId);
                 var roomMediaLabel = formatWatchPartyMediaLabel(activeRoom);
@@ -961,50 +1037,73 @@
                         + '</div>')
                     : '';
 
-                var guestComboHtml = '';
-                if (canCreateGuestCombo) {
-                    var guestProfiles = getEligibleGuestProfiles();
-                    if (guestInvitePass && guestInvitePass.comboUrl) {
-                        var hasGuestQr = Boolean(guestInvitePass.qrSvg);
-                        guestComboHtml = ''
-                            + '<div class="bfx-wp-guest-card is-ready">'
-                            + '  <div class="bfx-wp-qr-layout">'
-                            + (hasGuestQr
-                                ? ('    <button type="button" class="bfx-wp-qr-thumb is-guest" id="bfx-wp-guest-qr-btn" title="Enlarge Guest Pass QR code for TV or couch scanning" aria-label="Enlarge Guest Pass Watch Party QR code">'
-                                    + '      <span class="bfx-wp-qr-thumb-svg" id="bfx-wp-guest-qr-svg"></span>'
-                                    + '      <span class="bfx-wp-qr-thumb-cap">' + icon('maximize') + '<span>Enlarge</span></span>'
-                                    + '    </button>')
-                                : '')
-                            + '    <div class="bfx-wp-guest-info bfx-wp-qr-body">'
-                            + '      <span class="bfx-wp-kicker">' + icon('ticket') + '<span>6-Hour Guest Pass + Watch Party Link</span></span>'
-                            + '      <input type="text" class="streamflix-input bfx-wp-link-input bfx-wp-qr-link-field" id="bfx-wp-guest-url-input" readonly value="' + escapeHtml(guestInvitePass.comboUrl) + '" />'
-                            + '      <div class="bfx-wp-qr-actions">'
-                            + '        <button type="button" class="streamflix-btn-primary bfx-wp-inline-btn" id="bfx-wp-copy-guest-btn">' + iconLabel('copy', 'Copy') + '</button>'
-                            + (hasGuestQr ? '        <button type="button" class="streamflix-ghost-btn bfx-wp-inline-btn" id="bfx-wp-zoom-guest-qr-btn">' + iconLabel('maximize', 'Enlarge QR') + '</button>' : '')
-                            + (canPhoneShare ? '        <button type="button" class="streamflix-ghost-btn bfx-wp-inline-btn" id="bfx-wp-share-guest-btn">' + iconLabel('share', 'Share') + '</button>' : '')
-                            + '      </div>'
-                            + '      <div class="streamflix-field-hint" style="margin-top:6px;">Friends without an account scan or open this link to sign in as <strong>' + escapeHtml(guestInvitePass.profileName || 'Guest') + '</strong> and join in sync.</div>'
-                            + '    </div>'
-                            + '  </div>'
-                            + '</div>';
-                    } else if (guestProfiles.length > 0) {
-                        var profOpts = guestProfiles.map(function (gp) {
-                            return '<option value="' + escapeHtml(gp.id) + '"' + (gp.id === selectedGuestProfileId ? ' selected' : '') + '>' + escapeHtml((gp.icon ? gp.icon + ' ' : '') + gp.name) + '</option>';
-                        }).join('');
-                        guestComboHtml = ''
-                            + '<div class="bfx-wp-guest-card">'
-                            + '  <div class="bfx-wp-guest-row">'
-                            + '    <div class="bfx-wp-guest-copy">'
-                            + '      <div class="bfx-wp-guest-title">' + icon('ticket') + '<span>Inviting a friend without an account?</span></div>'
-                            + '      <div class="streamflix-field-hint">Generate a 6-hour Guest Pass that drops them right into this party.</div>'
-                            + '    </div>'
-                            + '    <div class="bfx-wp-guest-controls">'
-                            + (guestProfiles.length > 1 ? '<select id="bfx-wp-guest-prof-sel" class="streamflix-select bfx-wp-guest-select" aria-label="Guest profile">' + profOpts + '</select>' : '')
-                            + '      <button type="button" class="streamflix-ghost-btn bfx-wp-action-pill" id="bfx-wp-make-guest-btn">' + iconLabel('plus', 'Guest Link') + '</button>'
-                            + '    </div>'
-                            + '  </div>'
-                            + '</div>';
+                var inviteBlockHtml = '';
+                if (hasActiveComboPass) {
+                    var hasGuestQr = Boolean(guestInvitePass.qrSvg);
+                    inviteBlockHtml = ''
+                        + '<div class="bfx-wp-guest-card is-ready">'
+                        + '  <div class="bfx-wp-qr-layout">'
+                        + (hasGuestQr
+                            ? ('    <button type="button" class="bfx-wp-qr-thumb is-guest" id="bfx-wp-guest-qr-btn" title="Enlarge combo QR code for TV or couch scanning" aria-label="Enlarge Watch Party combo QR code">'
+                                + '      <span class="bfx-wp-qr-thumb-svg" id="bfx-wp-guest-qr-svg"></span>'
+                                + '      <span class="bfx-wp-qr-thumb-cap">' + icon('maximize') + '<span>Enlarge</span></span>'
+                                + '    </button>')
+                            : '')
+                        + '    <div class="bfx-wp-guest-info bfx-wp-qr-body">'
+                        + '      <span class="bfx-wp-kicker">' + icon('ticket') + '<span>Watch Party + Movie Guest Pass (Combo QR)</span></span>'
+                        + '      <input type="text" class="streamflix-input bfx-wp-link-input bfx-wp-qr-link-field" id="bfx-wp-guest-url-input" readonly value="' + escapeHtml(guestInvitePass.comboUrl) + '" />'
+                        + '      <div class="bfx-wp-qr-actions">'
+                        + '        <button type="button" class="streamflix-btn-primary bfx-wp-inline-btn" id="bfx-wp-copy-guest-btn">' + iconLabel('copy', 'Copy Link') + '</button>'
+                        + (hasGuestQr ? '        <button type="button" class="streamflix-ghost-btn bfx-wp-inline-btn" id="bfx-wp-zoom-guest-qr-btn">' + iconLabel('maximize', 'Enlarge QR') + '</button>' : '')
+                        + (canPhoneShare ? '        <button type="button" class="streamflix-ghost-btn bfx-wp-inline-btn" id="bfx-wp-share-guest-btn">' + iconLabel('share', 'Share') + '</button>' : '')
+                        + (guestInvitePass.passId ? '        <button type="button" class="streamflix-ghost-btn bfx-wp-inline-btn" id="bfx-wp-revoke-guest-btn">' + iconLabel('trash', 'Remove Guest Pass') + '</button>' : '')
+                        + '      </div>'
+                        + '      <div class="streamflix-field-hint" style="margin-top:6px;">One QR for everyone: signed-in household members join as themselves; friends sign in as <strong>' + escapeHtml(guestInvitePass.profileName || 'Guest') + '</strong> for this movie &amp; Watch Party only (ends when the party ends).</div>'
+                        + '    </div>'
+                        + '  </div>'
+                        + '</div>';
+                } else {
+                    var guestAddPromptHtml = '';
+                    if (canCreateGuestCombo) {
+                        var guestProfiles = getEligibleGuestProfiles();
+                        if (guestProfiles.length > 0) {
+                            var profOpts = guestProfiles.map(function (gp) {
+                                return '<option value="' + escapeHtml(gp.id) + '"' + (gp.id === selectedGuestProfileId ? ' selected' : '') + '>' + escapeHtml((gp.icon ? gp.icon + ' ' : '') + gp.name) + '</option>';
+                            }).join('');
+                            guestAddPromptHtml = ''
+                                + '<div class="bfx-wp-guest-card">'
+                                + '  <div class="bfx-wp-guest-row">'
+                                + '    <div class="bfx-wp-guest-copy">'
+                                + '      <div class="bfx-wp-guest-title">' + icon('ticket') + '<span>Inviting a friend without an account?</span></div>'
+                                + '      <div class="streamflix-field-hint">Add a Guest Pass valid only for this movie &amp; Watch Party — replaces this QR with one combo QR.</div>'
+                                + '    </div>'
+                                + '    <div class="bfx-wp-guest-controls">'
+                                + (guestProfiles.length > 1 ? '<select id="bfx-wp-guest-prof-sel" class="streamflix-select bfx-wp-guest-select" aria-label="Guest profile">' + profOpts + '</select>' : '')
+                                + '      <button type="button" class="streamflix-ghost-btn bfx-wp-action-pill" id="bfx-wp-make-guest-btn">' + iconLabel('plus', 'Add Guest Pass') + '</button>'
+                                + '    </div>'
+                                + '  </div>'
+                                + '</div>';
+                        }
                     }
+                    inviteBlockHtml = ''
+                        + '  <div class="bfx-wp-invite-box">'
+                        + '    <div class="bfx-wp-qr-layout">'
+                        + '      <button type="button" class="bfx-wp-qr-thumb' + (householdQr && householdQr.status === 'error' ? ' is-hidden' : '') + '" id="bfx-wp-household-qr-btn" title="Enlarge QR code for TV or couch scanning" aria-label="Enlarge Household Watch Party QR code">'
+                        + '        <span class="bfx-wp-qr-thumb-svg" id="bfx-wp-household-qr-svg"></span>'
+                        + '        <span class="bfx-wp-qr-thumb-cap">' + icon('maximize') + '<span>Enlarge</span></span>'
+                        + '      </button>'
+                        + '      <div class="bfx-wp-qr-body">'
+                        + '        <label class="bfx-wp-field-label" for="bfx-wp-invite-input">Household Invite Link &amp; QR</label>'
+                        + '        <input type="text" class="streamflix-input bfx-wp-link-input bfx-wp-qr-link-field" id="bfx-wp-invite-input" readonly value="' + escapeHtml(inviteUrl) + '" />'
+                        + '        <div class="bfx-wp-qr-actions">'
+                        + '          <button type="button" class="streamflix-btn-primary bfx-wp-inline-btn" id="bfx-wp-copy-invite-btn">' + iconLabel('copy', 'Copy Link') + '</button>'
+                        + '          <button type="button" class="streamflix-ghost-btn bfx-wp-inline-btn' + (householdQr && householdQr.status === 'error' ? ' is-hidden' : '') + '" id="bfx-wp-zoom-household-qr-btn">' + iconLabel('maximize', 'Enlarge QR') + '</button>'
+                        + (canPhoneShare ? '          <button type="button" class="streamflix-ghost-btn bfx-wp-inline-btn" id="bfx-wp-share-invite-btn">' + iconLabel('share', 'Share') + '</button>' : '')
+                        + '        </div>'
+                        + '      </div>'
+                        + '    </div>'
+                        + '  </div>'
+                        + guestAddPromptHtml;
                 }
 
                 html += ''
@@ -1040,24 +1139,7 @@
                     + '  </div>'
                     + nowPlayingCardHtml
                     + switchTargetHtml
-                    + '  <div class="bfx-wp-invite-box">'
-                    + '    <div class="bfx-wp-qr-layout">'
-                    + '      <button type="button" class="bfx-wp-qr-thumb' + (householdQr && householdQr.status === 'error' ? ' is-hidden' : '') + '" id="bfx-wp-household-qr-btn" title="Enlarge QR code for TV or couch scanning" aria-label="Enlarge Household Watch Party QR code">'
-                    + '        <span class="bfx-wp-qr-thumb-svg" id="bfx-wp-household-qr-svg"></span>'
-                    + '        <span class="bfx-wp-qr-thumb-cap">' + icon('maximize') + '<span>Enlarge</span></span>'
-                    + '      </button>'
-                    + '      <div class="bfx-wp-qr-body">'
-                    + '        <label class="bfx-wp-field-label" for="bfx-wp-invite-input">Household Invite Link &amp; QR</label>'
-                    + '        <input type="text" class="streamflix-input bfx-wp-link-input bfx-wp-qr-link-field" id="bfx-wp-invite-input" readonly value="' + escapeHtml(inviteUrl) + '" />'
-                    + '        <div class="bfx-wp-qr-actions">'
-                    + '          <button type="button" class="streamflix-btn-primary bfx-wp-inline-btn" id="bfx-wp-copy-invite-btn">' + iconLabel('copy', 'Copy Link') + '</button>'
-                    + '          <button type="button" class="streamflix-ghost-btn bfx-wp-inline-btn' + (householdQr && householdQr.status === 'error' ? ' is-hidden' : '') + '" id="bfx-wp-zoom-household-qr-btn">' + iconLabel('maximize', 'Enlarge QR') + '</button>'
-                    + (canPhoneShare ? '          <button type="button" class="streamflix-ghost-btn bfx-wp-inline-btn" id="bfx-wp-share-invite-btn">' + iconLabel('share', 'Share') + '</button>' : '')
-                    + '        </div>'
-                    + '      </div>'
-                    + '    </div>'
-                    + '  </div>'
-                    + guestComboHtml
+                    + inviteBlockHtml
                     + '</div>'
                     + coWatchSectionHtml;
             } else {
@@ -1421,6 +1503,9 @@
                 leaveBtn.addEventListener('click', function () {
                     leaveBtn.disabled = true;
                     leaveWatchPartyRoom(false).then(function () {
+                        if (activeRoom && activeRoom.roomId && watchPartyState.guestInviteByRoomId) {
+                            delete watchPartyState.guestInviteByRoomId[activeRoom.roomId];
+                        }
                         guestInvitePass = null;
                         showToast('Left Watch Party.', 'info');
                         return refreshWatchPartyRoomsList(true);
@@ -1434,6 +1519,9 @@
                     deletePartyBtn.disabled = true;
                     deletePartyBtn.classList.add('streamflix-btn-loading');
                     deleteWatchPartyRoom(activeRoom.roomId).then(function () {
+                        if (watchPartyState.guestInviteByRoomId) {
+                            delete watchPartyState.guestInviteByRoomId[activeRoom.roomId];
+                        }
                         guestInvitePass = null;
                         showToast('Watch Party deleted.', 'info');
                         renderModalBody();
@@ -1530,14 +1618,17 @@
                         var resolvedComboUrl = (created && created.comboUrl)
                             || appendWatchPartyQueryToGuestUrl(rawGuestUrl, activeRoom.roomId);
                         guestInvitePass = {
+                            passId: (created && created.pass && created.pass.id) || '',
                             roomId: activeRoom.roomId,
+                            itemId: (created && created.pass && created.pass.watchPartyItemId) || (activeRoom.itemId ? normalizeGuid(activeRoom.itemId) : ''),
                             profileName: pName,
                             comboUrl: resolvedComboUrl,
                             qrSvg: (created && created.comboQrSvg) || ''
                         };
+                        watchPartyState.guestInviteByRoomId[activeRoom.roomId] = guestInvitePass;
                         renderModalBody();
                         if (guestInvitePass.comboUrl) {
-                            copyTextToClipboard(guestInvitePass.comboUrl, '6-hour Guest Watch Party link copied!');
+                            copyTextToClipboard(guestInvitePass.comboUrl, 'Combo Watch Party + Movie Guest Pass link copied!');
                         }
                     }).catch(function (err) {
                         makeGuestBtn.disabled = false;
@@ -1585,10 +1676,34 @@
                     try {
                         navigator.share({
                             title: activeRoom.name || (getBrandName() + ' Watch Party'),
-                            text: shareMedia ? ('Watch "' + shareMedia + '" together with me (6-hour Guest Pass included):') : ('Join my ' + getBrandName() + ' Watch Party (Guest Pass included):'),
+                            text: shareMedia ? ('Watch "' + shareMedia + '" together with me (Watch Party Guest Pass included):') : ('Join my ' + getBrandName() + ' Watch Party (Guest Pass included):'),
                             url: guestUrlInput.value
                         }).catch(function () {});
                     } catch (e) {}
+                });
+            }
+            var revokeGuestBtn = rootEl.querySelector('#bfx-wp-revoke-guest-btn');
+            if (revokeGuestBtn && activeRoom && guestInvitePass && guestInvitePass.passId) {
+                revokeGuestBtn.addEventListener('click', function () {
+                    revokeGuestBtn.disabled = true;
+                    var rid = activeRoom.roomId;
+                    apiFetch('/StreamFlix/GuestPasses/Revoke', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ id: guestInvitePass.passId })
+                    }).then(function () {
+                        if (watchPartyState.guestInviteByRoomId) {
+                            delete watchPartyState.guestInviteByRoomId[rid];
+                        }
+                        guestInvitePass = null;
+                        if (!modalClosed) {
+                            renderModalBody();
+                        }
+                        showToast('Watch Party Guest Pass removed.', 'info');
+                    }).catch(function (err) {
+                        revokeGuestBtn.disabled = false;
+                        showToast((err && err.message) || 'Could not remove Guest Pass.', 'error');
+                    });
                 });
             }
         }

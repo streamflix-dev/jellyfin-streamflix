@@ -22,6 +22,7 @@
                 var reorderBusy = false;
                 var emptyPasswordProfiles = [];
                 var randomizePasswordsBusy = false;
+                var serverQuickConnectEnabled = false;
                 var bundleLoadPromise = null;
                 var activeConfirmResolver = null;
                 var confirmOpenedAt = 0;
@@ -598,6 +599,7 @@
                     var enableOidc = $('#EnableCustomOidc').checked;
                     var oidcAllowlist = $('#OidcRequireAllowlist').checked;
                     var allowStandard = $('#AllowStandardJellyfinLogin').checked;
+                    var allowTvQuickConnect = $('#AllowTvQuickConnect') ? $('#AllowTvQuickConnect').checked : false;
                     var allowAdminFallback = $('#AllowAdminFallbackLogin').checked;
                     var lanBypass = $('#BypassLoginGateOnLan').checked;
                     var enableGuestPasses = $('#EnableGuestPasses').checked;
@@ -619,6 +621,11 @@
 
                     $('#StandardMethodCard').classList.toggle('is-on', allowStandard);
                     $('#StandardConfigBody').classList.toggle('hide', !allowStandard);
+
+                    if ($('#QuickConnectMethodCard')) {
+                        $('#QuickConnectMethodCard').classList.toggle('is-on', allowTvQuickConnect);
+                        $('#QuickConnectConfigBody').classList.toggle('hide', !allowTvQuickConnect);
+                    }
 
                     $('#AdminFallbackMethodCard').classList.toggle('is-on', allowAdminFallback);
                     $('#AdminFallbackConfigBody').classList.toggle('hide', !allowAdminFallback);
@@ -654,6 +661,7 @@
                     var oidcReady = enableOidc && Boolean($('#OidcIssuerUrl').value.trim()) && Boolean($('#OidcClientId').value.trim());
                     var oidcLabel = ($('#OidcProviderName').value.trim() || 'OIDC');
                     var allowStandard = $('#AllowStandardJellyfinLogin').checked;
+                    var allowTvQuickConnect = $('#AllowTvQuickConnect') ? $('#AllowTvQuickConnect').checked : false;
                     var allowAdminFallback = $('#AllowAdminFallbackLogin').checked;
                     var adminLanOnly = $('#AdminFallbackLanOnly').checked;
                     var lanBypass = $('#BypassLoginGateOnLan').checked;
@@ -699,6 +707,23 @@
                     } else {
                         setPill('StandardCardPill', 'ok', 'Standalone');
                         $('#StandardModeSummaryTitle').textContent = 'Standalone Jellyfin Password Login active. ';
+                    }
+
+                    if ($('#QuickConnectCardPill')) {
+                        var qcCallout = $('#QuickConnectModeCallout');
+                        if (!allowTvQuickConnect) {
+                            setPill('QuickConnectCardPill', '', 'Off');
+                        } else if (serverQuickConnectEnabled) {
+                            setPill('QuickConnectCardPill', 'ok', 'Active');
+                            if (qcCallout) { qcCallout.className = 'bfx-callout ok'; }
+                            $('#QuickConnectModeSummaryTitle').textContent = 'TV Quick Connect enabled. ';
+                            $('#QuickConnectModeSummaryDetail').textContent = 'Smart TVs show an optional Quick Connect button alongside Scan with Phone. Profile PINs, Kids restrictions, and Admin LAN-only rules remain enforced.';
+                        } else {
+                            setPill('QuickConnectCardPill', 'warn', 'Needs Jellyfin QC');
+                            if (qcCallout) { qcCallout.className = 'bfx-callout'; }
+                            $('#QuickConnectModeSummaryTitle').textContent = 'Quick Connect is off in Jellyfin. ';
+                            $('#QuickConnectModeSummaryDetail').textContent = 'Enable Quick Connect in Jellyfin Dashboard -> General so Smart TVs can display the Quick Connect button.';
+                        }
                     }
 
                     if (!allowAdminFallback) {

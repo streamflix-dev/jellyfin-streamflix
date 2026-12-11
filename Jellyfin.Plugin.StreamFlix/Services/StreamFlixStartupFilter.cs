@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Jellyfin.Plugin.StreamFlix.Configuration;
 using Jellyfin.Plugin.StreamFlix.Controllers;
 using MediaBrowser.Controller.Net;
 using Microsoft.AspNetCore.Builder;
@@ -23,7 +24,14 @@ namespace Jellyfin.Plugin.StreamFlix.Services;
 /// </summary>
 public class StreamFlixStartupFilter : IStartupFilter
 {
+    private const string GuestDevicePrefix = "streamflix-guest-";
     private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
+    private static readonly string[] ItemMediaActions =
+    {
+        "PlaybackInfo", "Download", "File", "Stream", "ThemeMedia", "ThemeVideos", "ThemeSongs", "LocalTrailers", "SpecialFeatures", "Intros",
+    };
+
+    private static readonly string[] SessionControlActions = { "Playing", "Command", "System", "Message" };
     private readonly ILogger<StreamFlixStartupFilter> _logger;
     private int _loggedOnce;
 
@@ -46,6 +54,13 @@ public class StreamFlixStartupFilter : IStartupFilter
         var reqPath = context.Request.Path.Value;
         var method = reqPath != null ? context.Request.Method : string.Empty;
         if (IsQuickConnectAuthorizeRequest(method, reqPath) && await TryRejectRestrictedQuickConnectApproverAsync(context).ConfigureAwait(false))
+        {
+            return;
+        }
+
+        var guestRequestKind = ClassifyGuestRestrictedRequest(method, reqPath, out var mediaItemId);
+        if (guestRequestKind != GuestRestrictedRequestKind.None
+            && await TryRejectOutOfScopeGuestRequestAsync(context, guestRequestKind, mediaItemId).ConfigureAwait(false))
         {
             return;
         }
@@ -238,12 +253,290 @@ public class StreamFlixStartupFilter : IStartupFilter
     /// </summary>
     internal static string? GetRestrictedQuickConnectApproverErrorCode(string? deviceId, bool isKidsUser)
     {
-        if (!string.IsNullOrEmpty(deviceId) && deviceId.StartsWith("streamflix-guest-", StringComparison.OrdinalIgnoreCase))
+        if (IsGuestPassDevice(deviceId))
         {
             return StreamFlixErrorCodes.GuestPassRestricted;
         }
 
         return isKidsUser ? StreamFlixErrorCodes.ProfileActivationForbidden : null;
+    }
+
+    internal enum GuestRestrictedRequestKind
+    {
+        None,
+        MediaItem,
+        SessionControl,
+        LiveMedia,
+    }
+
+    /// <summary>
+    /// Classifies requests that Guest Pass devices may be denied: item media playback (scoped to the Watch Party movie),
+    /// remote control of other sessions (all Guest Passes), and Live TV / live streams (Watch-Party-scoped Guest Passes).
+    /// </summary>
+    internal static GuestRestrictedRequestKind ClassifyGuestRestrictedRequest(string? method, string? requestPath, out string mediaItemId)
+    {
+        mediaItemId = string.Empty;
+        if (string.IsNullOrEmpty(method) || string.IsNullOrEmpty(requestPath))
+        {
+            return GuestRestrictedRequestKind.None;
+        }
+
+        var isRead = HttpMethods.IsGet(method) || HttpMethods.IsHead(method) || HttpMethods.IsPost(method);
+        if (isRead && TryExtractMediaPlaybackItemId(requestPath, out mediaItemId))
+        {
+            return GuestRestrictedRequestKind.MediaItem;
+        }
+
+        var segments = SplitPathSegments(requestPath);
+        if (HttpMethods.IsPost(method) || HttpMethods.IsDelete(method) || HttpMethods.IsPut(method))
+        {
+            for (var i = 0; i + 2 < segments.Length; i++)
+            {
+                if (SegmentEquals(segments[i], "Sessions") && MatchesAny(segments[i + 2], SessionControlActions))
+                {
+                    return GuestRestrictedRequestKind.SessionControl;
+                }
+            }
+        }
+
+        if (isRead && Array.Exists(segments, s => SegmentEquals(s, "LiveTv") || SegmentEquals(s, "LiveStreams")))
+        {
+            return GuestRestrictedRequestKind.LiveMedia;
+        }
+
+        return GuestRestrictedRequestKind.None;
+    }
+
+    internal static bool TryExtractMediaPlaybackItemId(string? requestPath, out string normalizedItemId)
+    {
+        normalizedItemId = string.Empty;
+        if (string.IsNullOrEmpty(requestPath))
+        {
+            return false;
+        }
+
+        // Segment parsing (not a regex) so collapsed '//' separators and every Guid.TryParse format
+        // accepted by Jellyfin route binding ({braced}, (parenthesized), padded) resolve to the same item.
+        var segments = SplitPathSegments(requestPath);
+        for (var i = 0; i + 1 < segments.Length; i++)
+        {
+            var isStreamRoot = SegmentEquals(segments[i], "Videos") || SegmentEquals(segments[i], "Audio");
+            var isItemAction = !isStreamRoot
+                && SegmentEquals(segments[i], "Items")
+                && i + 2 < segments.Length
+                && MatchesAny(StripExtension(segments[i + 2]), ItemMediaActions);
+            if (!isStreamRoot && !isItemAction)
+            {
+                continue;
+            }
+
+            var id = StreamFlixWatchPartyService.NormalizeGuidId(segments[i + 1]);
+            if (!string.IsNullOrEmpty(id))
+            {
+                normalizedItemId = id;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static string[] SplitPathSegments(string requestPath)
+    {
+        var segments = requestPath.Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        for (var i = 0; i < segments.Length; i++)
+        {
+            if (segments[i].Contains('%', StringComparison.Ordinal))
+            {
+                try
+                {
+                    segments[i] = Uri.UnescapeDataString(segments[i]).Trim();
+                }
+                catch (UriFormatException)
+                {
+                    // Keep the raw segment
+                }
+            }
+        }
+
+        return segments;
+    }
+
+    private static bool SegmentEquals(string segment, string expected) =>
+        string.Equals(segment, expected, StringComparison.OrdinalIgnoreCase);
+
+    private static bool MatchesAny(string segment, string[] candidates) =>
+        Array.Exists(candidates, c => SegmentEquals(segment, c));
+
+    private static string StripExtension(string segment)
+    {
+        var dot = segment.IndexOf('.', StringComparison.Ordinal);
+        return dot > 0 ? segment.Substring(0, dot) : segment;
+    }
+
+    internal static bool IsGuestPassDevice(string? deviceId) =>
+        !string.IsNullOrEmpty(deviceId) && deviceId.StartsWith(GuestDevicePrefix, StringComparison.OrdinalIgnoreCase);
+
+    internal static string? TryExtractGuestDevicePassId(string? deviceId)
+    {
+        if (!IsGuestPassDevice(deviceId))
+        {
+            return null;
+        }
+
+        var rest = deviceId!.Substring(GuestDevicePrefix.Length);
+        var dash = rest.IndexOf('-');
+        if (dash <= 0)
+        {
+            return null;
+        }
+
+        return rest.Substring(0, dash);
+    }
+
+    /// <summary>
+    /// Returns the live (enabled, unrevoked, unexpired) Guest Pass for a Guest Pass device, or null.
+    /// Reads from an array snapshot so concurrent controller writes to the list cannot throw mid-enumeration.
+    /// </summary>
+    internal static StreamFlixGuestPass? FindLiveGuestPass(PluginConfiguration config, string passId)
+    {
+        if (!config.EnableGuestPasses || config.GuestPasses == null)
+        {
+            return null;
+        }
+
+        // List<T>.ToArray copies the backing array without a version check (unlike Find/enumeration), so a concurrent
+        // writer under the controller SyncLock cannot throw here; torn slots are skipped by the null check.
+        var pass = Array.Find(config.GuestPasses.ToArray(), g => g != null && string.Equals(g.Id, passId, StringComparison.Ordinal));
+        return pass != null
+            && !pass.Revoked
+            && DateTimeOffset.TryParse(pass.ExpiresAtUtc, out var expires)
+            && expires > DateTimeOffset.UtcNow
+            ? pass
+            : null;
+    }
+
+    /// <summary>
+    /// Enforces Guest Pass device restrictions for a classified request. Watch-Party-scoped Guest Pass devices can only
+    /// stream/play the single active Watch Party movie while that room remains live, and no Guest Pass device may remote-control
+    /// sessions. Returns null when allowed, or a denial message when blocked.
+    /// </summary>
+    internal static string? GetGuestRequestErrorMessage(
+        PluginConfiguration config,
+        string? deviceId,
+        GuestRestrictedRequestKind kind,
+        string? requestedItemId)
+    {
+        if (kind == GuestRestrictedRequestKind.None || !IsGuestPassDevice(deviceId))
+        {
+            return null;
+        }
+
+        // Malformed Guest Pass device IDs resolve to no pass and are denied.
+        var passId = TryExtractGuestDevicePassId(deviceId);
+        var pass = string.IsNullOrEmpty(passId) ? null : FindLiveGuestPass(config, passId);
+        if (pass == null)
+        {
+            return "This Guest Pass is no longer active.";
+        }
+
+        if (kind == GuestRestrictedRequestKind.SessionControl)
+        {
+            return "Guest Passes cannot control other playback sessions.";
+        }
+
+        if (string.IsNullOrWhiteSpace(pass.WatchPartyRoomId))
+        {
+            return null;
+        }
+
+        if (kind == GuestRestrictedRequestKind.LiveMedia)
+        {
+            return "This Guest Pass is restricted to the active Watch Party movie.";
+        }
+
+        if (!StreamFlixWatchPartyService.TryGetActiveRoomMediaScope(pass.WatchPartyRoomId, out var liveItemId, out _))
+        {
+            return "This Watch Party has ended.";
+        }
+
+        var lockedItemId = StreamFlixWatchPartyService.NormalizeGuidId(pass.WatchPartyItemId);
+        if (!string.IsNullOrEmpty(lockedItemId)
+            && !string.IsNullOrEmpty(liveItemId)
+            && !string.Equals(lockedItemId, liveItemId, StringComparison.OrdinalIgnoreCase))
+        {
+            return "This Watch Party movie has ended.";
+        }
+
+        var allowedItemId = !string.IsNullOrEmpty(lockedItemId) ? lockedItemId : liveItemId;
+        var normRequested = StreamFlixWatchPartyService.NormalizeGuidId(requestedItemId);
+        if (string.IsNullOrEmpty(allowedItemId)
+            || string.IsNullOrEmpty(normRequested)
+            || !string.Equals(allowedItemId, normRequested, StringComparison.OrdinalIgnoreCase))
+        {
+            return "This Guest Pass is restricted to the active Watch Party movie.";
+        }
+
+        return null;
+    }
+
+    /// <summary>Backwards-compatible media-only wrapper over <see cref="GetGuestRequestErrorMessage"/>.</summary>
+    internal static string? GetWatchPartyGuestMediaErrorMessage(PluginConfiguration config, string? deviceId, string? requestedItemId) =>
+        GetGuestRequestErrorMessage(config, deviceId, GuestRestrictedRequestKind.MediaItem, requestedItemId);
+
+    private async Task<bool> TryRejectOutOfScopeGuestRequestAsync(HttpContext context, GuestRestrictedRequestKind kind, string requestedItemId)
+    {
+        var config = Plugin.Instance?.Configuration;
+        var authContext = context.RequestServices?.GetService<IAuthorizationContext>();
+        if (config == null || authContext == null)
+        {
+            return false;
+        }
+
+        string? denialMessage;
+        AuthorizationInfo? info = null;
+        try
+        {
+            info = await authContext.GetAuthorizationInfo(context).ConfigureAwait(false);
+            if (info == null || !info.IsAuthenticated || info.IsApiKey)
+            {
+                return false;
+            }
+
+            denialMessage = GetGuestRequestErrorMessage(config, info.DeviceId, kind, requestedItemId);
+        }
+        catch (Exception ex)
+        {
+            // Fail closed for Guest Pass devices: an unexpected scope evaluation error must never grant access.
+            if (info == null || !info.IsAuthenticated || info.IsApiKey || !IsGuestPassDevice(info.DeviceId))
+            {
+                _logger.LogDebug(ex, "StreamFlix: Guest Pass request scope check skipped.");
+                return false;
+            }
+
+            _logger.LogWarning(ex, "StreamFlix: Guest Pass request scope check failed; denying request.");
+            denialMessage = "This Guest Pass could not be verified. Please try again.";
+        }
+
+        if (denialMessage == null || context.Response.HasStarted)
+        {
+            return false;
+        }
+
+        context.Response.StatusCode = StatusCodes.Status403Forbidden;
+        context.Response.ContentType = "application/json; charset=utf-8";
+        context.Response.Headers["Cache-Control"] = "no-store";
+        if (!HttpMethods.IsHead(context.Request.Method))
+        {
+            await context.Response.WriteAsync(JsonSerializer.Serialize(new
+            {
+                code = "guest_pass_restricted",
+                errorCode = StreamFlixErrorCodes.GuestPassRestricted,
+                message = denialMessage,
+            })).ConfigureAwait(false);
+        }
+
+        return true;
     }
 
     private async Task<bool> TryRejectRestrictedQuickConnectApproverAsync(HttpContext context)

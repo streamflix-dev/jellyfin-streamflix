@@ -615,6 +615,27 @@
                                         </div>
                                     </div>
                                 </div>
+
+                                <!-- Method 4: Jellyfin Quick Connect on TVs -->
+                                <div class="bfx-method-card" id="QuickConnectMethodCard">
+                                    <div class="bfx-method-top">
+                                        <div class="checkboxContainer checkboxContainer-withDescription">
+                                            <label class="emby-checkbox-label">
+                                                <input id="AllowTvQuickConnect" name="AllowTvQuickConnect" type="checkbox" is="emby-checkbox" />
+                                                <span>Jellyfin Quick Connect on Smart TVs</span>
+                                            </label>
+                                            <div class="fieldDescription checkboxFieldDescription">Show an optional Quick Connect sign-in button on TVs alongside Scan with Phone. Requires Quick Connect enabled in Jellyfin Dashboard → General.</div>
+                                        </div>
+                                        <span class="bfx-pill" id="QuickConnectCardPill">Off</span>
+                                    </div>
+
+                                    <div class="bfx-method-body hide" id="QuickConnectConfigBody">
+                                        <div class="bfx-callout ok" id="QuickConnectModeCallout" style="margin:0;">
+                                            <strong id="QuickConnectModeSummaryTitle">TV Quick Connect enabled.</strong>
+                                            <span id="QuickConnectModeSummaryDetail">Smart TVs display an optional Quick Connect button alongside Scan with Phone. Profile PINs, Kids restrictions, and Admin LAN-only rules remain enforced.</span>
+                                        </div>
+                                    </div>
+                                </div>
                             </div>
 
                             <div class="bfx-group-kicker">Network Rules &amp; Admin Fallback</div>

@@ -664,10 +664,7 @@
             state.config.hasAccess = openAccess;
             state.config.session = null;
             state.config.isAdmin = false;
-            state.config.isGuestPass = false;
-            state.config.guestPassLabel = '';
-            state.config.guestPassExpiresAt = null;
-            state.config.lockedProfileId = null;
+            clearGuestPassConfigFields(state.config);
             state.config.serverLibraries = [];
             state.config.serverUsers = [];
             state.config.approvedGoogleAccounts = [];

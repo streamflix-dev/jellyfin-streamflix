@@ -899,6 +899,15 @@
                         renderGoogleAuthGate();
                         return;
                     }
+                    if (gateView === 'auth-tv-qc' && state.tvQuickConnectExpanded) {
+                        ev.preventDefault();
+                        state.tvQuickConnectExpanded = false;
+                        if (typeof stopTvQuickConnectPolling === 'function') {
+                            stopTvQuickConnectPolling();
+                        }
+                        renderGoogleAuthGate();
+                        return;
+                    }
                     if (gateView.indexOf('auth') === 0 && state.tvQrExpanded && !detectTvEnvironment()) {
                         ev.preventDefault();
                         state.tvQrExpanded = false;

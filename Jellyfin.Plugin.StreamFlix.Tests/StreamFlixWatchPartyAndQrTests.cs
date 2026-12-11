@@ -443,4 +443,235 @@ public partial class StreamFlixCoreTests
         Assert.False(StreamFlixWatchPartyService.IsSameProfileDuplicate("household:a", "p1", false, null, "p1", false));
         Assert.False(StreamFlixWatchPartyService.IsSameProfileDuplicate("household:a", string.Empty, false, "household:a", null, false));
     }
+
+    [Fact]
+    public void WatchPartyGuestPass_ScopedToActiveRoomAndMovieAndEnforcedInMediaFilter()
+    {
+        var movieA = Guid.NewGuid().ToString("N");
+        var movieB = Guid.NewGuid().ToString("N");
+        var hostPid = "wp-host-" + Guid.NewGuid().ToString("N")[..8];
+        var hostProf = "prof-host-" + Guid.NewGuid().ToString("N")[..8];
+
+        var (room, err) = StreamFlixWatchPartyService.CreateRoom(
+            new StreamFlixWatchPartyService.CreateRoomInput
+            {
+                Name = "Movie Night",
+                ItemId = movieA,
+                ItemName = "Movie A",
+                ItemType = "Movie",
+                IsPlaying = true,
+            },
+            new StreamFlixWatchPartyService.ParticipantUpdateInput
+            {
+                ParticipantId = hostPid,
+                ProfileId = hostProf,
+                DisplayName = "Host",
+                OwnerScope = "household:test",
+            });
+        Assert.Null(err);
+        Assert.NotNull(room);
+
+        var cfg = new PluginConfiguration
+        {
+            SessionSigningKey = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            EnableGuestPasses = true,
+            Profiles = new()
+            {
+                new StreamFlixProfileConfig { Id = "guest-prof", Name = "Guest", JellyfinUserId = Guid.NewGuid().ToString("N") },
+            },
+        };
+        var wpPass = new StreamFlixGuestPass
+        {
+            Id = "gp_wp01",
+            Label = "Watch Party · Movie A",
+            ProfileId = "guest-prof",
+            ExpiresAtUtc = DateTimeOffset.UtcNow.AddHours(6).ToString("O"),
+            SecretNonce = "nonce-wp-1234567890",
+            WatchPartyRoomId = room!.RoomId,
+            WatchPartyItemId = movieA,
+            WatchPartyItemName = "Movie A",
+        };
+        var generalPass = new StreamFlixGuestPass
+        {
+            Id = "gp_gen01",
+            Label = "General Guest",
+            ProfileId = "guest-prof",
+            ExpiresAtUtc = DateTimeOffset.UtcNow.AddHours(24).ToString("O"),
+            SecretNonce = "nonce-gen-1234567890",
+        };
+        cfg.GuestPasses.Add(wpPass);
+        cfg.GuestPasses.Add(generalPass);
+
+        try
+        {
+            // Media path extraction across direct stream, PlaybackInfo, and Download routes
+            Assert.True(StreamFlixStartupFilter.TryExtractMediaPlaybackItemId($"/Videos/{movieA}/stream.mkv", out var extractedA));
+            Assert.Equal(movieA, extractedA);
+            Assert.True(StreamFlixStartupFilter.TryExtractMediaPlaybackItemId($"/jellyfin/Items/{movieB}/PlaybackInfo", out var extractedB));
+            Assert.Equal(movieB, extractedB);
+            Assert.True(StreamFlixStartupFilter.TryExtractMediaPlaybackItemId($"/Items/{movieB}/Download", out _));
+            Assert.False(StreamFlixStartupFilter.TryExtractMediaPlaybackItemId("/web/index.html", out _));
+            Assert.Equal("gp_wp01", StreamFlixStartupFilter.TryExtractGuestDevicePassId("streamflix-guest-gp_wp01-dev99"));
+
+            // Active room + matching movie: redemption, session validation, and media filter allow Movie A, block Movie B
+            var wpCode = StreamFlixSessionService.ComputeGuestPassCode(cfg, wpPass);
+            Assert.True(StreamFlixSessionService.TryVerifyGuestPassForRedemption(cfg, wpCode, out _, out _));
+            StreamFlixSessionService.IssueGuestPassSession(cfg, wpPass, cfg.Profiles[0], out var wpToken);
+            Assert.NotNull(StreamFlixSessionService.Validate(cfg, wpToken));
+            Assert.Null(StreamFlixStartupFilter.GetWatchPartyGuestMediaErrorMessage(cfg, "streamflix-guest-gp_wp01-dev1", movieA));
+            Assert.NotNull(StreamFlixStartupFilter.GetWatchPartyGuestMediaErrorMessage(cfg, "streamflix-guest-gp_wp01-dev1", movieB));
+            // General (non-Watch-Party) Guest Pass remains unrestricted across items
+            Assert.Null(StreamFlixStartupFilter.GetWatchPartyGuestMediaErrorMessage(cfg, "streamflix-guest-gp_gen01-dev1", movieB));
+
+            // Switching the room to Movie B invalidates Movie A's Watch Party Guest Pass immediately
+            var (_, cmdStatus, _) = StreamFlixWatchPartyService.ApplyCommand(
+                room.RoomId,
+                new StreamFlixWatchPartyService.ParticipantUpdateInput { ParticipantId = hostPid, ProfileId = hostProf, OwnerScope = "household:test" },
+                new StreamFlixWatchPartyService.CommandInput { Action = "set_media", ItemId = movieB, ItemName = "Movie B", ItemType = "Movie" },
+                isHouseholdAdmin: true);
+            Assert.Equal(200, cmdStatus);
+            Assert.False(StreamFlixWatchPartyService.IsWatchPartyGuestPassActive(wpPass, out _));
+            Assert.False(StreamFlixSessionService.TryVerifyGuestPassForRedemption(cfg, wpCode, out _, out _));
+            Assert.Null(StreamFlixSessionService.Validate(cfg, wpToken));
+            Assert.NotNull(StreamFlixStartupFilter.GetWatchPartyGuestMediaErrorMessage(cfg, "streamflix-guest-gp_wp01-dev1", movieA));
+            Assert.NotNull(StreamFlixStartupFilter.GetWatchPartyGuestMediaErrorMessage(cfg, "streamflix-guest-gp_wp01-dev1", movieB));
+
+            // Closing the room also invalidates a lobby/movie pass bound to that room
+            wpPass.WatchPartyItemId = string.Empty;
+            Assert.True(StreamFlixWatchPartyService.IsWatchPartyGuestPassActive(wpPass, out _));
+            StreamFlixWatchPartyService.LeaveRoom(room.RoomId, hostPid, closeRoomIfHost: true, profileId: hostProf, isHouseholdAdmin: true, ownerScope: "household:test");
+            Assert.False(StreamFlixWatchPartyService.IsWatchPartyGuestPassActive(wpPass, out _));
+            Assert.NotNull(StreamFlixStartupFilter.GetWatchPartyGuestMediaErrorMessage(cfg, "streamflix-guest-gp_wp01-dev1", movieB));
+        }
+        finally
+        {
+            StreamFlixWatchPartyService.LeaveRoom(room!.RoomId, hostPid, closeRoomIfHost: true, profileId: hostProf, isHouseholdAdmin: true, ownerScope: "household:test");
+        }
+    }
+
+    [Fact]
+    public void TryExtractMediaPlaybackItemId_HandlesCollapsedSeparatorsGuidFormatsAndExtraActions()
+    {
+        var id = Guid.NewGuid();
+        var n = id.ToString("N");
+        var paths = new[]
+        {
+            $"/Videos//{id:D}/stream.mkv",
+            $"/Videos/{id:B}/stream",
+            $"/Videos/%7B{id:D}%7D/master.m3u8",
+            $"/Audio/{id:P}/universal",
+            $"/Items/{n}//Download",
+            $"/Items/{id:D}/Stream.mp4",
+            $"/Items/{n}/LocalTrailers",
+            $"/Items/{n}/SpecialFeatures",
+            $"/Items/{n}/Intros",
+            $"/Items/{n}/ThemeSongs",
+            $"/Users/{Guid.NewGuid():N}/Items/{n}/PlaybackInfo",
+            $"/items/ {n} /playbackinfo",
+        };
+        foreach (var path in paths)
+        {
+            Assert.True(StreamFlixStartupFilter.TryExtractMediaPlaybackItemId(path, out var extracted), path);
+            Assert.Equal(n, extracted);
+        }
+
+        Assert.False(StreamFlixStartupFilter.TryExtractMediaPlaybackItemId($"/Items/{n}/Images/Primary", out _));
+        Assert.False(StreamFlixStartupFilter.TryExtractMediaPlaybackItemId("/Videos/ActiveEncodings", out _));
+        Assert.False(StreamFlixStartupFilter.TryExtractMediaPlaybackItemId($"/Items/{Guid.Empty:N}/Download", out _));
+    }
+
+    [Fact]
+    public void GuestRequestFilter_BlocksSessionControlLiveTvAndInactivePasses()
+    {
+        var cfg = new PluginConfiguration { EnableGuestPasses = true };
+        var generalPass = new StreamFlixGuestPass
+        {
+            Id = "gp_gen02",
+            ExpiresAtUtc = DateTimeOffset.UtcNow.AddHours(1).ToString("O"),
+        };
+        var wpPass = new StreamFlixGuestPass
+        {
+            Id = "gp_wp02",
+            ExpiresAtUtc = DateTimeOffset.UtcNow.AddHours(1).ToString("O"),
+            WatchPartyRoomId = "ZZZZZZ",
+        };
+        var expiredPass = new StreamFlixGuestPass
+        {
+            Id = "gp_exp02",
+            ExpiresAtUtc = DateTimeOffset.UtcNow.AddMinutes(-1).ToString("O"),
+        };
+        cfg.GuestPasses.Add(generalPass);
+        cfg.GuestPasses.Add(wpPass);
+        cfg.GuestPasses.Add(expiredPass);
+        const string GenDevice = "streamflix-guest-gp_gen02-dev1";
+        const string WpDevice = "streamflix-guest-gp_wp02-dev1";
+
+        // Classification
+        Assert.Equal(StreamFlixStartupFilter.GuestRestrictedRequestKind.SessionControl, StreamFlixStartupFilter.ClassifyGuestRestrictedRequest("POST", "/Sessions/s1/Playing", out _));
+        Assert.Equal(StreamFlixStartupFilter.GuestRestrictedRequestKind.SessionControl, StreamFlixStartupFilter.ClassifyGuestRestrictedRequest("POST", "/Sessions/s1/Playing/PlayPause", out _));
+        Assert.Equal(StreamFlixStartupFilter.GuestRestrictedRequestKind.SessionControl, StreamFlixStartupFilter.ClassifyGuestRestrictedRequest("POST", "/Sessions//s1/Command", out _));
+        Assert.Equal(StreamFlixStartupFilter.GuestRestrictedRequestKind.SessionControl, StreamFlixStartupFilter.ClassifyGuestRestrictedRequest("POST", "/Sessions/s1/Message", out _));
+        Assert.Equal(StreamFlixStartupFilter.GuestRestrictedRequestKind.LiveMedia, StreamFlixStartupFilter.ClassifyGuestRestrictedRequest("GET", "/LiveTv/Channels", out _));
+        Assert.Equal(StreamFlixStartupFilter.GuestRestrictedRequestKind.LiveMedia, StreamFlixStartupFilter.ClassifyGuestRestrictedRequest("POST", "/LiveStreams/Open", out _));
+        // Own playback reporting and session housekeeping stay allowed
+        Assert.Equal(StreamFlixStartupFilter.GuestRestrictedRequestKind.None, StreamFlixStartupFilter.ClassifyGuestRestrictedRequest("POST", "/Sessions/Playing", out _));
+        Assert.Equal(StreamFlixStartupFilter.GuestRestrictedRequestKind.None, StreamFlixStartupFilter.ClassifyGuestRestrictedRequest("POST", "/Sessions/Playing/Progress", out _));
+        Assert.Equal(StreamFlixStartupFilter.GuestRestrictedRequestKind.None, StreamFlixStartupFilter.ClassifyGuestRestrictedRequest("POST", "/Sessions/Capabilities/Full", out _));
+        Assert.Equal(StreamFlixStartupFilter.GuestRestrictedRequestKind.None, StreamFlixStartupFilter.ClassifyGuestRestrictedRequest("GET", "/Sessions/s1/Playing", out _));
+
+        // Remote control is denied for every Guest Pass; Live TV only for Watch-Party-scoped passes
+        Assert.NotNull(StreamFlixStartupFilter.GetGuestRequestErrorMessage(cfg, GenDevice, StreamFlixStartupFilter.GuestRestrictedRequestKind.SessionControl, null));
+        Assert.NotNull(StreamFlixStartupFilter.GetGuestRequestErrorMessage(cfg, WpDevice, StreamFlixStartupFilter.GuestRestrictedRequestKind.SessionControl, null));
+        Assert.Null(StreamFlixStartupFilter.GetGuestRequestErrorMessage(cfg, GenDevice, StreamFlixStartupFilter.GuestRestrictedRequestKind.LiveMedia, null));
+        Assert.NotNull(StreamFlixStartupFilter.GetGuestRequestErrorMessage(cfg, WpDevice, StreamFlixStartupFilter.GuestRestrictedRequestKind.LiveMedia, null));
+        Assert.Null(StreamFlixStartupFilter.GetGuestRequestErrorMessage(cfg, "household-device", StreamFlixStartupFilter.GuestRestrictedRequestKind.SessionControl, null));
+        // Malformed Guest Pass device IDs are denied rather than treated as household devices
+        Assert.NotNull(StreamFlixStartupFilter.GetGuestRequestErrorMessage(cfg, "streamflix-guest-nodash", StreamFlixStartupFilter.GuestRestrictedRequestKind.MediaItem, Guid.NewGuid().ToString("N")));
+
+        // Expired passes and disabled Guest Passes are denied media access
+        var anyItem = Guid.NewGuid().ToString("N");
+        Assert.Null(StreamFlixStartupFilter.GetWatchPartyGuestMediaErrorMessage(cfg, GenDevice, anyItem));
+        Assert.NotNull(StreamFlixStartupFilter.GetWatchPartyGuestMediaErrorMessage(cfg, "streamflix-guest-gp_exp02-dev1", anyItem));
+        cfg.EnableGuestPasses = false;
+        Assert.NotNull(StreamFlixStartupFilter.GetWatchPartyGuestMediaErrorMessage(cfg, GenDevice, anyItem));
+    }
+
+    [Fact]
+    public void WatchPartyHostPromotion_PrefersHouseholdMemberOverEarlierGuest()
+    {
+        var hostPid = "wp-host-" + Guid.NewGuid().ToString("N")[..8];
+        var guestPid = "wp-guest-" + Guid.NewGuid().ToString("N")[..8];
+        var memberPid = "wp-member-" + Guid.NewGuid().ToString("N")[..8];
+        var (room, err) = StreamFlixWatchPartyService.CreateRoom(
+            new StreamFlixWatchPartyService.CreateRoomInput { Name = "Promotion", ItemId = Guid.NewGuid().ToString("N"), ItemName = "Movie", ItemType = "Movie" },
+            new StreamFlixWatchPartyService.ParticipantUpdateInput { ParticipantId = hostPid, ProfileId = "prof-host", DisplayName = "Host", OwnerScope = "household:host" });
+        Assert.Null(err);
+        try
+        {
+            Assert.Null(StreamFlixWatchPartyService.JoinRoom(room!.RoomId, new StreamFlixWatchPartyService.ParticipantUpdateInput
+            {
+                ParticipantId = guestPid,
+                ProfileId = "prof-guest",
+                DisplayName = "Guest",
+                OwnerScope = "guest:gp_promo",
+                IsGuestSession = true,
+            }).ErrorMessage);
+            Assert.Null(StreamFlixWatchPartyService.JoinRoom(room.RoomId, new StreamFlixWatchPartyService.ParticipantUpdateInput
+            {
+                ParticipantId = memberPid,
+                ProfileId = "prof-member",
+                DisplayName = "Member",
+                OwnerScope = "household:member",
+            }).ErrorMessage);
+
+            Assert.True(StreamFlixWatchPartyService.LeaveRoom(room.RoomId, hostPid, profileId: "prof-host", ownerScope: "household:host"));
+            var snapshot = StreamFlixWatchPartyService.ListActiveRooms().Find(r => r.RoomId == room.RoomId);
+            Assert.NotNull(snapshot);
+            Assert.Equal(memberPid, snapshot!.HostParticipantId);
+        }
+        finally
+        {
+            StreamFlixWatchPartyService.LeaveRoom(room!.RoomId, memberPid, closeRoomIfHost: true, isHouseholdAdmin: true, ownerScope: "household:member");
+        }
+    }
 }

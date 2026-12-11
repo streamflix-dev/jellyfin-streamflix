@@ -668,12 +668,15 @@ export async function runIssuesAndPolishChecks() {
         const strippedSaves = {};
         const stripCtx = vm.createContext({ CACHED_CONFIG_KEY: 'sf_cfg', saveJson: (k, v) => { strippedSaves[k] = v; } });
         vm.runInContext(coreJs.slice(coreJs.indexOf('    // CACHED_CONFIG_KEY is shared'), coreJs.indexOf('    function loadSessionJson')), stripCtx);
-        const srcCfg = { hasAccess: true, showcaseItems: [{ id: 'x' }], serverLibraries: [{ id: 'y' }], profiles: [] };
+        const srcCfg = { hasAccess: true, showcaseItems: [{ id: 'x' }], serverLibraries: [{ id: 'y' }], profiles: [], guestPassWatchPartyRoomId: 'ABC123', guestPassWatchPartyItemId: 'i1', guestPassWatchPartyItemName: 'Movie' };
         stripCtx.persistCachedConfigSnapshot(srcCfg);
         assert.deepEqual(Object.keys(strippedSaves.sf_cfg).sort(), ['hasAccess', 'profiles']);
         assert.equal(srcCfg.showcaseItems.length, 1, 'Stripping must not mutate the live config');
         const lostSrc = syncJs.slice(syncJs.indexOf('    function handleHouseholdSessionLost'), syncJs.indexOf('    // Copies server-authoritative'));
-        assert.match(lostSrc, /lockedProfileId = null;\s*clearShowcaseAndMediaCaches\(\);\s*persistCachedConfigSnapshot\(state\.config\);/, 'Session loss must always clear and persist scoped caches, incl. LAN bypass (#54)');
+        assert.match(lostSrc, /clearGuestPassConfigFields\(state\.config\);\s*clearShowcaseAndMediaCaches\(\);\s*persistCachedConfigSnapshot\(state\.config\);/, 'Session loss must always clear and persist scoped caches, incl. LAN bypass (#54)');
+        const clearedGuestCfg = { isGuestPass: true, guestPassWatchPartyRoomId: 'ABC123', guestPassWatchPartyItemId: 'i1', guestPassWatchPartyItemName: 'Movie', lockedProfileId: 'p1' };
+        stripCtx.clearGuestPassConfigFields(clearedGuestCfg);
+        assert.deepEqual([clearedGuestCfg.isGuestPass, clearedGuestCfg.guestPassWatchPartyRoomId, clearedGuestCfg.guestPassWatchPartyItemId, clearedGuestCfg.guestPassWatchPartyItemName, clearedGuestCfg.lockedProfileId], [false, '', '', '', null], 'Sign-out/session loss must clear Guest Pass Watch Party scope');
         assert.match(syncJs, /function setHouseholdSession\(session\) \{[^}]*clearAdminAuth\(\);/, 'Every sign-in must drop stale adminAuth (#54)');
         const actSrc = authJs.slice(authJs.indexOf('    function activateServerProfile'), authJs.indexOf('    function getUnderlyingApiClientAuth'));
         const switchIdx = actSrc.indexOf('if (activated.id !== prevProfileId || normNewUid !== normPrevUid) {');
@@ -1082,12 +1085,27 @@ export async function runIssuesAndPolishChecks() {
         assert.doesNotMatch(css01, /::-webkit-scrollbar-thumb\s*\{[^}]*var\(--streamflix-red\)\s*!important/, 'Global scrollbar thumb must not force bright red !important');
         assert.doesNotMatch(hubJs, /state\.searchRecentTimer\s*=\s*setTimeout/, 'Search input must not auto-save partial mid-typing queries');
 
-        // 4. TV Sign-In Gate (Quick Connect + Scan with Phone + conditional Password) & TV Cinema Hub / OSD polish
+        // 4. TV Sign-In Gate (Scan with Phone QR + optional Password + opt-in Quick Connect button) & TV Cinema Hub / OSD polish
+        const js02Full = fs.readFileSync(path.join(jsDir, '02-jf12-interceptors-and-sync.js'), 'utf8');
+        const js08aFull = fs.readFileSync(path.join(jsDir, '08a-playback-and-hub-data.js'), 'utf8');
+        const js14bFull = fs.readFileSync(path.join(jsDir, '14b-dpad-and-command-palette.js'), 'utf8');
+        const cfgHtmlFull = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix', 'Configuration', 'configPage.html'), 'utf8');
+        assert.match(js02Full, /allowTvQuickConnect:\s*Boolean\(cfg\.allowTvQuickConnect\)/, 'PublicConfig hydration must preserve allowTvQuickConnect');
+        assert.match(js02Full, /quickConnectEnabled:\s*Boolean\(cfg\.quickConnectEnabled\)/, 'PublicConfig hydration must preserve quickConnectEnabled');
         assert.match(js04Full, /isTvGate\s*&&\s*!state\.guestPassExpanded\s*&&\s*!state\.adminLoginExpanded/, 'TV Sign-In Gate must render dedicated TV-only layout');
-        assert.match(js04Full, /streamflix-tv-qc-code/, 'TV Sign-In Gate must render Quick Connect card');
+        assert.match(js04Full, /streamflix-expand-tv-qc/, 'TV Sign-In Gate must gate Quick Connect behind an opt-in button');
+        assert.match(js04Full, /viewKey = 'auth-tv-qc'[\s\S]*?streamflix-tv-qc-code/, 'TV Sign-In Gate must only show Quick Connect code when explicitly opened');
+        assert.match(cfgHtmlFull, /id="AllowTvQuickConnect"/, 'Admin Console Sign-In & SSO must expose opt-in AllowTvQuickConnect toggle');
         assert.match(css05Full, /body\.bfx-tv-mode \.skinHeader:not\(\.osdHeader\) \.headerClock/, 'TV header must space .headerClock clear of profile pill');
         assert.match(css05Full, /body\.bfx-tv-mode\.streamflix-nf-player \.videoOsdBottom[\s\S]*?padding-bottom:\s*44px\s*!important;/, 'TV video OSD must apply overscan bottom padding');
         assert.match(css04Full, /padding-bottom:\s*20px\s*!important;/, 'Video OSD must include non-clamp() fallback padding for legacy engines');
+
+        // 4b. Watch Party movie-scoped Guest Pass & single universal combo QR
+        assert.match(js12cFull, /if \(hasActiveComboPass\)[\s\S]*?bfx-wp-revoke-guest-btn[\s\S]*?\} else \{[\s\S]*?bfx-wp-household-qr-btn/, 'Watch Together modal must show ONE universal combo QR instead of two stacked QRs when a Guest Pass is added');
+        assert.match(js14bFull, /guestCb\.watchPartyCode && hasHouseholdAccess\(\) && !isGuestPassSession\(\)/, 'Already signed-in household members scanning a Watch Party combo QR must keep their household session');
+        assert.match(js08aFull, /isPlaybackBlockedByWatchPartyGuestScope\(targetId\)/, 'Playback launcher must restrict Watch-Party-scoped Guest Passes to the active movie');
+        assert.match(fs.readFileSync(path.join(jsDir, '07c-mobile-dock-and-audio-miniplayer.js'), 'utf8'), /isPlaybackBlockedByWatchPartyGuestScope\(item\.Id\)/, 'Audio mini-player must restrict Watch-Party-scoped Guest Passes to the active movie');
+        assert.match(fs.readFileSync(path.join(jsDir, '14a-bootstrap-and-lifecycle.js'), 'utf8'), /gateView === 'auth-tv-qc' && state\.tvQuickConnectExpanded/, 'Remote Back must collapse TV Quick Connect');
 
         // 5. Error-Code 1:1 parity: SF-HC-01..11 documented, non-Seerr rate_limited -> SF-REQ-749, no dead #sf-diag-info anchor
         for (let n = 1; n <= 11; n++) {

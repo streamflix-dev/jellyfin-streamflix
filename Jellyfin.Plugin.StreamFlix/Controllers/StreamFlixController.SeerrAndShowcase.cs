@@ -1188,7 +1188,7 @@ public partial class StreamFlixController
         }
 
         var isGuest = IsGuestSession(caller);
-        if (isGuest && !config.SeerrAllowGuests)
+        if (isGuest && (!config.SeerrAllowGuests || IsWatchPartyScopedGuestPass(config, caller.Session?.GuestPassId)))
         {
             return Task.FromResult<(bool, bool, StreamFlixProfileConfig?, string)>((false, false, null, "Media requests are disabled for Guest Pass sessions."));
         }

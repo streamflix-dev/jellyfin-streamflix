@@ -292,6 +292,8 @@ public class SaveAdminConfigRequest
 
     public bool AllowStandardJellyfinLogin { get; set; }
 
+    public bool AllowTvQuickConnect { get; set; }
+
     public bool AllowAdminFallbackLogin { get; set; }
 
     public bool AdminFallbackLanOnly { get; set; }
@@ -444,6 +446,8 @@ public class ImportConfigBackupRequest
     public bool? EnableGoogleSignIn { get; set; }
 
     public bool? AllowStandardJellyfinLogin { get; set; }
+
+    public bool? AllowTvQuickConnect { get; set; }
 
     public bool? AllowAdminFallbackLogin { get; set; }
 
