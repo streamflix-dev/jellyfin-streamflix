@@ -364,7 +364,13 @@ public partial class StreamFlixController
 
             if (isSetMedia)
             {
-                return StatusCode(403, new { active = true, code = "guest_pass_restricted", message = "Watch Party Guest Passes cannot change the Watch Party movie." });
+                var hasLockedItem = !string.IsNullOrEmpty(StreamFlixWatchPartyService.NormalizeGuidId(scopedWpPass.WatchPartyItemId));
+                var roomHasItem = StreamFlixWatchPartyService.TryGetActiveRoomMediaScope(scopedWpPass.WatchPartyRoomId, out var currentRoomItem, out _)
+                    && !string.IsNullOrEmpty(currentRoomItem);
+                if (hasLockedItem || roomHasItem)
+                {
+                    return StatusCode(403, new { active = true, code = "guest_pass_restricted", message = "Watch Party Guest Passes cannot change the Watch Party movie." });
+                }
             }
         }
         string? itemId = request.ItemId;
@@ -442,6 +448,10 @@ public partial class StreamFlixController
         {
             await BindOrRevokeWatchPartyGuestPassesOnMediaChangeAsync(config, room.RoomId, room.ItemId, room.ItemName).ConfigureAwait(false);
         }
+        else if (StreamFlixWatchPartyService.IsRoomMovieCompleted(room.RoomId))
+        {
+            await RevokeWatchPartyGuestPassesAsync(config, room.RoomId).ConfigureAwait(false);
+        }
 
         return Ok(new
         {
@@ -505,10 +515,38 @@ public partial class StreamFlixController
 
         if (room == null)
         {
+            await RevokeWatchPartyGuestPassesAsync(config, roomId).ConfigureAwait(false);
             return Ok(new
             {
                 active = false,
+                reason = "room_ended",
                 serverNowUtcMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                room = (object?)null,
+            });
+        }
+
+        if (StreamFlixWatchPartyService.IsRoomMovieCompleted(room.RoomId))
+        {
+            await RevokeWatchPartyGuestPassesAsync(config, room.RoomId).ConfigureAwait(false);
+            if (scopedStatePass != null)
+            {
+                return Ok(new
+                {
+                    active = false,
+                    reason = "movie_ended",
+                    serverNowUtcMs = room.ServerNowUtcMs,
+                    room = (object?)null,
+                });
+            }
+        }
+        else if (scopedStatePass != null && !StreamFlixWatchPartyService.IsWatchPartyGuestPassActive(scopedStatePass, out _))
+        {
+            await RevokeWatchPartyGuestPassesAsync(config, scopedStatePass.WatchPartyRoomId).ConfigureAwait(false);
+            return Ok(new
+            {
+                active = false,
+                reason = "pass_expired",
+                serverNowUtcMs = room.ServerNowUtcMs,
                 room = (object?)null,
             });
         }
@@ -901,7 +939,7 @@ public partial class StreamFlixController
 
             var resolvedName = !string.IsNullOrWhiteSpace(itemName) ? itemName : libItem.Name;
             var resolvedType = !string.IsNullOrWhiteSpace(itemType) ? itemType : libItem.GetType().Name;
-            var resolvedTicks = runTimeTicks is > 0 ? runTimeTicks : libItem.RunTimeTicks;
+            var resolvedTicks = libItem.RunTimeTicks is > 0 ? libItem.RunTimeTicks : (runTimeTicks is > 0 ? runTimeTicks : null);
             var resolvedSeason = seasonNumber ?? libItem.ParentIndexNumber;
             var resolvedEp = episodeNumber ?? libItem.IndexNumber;
             var resolvedSeries = seriesName;

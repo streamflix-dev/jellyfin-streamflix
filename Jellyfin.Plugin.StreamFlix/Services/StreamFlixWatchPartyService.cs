@@ -25,6 +25,10 @@ public static class StreamFlixWatchPartyService
     private static readonly TimeSpan ParticipantStaleTimeout = TimeSpan.FromSeconds(45);
     private static readonly TimeSpan EmptyRoomGraceTimeout = TimeSpan.FromMinutes(20);
     private static readonly TimeSpan MaxRoomIdleLifetime = TimeSpan.FromHours(8);
+    internal static readonly TimeSpan WatchPartyGuestPassDefaultLifetime = TimeSpan.FromHours(2);
+    internal static readonly TimeSpan WatchPartyGuestPassHardCeiling = TimeSpan.FromHours(6);
+    private const double MovieCompletionEdgeToleranceSeconds = 1.5;
+    private const double MinTrackableMovieDurationSeconds = 10.0;
     private const string RoomCodeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
     private static readonly Regex SafeCodeRegex = new(
@@ -314,6 +318,8 @@ public static class StreamFlixWatchPartyService
 
         public bool IsPlaying { get; set; }
 
+        public string MovieCompletedItemId { get; set; } = string.Empty;
+
         public double BasePositionSeconds { get; set; }
 
         public DateTimeOffset StateUpdatedAtUtc { get; set; }
@@ -409,39 +415,98 @@ public static class StreamFlixWatchPartyService
 
     public static bool TryGetActiveRoomMediaScope(string? rawRoomId, out string itemId, out string itemName)
     {
+        return TryGetActiveRoomGuestPassState(rawRoomId, DateTimeOffset.UtcNow, out itemId, out itemName, out _, out _, mutateRoom: true);
+    }
+
+    internal static bool TryGetActiveRoomGuestPassState(
+        string? rawRoomId,
+        DateTimeOffset nowUtc,
+        out string itemId,
+        out string itemName,
+        out bool isPlaying,
+        out bool isMovieCompleted,
+        bool mutateRoom = true)
+    {
         itemId = string.Empty;
         itemName = string.Empty;
+        isPlaying = false;
+        isMovieCompleted = false;
         var code = SanitizeRoomCode(rawRoomId);
         if (string.IsNullOrEmpty(code) || !Rooms.TryGetValue(code, out var room))
         {
             return false;
         }
 
-        var now = DateTimeOffset.UtcNow;
         lock (room.SyncRoot)
         {
-            PruneStaleParticipantsNoLock(room, now);
-            if (IsRoomExpiredNoLock(room, now))
+            if (mutateRoom)
             {
-                if (Rooms.TryRemove(code, out var removed))
+                PruneStaleParticipantsNoLock(room, nowUtc);
+                if (IsRoomExpiredNoLock(room, nowUtc))
                 {
-                    SignalRoomWaitersNoLock(removed);
+                    if (Rooms.TryRemove(code, out var removed))
+                    {
+                        SignalRoomWaitersNoLock(removed);
+                    }
+
+                    return false;
                 }
 
-                return false;
+                if (CheckAndMarkMovieCompletedNoLock(room, nowUtc))
+                {
+                    BumpVersionAndSignalNoLock(room);
+                }
             }
 
             itemId = NormalizeGuidId(room.ItemId);
             itemName = room.ItemName ?? string.Empty;
+            var movieCompleted = !string.IsNullOrEmpty(itemId)
+                && string.Equals(room.MovieCompletedItemId, itemId, StringComparison.OrdinalIgnoreCase);
+            if (!mutateRoom && !movieCompleted && !string.IsNullOrEmpty(itemId) && room.IsPlaying && room.RunTimeTicks is > 0)
+            {
+                var durationSec = room.RunTimeTicks.Value / 10_000_000.0;
+                if (durationSec >= MinTrackableMovieDurationSeconds
+                    && ComputeExpectedPositionNoLock(room, nowUtc) >= durationSec - MovieCompletionEdgeToleranceSeconds)
+                {
+                    movieCompleted = true;
+                }
+            }
+
+            isPlaying = room.IsPlaying && !movieCompleted && !string.IsNullOrEmpty(itemId);
+            isMovieCompleted = movieCompleted;
             return true;
         }
     }
 
+    internal static bool IsRoomMovieCompleted(string? rawRoomId, DateTimeOffset? nowUtc = null)
+    {
+        return TryGetActiveRoomGuestPassState(rawRoomId, nowUtc ?? DateTimeOffset.UtcNow, out _, out _, out _, out var completed, mutateRoom: !nowUtc.HasValue)
+            && completed;
+    }
+
+    internal static DateTimeOffset ComputeWatchPartyGuestPassHardCeiling(StreamFlixGuestPass pass, DateTimeOffset baseExpires)
+    {
+        if (DateTimeOffset.TryParse(pass.CreatedAtUtc, out var createdAt))
+        {
+            var cap = createdAt.Add(WatchPartyGuestPassHardCeiling);
+            return baseExpires > cap ? baseExpires : cap;
+        }
+
+        return baseExpires.AddHours(4);
+    }
+
     /// <summary>
-    /// Validates whether a Watch-Party-scoped Guest Pass is still bound to an active room and its original movie/title.
-    /// Non-Watch-Party Guest Passes always return <see langword="true"/>.
+    /// Validates whether a Watch-Party-scoped Guest Pass is still active: bound to a live room and original title,
+    /// cut immediately once the movie finishes, and expired after its base window (2h default) unless a movie is
+    /// currently playing (up to the 6h hard safety ceiling). Non-Watch-Party Guest Passes always return <see langword="true"/>.
     /// </summary>
-    public static bool IsWatchPartyGuestPassActive(StreamFlixGuestPass? pass, out string? failureReason)
+    public static bool IsWatchPartyGuestPassActive(StreamFlixGuestPass? pass, out string? failureReason) =>
+        IsWatchPartyGuestPassActiveInternal(pass, DateTimeOffset.UtcNow, mutateRoom: true, out failureReason);
+
+    internal static bool IsWatchPartyGuestPassActive(StreamFlixGuestPass? pass, DateTimeOffset nowUtc, out string? failureReason) =>
+        IsWatchPartyGuestPassActiveInternal(pass, nowUtc, mutateRoom: false, out failureReason);
+
+    private static bool IsWatchPartyGuestPassActiveInternal(StreamFlixGuestPass? pass, DateTimeOffset nowUtc, bool mutateRoom, out string? failureReason)
     {
         failureReason = null;
         if (pass == null || string.IsNullOrWhiteSpace(pass.WatchPartyRoomId))
@@ -449,7 +514,26 @@ public static class StreamFlixWatchPartyService
             return true;
         }
 
-        if (!TryGetActiveRoomMediaScope(pass.WatchPartyRoomId, out var liveItemId, out _))
+        if (pass.Revoked)
+        {
+            failureReason = "This Guest Pass has been revoked.";
+            return false;
+        }
+
+        if (!DateTimeOffset.TryParse(pass.ExpiresAtUtc, out var baseExpires))
+        {
+            failureReason = "This Watch Party Guest Pass has expired.";
+            return false;
+        }
+
+        var hardCeiling = ComputeWatchPartyGuestPassHardCeiling(pass, baseExpires);
+        if (nowUtc >= hardCeiling)
+        {
+            failureReason = "This Watch Party Guest Pass has expired.";
+            return false;
+        }
+
+        if (!TryGetActiveRoomGuestPassState(pass.WatchPartyRoomId, nowUtc, out var liveItemId, out _, out var isPlaying, out var isMovieCompleted, mutateRoom: mutateRoom))
         {
             failureReason = "This Watch Party has ended.";
             return false;
@@ -462,6 +546,22 @@ public static class StreamFlixWatchPartyService
         {
             failureReason = "This Watch Party movie has ended.";
             return false;
+        }
+
+        if (isMovieCompleted)
+        {
+            failureReason = "This Watch Party movie has ended.";
+            return false;
+        }
+
+        if (nowUtc >= baseExpires)
+        {
+            var movieActivelyPlaying = !string.IsNullOrEmpty(liveItemId) && isPlaying;
+            if (!movieActivelyPlaying)
+            {
+                failureReason = "This Watch Party Guest Pass has expired.";
+                return false;
+            }
         }
 
         return true;
@@ -807,6 +907,49 @@ public static class StreamFlixWatchPartyService
                 return (BuildSnapshotNoLock(room, now), 200, null);
             }
 
+            if (action == "ended")
+            {
+                if (string.IsNullOrEmpty(room.ItemId))
+                {
+                    return (BuildSnapshotNoLock(room, now), 200, null);
+                }
+
+                // Guests cannot end another viewer's movie prematurely; require host/household caller or genuine end-of-runtime position.
+                var durationSec = room.RunTimeTicks is > 0 ? room.RunTimeTicks.Value / 10_000_000.0 : 0;
+                var currentExpected = ComputeExpectedPositionNoLock(room, now);
+                if (actor.IsGuestSession && !isHouseholdAdmin)
+                {
+                    if (durationSec < MinTrackableMovieDurationSeconds || currentExpected < durationSec - 30.0)
+                    {
+                        return (BuildSnapshotNoLock(room, now), 200, null);
+                    }
+                }
+                else if (room.HostControlOnly && !isHost && !isHouseholdAdmin)
+                {
+                    return (BuildSnapshotNoLock(room, now), 403, $"Playback controls are locked to {room.HostName}.");
+                }
+
+                if (!string.Equals(room.MovieCompletedItemId, room.ItemId, StringComparison.OrdinalIgnoreCase) || room.IsPlaying)
+                {
+                    room.IsPlaying = false;
+                    room.BasePositionSeconds = durationSec >= MinTrackableMovieDurationSeconds
+                        ? durationSec
+                        : ClampSeconds(command.PositionSeconds ?? currentExpected, room.RunTimeTicks);
+                    room.MovieCompletedItemId = room.ItemId;
+                    room.StateUpdatedAtUtc = now;
+                    RecordActionMetadataNoLock(
+                        room,
+                        actor,
+                        actionId,
+                        "ended",
+                        $"{FormatItemDisplayLabel(room)} finished",
+                        now);
+                    BumpVersionAndSignalNoLock(room);
+                }
+
+                return (BuildSnapshotNoLock(room, now), 200, null);
+            }
+
             if (room.HostControlOnly && !isHost && !isHouseholdAdmin)
             {
                 return (BuildSnapshotNoLock(room, now), 403, $"Playback controls are locked to {room.HostName}.");
@@ -816,6 +959,11 @@ public static class StreamFlixWatchPartyService
             {
                 case "set_media":
                 {
+                    if (actor.IsGuestSession && !isHouseholdAdmin && !string.IsNullOrEmpty(room.ItemId))
+                    {
+                        return (BuildSnapshotNoLock(room, now), 403, "Watch Party Guest Passes cannot change the Watch Party movie.");
+                    }
+
                     var itemId = CleanItemId(command.ItemId);
                     if (string.IsNullOrEmpty(itemId))
                     {
@@ -831,6 +979,7 @@ public static class StreamFlixWatchPartyService
                     room.RunTimeTicks = command.RunTimeTicks is > 0 ? command.RunTimeTicks : null;
                     room.BasePositionSeconds = ClampSeconds(command.PositionSeconds ?? 0, room.RunTimeTicks);
                     room.IsPlaying = command.IsPlaying ?? true;
+                    room.MovieCompletedItemId = string.Empty;
                     room.StateUpdatedAtUtc = now;
 
                     var label = FormatItemDisplayLabel(room);
@@ -863,6 +1012,7 @@ public static class StreamFlixWatchPartyService
 
                     room.BasePositionSeconds = targetPos;
                     room.IsPlaying = true;
+                    ClearMovieCompletionIfRewoundNoLock(room, targetPos);
                     room.StateUpdatedAtUtc = now;
                     RecordActionMetadataNoLock(
                         room,
@@ -919,6 +1069,8 @@ public static class StreamFlixWatchPartyService
                     {
                         room.IsPlaying = command.IsPlaying.Value;
                     }
+
+                    ClearMovieCompletionIfRewoundNoLock(room, targetPos);
 
                     room.StateUpdatedAtUtc = now;
                     RecordActionMetadataNoLock(
@@ -986,6 +1138,11 @@ public static class StreamFlixWatchPartyService
                 room.LastActivityUtc = now;
             }
 
+            if (CheckAndMarkMovieCompletedNoLock(room, now))
+            {
+                membershipChanged = true;
+            }
+
             if (membershipChanged)
             {
                 BumpVersionAndSignalNoLock(room);
@@ -1026,7 +1183,13 @@ public static class StreamFlixWatchPartyService
         var afterNow = DateTimeOffset.UtcNow;
         lock (afterRoom.SyncRoot)
         {
-            if (PruneStaleParticipantsNoLock(afterRoom, afterNow))
+            var afterChanged = PruneStaleParticipantsNoLock(afterRoom, afterNow);
+            if (CheckAndMarkMovieCompletedNoLock(afterRoom, afterNow))
+            {
+                afterChanged = true;
+            }
+
+            if (afterChanged)
             {
                 BumpVersionAndSignalNoLock(afterRoom);
             }
@@ -1339,6 +1502,47 @@ public static class StreamFlixWatchPartyService
         }
 
         part.LastSeenUtc = now;
+    }
+
+    // Play/seek back from the credits (more than 5s before the end) re-opens a completed movie.
+    private static void ClearMovieCompletionIfRewoundNoLock(WatchPartyRoom room, double targetPos)
+    {
+        var durationSec = room.RunTimeTicks is > 0 ? room.RunTimeTicks.Value / 10_000_000.0 : 0;
+        if (durationSec < MinTrackableMovieDurationSeconds || targetPos < durationSec - 5.0)
+        {
+            room.MovieCompletedItemId = string.Empty;
+        }
+    }
+
+    private static bool CheckAndMarkMovieCompletedNoLock(WatchPartyRoom room, DateTimeOffset now)
+    {
+        if (string.IsNullOrEmpty(room.ItemId)
+            || !room.IsPlaying
+            || room.RunTimeTicks is not > 0)
+        {
+            return false;
+        }
+
+        var durationSec = room.RunTimeTicks.Value / 10_000_000.0;
+        if (durationSec < MinTrackableMovieDurationSeconds)
+        {
+            return false;
+        }
+
+        var expected = ComputeExpectedPositionNoLock(room, now);
+        if (expected < durationSec - MovieCompletionEdgeToleranceSeconds)
+        {
+            return false;
+        }
+
+        room.BasePositionSeconds = durationSec;
+        room.IsPlaying = false;
+        room.MovieCompletedItemId = room.ItemId;
+        room.StateUpdatedAtUtc = now;
+        room.LastActionKind = "ended";
+        room.LastActionText = $"{FormatItemDisplayLabel(room)} finished";
+        room.LastActionAtUtc = now;
+        return true;
     }
 
     private static double ComputeExpectedPositionNoLock(WatchPartyRoom room, DateTimeOffset now)

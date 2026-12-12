@@ -430,7 +430,8 @@ export async function runIssuesAndPolishChecks() {
         assert.match(wpJs, /mountSanitizedQrSvg\(/, 'Watch Party QR rendering must sanitize SVG via mountSanitizedQrSvg');
         assert.match(wpCss, /\.bfx-wp-qr-zoom-frame\b/, 'Watch Party enlarged QR CSS must be present');
         assert.match(wpCs, /\/web\/index\.html\?watchparty=/, 'Household invite URL must target /web/index.html so proxies keep ?watchparty=');
-        assert.match(gpCs, /room_not_found[\s\S]*?config\.GuestPasses\.Insert\(0, pass\)/, 'GuestPasses/Create must reject ended Watch Party rooms before persisting the pass');
+        assert.match(gpCs, /ResolveGuestPassWatchPartyRoom\(cleanWpRoom[\s\S]*?config\.GuestPasses\.Insert\(0, pass\)/, 'GuestPasses/Create must reject ended Watch Party rooms before persisting the pass');
+        assert.match(gpCs, /ActionResult\? ResolveGuestPassWatchPartyRoom\([\s\S]*?room_not_found/, 'Watch Party room validation must return room_not_found for ended rooms');
         assert.match(css01, /body\.streamflix-in-video-player \.streamflix-modal-backdrop:not\(\.is-over-player\),/, 'In-player modal hiding must exempt .is-over-player backdrops');
         assert.match(js14, /\.streamflix-modal-backdrop\.is-over-player:not\(\.streamflix-modal-leave\)/, 'D-pad arrows must work for modals opened over the video player');
         assert.equal((wpJs.match(/allowInVideoPlayer: true/g) || []).length, 2, 'Watch Together and QR zoom modals must render over the video player');
@@ -1102,8 +1103,9 @@ export async function runIssuesAndPolishChecks() {
 
         // 4b. Watch Party movie-scoped Guest Pass & single universal combo QR
         assert.match(js12cFull, /if \(hasActiveComboPass\)[\s\S]*?bfx-wp-revoke-guest-btn[\s\S]*?\} else \{[\s\S]*?bfx-wp-household-qr-btn/, 'Watch Together modal must show ONE universal combo QR instead of two stacked QRs when a Guest Pass is added');
-        assert.match(js14bFull, /guestCb\.watchPartyCode && hasHouseholdAccess\(\) && !isGuestPassSession\(\)/, 'Already signed-in household members scanning a Watch Party combo QR must keep their household session');
-        assert.match(js08aFull, /isPlaybackBlockedByWatchPartyGuestScope\(targetId\)/, 'Playback launcher must restrict Watch-Party-scoped Guest Passes to the active movie');
+        assert.match(js14bFull, /var hasActiveHouseholdProfile = Boolean\([\s\S]*?hasHouseholdAccess\(\)[\s\S]*?!isGuestPassSession\(\)[\s\S]*?state\.activeProfile\.accessToken[\s\S]*?findProfileById\(state\.activeProfile\.id\)/, 'Combo QR must only skip Guest Pass redemption when an active non-guest household profile is already signed in');
+        assert.doesNotMatch(js14bFull, /runLifecycleTick/, 'Dead runLifecycleTick reference must not exist in bootstrap');
+        assert.match(js08aFull, /isPlaybackBlockedByWatchPartyGuestScope\(playableId, false\)/, 'Playback launcher must enforce Watch-Party-scoped Guest Pass restriction after resolving playable item');
         assert.match(fs.readFileSync(path.join(jsDir, '07c-mobile-dock-and-audio-miniplayer.js'), 'utf8'), /isPlaybackBlockedByWatchPartyGuestScope\(item\.Id\)/, 'Audio mini-player must restrict Watch-Party-scoped Guest Passes to the active movie');
         assert.match(fs.readFileSync(path.join(jsDir, '14a-bootstrap-and-lifecycle.js'), 'utf8'), /gateView === 'auth-tv-qc' && state\.tvQuickConnectExpanded/, 'Remote Back must collapse TV Quick Connect');
 
@@ -1204,6 +1206,48 @@ export async function runIssuesAndPolishChecks() {
         assert.match(pairingCs, /function tryCloseQrTab\(\)/, 'Standalone TV QR approval page must auto-close tab after approval');
         assert.match(pairingCs, /var approved = false;[\s\S]*?if \(approved\)\s*\{\{[\s\S]*?tryCloseQrTab\(\);/, 'Standalone TV QR approval button must guard against duplicate POST after approval');
         assert.match(js03Full, /Device \(' \+ \(res\.code \|\| code\) \+ '\) unlocked! Closing this tab…[\s\S]*?tryCloseCurrentBrowserTab\(\);/, 'Redirected TV QR approval modal must attempt to auto-close tab after approval');
+
+        // 8. Watch Party Guest Pass Overhaul (External auto-Guest account, no Who's Watching stall, smooth auto-join, 2h/post-movie lifecycle)
+        const js07aFull = fs.readFileSync(path.join(jsDir, '07a-video-player-osd-core.js'), 'utf8');
+        const js12SyncFull = fs.readFileSync(path.join(jsDir, '12c-watch-together-sync.js'), 'utf8');
+        assert.match(js14aFull, /isGuestPassSession\(\)[\s\S]*?lockedGuestProf[\s\S]*?activateServerProfile\(lockedGuestProf, ''\)/, 'Gate lifecycle must auto-activate the locked Guest Pass profile instead of showing Who\'s Watching');
+        assert.match(js05Full, /if \(isGuest && !state\.activatingProfileId && !state\.explicitPickerOpen && profiles\.length === 1\)/, 'Profile picker must auto-activate a single locked Guest Pass profile');
+        assert.match(js03Full, /sessionStorage\.setItem\(PENDING_WATCHPARTY_KEY, JSON\.stringify\(\{[\s\S]*?roomId: wpRoomFromPass/, 'Guest Pass redemption must persist Watch Party room ID across reload');
+        assert.match(js03Full, /fetchPublicConfig\(true\)/, 'Guest Pass redemption must force-refresh PublicConfig before reload');
+        assert.match(js12cFull, /if \(!state\.configFresh \|\| !state\.activeProfile \|\| !state\.activeProfile\.accessToken \|\| isGateOpen\(\)\)/, 'Pending Watch Party join must wait for fresh server config before consuming storage');
+        assert.match(js12SyncFull, /function isJellyfinWebReadyForWatchPartyPlay\(\)/, 'Watch Party sync engine must wait for Jellyfin Web readiness before auto-launching playback');
+        assert.match(js07aFull, /ended:\s*function \(\) \{[\s\S]*?onWatchPartyVideoEvent\('ended', v\)/, 'Video player ended event must notify Watch Party sync engine');
+        assert.match(js12SyncFull, /if \(evName === 'ended'\)[\s\S]*?sendWatchPartyCommand\('ended'/, 'Watch Party sync engine must report movie completion to server');
+        assert.match(js12SyncFull, /pm && typeof pm\.stop === 'function'[\s\S]*?state\.explicitAuthPrompt = true;/, 'Ended Watch Party Guest Pass teardown must stop playbackManager and keep LAN guests on the ended screen');
+        assert.match(js12cFull, /profileId: chosenProfId,[\s\S]*?durationHours: 2,/, 'Watch Party Guest Pass creation must default to external auto_guest and 2-hour idle lifetime');
+        assert.match(js12Full, /value="auto_guest" selected/, 'Guest Passes modal must default to external auto_guest account when no Guest profile exists yet');
+        assert.doesNotMatch(js12Full, /Create at least one non-Administrator household profile first/, 'Guest Passes modal must no longer block creation when no non-admin profile exists');
+
+        // 9. Watch Party Guest Pass revocation, teardown & race hardening
+        const wpCtrlCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Controllers/StreamFlixController.WatchParty.cs'), 'utf8');
+        const gpCtrlCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Controllers/StreamFlixController.GuestPasses.cs'), 'utf8');
+        const js12dFull = fs.readFileSync(path.join(jsDir, '12d-watch-together-ui.js'), 'utf8');
+        assert.match(wpCtrlCs, /else if \(StreamFlixWatchPartyService\.IsRoomMovieCompleted\(room\.RoomId\)\)\s*\{\s*await RevokeWatchPartyGuestPassesAsync/, 'Guest Pass revocation after a command must be gated on server-side movie completion, not a raw "ended" action');
+        assert.doesNotMatch(wpCtrlCs, /request\.Action\.Trim\(\), "ended"/, 'A rejected guest "ended" command must never revoke Watch Party Guest Passes');
+        assert.match(wpCtrlCs, /var resolvedTicks = libItem\.RunTimeTicks is > 0 \? libItem\.RunTimeTicks : \(runTimeTicks is > 0 \? runTimeTicks : null\);/, 'Watch Party runtime must prefer server library metadata over client-supplied ticks');
+        assert.match(gpCtrlCs, /movieCompleted\s*\? BadRequest\(new \{ message = "Start the next title before creating a Watch Party Guest Pass\." \}\)/, 'CreateGuestPass must reject movie-completed Watch Party rooms');
+        assert.equal((gpCtrlCs.match(/ResolveGuestPassWatchPartyRoom\(cleanWpRoom, out wpItemId, out wpItemName\)/g) || []).length, 2, 'CreateGuestPass must validate the room both before and under SyncLock');
+        assert.equal((gpCtrlCs.match(/config\.Profiles\?\.ToArray\(\) \?\? Array\.Empty<StreamFlixProfileConfig>\(\)/g) || []).length, 2, 'Guest profile helpers must snapshot config.Profiles');
+        assert.doesNotMatch(js12cFull, /\/StreamFlix\/Auth\/Logout/, 'Guest teardown must not call a non-existent logout route');
+        assert.match(js12SyncFull, /function detachEndedWatchPartyCleanly\(notifyViewer, customMessage, opts\)[\s\S]*?if \(wpGuestScope \|\| options\.forceGuestTeardown\)[\s\S]*?apiBase\(\) \+ '\/Sessions\/Logout'[\s\S]*?keepalive: true[\s\S]*?'X-Emby-Token': guestTok[\s\S]*?if \(options\.skipEndedGate\)/, 'Guest teardown must revoke the Jellyfin token via /Sessions/Logout and support forced/gate-less teardown');
+        const applyCfgSrc = js02Full.slice(js02Full.indexOf('    function applyConfigFromServerResponse'), js02Full.indexOf('        if (!resolvedAccess) {\n            clearAdminAuth();'));
+        assert.ok(applyCfgSrc.indexOf('var prevWpScope') !== -1 && applyCfgSrc.indexOf('var prevWpScope') < applyCfgSrc.indexOf('state.config = {'), 'Guest scope must be captured before state.config is replaced');
+        assert.match(applyCfgSrc, /if \(!cfg\.session\) \{\s*if \(hadGuestPassToken[\s\S]*?forceGuestTeardown: true[\s\S]*?clearHouseholdSession\(\);/, 'Expired Guest Pass on PublicConfig poll must force full teardown before clearing the session');
+        const lostSrcGp = js02Full.slice(js02Full.indexOf('    function handleHouseholdSessionLost'), js02Full.indexOf('    // Copies server-authoritative'));
+        assert.ok(lostSrcGp.indexOf('forceGuestTeardown: true') !== -1 && lostSrcGp.indexOf('forceGuestTeardown: true') < lostSrcGp.indexOf('clearHouseholdSession();'), 'Guest session loss must tear down before clearing the household session');
+        assert.match(js05Full, /var wasGuest = isGuestPassSession\(\);[\s\S]*?forceGuestTeardown: wasGuest, skipEndedGate: true, skipServerLogout: true[\s\S]*?if \(wasGuest && openAccess\) \{\s*state\.explicitAuthPrompt = true;[\s\S]*?if \(wasGuest\) \{\s*renderGoogleAuthGate\(\);/, 'End Guest Session on LAN bypass must return to the Sign-In Gate, not the household picker');
+        assert.match(js14aFull, /var seq = \+\+configFetchSeq;[\s\S]*?if \(seq !== configFetchSeq\) \{\s*return state\.config;/, 'Stale PublicConfig responses must not overwrite a newer forced refresh');
+        assert.match(js08aFull, /positionSeconds: forcedStartPositionTicks > 0 \? \(forcedStartPositionTicks \/ 10000000\) : 0/, 'Lobby set_media must honor the forced start position');
+        assert.match(js08aFull, /state\.googleUser\.guestPassWatchPartyItemId = updatedRoom\.itemId;[\s\S]*?saveJson\(GOOGLE_KEY, state\.googleUser\);/, 'Lobby pick must mirror the bound title onto the persisted guest session');
+        assert.match(js08aFull, /if \(!isGateOpen\(\) && !isVideoPlayerActive\(\) && !\(liveRoom && liveRoom\.itemId\)/, 'Rejected Lobby pick must not stack the Watch Together modal over the Gate or player');
+        assert.equal((js12dFull.match(/!isVideoPlayerActive\(\)[^\n]*&& !document\.getElementById\('bfx-wp-modal-root'\)\) \{\s*openWatchTogetherModal\(\{\}\);/g) || []).length, 2, 'Pending Watch Party auto-open must not stack duplicate modals');
+        assert.match(js12dFull, /var switchTargetHtml = \(hasDifferentTarget && canControl && !guestTitleLocked\)/, 'Scoped Guest Passes must not see Switch Party once the title is locked');
+        assert.match(js12dFull, /if \(leavingWpGuest\) \{[\s\S]*?m\.close\(\);\s*detachEndedWatchPartyCleanly\(false, 'You left the Watch Party\.', \{ forceGuestTeardown: true \}\);/, 'Scoped Guest Pass Leave must end the guest session instead of auto-rejoining');
     }
     console.log('[PASS] 1.0 hardening audit (palette, Kids caches, #46 hover order, Admin portals, Error-Codes 1:1, wiki drift, security headers, icons, Seerr cards, co-watching, empty-password remediation, video transparency, #53 avatar & detail card fixes, Add to Collection, Watch Party QR, #54 profile switcher library scoping, remote cast, webOS TV, desktop/mobile UI & debloat) verified');
 }

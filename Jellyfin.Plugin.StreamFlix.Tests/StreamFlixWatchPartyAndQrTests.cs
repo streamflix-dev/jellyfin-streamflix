@@ -674,4 +674,257 @@ public partial class StreamFlixCoreTests
             StreamFlixWatchPartyService.LeaveRoom(room!.RoomId, memberPid, closeRoomIfHost: true, isHouseholdAdmin: true, ownerScope: "household:member");
         }
     }
+
+    [Fact]
+    public void WatchPartyGuestPass_TwoHourCutoffPlayingExtensionImmediateMovieEndAndLobbyPick()
+    {
+        var movieA = Guid.NewGuid().ToString("N");
+        var movieB = Guid.NewGuid().ToString("N");
+        var hostPid = "wp-host-" + Guid.NewGuid().ToString("N")[..8];
+        var guestPid = "wp-guest-" + Guid.NewGuid().ToString("N")[..8];
+        var hostActor = new StreamFlixWatchPartyService.ParticipantUpdateInput
+        {
+            ParticipantId = hostPid,
+            ProfileId = "prof-host",
+            DisplayName = "Host",
+            OwnerScope = "household:host",
+        };
+        var guestActor = new StreamFlixWatchPartyService.ParticipantUpdateInput
+        {
+            ParticipantId = guestPid,
+            ProfileId = "prof-guest",
+            DisplayName = "Guest",
+            OwnerScope = "guest:gp_life",
+            IsGuestSession = true,
+        };
+
+        var (room, err) = StreamFlixWatchPartyService.CreateRoom(
+            new StreamFlixWatchPartyService.CreateRoomInput
+            {
+                Name = "Movie Lifecycle",
+                HostControlOnly = false,
+            },
+            hostActor);
+        Assert.Null(err);
+        Assert.NotNull(room);
+
+        var createdAt = DateTimeOffset.UtcNow;
+        var wpPass = new StreamFlixGuestPass
+        {
+            Id = "gp_life01",
+            Label = "Watch Party",
+            ProfileId = "prof-guest",
+            CreatedAtUtc = createdAt.ToString("O"),
+            ExpiresAtUtc = createdAt.AddHours(2).ToString("O"),
+            SecretNonce = "nonce-life-1234567890",
+            WatchPartyRoomId = room!.RoomId,
+        };
+
+        try
+        {
+            // 1. Lobby with no movie: valid under 2h, cut immediately past 2h
+            Assert.True(StreamFlixWatchPartyService.IsWatchPartyGuestPassActive(wpPass, createdAt.AddMinutes(90), out _));
+            Assert.False(StreamFlixWatchPartyService.IsWatchPartyGuestPassActive(wpPass, createdAt.AddHours(2).AddSeconds(5), out _));
+
+            // 2. Guest can pick the first movie in an unlocked Lobby, but cannot switch it afterward
+            var (pickedRoom, pickStatus, _) = StreamFlixWatchPartyService.ApplyCommand(
+                room.RoomId,
+                guestActor,
+                new StreamFlixWatchPartyService.CommandInput
+                {
+                    Action = "set_media",
+                    ItemId = movieA,
+                    ItemName = "Long Epic",
+                    ItemType = "Movie",
+                    RunTimeTicks = TimeSpan.FromHours(3).Ticks,
+                    PositionSeconds = 0,
+                    IsPlaying = true,
+                },
+                isHouseholdAdmin: false);
+            Assert.Equal(200, pickStatus);
+            Assert.Equal(movieA, pickedRoom!.ItemId);
+            wpPass.WatchPartyItemId = movieA;
+
+            var (_, secondPickStatus, _) = StreamFlixWatchPartyService.ApplyCommand(
+                room.RoomId,
+                guestActor,
+                new StreamFlixWatchPartyService.CommandInput
+                {
+                    Action = "set_media",
+                    ItemId = movieB,
+                    ItemName = "Other Movie",
+                    ItemType = "Movie",
+                },
+                isHouseholdAdmin: false);
+            Assert.Equal(403, secondPickStatus);
+
+            // 3. Past 2h while a 3h movie is actively playing: stays alive, capped at 6h hard ceiling
+            Assert.True(StreamFlixWatchPartyService.IsWatchPartyGuestPassActive(wpPass, createdAt.AddHours(2).AddMinutes(15), out _));
+            Assert.False(StreamFlixWatchPartyService.IsWatchPartyGuestPassActive(wpPass, createdAt.AddHours(6).AddSeconds(1), out _));
+
+            // 4. Guest cannot prematurely end the movie via "ended" mid-playback
+            var (_, prematureEndStatus, _) = StreamFlixWatchPartyService.ApplyCommand(
+                room.RoomId,
+                guestActor,
+                new StreamFlixWatchPartyService.CommandInput { Action = "ended", PositionSeconds = 120 },
+                isHouseholdAdmin: false);
+            Assert.Equal(200, prematureEndStatus);
+            Assert.False(StreamFlixWatchPartyService.IsRoomMovieCompleted(room.RoomId));
+            Assert.True(StreamFlixWatchPartyService.IsWatchPartyGuestPassActive(wpPass, createdAt.AddMinutes(5), out _));
+
+            // 5. Pausing past 2h cuts the pass immediately
+            Assert.Equal(200, StreamFlixWatchPartyService.ApplyCommand(
+                room.RoomId,
+                hostActor,
+                new StreamFlixWatchPartyService.CommandInput { Action = "pause", PositionSeconds = 600 },
+                isHouseholdAdmin: true).StatusCode);
+            Assert.True(StreamFlixWatchPartyService.IsWatchPartyGuestPassActive(wpPass, createdAt.AddHours(1), out _));
+            Assert.False(StreamFlixWatchPartyService.IsWatchPartyGuestPassActive(wpPass, createdAt.AddHours(2).AddMinutes(1), out _));
+
+            // 6. Resuming and finishing the movie cuts the pass immediately (even well under 2h)
+            Assert.Equal(200, StreamFlixWatchPartyService.ApplyCommand(
+                room.RoomId,
+                hostActor,
+                new StreamFlixWatchPartyService.CommandInput { Action = "play", PositionSeconds = 600 },
+                isHouseholdAdmin: true).StatusCode);
+            Assert.Equal(200, StreamFlixWatchPartyService.ApplyCommand(
+                room.RoomId,
+                hostActor,
+                new StreamFlixWatchPartyService.CommandInput { Action = "ended", PositionSeconds = TimeSpan.FromHours(3).TotalSeconds },
+                isHouseholdAdmin: true).StatusCode);
+            Assert.True(StreamFlixWatchPartyService.IsRoomMovieCompleted(room.RoomId));
+            Assert.False(StreamFlixWatchPartyService.IsWatchPartyGuestPassActive(wpPass, createdAt.AddMinutes(30), out _));
+        }
+        finally
+        {
+            StreamFlixWatchPartyService.LeaveRoom(room!.RoomId, hostPid, closeRoomIfHost: true, isHouseholdAdmin: true, ownerScope: "household:host");
+        }
+    }
+
+    [Fact]
+    public void AutoGuestProfileSelection_PrefersExternalGuestAndSkipsAdmins()
+    {
+        Assert.True(StreamFlixController.IsAutoGuestProfileRequest(null));
+        Assert.True(StreamFlixController.IsAutoGuestProfileRequest(""));
+        Assert.True(StreamFlixController.IsAutoGuestProfileRequest("auto"));
+        Assert.True(StreamFlixController.IsAutoGuestProfileRequest("auto_guest"));
+        Assert.False(StreamFlixController.IsAutoGuestProfileRequest("streamflix_custom"));
+
+        var adminGuest = new StreamFlixProfileConfig { Id = "p_admin", Name = "Guest", HideFromHouseholdPicker = true };
+        var householdGuest = new StreamFlixProfileConfig { Id = "p_house", Name = "Guest", HideFromHouseholdPicker = false };
+        var externalGuest = new StreamFlixProfileConfig { Id = "p_ext", Name = "Guest", HideFromHouseholdPicker = true };
+        var autoGuest2 = new StreamFlixProfileConfig { Id = "p_ext2", Name = "Guest 2", HideFromHouseholdPicker = true, IsPluginCreatedJellyfinUser = true };
+
+        var cfg = new PluginConfiguration
+        {
+            Profiles = new() { adminGuest, householdGuest, externalGuest },
+        };
+        var picked = StreamFlixController.FindReusableGuestProfileForConfig(
+            cfg,
+            p => ReferenceEquals(p, adminGuest),
+            _ => true);
+        Assert.Same(externalGuest, picked);
+
+        // Falls back to previously auto-provisioned "Guest 2" external profile when "Guest" is occupied by an admin
+        var cfgAdminConflict = new PluginConfiguration
+        {
+            Profiles = new() { adminGuest, autoGuest2 },
+        };
+        var pickedConflict = StreamFlixController.FindReusableGuestProfileForConfig(
+            cfgAdminConflict,
+            p => ReferenceEquals(p, adminGuest),
+            _ => true);
+        Assert.Same(autoGuest2, pickedConflict);
+
+        // Never returns an admin profile even when it is the only profile named Guest
+        var cfgOnlyAdmin = new PluginConfiguration
+        {
+            Profiles = new() { adminGuest },
+        };
+        Assert.Null(StreamFlixController.FindReusableGuestProfileForConfig(
+            cfgOnlyAdmin,
+            p => ReferenceEquals(p, adminGuest),
+            _ => true));
+
+        // Null profile list is snapshotted safely
+        Assert.Null(StreamFlixController.FindReusableGuestProfileForConfig(
+            new PluginConfiguration { Profiles = null! },
+            _ => false,
+            _ => true));
+    }
+
+    [Fact]
+    public void WatchPartyGuestPass_RevocationAndCreationGatedOnServerMovieCompletion()
+    {
+        var hostPid = "wp-host-" + Guid.NewGuid().ToString("N")[..8];
+        var hostActor = new StreamFlixWatchPartyService.ParticipantUpdateInput
+        {
+            ParticipantId = hostPid,
+            ProfileId = "prof-host",
+            DisplayName = "Host",
+            OwnerScope = "household:host",
+        };
+        var guestActor = new StreamFlixWatchPartyService.ParticipantUpdateInput
+        {
+            ParticipantId = "wp-guest-" + Guid.NewGuid().ToString("N")[..8],
+            ProfileId = "prof-guest",
+            DisplayName = "Guest",
+            OwnerScope = "guest:gp_gate",
+            IsGuestSession = true,
+        };
+        var (room, err) = StreamFlixWatchPartyService.CreateRoom(
+            new StreamFlixWatchPartyService.CreateRoomInput { Name = "Completion Gate", HostControlOnly = false },
+            hostActor);
+        Assert.Null(err);
+
+        try
+        {
+            // Empty Lobby: a guest "ended" is accepted (200) but never marks completion, so passes are not revoked.
+            Assert.Equal(200, StreamFlixWatchPartyService.ApplyCommand(
+                room!.RoomId,
+                guestActor,
+                new StreamFlixWatchPartyService.CommandInput { Action = "ended" },
+                isHouseholdAdmin: false).StatusCode);
+            Assert.False(StreamFlixWatchPartyService.IsRoomMovieCompleted(room.RoomId));
+
+            Assert.Equal(200, StreamFlixWatchPartyService.ApplyCommand(
+                room.RoomId,
+                hostActor,
+                new StreamFlixWatchPartyService.CommandInput
+                {
+                    Action = "set_media",
+                    ItemId = Guid.NewGuid().ToString("N"),
+                    ItemName = "Feature",
+                    ItemType = "Movie",
+                    RunTimeTicks = TimeSpan.FromMinutes(90).Ticks,
+                    IsPlaying = true,
+                },
+                isHouseholdAdmin: true).StatusCode);
+
+            // Mid-movie guest "ended" is ignored: room is still eligible for new Watch Party Guest Passes.
+            Assert.Equal(200, StreamFlixWatchPartyService.ApplyCommand(
+                room.RoomId,
+                guestActor,
+                new StreamFlixWatchPartyService.CommandInput { Action = "ended", PositionSeconds = 10 },
+                isHouseholdAdmin: false).StatusCode);
+            Assert.False(StreamFlixWatchPartyService.IsRoomMovieCompleted(room.RoomId));
+            Assert.True(StreamFlixWatchPartyService.TryGetActiveRoomGuestPassState(room.RoomId, DateTimeOffset.UtcNow, out _, out _, out _, out var completedEarly));
+            Assert.False(completedEarly);
+
+            // Genuine end: completion is reported, which gates both revocation and CreateGuestPass rejection.
+            Assert.Equal(200, StreamFlixWatchPartyService.ApplyCommand(
+                room.RoomId,
+                hostActor,
+                new StreamFlixWatchPartyService.CommandInput { Action = "ended", PositionSeconds = TimeSpan.FromMinutes(90).TotalSeconds },
+                isHouseholdAdmin: true).StatusCode);
+            Assert.True(StreamFlixWatchPartyService.IsRoomMovieCompleted(room.RoomId));
+            Assert.True(StreamFlixWatchPartyService.TryGetActiveRoomGuestPassState(room.RoomId, DateTimeOffset.UtcNow, out _, out _, out var stillPlaying, out var completed));
+            Assert.True(completed);
+            Assert.False(stillPlaying);
+        }
+        finally
+        {
+            StreamFlixWatchPartyService.LeaveRoom(room!.RoomId, hostPid, closeRoomIfHost: true, isHouseholdAdmin: true, ownerScope: "household:host");
+        }
+    }
 }

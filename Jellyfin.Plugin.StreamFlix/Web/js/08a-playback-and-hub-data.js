@@ -614,8 +614,14 @@
         // Prevent duplicate concurrent play calls for the same item on slow mobile/HLS connections
         var isWpFollow = Boolean(playOpts && playOpts.fromWatchPartyFollow);
         var normTarget = normalizeGuid(targetId);
-        if (isPlaybackBlockedByWatchPartyGuestScope(targetId)) {
-            return;
+        var wpScopeBefore = typeof getWatchPartyGuestScope === 'function' ? getWatchPartyGuestScope() : null;
+        var targetTypeLower = (itemObj && itemObj.Type) ? String(itemObj.Type).toLowerCase() : '';
+        var isContainerTarget = targetTypeLower === 'series' || targetTypeLower === 'season' || targetTypeLower === 'boxset' || targetTypeLower === 'folder' || targetTypeLower === 'collectionfolder';
+        if (wpScopeBefore && wpScopeBefore.itemId && itemObj && !isContainerTarget && isPlaybackBlockedByWatchPartyGuestScope(targetId, true)) {
+            if (!isWpFollow) {
+                isPlaybackBlockedByWatchPartyGuestScope(targetId, false);
+                return;
+            }
         }
         var nowTs = Date.now();
         var dedupWindowMs = isWpFollow ? 4500 : 2000;
@@ -714,6 +720,82 @@
                 return;
             }
             var playableId = (playableItem && playableItem.Id) || targetId;
+            var wpGuestScope = typeof getWatchPartyGuestScope === 'function' ? getWatchPartyGuestScope() : null;
+            var ensureWpScopeReady = Promise.resolve();
+            if (wpGuestScope) {
+                var hasLiveActiveRoom = Boolean(
+                    typeof watchPartyState !== 'undefined'
+                    && watchPartyState
+                    && watchPartyState.activeGroup
+                    && String(watchPartyState.activeGroup.roomId || '').trim().toUpperCase() === wpGuestScope.roomId
+                );
+                if (!hasLiveActiveRoom && typeof joinWatchPartyRoom === 'function') {
+                    // Sync the live Watch Party room before judging eligibility so a newly started movie is never falsely rejected.
+                    ensureWpScopeReady = joinWatchPartyRoom(wpGuestScope.roomId).catch(function () { return null; });
+                }
+            }
+
+            var guestBoundLobbyMedia = false;
+            return ensureWpScopeReady.then(function () {
+                if (!wpGuestScope) {
+                    return true;
+                }
+                var refreshedScope = getWatchPartyGuestScope();
+                // If the Watch Party is still in Lobby mode and controls are unlocked ("Everyone Controls"),
+                // let the guest select the single movie by binding it server-side BEFORE Jellyfin opens /PlaybackInfo.
+                if (refreshedScope && !refreshedScope.itemId) {
+                    var activeWpRoom = (typeof watchPartyState !== 'undefined' && watchPartyState) ? watchPartyState.activeGroup : null;
+                    if (activeWpRoom && !activeWpRoom.itemId && typeof canControlWatchPartyRoom === 'function' && canControlWatchPartyRoom(activeWpRoom) && typeof sendWatchPartyCommand === 'function') {
+                        return sendWatchPartyCommand('set_media', {
+                            item: playableItem || { Id: playableId },
+                            positionSeconds: forcedStartPositionTicks > 0 ? (forcedStartPositionTicks / 10000000) : 0,
+                            isPlaying: true
+                        }).then(function (updatedRoom) {
+                            if (updatedRoom && updatedRoom.itemId && normalizeGuid(updatedRoom.itemId) === normalizeGuid(playableId)) {
+                                guestBoundLobbyMedia = true;
+                                var boundName = updatedRoom.itemName || (playableItem && playableItem.Name) || '';
+                                if (state.config) {
+                                    state.config.guestPassWatchPartyItemId = updatedRoom.itemId;
+                                    state.config.guestPassWatchPartyItemName = boundName;
+                                }
+                                if (state.googleUser) {
+                                    state.googleUser.guestPassWatchPartyItemId = updatedRoom.itemId;
+                                    state.googleUser.guestPassWatchPartyItemName = boundName;
+                                    saveJson(GOOGLE_KEY, state.googleUser);
+                                }
+                                return true;
+                            }
+                            // A 404 (ended Gate already shown) or 403 (host's movie already launching) must not stack the modal on top.
+                            var liveRoom = watchPartyState.activeGroup;
+                            if (!isVideoPlayerActive()) {
+                                hidePlaybackLoader();
+                            }
+                            if (!isGateOpen() && !isVideoPlayerActive() && !(liveRoom && liveRoom.itemId)
+                                && typeof openWatchTogetherModal === 'function' && !document.getElementById('bfx-wp-modal-root')) {
+                                openWatchTogetherModal({});
+                            }
+                            return false;
+                        });
+                    }
+                    hidePlaybackLoader();
+                    showToast('Waiting for ' + ((activeWpRoom && activeWpRoom.hostName) || 'the host') + ' to start the movie in this Watch Party.', 'info');
+                    if (typeof openWatchTogetherModal === 'function' && !document.getElementById('bfx-wp-modal-root')) {
+                        openWatchTogetherModal({});
+                    }
+                    return false;
+                }
+                if (isPlaybackBlockedByWatchPartyGuestScope(playableId, false)) {
+                    var switchedToPartyItem = Boolean(state.lastPlayNormId && state.lastPlayNormId !== normalizeGuid(playableId));
+                    if (!switchedToPartyItem && !isVideoPlayerActive()) {
+                        hidePlaybackLoader();
+                    }
+                    return false;
+                }
+                return true;
+            }).then(function (allowedToPlay) {
+                if (!allowedToPlay) {
+                    return;
+                }
             state.lastPlayNormId = normalizeGuid(playableId);
             state.lastPlayRawTarget = playableItem || playableId;
             state.lastPlayTimestamp = Date.now();
@@ -724,7 +806,8 @@
 
             var effectiveForcedTicks = forcedStartPositionTicks;
             if (typeof onWatchPartyBeforePlayResolved === 'function') {
-                var wpTicks = onWatchPartyBeforePlayResolved(playableItem || { Id: playableId }, effectiveForcedTicks, playOpts || {});
+                var wpPlayOpts = guestBoundLobbyMedia ? Object.assign({}, playOpts || {}, { fromWatchPartyFollow: true }) : (playOpts || {});
+                var wpTicks = onWatchPartyBeforePlayResolved(playableItem || { Id: playableId }, effectiveForcedTicks, wpPlayOpts);
                 if (typeof wpTicks === 'number' && isFinite(wpTicks) && wpTicks >= 0) {
                     effectiveForcedTicks = wpTicks;
                 }
@@ -868,6 +951,7 @@
 
             // 4. Otherwise navigate to #/details?id=...&serverId=... while keeping #itemDetailPage hidden behind the loader
             navigateAndClickDetailPlay();
+            });
         }).catch(function () {
             hidePlaybackLoader();
         });

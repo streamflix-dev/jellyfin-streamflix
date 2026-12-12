@@ -48,6 +48,8 @@
         seekDebounceTimer: null,
         hardSeekSettleTimer: null,
         startupAlignTimer: null,
+        readyLaunchTimer: null,
+        launchRetryTimer: null,
         bannerTimer: null,
         visibilityBound: false,
         snapshotPerfMs: 0,
@@ -59,6 +61,10 @@
         joinedAtMs: 0,
         followingItemId: '',
         autoLaunchedRoomItemKey: '',
+        enteredPlayerForLaunchKey: '',
+        autoLaunchRetries: 0,
+        readyWaitStartedAtMs: 0,
+        detachingGuestSession: false,
         lastAutoLaunchItemId: '',
         lastAutoLaunchAtMs: 0,
         videoAttachedAtMs: 0,
@@ -976,6 +982,18 @@
         });
     }
 
+    function isJellyfinWebReadyForWatchPartyPlay() {
+        try {
+            var ac = typeof resolveActiveApiClient === 'function' ? resolveActiveApiClient() : window.ApiClient;
+            if (!ac) {
+                return false;
+            }
+            return Boolean(document.querySelector('#indexPage, .page, .mainAnimatedPages .page, [is="emby-itemscontainer"]'));
+        } catch (e) {
+            return false;
+        }
+    }
+
     function reconcilePlayerWithRoom(forceHardSeek) {
         var room = watchPartyState.activeGroup;
         if (!room || !isWatchTogetherEnabled()) {
@@ -989,7 +1007,8 @@
             return;
         }
 
-        // 1. One-shot auto-launch per (roomId + itemId) so slow HLS startup, native ExoPlayer, or pressing Back NEVER loops!
+        // 1. Auto-launch synced playback once Jellyfin Web is booted; retry at most once if initial boot router swallows navigation,
+        // and never loop once the viewer has actually entered the player for this (roomId + itemId).
         var roomItemNorm = room.itemId ? normalizeGuid(room.itemId) : '';
         if (roomItemNorm && !isGateOpen()) {
             var curOsdNorm = (osdState && osdState.info && osdState.info.Id) ? normalizeGuid(osdState.info.Id) : '';
@@ -998,14 +1017,60 @@
 
             if (inPlayer && curOsdNorm && curOsdNorm === roomItemNorm) {
                 wpSync.autoLaunchedRoomItemKey = launchKey;
+                wpSync.enteredPlayerForLaunchKey = launchKey;
+                wpSync.autoLaunchRetries = 0;
+                wpSync.readyWaitStartedAtMs = 0;
+                if (wpSync.readyLaunchTimer) {
+                    clearTimeout(wpSync.readyLaunchTimer);
+                    wpSync.readyLaunchTimer = null;
+                }
+                if (wpSync.launchRetryTimer) {
+                    clearTimeout(wpSync.launchRetryTimer);
+                    wpSync.launchRetryTimer = null;
+                }
             } else if (!inPlayer || (curOsdNorm && curOsdNorm !== roomItemNorm)) {
                 if (wpSync.autoLaunchedRoomItemKey !== launchKey) {
+                    if (!isJellyfinWebReadyForWatchPartyPlay()) {
+                        if (!wpSync.readyWaitStartedAtMs) {
+                            wpSync.readyWaitStartedAtMs = Date.now();
+                        }
+                        if (Date.now() - wpSync.readyWaitStartedAtMs < 6000) {
+                            if (!wpSync.readyLaunchTimer) {
+                                wpSync.readyLaunchTimer = setTimeout(function () {
+                                    wpSync.readyLaunchTimer = null;
+                                    if (watchPartyState.activeGroup) {
+                                        reconcilePlayerWithRoom(false);
+                                    }
+                                }, 250);
+                            }
+                            return;
+                        }
+                    }
+                    wpSync.readyWaitStartedAtMs = 0;
                     wpSync.autoLaunchedRoomItemKey = launchKey;
                     wpSync.lastAutoLaunchItemId = roomItemNorm;
                     wpSync.lastAutoLaunchAtMs = Date.now();
                     wpSync.followingItemId = roomItemNorm;
                     var startTicks = Math.max(0, Math.round(getAuthoritativeRoomPositionSec(room) * 10000000));
                     playItemImmediately(room.itemId, null, null, startTicks, { fromWatchPartyFollow: true });
+                    if (wpSync.enteredPlayerForLaunchKey !== launchKey && wpSync.autoLaunchRetries < 1) {
+                        if (wpSync.launchRetryTimer) {
+                            clearTimeout(wpSync.launchRetryTimer);
+                        }
+                        wpSync.launchRetryTimer = setTimeout(function () {
+                            wpSync.launchRetryTimer = null;
+                            var liveRoom = watchPartyState.activeGroup;
+                            if (!liveRoom || !liveRoom.itemId || isGateOpen() || isVideoPlayerActive()) {
+                                return;
+                            }
+                            var liveKey = liveRoom.roomId + ':' + normalizeGuid(liveRoom.itemId);
+                            if (liveKey === launchKey && wpSync.enteredPlayerForLaunchKey !== launchKey && wpSync.autoLaunchRetries < 1) {
+                                wpSync.autoLaunchRetries++;
+                                wpSync.autoLaunchedRoomItemKey = '';
+                                reconcilePlayerWithRoom(false);
+                            }
+                        }, 5200);
+                    }
                 }
                 return;
             }
@@ -1182,10 +1247,21 @@
             clearTimeout(wpSync.startupAlignTimer);
             wpSync.startupAlignTimer = null;
         }
+        if (wpSync.readyLaunchTimer) {
+            clearTimeout(wpSync.readyLaunchTimer);
+            wpSync.readyLaunchTimer = null;
+        }
+        if (wpSync.launchRetryTimer) {
+            clearTimeout(wpSync.launchRetryTimer);
+            wpSync.launchRetryTimer = null;
+        }
         wpSync.lastVersion = 0;
         wpSync.lastActionShownKey = '';
         wpSync.followingItemId = '';
         wpSync.autoLaunchedRoomItemKey = '';
+        wpSync.enteredPlayerForLaunchKey = '';
+        wpSync.autoLaunchRetries = 0;
+        wpSync.readyWaitStartedAtMs = 0;
         wpSync.lastAutoLaunchItemId = '';
         resetVideoPlaybackRate();
         removeWatchPartyAutoplayUnlockPill();
@@ -1213,33 +1289,94 @@
         }, 4000);
     }
 
-    function detachEndedWatchPartyCleanly(notifyViewer) {
+    // opts.forceGuestTeardown: full Guest Pass teardown even after the Watch Party scope was already cleared.
+    // opts.skipEndedGate / opts.skipServerLogout: the caller (e.g. signOutHousehold) owns gate rendering and token revocation.
+    function detachEndedWatchPartyCleanly(notifyViewer, customMessage, opts) {
+        var options = opts || {};
         var hadActive = Boolean(watchPartyState.activeGroup);
         var wpGuestScope = typeof getWatchPartyGuestScope === 'function' ? getWatchPartyGuestScope() : null;
         setJoinedWatchPartyGroupId('');
+        try {
+            sessionStorage.removeItem(PENDING_WATCHPARTY_KEY);
+        } catch (eRmPend) {}
         watchPartyState.activeGroup = null;
         stopWatchPartySyncEngine();
         syncWatchPartyIndicators();
-        if (wpGuestScope) {
+        if (wpGuestScope || options.forceGuestTeardown) {
+            if (wpSync.detachingGuestSession) {
+                return;
+            }
+            wpSync.detachingGuestSession = true;
+            var endMsg = customMessage || 'This Watch Party has ended.';
             if (isVideoPlayerActive()) {
                 try {
                     if (osdState && osdState.video) {
                         osdState.video.pause();
                     }
                 } catch (ePause) {}
+                try {
+                    var pm = window.StreamFlixPlaybackManager || window.playbackManager;
+                    if (pm && typeof pm.stop === 'function') {
+                        pm.stop();
+                    }
+                } catch (ePmStop) {}
                 try { window.location.hash = '#/home'; } catch (eHash) {}
+            }
+            try {
+                if (typeof hidePlaybackLoader === 'function') {
+                    hidePlaybackLoader();
+                }
+                if (state.activeDetailModal && typeof state.activeDetailModal.close === 'function') {
+                    state.activeDetailModal.close(true);
+                    state.activeDetailModal = null;
+                }
+                Array.prototype.forEach.call(document.querySelectorAll('.streamflix-modal-backdrop'), function (mEl) {
+                    if (mEl && mEl.parentNode) {
+                        mEl.parentNode.removeChild(mEl);
+                    }
+                });
+                if (document.body) {
+                    document.body.classList.remove('streamflix-modal-open');
+                }
+            } catch (eCloseMod) {}
+            var guestTok = (!options.skipServerLogout && typeof getActiveToken === 'function') ? getActiveToken() : '';
+            if (guestTok) {
+                try {
+                    var guestAuth = getEmbyAuthHeader(guestTok);
+                    (nativeFetch || window.fetch)(apiBase() + '/Sessions/Logout', {
+                        method: 'POST',
+                        keepalive: true,
+                        headers: { 'Authorization': guestAuth, 'X-Emby-Authorization': guestAuth, 'X-Emby-Token': guestTok }
+                    }).catch(function () {});
+                } catch (eLogout) {}
             }
             if (typeof clearHouseholdSession === 'function') { clearHouseholdSession(); }
             if (typeof clearActiveProfileState === 'function') { clearActiveProfileState(true); }
             if (typeof clearLocalJellyfinAuth === 'function') { clearLocalJellyfinAuth(); }
+            if (state.config && typeof clearGuestPassConfigFields === 'function') {
+                clearGuestPassConfigFields(state.config);
+            }
+            if (options.skipEndedGate) {
+                wpSync.detachingGuestSession = false;
+                return;
+            }
+            // Set synchronously so a lifecycle tick during the refresh below never shows the household picker on LAN bypass.
+            if (typeof isOpenWithoutLogin === 'function' && isOpenWithoutLogin(state.config)) {
+                state.explicitAuthPrompt = true;
+            }
+            var showEndedGate = function () {
+                wpSync.detachingGuestSession = false;
+                if (typeof isOpenWithoutLogin === 'function' && isOpenWithoutLogin(state.config)) {
+                    state.explicitAuthPrompt = true;
+                }
+                if (typeof renderGoogleAuthGate === 'function') {
+                    renderGoogleAuthGate(null, endMsg);
+                }
+            };
             if (typeof fetchPublicConfig === 'function') {
-                fetchPublicConfig().then(function () {
-                    if (typeof renderGoogleAuthGate === 'function') {
-                        renderGoogleAuthGate(null, 'This Watch Party has ended.');
-                    }
-                });
-            } else if (typeof renderGoogleAuthGate === 'function') {
-                renderGoogleAuthGate(null, 'This Watch Party has ended.');
+                fetchPublicConfig(true).then(showEndedGate, showEndedGate);
+            } else {
+                showEndedGate();
             }
             return;
         }
@@ -1309,7 +1446,13 @@
                         }
                         var incomingRoom = res && (res.room || res.Room);
                         if (!res || res.active === false || res.Active === false || !incomingRoom) {
-                            detachEndedWatchPartyCleanly(true);
+                            var endReason = res && res.reason;
+                            var endText = endReason === 'movie_ended'
+                                ? 'This Watch Party movie has ended.'
+                                : (endReason === 'pass_expired'
+                                    ? 'This Watch Party Guest Pass has expired.'
+                                    : 'This Watch Party has ended.');
+                            detachEndedWatchPartyCleanly(true, endText);
                             return;
                         }
                         applyIncomingRoomSnapshot(incomingRoom, rtt);
@@ -1606,6 +1749,27 @@
                     reconcilePlayerWithRoom(false);
                 }
             }, 1800);
+            return;
+        }
+
+        if (evName === 'ended') {
+            var endedPos = getEffectiveVideoPositionSec(v);
+            var endedScope = typeof getWatchPartyGuestScope === 'function' ? getWatchPartyGuestScope() : null;
+            var endedItemNorm = (osdState && osdState.info && osdState.info.Id) ? normalizeGuid(osdState.info.Id) : '';
+            var roomItemEndNorm = room.itemId ? normalizeGuid(room.itemId) : '';
+            if (!roomItemEndNorm || !endedItemNorm || endedItemNorm === roomItemEndNorm) {
+                var endCmdPromise = sendWatchPartyCommand('ended', {
+                    positionSeconds: endedPos,
+                    isPlaying: false
+                });
+                if (endedScope) {
+                    Promise.resolve(endCmdPromise).then(function () {
+                        detachEndedWatchPartyCleanly(true, 'This Watch Party movie has ended.');
+                    }, function () {
+                        detachEndedWatchPartyCleanly(true, 'This Watch Party movie has ended.');
+                    });
+                }
+            }
             return;
         }
 

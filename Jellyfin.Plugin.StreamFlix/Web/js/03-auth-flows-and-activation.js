@@ -1375,6 +1375,9 @@
         state.guestPassExpanded = false;
         state.adminLoginExpanded = false;
         var passLabel = res.guestPassLabel || 'Guest Pass';
+        var wpRoomFromPass = String(res.guestPassWatchPartyRoomId || '').trim().toUpperCase();
+        var wpItemFromPass = String(res.guestPassWatchPartyItemId || '').trim();
+        var wpItemNameFromPass = String(res.guestPassWatchPartyItemName || '').trim();
         setHouseholdSession({
             token: res.sessionToken,
             authKind: 'guest_pass',
@@ -1383,9 +1386,26 @@
             name: passLabel,
             guestPassId: res.guestPassId || '',
             lockedProfileId: res.lockedProfileId || '',
+            guestPassWatchPartyRoomId: wpRoomFromPass,
+            guestPassWatchPartyItemId: wpItemFromPass,
+            guestPassWatchPartyItemName: wpItemNameFromPass,
             picture: '',
             expiresAt: res.expiresAt || ''
         });
+
+        // Clear any previous Watch Party room and persist the redeemed pass's room so post-reload boot joins immediately.
+        if (typeof setJoinedWatchPartyGroupId === 'function') {
+            setJoinedWatchPartyGroupId('');
+        }
+        if (wpRoomFromPass && typeof PENDING_WATCHPARTY_KEY === 'string') {
+            try {
+                sessionStorage.setItem(PENDING_WATCHPARTY_KEY, JSON.stringify({
+                    roomId: wpRoomFromPass,
+                    itemId: wpItemFromPass,
+                    capturedAt: Date.now()
+                }));
+            } catch (eWp) {}
+        }
 
         var act = res.activation;
         if (act && act.accessToken && act.userId) {
@@ -1400,15 +1420,20 @@
             }
             saveActiveProfileState(activated, true);
 
-            applyJellyfinServerCredentials({
-                serverId: activated.serverId,
-                userId: activated.jellyfinUserId,
-                accessToken: activated.accessToken,
-                user: act.user || null,
-                sessionInfo: act.sessionInfo || null
-            });
+            var credReady = Promise.race([
+                Promise.resolve(applyJellyfinServerCredentials({
+                    serverId: activated.serverId,
+                    userId: activated.jellyfinUserId,
+                    accessToken: activated.accessToken,
+                    user: act.user || null,
+                    sessionInfo: act.sessionInfo || null
+                })).catch(function () {}),
+                new Promise(function (resolve) { setTimeout(resolve, 1500); })
+            ]);
 
-            return fetchPublicConfig().then(function () {
+            return credReady.then(function () {
+                return fetchPublicConfig(true);
+            }).then(function () {
                 closeOverlayGate();
                 closeAccountDropdown();
                 ensureHeaderWidgets();
@@ -1423,14 +1448,18 @@
         }
 
         clearActiveProfileState(true);
-        return fetchPublicConfig().then(function () {
+        return fetchPublicConfig(true).then(function () {
             var locked = res.lockedProfileId ? findProfileById(res.lockedProfileId) : (getProfiles()[0] || null);
             if (locked) {
-                handleSelectProfile(locked);
-            } else {
-                renderProfilePickerGate();
+                return activateServerProfile(locked, '').then(function () {
+                    showToast('Welcome! Guest Pass activated.', 'success');
+                    if (typeof processPendingWatchPartyIfReady === 'function') {
+                        processPendingWatchPartyIfReady();
+                    }
+                    return res;
+                });
             }
-            showToast('Welcome! Guest Pass activated.', 'success');
+            renderGoogleAuthGate(null, 'This Guest Pass profile is currently unavailable.');
             return res;
         });
     }
@@ -1464,10 +1493,22 @@
 
     function redeemGuestPassCode(rawCode) {
         var cleaned = String(rawCode || '').trim();
+        var pastedWpCode = (typeof extractWatchPartyCodeFromInput === 'function')
+            ? extractWatchPartyCodeFromInput(cleaned)
+            : '';
         // Accept full invite URLs pasted into the code input as well as raw codes
         var urlMatch = cleaned.match(/\/StreamFlix\/Guest\/([A-Za-z0-9_-]+)/i);
         if (urlMatch && urlMatch[1]) {
             cleaned = urlMatch[1];
+        }
+        if (pastedWpCode && typeof PENDING_WATCHPARTY_KEY === 'string') {
+            try {
+                sessionStorage.setItem(PENDING_WATCHPARTY_KEY, JSON.stringify({
+                    roomId: pastedWpCode,
+                    itemId: '',
+                    capturedAt: Date.now()
+                }));
+            } catch (ePasteWp) {}
         }
         var dev = getJellyfinDeviceInfo();
         return apiFetch('/StreamFlix/Guest/Redeem', {

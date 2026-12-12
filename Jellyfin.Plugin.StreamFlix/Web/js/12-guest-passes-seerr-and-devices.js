@@ -13,6 +13,7 @@
         }
         var passes = [];
         var eligibleProfiles = [];
+        var defaultGuestProfileId = '';
         var spotlightInfo = null;
         var loading = true;
         var busyAction = false;
@@ -55,11 +56,15 @@
                 return;
             }
 
-            var hasEligible = eligibleProfiles.length > 0;
-            var profileOpts = eligibleProfiles.map(function (p) {
-                var tag = p.isKids ? ' (Kids)' : '';
-                return '<option value="' + escapeHtml(p.id) + '">' + escapeHtml((p.avatarEmoji ? p.avatarEmoji + ' ' : '') + p.name + tag) + '</option>';
-            }).join('');
+            var hasDefaultGuest = Boolean(defaultGuestProfileId && eligibleProfiles.some(function (p) { return p && p.id === defaultGuestProfileId; }));
+            var profileOpts = (!hasDefaultGuest
+                ? '<option value="auto_guest" selected>🎟️ Guest (External — Auto)</option>'
+                : '')
+                + eligibleProfiles.map(function (p) {
+                    var tag = p.isKids ? ' (Kids)' : (p.isExternalUser ? ' (External)' : '');
+                    var isDef = hasDefaultGuest && p.id === defaultGuestProfileId;
+                    return '<option value="' + escapeHtml(p.id) + '"' + (isDef ? ' selected' : '') + '>' + escapeHtml((p.avatarEmoji ? p.avatarEmoji + ' ' : '') + p.name + tag) + '</option>';
+                }).join('');
 
             var phoneShareReady = canUsePhoneNativeShare();
             var spotlightHtml = '';
@@ -151,45 +156,43 @@
             }
 
             bodyEl.innerHTML = ''
-                + (hasEligible
-                    ? '<form class="bfx-gp-form" id="bfx-gp-create-form">'
-                    + '  <div class="bfx-gp-field bfx-gp-field-grow">'
-                    + '    <label for="bfx-gp-label">Guest Label</label>'
-                    + '    <input type="text" id="bfx-gp-label" class="streamflix-login-input" maxlength="60" placeholder="Weekend Guest, House Sitter…" />'
-                    + '  </div>'
-                    + '  <div class="bfx-gp-field">'
-                    + '    <label for="bfx-gp-profile">Locked Profile</label>'
-                    + '    <select id="bfx-gp-profile" class="streamflix-select">' + profileOpts + '</select>'
-                    + '  </div>'
-                    + '  <div class="bfx-gp-field">'
-                    + '    <label for="bfx-gp-hours">Expires In</label>'
-                    + '    <select id="bfx-gp-hours" class="streamflix-select">'
-                    + '      <option value="4">4 hours</option>'
-                    + '      <option value="12">12 hours</option>'
-                    + '      <option value="24" selected>24 hours</option>'
-                    + '      <option value="48">48 hours</option>'
-                    + '      <option value="72">3 days</option>'
-                    + '      <option value="168">7 days</option>'
-                    + '      <option value="336">14 days</option>'
-                    + '      <option value="720">30 days</option>'
-                    + '    </select>'
-                    + '  </div>'
-                    + '  <div class="bfx-gp-field bfx-gp-field-span-sm">'
-                    + '    <label for="bfx-gp-max">Max Devices</label>'
-                    + '    <select id="bfx-gp-max" class="streamflix-select">'
-                    + '      <option value="1">1 device</option>'
-                    + '      <option value="2" selected>2 devices</option>'
-                    + '      <option value="3">3 devices</option>'
-                    + '      <option value="5">5 devices</option>'
-                    + '      <option value="10">10 devices</option>'
-                    + '      <option value="0">Unlimited</option>'
-                    + '    </select>'
-                    + '  </div>'
-                    + '  <div class="bfx-gp-field bfx-gp-field-btn">'
-                    + '    <button type="submit" class="streamflix-btn-primary" id="bfx-gp-create-btn">' + iconLabel('plus', 'Create Pass') + '</button>'
-                    + '  </div>'
-                    + '</form>'
-                    : '<div class="streamflix-auth-alert streamflix-auth-alert-error" style="margin-bottom:16px;">Create at least one non-Administrator household profile first — Guest Passes never grant access to Administrator accounts.</div>')
+                + '<form class="bfx-gp-form" id="bfx-gp-create-form">'
+                + '  <div class="bfx-gp-field bfx-gp-field-grow">'
+                + '    <label for="bfx-gp-label">Guest Label</label>'
+                + '    <input type="text" id="bfx-gp-label" class="streamflix-login-input" maxlength="60" placeholder="Weekend Guest, House Sitter…" />'
+                + '  </div>'
+                + '  <div class="bfx-gp-field">'
+                + '    <label for="bfx-gp-profile">Locked Profile</label>'
+                + '    <select id="bfx-gp-profile" class="streamflix-select">' + profileOpts + '</select>'
+                + '  </div>'
+                + '  <div class="bfx-gp-field">'
+                + '    <label for="bfx-gp-hours">Expires In</label>'
+                + '    <select id="bfx-gp-hours" class="streamflix-select">'
+                + '      <option value="4">4 hours</option>'
+                + '      <option value="12">12 hours</option>'
+                + '      <option value="24" selected>24 hours</option>'
+                + '      <option value="48">48 hours</option>'
+                + '      <option value="72">3 days</option>'
+                + '      <option value="168">7 days</option>'
+                + '      <option value="336">14 days</option>'
+                + '      <option value="720">30 days</option>'
+                + '    </select>'
+                + '  </div>'
+                + '  <div class="bfx-gp-field bfx-gp-field-span-sm">'
+                + '    <label for="bfx-gp-max">Max Devices</label>'
+                + '    <select id="bfx-gp-max" class="streamflix-select">'
+                + '      <option value="1">1 device</option>'
+                + '      <option value="2" selected>2 devices</option>'
+                + '      <option value="3">3 devices</option>'
+                + '      <option value="5">5 devices</option>'
+                + '      <option value="10">10 devices</option>'
+                + '      <option value="0">Unlimited</option>'
+                + '    </select>'
+                + '  </div>'
+                + '  <div class="bfx-gp-field bfx-gp-field-btn">'
+                + '    <button type="submit" class="streamflix-btn-primary" id="bfx-gp-create-btn">' + iconLabel('plus', 'Create Pass') + '</button>'
+                + '  </div>'
+                + '</form>'
                 + spotlightHtml
                 + '<div class="bfx-gp-list-head">'
                 + '  <span>Active Passes (' + passes.length + ')</span>'
@@ -273,7 +276,7 @@
                         return;
                     }
                     var labelVal = (bodyEl.querySelector('#bfx-gp-label').value || '').trim();
-                    var profVal = bodyEl.querySelector('#bfx-gp-profile').value;
+                    var profVal = bodyEl.querySelector('#bfx-gp-profile').value || 'auto_guest';
                     var hoursVal = parseInt(bodyEl.querySelector('#bfx-gp-hours').value, 10) || 24;
                     var rawMaxVal = parseInt(bodyEl.querySelector('#bfx-gp-max').value, 10);
                     var maxVal = isNaN(rawMaxVal) ? 2 : rawMaxVal;
@@ -293,6 +296,15 @@
                         })
                     }).then(function (res) {
                         busyAction = false;
+                        if (res && Array.isArray(res.eligibleProfiles)) {
+                            eligibleProfiles = res.eligibleProfiles;
+                        }
+                        if (res && typeof res.defaultGuestProfileId === 'string') {
+                            defaultGuestProfileId = res.defaultGuestProfileId;
+                        }
+                        if (res && res.createdAutoGuestProfile && typeof fetchPublicConfig === 'function') {
+                            fetchPublicConfig(true).catch(function () {});
+                        }
                         if (res && res.pass) {
                             spotlightInfo = res;
                             passes.unshift(res.pass);
@@ -370,6 +382,7 @@
                 loading = false;
                 passes = (res && Array.isArray(res.passes)) ? res.passes : [];
                 eligibleProfiles = (res && Array.isArray(res.eligibleProfiles)) ? res.eligibleProfiles : [];
+                defaultGuestProfileId = (res && typeof res.defaultGuestProfileId === 'string') ? res.defaultGuestProfileId : '';
                 renderBody();
             })
             .catch(function (err) {

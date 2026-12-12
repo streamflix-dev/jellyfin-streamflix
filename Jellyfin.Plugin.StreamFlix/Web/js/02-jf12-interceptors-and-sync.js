@@ -1206,35 +1206,51 @@
     }
 
     function getWatchPartyGuestScope() {
-        if (!isGuestPassSession() || !state.config) {
+        if (!isGuestPassSession()) {
             return null;
         }
-        var roomId = String(state.config.guestPassWatchPartyRoomId || '').trim().toUpperCase();
+        var cfg = state.config || {};
+        var sess = state.googleUser || {};
+        var roomId = String(cfg.guestPassWatchPartyRoomId || sess.guestPassWatchPartyRoomId || '').trim().toUpperCase();
         if (!roomId) {
             return null;
         }
+        var liveGroup = (typeof watchPartyState !== 'undefined' && watchPartyState && watchPartyState.activeGroup
+            && String(watchPartyState.activeGroup.roomId || '').trim().toUpperCase() === roomId)
+            ? watchPartyState.activeGroup
+            : null;
+        var itemId = (liveGroup && liveGroup.itemId)
+            ? String(liveGroup.itemId).trim()
+            : String(cfg.guestPassWatchPartyItemId || sess.guestPassWatchPartyItemId || '').trim();
+        var itemName = (liveGroup && liveGroup.itemName)
+            ? String(liveGroup.itemName).trim()
+            : String(cfg.guestPassWatchPartyItemName || sess.guestPassWatchPartyItemName || '').trim();
         return {
             roomId: roomId,
-            itemId: String(state.config.guestPassWatchPartyItemId || '').trim(),
-            itemName: String(state.config.guestPassWatchPartyItemName || '').trim()
+            itemId: itemId,
+            itemName: itemName
         };
     }
 
-    // Watch-Party-scoped Guest Passes may only play the active Watch Party title; shows a toast and returns true when blocked.
-    function isPlaybackBlockedByWatchPartyGuestScope(itemId) {
+    // Watch-Party-scoped Guest Passes may only play the active Watch Party title; returns true when blocked.
+    function isPlaybackBlockedByWatchPartyGuestScope(itemId, silent) {
         var scope = getWatchPartyGuestScope();
         if (!scope) {
             return false;
         }
-        var allowedNorm = scope.itemId
-            ? normalizeGuid(scope.itemId)
-            : ((typeof watchPartyState !== 'undefined' && watchPartyState && watchPartyState.activeGroup && watchPartyState.activeGroup.itemId)
-                ? normalizeGuid(watchPartyState.activeGroup.itemId)
-                : '');
+        var allowedNorm = scope.itemId ? normalizeGuid(scope.itemId) : '';
         if (allowedNorm && normalizeGuid(itemId) === allowedNorm) {
             return false;
         }
-        showToast('This Guest Pass is limited to the active Watch Party movie.', 'info');
+        if (!silent) {
+            if (!allowedNorm) {
+                showToast('Waiting for the host to start the movie in this Watch Party.', 'info');
+            } else if (scope.itemName) {
+                showToast('This Guest Pass is only for “' + scope.itemName + '” in the Watch Party.', 'info');
+            } else {
+                showToast('This Guest Pass is limited to the active Watch Party movie.', 'info');
+            }
+        }
         return true;
     }
 
@@ -1352,9 +1368,13 @@
             stopTvQuickConnectPolling();
         }
         state.tvQuickConnectExpanded = false;
+        // Lost Guest Pass sessions always get the full teardown + Sign-In Gate, never the household picker on LAN bypass.
+        if (wasGuest && typeof detachEndedWatchPartyCleanly === 'function') {
+            try { detachEndedWatchPartyCleanly(false, 'Your Guest Pass has expired or was revoked.', { forceGuestTeardown: true }); } catch (eGpLost) {}
+        }
         clearHouseholdSession();
         var openAccess = isOpenWithoutLogin(state.config);
-        if (!openAccess && typeof detachEndedWatchPartyCleanly === 'function') {
+        if (!openAccess && !wasGuest && typeof detachEndedWatchPartyCleanly === 'function') {
             try { detachEndedWatchPartyCleanly(false); } catch (eWpLost) {}
         }
         if (!openAccess && typeof clearCoWatchProfiles === 'function') {
@@ -1437,6 +1457,9 @@
             return state.config;
         }
         var prevCfg = state.config || DEFAULT_CONFIG;
+        // Captured before state.config/session are replaced so an expired Guest Pass still gets its full teardown.
+        var hadGuestPassToken = Boolean(state.googleUser && state.googleUser.token && state.googleUser.authKind === 'guest_pass');
+        var prevWpScope = hadGuestPassToken && typeof getWatchPartyGuestScope === 'function' ? getWatchPartyGuestScope() : null;
         var rawProfiles = Array.isArray(cfg.profiles) ? cfg.profiles : [];
         var normalizedProfiles = rawProfiles.map(function (p, i) {
             return normalizeProfileModel(p, i);
@@ -1636,6 +1659,13 @@
         // A token the server no longer accepts has expired or been revoked ("Sign out all devices")
         if (state.googleUser && state.googleUser.token) {
             if (!cfg.session) {
+                if (hadGuestPassToken && typeof detachEndedWatchPartyCleanly === 'function') {
+                    try {
+                        detachEndedWatchPartyCleanly(false, prevWpScope
+                            ? 'This Watch Party Guest Pass has expired.'
+                            : 'Your Guest Pass has expired or was revoked.', { forceGuestTeardown: true });
+                    } catch (eGpExpired) {}
+                }
                 clearHouseholdSession();
             } else {
                 var sessionUpdated = false;

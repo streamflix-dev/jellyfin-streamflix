@@ -479,6 +479,9 @@
                 }
             },
             ended: function () {
+                if (typeof onWatchPartyVideoEvent === 'function') {
+                    onWatchPartyVideoEvent('ended', v);
+                }
                 if (typeof onCoWatchVideoEvent === 'function') {
                     onCoWatchVideoEvent('ended', v);
                 }

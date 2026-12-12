@@ -707,18 +707,27 @@
             var oidcCb = guestCb ? null : extractOidcCallbackFromUrl();
             var oauth = (guestCb || oidcCb) ? null : extractGoogleOAuthResultFromUrl();
             if (guestCb) {
-                fetchPublicConfig().then(function () {
+                fetchPublicConfig(true).then(function () {
                     if (guestCb.error) {
                         if (hasHouseholdAccess()) {
                             state.explicitAuthPrompt = true;
                         }
                         renderGoogleAuthGate(null, guestCb.error);
-                    } else if (guestCb.watchPartyCode && hasHouseholdAccess() && !isGuestPassSession()) {
-                        // Already signed in as a household member scanning a universal Watch Party combo QR:
-                        // skip Guest Pass redemption so they keep their own profile and do not burn a guest slot.
-                        if (typeof runLifecycleTick === 'function') {
-                            runLifecycleTick();
-                        }
+                        return;
+                    }
+                    // Only skip Guest Pass redemption for a universal Watch Party combo link when this device ALREADY has
+                    // a live, non-guest household profile active on this server. Devices on LAN bypass without an active
+                    // profile MUST redeem the Guest Pass so they never get stranded on "Who's watching?".
+                    var hasActiveHouseholdProfile = Boolean(
+                        hasHouseholdAccess()
+                        && !isGuestPassSession()
+                        && state.activeProfile
+                        && state.activeProfile.id
+                        && state.activeProfile.accessToken
+                        && findProfileById(state.activeProfile.id)
+                    );
+                    if (guestCb.watchPartyCode && hasActiveHouseholdProfile) {
+                        evaluateAuthAndProfileGate();
                         if (typeof processPendingWatchPartyIfReady === 'function') {
                             processPendingWatchPartyIfReady();
                         }

@@ -382,7 +382,7 @@
         if (watchPartyState.processingPending) {
             return;
         }
-        if (!state.activeProfile || !state.activeProfile.accessToken || isGateOpen()) {
+        if (!state.configFresh || !state.activeProfile || !state.activeProfile.accessToken || isGateOpen()) {
             return;
         }
         var raw = null;
@@ -394,14 +394,20 @@
             var autoRoomId = watchPartyState.joinedGroupId || (wpGuestScope && wpGuestScope.roomId) || '';
             if (autoRoomId && !watchPartyState.activeGroup && isWatchTogetherEnabled()) {
                 watchPartyState.processingPending = true;
-                joinWatchPartyRoom(autoRoomId).then(function () {
+                joinWatchPartyRoom(autoRoomId).then(function (room) {
                     watchPartyState.processingPending = false;
-                }).catch(function () {
+                    if (room && !room.itemId && !isVideoPlayerActive() && wpGuestScope && !document.getElementById('bfx-wp-modal-root')) {
+                        openWatchTogetherModal({});
+                    }
+                }).catch(function (err) {
                     watchPartyState.processingPending = false;
-                    setJoinedWatchPartyGroupId('');
-                    syncWatchPartyIndicators();
-                    if (wpGuestScope && typeof detachEndedWatchPartyCleanly === 'function') {
-                        detachEndedWatchPartyCleanly(true);
+                    var isTerminal = !err || err.status === 401 || err.status === 403 || err.status === 404;
+                    if (isTerminal) {
+                        setJoinedWatchPartyGroupId('');
+                        syncWatchPartyIndicators();
+                        if (wpGuestScope && typeof detachEndedWatchPartyCleanly === 'function') {
+                            detachEndedWatchPartyCleanly(true);
+                        }
                     }
                 });
             }
@@ -411,18 +417,21 @@
         var pending = null;
         try {
             pending = JSON.parse(raw);
-            sessionStorage.removeItem(PENDING_WATCHPARTY_KEY);
         } catch (e) {
+            try { sessionStorage.removeItem(PENDING_WATCHPARTY_KEY); } catch (eRmBad) {}
             return;
         }
         var code = pending && extractWatchPartyCodeFromInput(pending.roomId || pending.groupId);
         if (!code) {
+            try { sessionStorage.removeItem(PENDING_WATCHPARTY_KEY); } catch (eRmEmpty) {}
             return;
         }
         if (pending.capturedAt && (Date.now() - Number(pending.capturedAt)) > 6 * 3600 * 1000) {
+            try { sessionStorage.removeItem(PENDING_WATCHPARTY_KEY); } catch (eRmOld) {}
             return;
         }
         if (isKidsProfileActive()) {
+            try { sessionStorage.removeItem(PENDING_WATCHPARTY_KEY); } catch (eRmKids) {}
             showToast('Switch to a non-Kids profile to join Watch Together.', 'info');
             return;
         }
@@ -433,15 +442,25 @@
         watchPartyState.processingPending = true;
         joinWatchPartyRoom(code).then(function (room) {
             watchPartyState.processingPending = false;
+            try { sessionStorage.removeItem(PENDING_WATCHPARTY_KEY); } catch (eRmDone) {}
             var roomLabel = (room && room.name) ? ('“' + room.name + '”') : ('Room ' + code);
             showToast('Joined ' + roomLabel + '!', 'success');
             // If room has no active media yet, open the Watch Together lobby modal so the viewer sees connected members
-            if (room && !room.itemId && !isVideoPlayerActive()) {
+            if (room && !room.itemId && !isVideoPlayerActive() && !document.getElementById('bfx-wp-modal-root')) {
                 openWatchTogetherModal({});
             }
         }).catch(function (err) {
             watchPartyState.processingPending = false;
-            showToast((err && err.message) || 'That Watch Party room is no longer active.', 'info');
+            var isTerminal = !err || err.status === 401 || err.status === 403 || err.status === 404;
+            if (isTerminal) {
+                try { sessionStorage.removeItem(PENDING_WATCHPARTY_KEY); } catch (eRmErr) {}
+                var wpScopeErr = typeof getWatchPartyGuestScope === 'function' ? getWatchPartyGuestScope() : null;
+                if (wpScopeErr && typeof detachEndedWatchPartyCleanly === 'function') {
+                    detachEndedWatchPartyCleanly(true, (err && err.rawMessage) || 'This Watch Party has ended.');
+                    return;
+                }
+                showToast((err && err.message) || 'That Watch Party room is no longer active.', 'info');
+            }
         });
     }
 
@@ -538,7 +557,7 @@
         var initialRoomId = (watchPartyState.activeGroup && watchPartyState.activeGroup.roomId) || '';
         var guestInvitePass = (initialRoomId && watchPartyState.guestInviteByRoomId[initialRoomId]) || null;
         var householdQrByRoomId = {};
-        var selectedGuestProfileId = '';
+        var selectedGuestProfileId = 'auto_guest';
         var activeQrZoom = null;
         var modalClosed = false;
         var liveClockTimer = null;
@@ -1027,7 +1046,9 @@
                             : '')
                         + '</div>');
 
-                var switchTargetHtml = (hasDifferentTarget && canControl)
+                // Watch-Party-scoped Guest Passes cannot switch the party title once the movie is locked.
+                var guestTitleLocked = Boolean(activeRoom.itemId && typeof getWatchPartyGuestScope === 'function' && getWatchPartyGuestScope());
+                var switchTargetHtml = (hasDifferentTarget && canControl && !guestTitleLocked)
                     ? ('<div class="bfx-wp-switch-box">'
                         + targetBannerHtml
                         + startPosHtml
@@ -1058,7 +1079,7 @@
                         + (canPhoneShare ? '        <button type="button" class="streamflix-ghost-btn bfx-wp-inline-btn" id="bfx-wp-share-guest-btn">' + iconLabel('share', 'Share') + '</button>' : '')
                         + (guestInvitePass.passId ? '        <button type="button" class="streamflix-ghost-btn bfx-wp-inline-btn" id="bfx-wp-revoke-guest-btn">' + iconLabel('trash', 'Remove Guest Pass') + '</button>' : '')
                         + '      </div>'
-                        + '      <div class="streamflix-field-hint" style="margin-top:6px;">One QR for everyone: signed-in household members join as themselves; friends sign in as <strong>' + escapeHtml(guestInvitePass.profileName || 'Guest') + '</strong> for this movie &amp; Watch Party only (ends when the party ends).</div>'
+                        + '      <div class="streamflix-field-hint" style="margin-top:6px;">One QR for everyone: signed-in household members join as themselves; friends sign in as <strong>' + escapeHtml(guestInvitePass.profileName || 'Guest') + '</strong> for this Watch Party (2h idle limit, stays active while the movie plays, ends right after).</div>'
                         + '    </div>'
                         + '  </div>'
                         + '</div>';
@@ -1066,24 +1087,31 @@
                     var guestAddPromptHtml = '';
                     if (canCreateGuestCombo) {
                         var guestProfiles = getEligibleGuestProfiles();
-                        if (guestProfiles.length > 0) {
-                            var profOpts = guestProfiles.map(function (gp) {
+                        var hasExistingGuest = guestProfiles.some(function (gp) {
+                            return gp && String(gp.name || '').trim().toLowerCase() === 'guest';
+                        });
+                        var extraGuestProfiles = guestProfiles.filter(function (gp) {
+                            return gp && String(gp.name || '').trim().toLowerCase() !== 'guest';
+                        });
+                        var profOpts = '<option value="auto_guest"' + ((!selectedGuestProfileId || selectedGuestProfileId === 'auto_guest') ? ' selected' : '') + '>'
+                            + (hasExistingGuest ? '🎟️ Guest (External)' : '🎟️ Guest (Auto External)')
+                            + '</option>'
+                            + extraGuestProfiles.map(function (gp) {
                                 return '<option value="' + escapeHtml(gp.id) + '"' + (gp.id === selectedGuestProfileId ? ' selected' : '') + '>' + escapeHtml((gp.icon ? gp.icon + ' ' : '') + gp.name) + '</option>';
                             }).join('');
-                            guestAddPromptHtml = ''
-                                + '<div class="bfx-wp-guest-card">'
-                                + '  <div class="bfx-wp-guest-row">'
-                                + '    <div class="bfx-wp-guest-copy">'
-                                + '      <div class="bfx-wp-guest-title">' + icon('ticket') + '<span>Inviting a friend without an account?</span></div>'
-                                + '      <div class="streamflix-field-hint">Add a Guest Pass valid only for this movie &amp; Watch Party — replaces this QR with one combo QR.</div>'
-                                + '    </div>'
-                                + '    <div class="bfx-wp-guest-controls">'
-                                + (guestProfiles.length > 1 ? '<select id="bfx-wp-guest-prof-sel" class="streamflix-select bfx-wp-guest-select" aria-label="Guest profile">' + profOpts + '</select>' : '')
-                                + '      <button type="button" class="streamflix-ghost-btn bfx-wp-action-pill" id="bfx-wp-make-guest-btn">' + iconLabel('plus', 'Add Guest Pass') + '</button>'
-                                + '    </div>'
-                                + '  </div>'
-                                + '</div>';
-                        }
+                        guestAddPromptHtml = ''
+                            + '<div class="bfx-wp-guest-card">'
+                            + '  <div class="bfx-wp-guest-row">'
+                            + '    <div class="bfx-wp-guest-copy">'
+                            + '      <div class="bfx-wp-guest-title">' + icon('ticket') + '<span>Inviting a friend without an account?</span></div>'
+                            + '      <div class="streamflix-field-hint">Creates a Watch Party Guest Pass on your external Guest account (2h idle limit, stays active while the movie plays, cut immediately after).</div>'
+                            + '    </div>'
+                            + '    <div class="bfx-wp-guest-controls">'
+                            + (extraGuestProfiles.length > 0 ? '<select id="bfx-wp-guest-prof-sel" class="streamflix-select bfx-wp-guest-select" aria-label="Guest profile">' + profOpts + '</select>' : '')
+                            + '      <button type="button" class="streamflix-ghost-btn bfx-wp-action-pill" id="bfx-wp-make-guest-btn">' + iconLabel('plus', 'Add Guest Pass') + '</button>'
+                            + '    </div>'
+                            + '  </div>'
+                            + '</div>';
                     }
                     inviteBlockHtml = ''
                         + '  <div class="bfx-wp-invite-box">'
@@ -1502,14 +1530,27 @@
             if (leaveBtn) {
                 leaveBtn.addEventListener('click', function () {
                     leaveBtn.disabled = true;
+                    var leavingWpGuest = Boolean(typeof getWatchPartyGuestScope === 'function' && getWatchPartyGuestScope()
+                        && typeof detachEndedWatchPartyCleanly === 'function');
+                    if (leavingWpGuest) {
+                        // Blocks processPendingWatchPartyIfReady from auto-rejoining while /Leave is in flight.
+                        watchPartyState.processingPending = true;
+                    }
                     leaveWatchPartyRoom(false).then(function () {
+                        // Scoped Guest Passes end their session on Leave so lifecycleTick never auto-rejoins the room.
+                        if (leavingWpGuest) {
+                            watchPartyState.processingPending = false;
+                            m.close();
+                            detachEndedWatchPartyCleanly(false, 'You left the Watch Party.', { forceGuestTeardown: true });
+                            return null;
+                        }
                         if (activeRoom && activeRoom.roomId && watchPartyState.guestInviteByRoomId) {
                             delete watchPartyState.guestInviteByRoomId[activeRoom.roomId];
                         }
                         guestInvitePass = null;
                         showToast('Left Watch Party.', 'info');
-                        return refreshWatchPartyRoomsList(true);
-                    }).then(renderModalBody);
+                        return refreshWatchPartyRoomsList(true).then(renderModalBody);
+                    });
                 });
             }
 
@@ -1586,13 +1627,8 @@
             var makeGuestBtn = rootEl.querySelector('#bfx-wp-make-guest-btn');
             if (makeGuestBtn && activeRoom) {
                 makeGuestBtn.addEventListener('click', function () {
-                    var guestProfiles = getEligibleGuestProfiles();
                     var selEl = rootEl.querySelector('#bfx-wp-guest-prof-sel');
-                    var chosenProfId = selEl ? selEl.value : (guestProfiles[0] && guestProfiles[0].id);
-                    if (!chosenProfId) {
-                        showToast('Create a non-admin profile first to issue a Guest Pass.', 'info');
-                        return;
-                    }
+                    var chosenProfId = (selEl && selEl.value) ? selEl.value : 'auto_guest';
                     makeGuestBtn.disabled = true;
                     makeGuestBtn.classList.add('streamflix-btn-loading');
                     var labelMedia = formatWatchPartyMediaLabel(activeRoom) || targetTitle;
@@ -1602,13 +1638,19 @@
                         body: JSON.stringify({
                             label: 'Watch Party' + (labelMedia ? (' · ' + labelMedia.slice(0, 26)) : ''),
                             profileId: chosenProfId,
-                            durationHours: 6,
+                            durationHours: 2,
                             maxRedemptions: 4,
                             watchPartyRoomId: activeRoom.roomId
                         })
                     }).then(function (created) {
                         if (modalClosed) {
+                            if (created && created.createdAutoGuestProfile && typeof fetchPublicConfig === 'function') {
+                                fetchPublicConfig(true).catch(function () {});
+                            }
                             return;
+                        }
+                        if (created && created.createdAutoGuestProfile && typeof fetchPublicConfig === 'function') {
+                            fetchPublicConfig(true).catch(function () {});
                         }
                         var rawGuestUrl = (created && created.shareUrl) || '';
                         if (rawGuestUrl && rawGuestUrl.charAt(0) === '/') {

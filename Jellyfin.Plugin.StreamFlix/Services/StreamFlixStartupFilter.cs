@@ -408,10 +408,17 @@ public class StreamFlixStartupFilter : IStartupFilter
         // List<T>.ToArray copies the backing array without a version check (unlike Find/enumeration), so a concurrent
         // writer under the controller SyncLock cannot throw here; torn slots are skipped by the null check.
         var pass = Array.Find(config.GuestPasses.ToArray(), g => g != null && string.Equals(g.Id, passId, StringComparison.Ordinal));
-        return pass != null
-            && !pass.Revoked
-            && DateTimeOffset.TryParse(pass.ExpiresAtUtc, out var expires)
-            && expires > DateTimeOffset.UtcNow
+        if (pass == null || pass.Revoked)
+        {
+            return null;
+        }
+
+        if (!string.IsNullOrWhiteSpace(pass.WatchPartyRoomId))
+        {
+            return StreamFlixWatchPartyService.IsWatchPartyGuestPassActive(pass, out _) ? pass : null;
+        }
+
+        return DateTimeOffset.TryParse(pass.ExpiresAtUtc, out var expires) && expires > DateTimeOffset.UtcNow
             ? pass
             : null;
     }
@@ -455,9 +462,14 @@ public class StreamFlixStartupFilter : IStartupFilter
             return "This Guest Pass is restricted to the active Watch Party movie.";
         }
 
-        if (!StreamFlixWatchPartyService.TryGetActiveRoomMediaScope(pass.WatchPartyRoomId, out var liveItemId, out _))
+        if (!StreamFlixWatchPartyService.TryGetActiveRoomGuestPassState(pass.WatchPartyRoomId, DateTimeOffset.UtcNow, out var liveItemId, out _, out _, out var isMovieCompleted))
         {
             return "This Watch Party has ended.";
+        }
+
+        if (isMovieCompleted)
+        {
+            return "This Watch Party movie has ended.";
         }
 
         var lockedItemId = StreamFlixWatchPartyService.NormalizeGuidId(pass.WatchPartyItemId);

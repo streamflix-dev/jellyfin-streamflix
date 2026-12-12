@@ -378,15 +378,24 @@ public static class StreamFlixSessionService
             return false;
         }
 
-        if (!DateTimeOffset.TryParse(pass.ExpiresAtUtc, out var expiresAt) || expiresAt <= DateTimeOffset.UtcNow)
+        var isWatchPartyPass = !string.IsNullOrWhiteSpace(pass.WatchPartyRoomId);
+        if (!DateTimeOffset.TryParse(pass.ExpiresAtUtc, out var expiresAt))
         {
             failureReason = "This Guest Pass has expired.";
             return false;
         }
 
-        if (!StreamFlixWatchPartyService.IsWatchPartyGuestPassActive(pass, out var wpFailure))
+        if (isWatchPartyPass)
         {
-            failureReason = wpFailure ?? "This Watch Party has ended.";
+            if (!StreamFlixWatchPartyService.IsWatchPartyGuestPassActive(pass, out var wpFailure))
+            {
+                failureReason = wpFailure ?? "This Watch Party has ended.";
+                return false;
+            }
+        }
+        else if (expiresAt <= DateTimeOffset.UtcNow)
+        {
+            failureReason = "This Guest Pass has expired.";
             return false;
         }
 
@@ -414,8 +423,13 @@ public static class StreamFlixSessionService
         var maxAllowed = DateTimeOffset.UtcNow.AddDays(30);
         var passExpires = DateTimeOffset.TryParse(pass.ExpiresAtUtc, out var parsedExp)
             ? parsedExp
-            : DateTimeOffset.UtcNow.AddHours(24);
-        var expires = passExpires < maxAllowed ? passExpires : maxAllowed;
+            : DateTimeOffset.UtcNow.AddHours(string.IsNullOrWhiteSpace(pass.WatchPartyRoomId) ? 24 : 2);
+        // Watch-Party-scoped Guest Passes validate live room/movie state on every request, so set the signed token
+        // ceiling to the 6h safety cap to allow movies longer than 2 hours to finish without cutting off mid-playback.
+        var tokenHorizon = string.IsNullOrWhiteSpace(pass.WatchPartyRoomId)
+            ? passExpires
+            : StreamFlixWatchPartyService.ComputeWatchPartyGuestPassHardCeiling(pass, passExpires);
+        var expires = tokenHorizon < maxAllowed ? tokenHorizon : maxAllowed;
         var label = string.IsNullOrWhiteSpace(pass.Label) ? profile.Name : pass.Label.Trim();
 
         var payload = JsonSerializer.SerializeToUtf8Bytes(new SessionPayload
@@ -669,12 +683,13 @@ public static class StreamFlixSessionService
 
                 var pass = (config.GuestPasses ?? new())
                     .FirstOrDefault(g => string.Equals(g.Id, payload.Gp, StringComparison.Ordinal));
+                var isWatchPartyPass = pass != null && !string.IsNullOrWhiteSpace(pass.WatchPartyRoomId);
                 if (pass == null
                     || pass.Revoked
                     || !string.Equals(pass.ProfileId, payload.Lp, StringComparison.Ordinal)
                     || !DateTimeOffset.TryParse(pass.ExpiresAtUtc, out var passExpires)
-                    || passExpires <= DateTimeOffset.UtcNow
-                    || !StreamFlixWatchPartyService.IsWatchPartyGuestPassActive(pass, out _))
+                    || (!isWatchPartyPass && passExpires <= DateTimeOffset.UtcNow)
+                    || (isWatchPartyPass && !StreamFlixWatchPartyService.IsWatchPartyGuestPassActive(pass, out _)))
                 {
                     return null;
                 }
@@ -686,7 +701,9 @@ public static class StreamFlixSessionService
                     return null;
                 }
 
-                var effectiveExpires = passExpires < expires ? passExpires : expires;
+                var effectiveExpires = isWatchPartyPass
+                    ? expires
+                    : (passExpires < expires ? passExpires : expires);
                 return new SessionInfo(
                     string.Empty,
                     effectiveExpires,

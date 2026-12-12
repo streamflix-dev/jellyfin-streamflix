@@ -929,6 +929,18 @@ public partial class StreamFlixController : ControllerBase
             ? (config.GuestPasses ?? new List<StreamFlixGuestPass>())
                 .FirstOrDefault(g => string.Equals(g.Id, caller.Session!.GuestPassId, StringComparison.Ordinal))
             : null;
+        var activeWpRoomId = isGuestPass ? (activeGuestPass?.WatchPartyRoomId ?? string.Empty) : string.Empty;
+        var activeWpItemId = isGuestPass ? (activeGuestPass?.WatchPartyItemId ?? string.Empty) : string.Empty;
+        var activeWpItemName = isGuestPass ? (activeGuestPass?.WatchPartyItemName ?? string.Empty) : string.Empty;
+        if (!string.IsNullOrWhiteSpace(activeWpRoomId) && string.IsNullOrWhiteSpace(activeWpItemId))
+        {
+            if (StreamFlixWatchPartyService.TryGetActiveRoomMediaScope(activeWpRoomId, out var liveWpItemId, out var liveWpItemName)
+                && !string.IsNullOrWhiteSpace(liveWpItemId))
+            {
+                activeWpItemId = liveWpItemId;
+                activeWpItemName = liveWpItemName;
+            }
+        }
 
         var approvedSnapshot = (config.ApprovedGoogleAccounts ?? new List<string>()).ToList();
         var approvedOidcSnapshot = (config.ApprovedOidcUsers ?? new List<string>()).ToList();
@@ -994,10 +1006,12 @@ public partial class StreamFlixController : ControllerBase
             hasAnyAdultPin = hasAccess && !isGuestPass && (config.Profiles ?? new List<StreamFlixProfileConfig>()).Any(p => !p.IsKids && StreamFlixSessionService.IsConfiguredPin(p.PinCode)),
             isGuestPass,
             guestPassLabel = activeGuestPass?.Label,
-            guestPassExpiresAt = activeGuestPass?.ExpiresAtUtc ?? caller.Session?.ExpiresAt.ToString("O"),
-            guestPassWatchPartyRoomId = isGuestPass ? (activeGuestPass?.WatchPartyRoomId ?? string.Empty) : null,
-            guestPassWatchPartyItemId = isGuestPass ? (activeGuestPass?.WatchPartyItemId ?? string.Empty) : null,
-            guestPassWatchPartyItemName = isGuestPass ? (activeGuestPass?.WatchPartyItemName ?? string.Empty) : null,
+            guestPassExpiresAt = !string.IsNullOrWhiteSpace(activeWpRoomId)
+                ? caller.Session?.ExpiresAt.ToString("O")
+                : (activeGuestPass?.ExpiresAtUtc ?? caller.Session?.ExpiresAt.ToString("O")),
+            guestPassWatchPartyRoomId = isGuestPass ? activeWpRoomId : null,
+            guestPassWatchPartyItemId = isGuestPass ? activeWpItemId : null,
+            guestPassWatchPartyItemName = isGuestPass ? activeWpItemName : null,
             lockedProfileId = isGuestPass ? caller.Session?.LockedProfileId : null,
             seerrConfigured = effectiveAdmin && seerrConfigured,
             seerrEnabled,

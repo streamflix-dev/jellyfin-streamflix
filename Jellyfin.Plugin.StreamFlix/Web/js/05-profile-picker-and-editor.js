@@ -202,6 +202,17 @@
         transitionAppPhase(hasValidActiveProf ? APP_PHASES.PICKER_OVERLAY : APP_PHASES.PICKER_REQUIRED);
         var profiles = getProfiles();
         var isGuest = isGuestPassSession();
+        if (isGuest && !state.activatingProfileId && !state.explicitPickerOpen && profiles.length === 1) {
+            var singleGuest = profiles[0];
+            if (singleGuest && (!state.activeProfile || state.activeProfile.id !== singleGuest.id || !state.activeProfile.accessToken)) {
+                activateServerProfile(singleGuest, '').catch(function () {
+                    if (typeof handleHouseholdSessionLost === 'function') {
+                        handleHouseholdSessionLost();
+                    }
+                });
+                return;
+            }
+        }
         var isAdmin = !isGuest && isProfileManagementAdmin();
         if (isGuest && state.manageMode) {
             state.manageMode = false;
@@ -573,6 +584,7 @@
     function signOutHousehold(opts) {
         var options = (opts && typeof opts === 'object') ? opts : {};
         var token = getActiveToken();
+        var wasGuest = isGuestPassSession();
         if (typeof closeEmbeddedStreamFlixSettingsModal === 'function') {
             try { closeEmbeddedStreamFlixSettingsModal(true); } catch (eEmbOut) {}
         }
@@ -596,7 +608,7 @@
             try { leaveWatchPartyRoom(false); } catch (eWpLeave) {}
         }
         if (typeof detachEndedWatchPartyCleanly === 'function') {
-            try { detachEndedWatchPartyCleanly(false); } catch (eWpDetach) {}
+            try { detachEndedWatchPartyCleanly(false, null, { forceGuestTeardown: wasGuest, skipEndedGate: true, skipServerLogout: true }); } catch (eWpDetach) {}
         }
         if (typeof clearCoWatchProfiles === 'function') {
             try { clearCoWatchProfiles(); } catch (eCwClr) {}
@@ -688,12 +700,20 @@
         }
         closeAccountDropdown();
         ensureHeaderWidgets();
+        // Ended Guest Pass sessions return to the Sign-In Gate, never the household "Who's watching?" picker on LAN bypass.
+        if (wasGuest && openAccess) {
+            state.explicitAuthPrompt = true;
+        }
         if (!options.skipGateRender) {
             if (!openAccess) {
                 renderGoogleAuthGate();
             } else {
                 fetchPublicConfig().then(rerenderPickerIfOpen).catch(function () {});
-                renderProfilePickerGate();
+                if (wasGuest) {
+                    renderGoogleAuthGate();
+                } else {
+                    renderProfilePickerGate();
+                }
             }
         }
         if (!options.silent) {

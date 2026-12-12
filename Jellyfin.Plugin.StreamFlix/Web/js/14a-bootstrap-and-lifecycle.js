@@ -3,6 +3,7 @@
        8. Bootstrap & Event-Driven Lifecycle (no fixed-rate polling)
        ---------------------------------------------------------------------- */
     var configFetchInFlight = null;
+    var configFetchSeq = 0;
     var lastConfigFetchAt = 0;
 
     function dismissStreamFlixBootCurtain() {
@@ -319,35 +320,45 @@
         });
     }
 
-    function fetchPublicConfig() {
+    function fetchPublicConfig(forceFresh) {
         bindNetworkConnectivityListenersOnce();
-        if (configFetchInFlight) {
+        if (configFetchInFlight && !forceFresh) {
             return configFetchInFlight;
         }
         lastConfigFetchAt = Date.now();
-        configFetchInFlight = apiFetch('/StreamFlix/PublicConfig').then(function (cfg) {
+        // Monotonic guard: an older in-flight request must never overwrite a newer forced refresh.
+        var seq = ++configFetchSeq;
+        var reqPromise = apiFetch('/StreamFlix/PublicConfig').then(function (cfg) {
+            if (seq !== configFetchSeq) {
+                return state.config;
+            }
             setNetworkOfflineState(false);
             applyConfigFromServerResponse(cfg);
             checkServiceWorkerVersionSkew(cfg);
             return state.config;
         }).catch(function (err) {
-            state.configAttempted = true;
-            if (err && err.status === 404) {
-                state.pluginDisabled = true;
-                try { localStorage.removeItem(CACHED_CONFIG_KEY); } catch (eRm) {}
-                teardownStreamFlixUi();
-            } else if (!err || !err.status) {
-                setNetworkOfflineState(true);
+            if (seq === configFetchSeq) {
+                state.configAttempted = true;
+                if (err && err.status === 404) {
+                    state.pluginDisabled = true;
+                    try { localStorage.removeItem(CACHED_CONFIG_KEY); } catch (eRm) {}
+                    teardownStreamFlixUi();
+                } else if (!err || !err.status) {
+                    setNetworkOfflineState(true);
+                }
             }
             if (!state.config) {
                 state.config = DEFAULT_CONFIG;
             }
             return state.config;
         }).then(function (cfg) {
-            configFetchInFlight = null;
+            if (configFetchInFlight === reqPromise) {
+                configFetchInFlight = null;
+            }
             return cfg;
         });
-        return configFetchInFlight;
+        configFetchInFlight = reqPromise;
+        return reqPromise;
     }
 
     function verifyActiveJellyfinSessionOnce() {
@@ -656,6 +667,23 @@
             }
         }
 
+        // Guest Pass sessions are locked to a single non-admin profile: always auto-activate it instead of showing "Who's watching?".
+        if (isGuestPassSession()
+            && (!state.activeProfile || !state.activeProfile.id || !state.activeProfile.accessToken)
+            && state.configFresh
+            && !state.activatingProfileId) {
+            var lockedGuestId = (state.config && state.config.lockedProfileId)
+                || (state.googleUser && state.googleUser.lockedProfileId)
+                || '';
+            var lockedGuestProf = lockedGuestId ? findProfileById(lockedGuestId) : (getProfiles()[0] || null);
+            if (lockedGuestProf) {
+                activateServerProfile(lockedGuestProf, '').catch(function () {
+                    handleHouseholdSessionLost();
+                });
+                return;
+            }
+        }
+
         if ((!state.activeProfile || !state.activeProfile.id || !state.activeProfile.accessToken)
             && state.configFresh
             && !state.explicitPickerOpen
@@ -774,8 +802,11 @@
             }
         }
 
-        // Periodically refresh server config (revoked sessions, profile changes on other devices)
-        if (!document.hidden && Date.now() - lastConfigFetchAt > 5 * 60 * 1000 && !state.verifyingGoogle && !state.activatingProfileId && !state.explicitAuthPrompt) {
+        // Periodically refresh server config (revoked sessions, profile changes on other devices, or Watch Party guest expiry)
+        var configRefreshIntervalMs = (isGuestPassSession() && typeof getWatchPartyGuestScope === 'function' && getWatchPartyGuestScope())
+            ? 25 * 1000
+            : 5 * 60 * 1000;
+        if (!document.hidden && Date.now() - lastConfigFetchAt > configRefreshIntervalMs && !state.verifyingGoogle && !state.activatingProfileId && !state.explicitAuthPrompt) {
             fetchPublicConfig().then(function () {
                 rerenderPickerIfOpen();
                 scheduleLifecycleTick(0);
