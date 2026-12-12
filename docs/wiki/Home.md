@@ -2,7 +2,7 @@
 
 Welcome to the official **StreamFlix `1.0`** documentation wiki. StreamFlix turns your self-hosted Jellyfin server (`10.9.x`, `10.10.x`, `10.11.x`, and `12.x`) into a zero-flash cinema streaming platform — complete with Household SSO, per-profile isolation, temporary QR Guest Passes, synchronized Watch Together rooms, keyless Seerr media requests, and an authenticated, rate-limited **Custom Client REST API (`/StreamFlix/Api/v1`)** for native TV, mobile, and desktop apps.
 
-> **Current Stable Release:** StreamFlix **`v1.0.0`** (`1.0.1.0`) is available on the `main` stable repository channel for Jellyfin `10.9.x`, `10.10.x`, `10.11.x`, and `12.x`.
+> **Current Stable Release:** StreamFlix **`v1.0.1`** (`1.0.1.1`) is available on the `main` stable repository channel for Jellyfin `10.9.x`, `10.10.x`, `10.11.x`, and `12.x` (with `v1.0.2` pre-releases on the `dev` channel).
 
 ---
 
@@ -46,5 +46,5 @@ Welcome to the official **StreamFlix `1.0`** documentation wiki. StreamFlix turn
 
 ## Desktop Client Compatibility Note
 
-- **Jellyfin Media Player `2.0+` Required on Desktop:** On Windows, macOS, and Linux desktop clients, use **Jellyfin Media Player `2.0` or newer**. Legacy Jellyfin Media Player `1.x` bundles an older Chromium `QtWebEngine` runtime that is unsupported.
-- **Smart TVs (`LG webOS`, `Tizen`, `Android TV`):** StreamFlix includes a dedicated TV Sign-In Gate (Scan with Phone, Jellyfin Quick Connect, and optional Jellyfin Password), D-pad navigation, video playback transparency, and overscan OSD spacing. If serving LG webOS over HTTPS behind a reverse proxy, see the framing note in **[Reverse Proxy & fail2ban](Reverse-Proxy-and-Fail2Ban)**.
+- **Jellyfin Media Player `2.0+` Required on Desktop:** On Windows, macOS, and Linux desktop clients, use **Jellyfin Media Player `2.0` or newer**. Legacy Jellyfin Media Player `1.x` bundles an older Chromium `QtWebEngine` runtime that is unsupported. Multi-server switching and desktop saved-server reset are accessible directly from the Sign-In Gate, Profile Picker, Account menu, Client Settings, and Settings.
+- **Smart TVs (`LG webOS`, `Tizen`, `Android TV`):** StreamFlix includes a dedicated TV Sign-In Gate (Scan with Phone with automatic tab close, opt-in Jellyfin Quick Connect via `AllowTvQuickConnect`, and optional Jellyfin Password), D-pad navigation, video playback transparency, and overscan OSD spacing. If serving LG webOS over HTTPS behind a reverse proxy, see the framing note in **[Reverse Proxy & fail2ban](Reverse-Proxy-and-Fail2Ban)**.

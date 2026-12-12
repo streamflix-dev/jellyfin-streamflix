@@ -18,20 +18,18 @@ permissions:
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
-  PLUGIN_VERSION: "1.0.1.4"
-  RELEASE_TAG: "v1.0.2-dev.3"
+  PLUGIN_VERSION: "1.0.1.5"
+  RELEASE_TAG: "v1.0.2-dev.4"
   PLUGIN_GUID: "7cc1a505-91f6-4661-b4f9-7eee8be33b19"
   PLUGIN_NAME: "StreamFlix"
   PLUGIN_OVERVIEW: "Netflix-style UI, Household Profiles, Guest Passes & Seerr Requests for Jellyfin"
   PLUGIN_DESCRIPTION: "Transforms Jellyfin Web into StreamFlix: a zero-flash cinema UI with Google/OIDC/QR sign-in, real Jellyfin user profiles with custom photo avatars, Kids Mode with bedtime enforcement, synchronized Watch Together, temporary QR Guest Passes, Skip Intro & Credits, keyless Seerr requests, and a toggleable Custom Client REST API (/StreamFlix/Api/v1)."
   PLUGIN_CHANGELOG: |
-    Pre-release (`dev` channel) build for testing ahead of the next stable release (includes all fixes from `v1.0.2-dev.2` plus the changes below).
+    Pre-release (`dev` channel) build for testing ahead of the `v1.0.2` stable release (includes all fixes from `v1.0.2-dev.3` plus the changes below).
 
-    - **Jellyfin Media Player & Multi-Server Switching:** Added multi-server and JMP server-switching controls across the Sign-In Gate, Profile Picker, Account menu, Client Settings modal, and Settings (`#myPreferencesMenuPage`), plus direct desktop saved-server reset (`find-webclient.html`); exempted `#/selectserver` and `#/addserver` from overlay locking and card click interception with a return/reset bar; enforced Kids Mode exit checks; and isolated saved credentials and patched `ApiClient` getters by `serverId`.
-    - **Windows JMP QtWebEngine & Non-Admin Settings UI Polish:** Added `html.bfx-no-flex-gap` spacing fallbacks across Settings, Client Settings, and Server Selection (removing legacy flex margins from CSS Grid dropdown tiles), fixed double top padding under Jellyfin 10.11/12.x MUI `OffsetAppBar`, hid the duplicate MUI header back button on Settings, styled the **UI Size** segmented track, and organized `Download Manager`, `Exit App`, `Client Settings`, and non-admin `metadata` rows.
-    - **Opt-In TV Quick Connect & TV/webOS Header Clock:** Made TV Quick Connect opt-in (`AllowTvQuickConnect`, default off) behind an expandable button with remote Back collapse, fixed `quickConnectEnabled` hydration, and hid the native `.headerClock` outside video playback on TV/webOS headers.
-    - **Movie-Scoped Watch Party Guest Passes & Single Combo QR:** Scoped Watch Together Guest Passes to the active room and movie with automatic revocation on room end or media change, enforced server-side media/Live TV/session restrictions in `StreamFlixStartupFilter`, gated Seerr and deprioritized guests in host handover, and replaced dual QR codes with a single universal combo QR.
-    - **QR Code Sign-In Auto-Close:** Automatically attempts to close the browser tab after TV QR sign-in approval on both standalone and redirected flows, using `window.location.replace` to preserve tab-close eligibility with a fallback Close Tab button/notice.
+    - **Jellyfin 10.10.x Binary ABI Compatibility (`jf109`):** Fixed `SF-SRV-750` / `System.MissingMethodException` on Jellyfin `10.10.x` (`10.10.0`–`10.10.7`) across Standard Login, Admin Login, Quick Connect, Admin Elevation, Profile Activation, Guest Pass redemption, Showcase/Popular filtering, Trailers, Seerr, and Watch Party Co-Watching by adding cached cross-version compatibility shims for `AuthenticationResult.SessionInfo` (`SessionInfo` vs `SessionInfoDto`) and `BaseItem.IsVisible` (1-arg vs 2-arg with `skipAllowedTagsCheck: false` and fail-closed handling), switching `SaveUserDataCompat` to `IUserDataManager.SaveUserData(User, ...)` across all targets, and adding source-guard regression tests.
+    - **Watch Party Guest Pass Overhaul & Auto External `Guest` Account:** Automatically provisions or reuses a hidden external `Guest` Jellyfin account (`HideFromHouseholdPicker = true`, 256-bit random password, baseline playback and SyncPlay permissions) when generating Watch Together Guest Passes; fixes LAN bypass combo-QR handoff so guests skip the household profile picker and auto-join directly into the Watch Party room; allows Lobby-room guests to select the initial title before locking the pass to that movie; and enforces a 2-hour idle expiry extended during active movie playback (up to 6 hours) with immediate server-validated post-movie revocation and clean Jellyfin token logout (`/Sessions/Logout`).
+    - **Documentation Sync:** Updated `README.md`, `CHANGELOG.md`, and `docs/wiki/` pages (`Home.md`, `Configuration-Guide.md`) to reflect the latest release metadata, multi-server JMP switching, opt-in TV Quick Connect, and Watch Party Guest Pass lifecycle.
 
 jobs:
   build-and-publish:
