@@ -639,7 +639,7 @@ public partial class StreamFlixController
         }
 
         if (!effectiveAdmin
-            && (!libItem.IsVisible(caller.JellyfinUser)
+            && (!JellyfinCompat.IsItemVisibleCompat(libItem, caller.JellyfinUser)
                 || !JellyfinCompat.IsItemInAllowedLibraries(_libraryManager, caller.JellyfinUser, libItem, sourceProfile?.AllowedLibraryIds)))
         {
             return NotFound(new { code = "item_not_found", message = "Playable media item was not found." });
@@ -677,7 +677,7 @@ public partial class StreamFlixController
                 continue;
             }
 
-            if (!libItem.IsVisible(targetUser)
+            if (!JellyfinCompat.IsItemVisibleCompat(libItem, targetUser)
                 || !JellyfinCompat.IsItemInAllowedLibraries(_libraryManager, targetUser, libItem, targetProfile.AllowedLibraryIds))
             {
                 continue;
@@ -931,7 +931,7 @@ public partial class StreamFlixController
             var libItem = _libraryManager.GetItemById(parsedId);
             if (libItem == null
                 || (!effectiveAdmin && (caller.JellyfinUser == null
-                    || !libItem.IsVisible(caller.JellyfinUser)
+                    || !JellyfinCompat.IsItemVisibleCompat(libItem, caller.JellyfinUser)
                     || !JellyfinCompat.IsItemInAllowedLibraries(_libraryManager, caller.JellyfinUser, libItem, resolvedProfile?.AllowedLibraryIds))))
             {
                 return (NotFound(new { code = "item_not_found", message = "Media item was not found." }), null, null, null, null, null, null, null);

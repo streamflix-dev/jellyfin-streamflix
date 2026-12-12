@@ -251,7 +251,7 @@ public static partial class JellyfinCompat
                     continue;
                 }
 
-                if (!item.IsVisible(user))
+                if (!IsItemVisibleCompat(item, user))
                 {
                     continue;
                 }
@@ -325,7 +325,7 @@ public static partial class JellyfinCompat
                     continue;
                 }
 
-                if (!item.IsVisible(user))
+                if (!IsItemVisibleCompat(item, user))
                 {
                     continue;
                 }

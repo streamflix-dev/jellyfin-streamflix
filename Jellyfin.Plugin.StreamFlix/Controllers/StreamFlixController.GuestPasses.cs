@@ -1489,7 +1489,7 @@ public partial class StreamFlixController
                 serverId = _appHost.SystemId,
                 serverName = _appHost.FriendlyName,
                 user = authResult.User,
-                sessionInfo = authResult.SessionInfo,
+                sessionInfo = JellyfinCompat.GetAuthenticationSessionInfoCompat(authResult),
                 profile = mappedProfile,
             },
         });

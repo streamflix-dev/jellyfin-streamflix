@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.RegularExpressions;
 using Jellyfin.Data;
 using Jellyfin.Plugin.StreamFlix.Configuration;
 using Jellyfin.Plugin.StreamFlix.Controllers;
@@ -219,5 +220,165 @@ public partial class StreamFlixCoreTests
         }
 
         Assert.True(unmapped.Count == 0, "Unmapped controller symbolic error codes: " + string.Join(", ", unmapped));
+    }
+
+    private sealed class FakeSessionInfo109
+    {
+        public string Id { get; init; } = "s109";
+    }
+
+    private sealed class FakeSessionInfoDto1010
+    {
+        public string Id { get; init; } = "s1010";
+    }
+
+    private sealed class FakeAuthResult109
+    {
+        public FakeSessionInfo109? SessionInfo { get; init; }
+    }
+
+    private sealed class FakeAuthResult1010
+    {
+        public FakeSessionInfoDto1010? SessionInfo { get; init; }
+    }
+
+    private sealed class FakeAuthResultPrivateGetter
+    {
+        public FakeSessionInfo109? SessionInfo { private get; set; }
+    }
+
+    private sealed class FakeUser
+    {
+        public bool Allow { get; init; }
+    }
+
+    private class FakeBaseItem109
+    {
+        public virtual bool IsVisible(FakeUser user) => false;
+    }
+
+    private sealed class FakeDerivedItem109 : FakeBaseItem109
+    {
+        public override bool IsVisible(FakeUser user) => user.Allow;
+    }
+
+    private class FakeBaseItem1010
+    {
+        public bool? LastSkipAllowedTagsCheck { get; protected set; }
+
+        public virtual bool IsVisible(FakeUser user, bool skipAllowedTagsCheck = false)
+        {
+            LastSkipAllowedTagsCheck = skipAllowedTagsCheck;
+            return false;
+        }
+    }
+
+    private sealed class FakeDerivedItem1010 : FakeBaseItem1010
+    {
+        public override bool IsVisible(FakeUser user, bool skipAllowedTagsCheck = false)
+        {
+            LastSkipAllowedTagsCheck = skipAllowedTagsCheck;
+            return user.Allow && !skipAllowedTagsCheck;
+        }
+    }
+
+    [Fact]
+    public void GetAuthenticationSessionInfoCompat_AndReflectionGetter_HandleCrossVersionTypes()
+    {
+        Assert.Null(JellyfinCompat.GetAuthenticationSessionInfoCompat(null));
+
+        var liveSession = new MediaBrowser.Model.Dto.SessionInfoDto { Id = "live-sess-1" };
+        var liveAuth = new MediaBrowser.Controller.Authentication.AuthenticationResult { SessionInfo = liveSession };
+        Assert.Same(liveSession, JellyfinCompat.GetAuthenticationSessionInfoCompat(liveAuth));
+
+        var liveGetter = JellyfinCompat.BuildAuthenticationSessionInfoGetter(typeof(MediaBrowser.Controller.Authentication.AuthenticationResult));
+        Assert.NotNull(liveGetter);
+        Assert.Same(liveSession, liveGetter!(liveAuth));
+
+        var getter109 = JellyfinCompat.BuildAuthenticationSessionInfoGetter(typeof(FakeAuthResult109));
+        var session109 = new FakeSessionInfo109();
+        Assert.NotNull(getter109);
+        Assert.Same(session109, getter109!(new FakeAuthResult109 { SessionInfo = session109 }));
+        Assert.Null(getter109(new FakeAuthResult109 { SessionInfo = null }));
+
+        var getter1010 = JellyfinCompat.BuildAuthenticationSessionInfoGetter(typeof(FakeAuthResult1010));
+        var session1010 = new FakeSessionInfoDto1010();
+        Assert.NotNull(getter1010);
+        Assert.Same(session1010, getter1010!(new FakeAuthResult1010 { SessionInfo = session1010 }));
+
+        Assert.Null(JellyfinCompat.BuildAuthenticationSessionInfoGetter(typeof(object)));
+        Assert.Null(JellyfinCompat.BuildAuthenticationSessionInfoGetter(typeof(FakeAuthResultPrivateGetter)));
+    }
+
+    [Fact]
+    public void IsItemVisibleCompat_AndReflectionInvoker_DispatchVirtuallyAcross109And1010()
+    {
+        Assert.False(JellyfinCompat.IsItemVisibleCompat(null, null));
+        Assert.False(JellyfinCompat.IsItemVisibleCompat(new MediaBrowser.Controller.Entities.Movies.Movie(), null));
+
+        // 10.9 1-argument virtual dispatch
+        var invoker109 = JellyfinCompat.BuildIsVisibleInvoker(typeof(FakeBaseItem109), typeof(FakeUser));
+        var derived109 = new FakeDerivedItem109();
+        Assert.True(invoker109(derived109, new FakeUser { Allow = true }));
+        Assert.False(invoker109(derived109, new FakeUser { Allow = false }));
+
+        // 10.10+ 2-argument virtual dispatch must pass skipAllowedTagsCheck: false
+        var invoker1010 = JellyfinCompat.BuildIsVisibleInvoker(typeof(FakeBaseItem1010), typeof(FakeUser));
+        var derived1010 = new FakeDerivedItem1010();
+        Assert.True(invoker1010(derived1010, new FakeUser { Allow = true }));
+        Assert.Equal(false, derived1010.LastSkipAllowedTagsCheck);
+        Assert.False(invoker1010(derived1010, new FakeUser { Allow = false }));
+        Assert.Equal(false, derived1010.LastSkipAllowedTagsCheck);
+
+        // Missing signature fails closed
+        var missingInvoker = JellyfinCompat.BuildIsVisibleInvoker(typeof(object), typeof(FakeUser));
+        Assert.False(missingInvoker(new object(), new FakeUser { Allow = true }));
+    }
+
+    [Fact]
+    public void Jf109CrossVersionAbi_SourceGuardPreventsDirect1010BreakingMemberCalls()
+    {
+        var repoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
+        var pluginRoot = Path.Combine(repoRoot, "Jellyfin.Plugin.StreamFlix");
+        Assert.True(Directory.Exists(pluginRoot), $"Plugin dir not found: {pluginRoot}");
+
+        // Blank string/char literals and comments (string-aware, so "/* ===" or URLs never open a comment),
+        // then drop jf1011/jf12-only branches, which never compile into jf109 IL.
+        var literalsAndComments = new Regex(@"@""(?:""""|[^""])*""|""(?:\\.|[^""\\\n])*""|'(?:\\.|[^'\\\n])+'|//[^\n]*|/\*[\s\S]*?\*/");
+        var modernOnlyBranch = new Regex(@"^[ \t]*#if JF1011 \|\| JF12\b[\s\S]*?^[ \t]*#(?:else|endif)\b", RegexOptions.Multiline);
+        var saveUserDataCompatBody = new Regex(@"\bSaveUserDataCompat\s*\([^)]*\)\s*\{[^{}]*\}");
+        var guards = new (Regex Pattern, string Message)[]
+        {
+            (new Regex(@"\.IsVisible\s*\("), "direct .IsVisible(...) call (use JellyfinCompat.IsItemVisibleCompat)"),
+            (new Regex(@"(?<!StreamFlixSessionService)\??\.SessionInfo\b"), "direct .SessionInfo property access (use JellyfinCompat.GetAuthenticationSessionInfoCompat)"),
+            (new Regex(@"\.(?:SaveUserData|GetUserData)\s*\([^,)]*\.Id\b"), "legacy Guid-based SaveUserData/GetUserData overload (pass the User entity)"),
+        };
+        var directSaveUserData = new Regex(@"\.SaveUserData\s*\(");
+
+        var compatBodiesFound = 0;
+        var violations = new List<string>();
+        foreach (var file in Directory.GetFiles(pluginRoot, "*.cs", SearchOption.AllDirectories))
+        {
+            var rel = Path.GetRelativePath(pluginRoot, file).Replace('\\', '/');
+            if (rel.StartsWith("obj/", StringComparison.OrdinalIgnoreCase)
+                || rel.StartsWith("bin/", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var src = literalsAndComments.Replace(File.ReadAllText(file), m => m.Value[0] is '"' or '@' or '\'' ? "\"\"" : " ");
+            src = modernOnlyBranch.Replace(src, string.Empty);
+            violations.AddRange(guards.Where(g => g.Pattern.IsMatch(src)).Select(g => $"{rel}: {g.Message}"));
+
+            // Only SaveUserDataCompat itself may call IUserDataManager.SaveUserData directly.
+            src = saveUserDataCompatBody.Replace(src, _ => { compatBodiesFound++; return string.Empty; });
+            if (directSaveUserData.IsMatch(src))
+            {
+                violations.Add($"{rel}: direct .SaveUserData(...) call (use JellyfinCompat.SaveUserDataCompat)");
+            }
+        }
+
+        Assert.Equal(1, compatBodiesFound);
+        Assert.True(violations.Count == 0, "Jellyfin 10.9/10.10 ABI source-guard violations:\n" + string.Join("\n", violations));
     }
 }

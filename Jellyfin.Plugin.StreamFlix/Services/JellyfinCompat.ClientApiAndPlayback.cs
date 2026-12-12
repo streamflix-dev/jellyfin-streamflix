@@ -3,10 +3,13 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Linq.Expressions;
+using System.Reflection;
 using System.Text.Json.Serialization;
 using System.Threading;
 using Jellyfin.Data.Enums;
 using MediaBrowser.Controller;
+using MediaBrowser.Controller.Authentication;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
@@ -666,6 +669,124 @@ public static partial class JellyfinCompat
         return (true, UserDataSaveReason.PlaybackProgress);
     }
 
+#if !JF1011 && !JF12
+    private static readonly Lazy<Func<object, object?>?> AuthSessionInfoGetter =
+        new(() => BuildAuthenticationSessionInfoGetter(typeof(AuthenticationResult)));
+
+    private static readonly Lazy<Func<object, object, bool>> BaseItemIsVisibleInvoker =
+        new(() => BuildIsVisibleInvoker(typeof(BaseItem), typeof(JUser)));
+#endif
+
+    /// <summary>Compiles a public <c>SessionInfo</c> getter for <paramref name="authResultType"/>; <see langword="null"/> when unavailable.</summary>
+    internal static Func<object, object?>? BuildAuthenticationSessionInfoGetter(Type authResultType)
+    {
+        try
+        {
+            var prop = authResultType.GetProperty("SessionInfo", BindingFlags.Public | BindingFlags.Instance);
+            if (prop?.GetGetMethod(nonPublic: false) == null || prop.GetIndexParameters().Length != 0)
+            {
+                return null;
+            }
+
+            var param = Expression.Parameter(typeof(object), "authResult");
+            var body = Expression.Convert(Expression.Property(Expression.Convert(param, authResultType), prop), typeof(object));
+            return Expression.Lambda<Func<object, object?>>(body, param).Compile();
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Compiles a virtual <c>IsVisible</c> invoker: the Jellyfin 10.10+ <c>IsVisible(User, bool skipAllowedTagsCheck)</c>
+    /// overload (always passing <see langword="false"/>) or the 10.9 <c>IsVisible(User)</c> overload. Fails closed otherwise.
+    /// </summary>
+    internal static Func<object, object, bool> BuildIsVisibleInvoker(Type itemType, Type userType)
+    {
+        try
+        {
+            var itemParam = Expression.Parameter(typeof(object), "item");
+            var userParam = Expression.Parameter(typeof(object), "user");
+            var typedItem = Expression.Convert(itemParam, itemType);
+            var typedUser = Expression.Convert(userParam, userType);
+
+            var call = FindIsVisible(userType, typeof(bool)) is { } twoArg
+                ? Expression.Call(typedItem, twoArg, typedUser, Expression.Constant(false))
+                : FindIsVisible(userType) is { } oneArg
+                    ? Expression.Call(typedItem, oneArg, typedUser)
+                    : null;
+            if (call != null)
+            {
+                return Expression.Lambda<Func<object, object, bool>>(call, itemParam, userParam).Compile();
+            }
+        }
+        catch
+        {
+            // Fail closed below.
+        }
+
+        return static (_, _) => false;
+
+        MethodInfo? FindIsVisible(params Type[] parameterTypes)
+        {
+            var method = itemType.GetMethod("IsVisible", BindingFlags.Public | BindingFlags.Instance, binder: null, types: parameterTypes, modifiers: null);
+            return method?.ReturnType == typeof(bool) ? method : null;
+        }
+    }
+
+    /// <summary>
+    /// Reads <see cref="AuthenticationResult.SessionInfo"/> safely across Jellyfin 10.9
+    /// (<c>SessionInfo</c>) and 10.10+ (<c>SessionInfoDto</c>) without baking the 10.9 return type
+    /// into <c>jf109</c> IL.
+    /// </summary>
+    public static object? GetAuthenticationSessionInfoCompat(AuthenticationResult? authResult)
+    {
+        if (authResult == null)
+        {
+            return null;
+        }
+
+#if JF1011 || JF12
+        return authResult.SessionInfo;
+#else
+        try
+        {
+            return AuthSessionInfoGetter.Value?.Invoke(authResult);
+        }
+        catch
+        {
+            return null;
+        }
+#endif
+    }
+
+    /// <summary>
+    /// Invokes <see cref="BaseItem.IsVisible"/> safely across Jellyfin 10.9 (1-arg) and 10.10+ (2-arg
+    /// with optional <c>skipAllowedTagsCheck</c>) without emitting a 10.9-only <c>MemberRef</c> in <c>jf109</c>.
+    /// Fails closed (<see langword="false"/>) when inputs are null, no matching signature is found, or the check throws.
+    /// </summary>
+    public static bool IsItemVisibleCompat(BaseItem? item, JUser? user)
+    {
+        if (item == null || user == null)
+        {
+            return false;
+        }
+
+        try
+        {
+#if JF1011 || JF12
+            return item.IsVisible(user);
+#else
+            return BaseItemIsVisibleInvoker.Value(item, user);
+#endif
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     public static void SaveUserDataCompat(
         IUserDataManager userDataManager,
         JUser user,
@@ -674,11 +795,9 @@ public static partial class JellyfinCompat
         UserDataSaveReason reason,
         CancellationToken cancellationToken = default)
     {
-#if JF1011 || JF12
+        // SaveUserData(User, ...) exists across Jellyfin 10.9, 10.10, 10.11, and 12.x
+        // (the legacy SaveUserData(Guid, ...) overload was removed in Jellyfin 10.10).
         userDataManager.SaveUserData(user, item, userData, reason, cancellationToken);
-#else
-        userDataManager.SaveUserData(user.Id, item, userData, reason, cancellationToken);
-#endif
     }
 
     private static int StableDailySeed(Guid id)

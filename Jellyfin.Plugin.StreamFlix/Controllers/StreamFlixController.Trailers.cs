@@ -179,7 +179,7 @@ public partial class StreamFlixController
 
         var item = _libraryManager.GetItemById(parsedGuid);
         if (item == null
-            || (!effectiveAdmin && caller.JellyfinUser != null && !item.IsVisible(caller.JellyfinUser))
+            || (!effectiveAdmin && caller.JellyfinUser != null && !JellyfinCompat.IsItemVisibleCompat(item, caller.JellyfinUser))
             || !IsItemAllowedForCallerProfileLibraries(config, caller, effectiveAdmin, item, profileId))
         {
             return NotFound(new { ok = false, code = "item_not_found", message = "Media item was not found." });
@@ -190,7 +190,7 @@ public partial class StreamFlixController
         {
             var parentSeries = _libraryManager.GetItemById(ep.SeriesId);
             if (parentSeries != null
-                && (effectiveAdmin || caller.JellyfinUser == null || parentSeries.IsVisible(caller.JellyfinUser))
+                && (effectiveAdmin || caller.JellyfinUser == null || JellyfinCompat.IsItemVisibleCompat(parentSeries, caller.JellyfinUser))
                 && IsItemAllowedForCallerProfileLibraries(config, caller, effectiveAdmin, parentSeries, profileId))
             {
                 targetItem = parentSeries;

@@ -315,7 +315,7 @@ export async function runVmHubAndFeatureChecks() {
     assert.match(combinedJs, /watchparty_disabled:\s*'SF-WP-621'/, 'CLIENT_ERROR_CODE_MAP must include watchparty_disabled -> SF-WP-621');
     const trailersControllerCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix', 'Controllers', 'StreamFlixController.Trailers.cs'), 'utf8');
     assert.match(trailersControllerCs, /IsEffectiveActiveAdmin\(caller\)/, 'Trailers/Resolve must scope admin bypass to IsEffectiveActiveAdmin so Kids/restricted profiles on primary SSO devices stay isolated');
-    assert.match(trailersControllerCs, /IsVisible\(caller\.JellyfinUser\)/, 'Trailers/Resolve must enforce Jellyfin user IsVisible parental/library checks');
+    assert.match(trailersControllerCs, /IsItemVisibleCompat\(item, caller\.JellyfinUser\)/, 'Trailers/Resolve must enforce Jellyfin user IsVisible parental/library checks');
     assert.match(trailersControllerCs, /IsItemAllowedForCallerProfileLibraries/, 'Trailers/Resolve must enforce per-profile AllowedLibraryIds');
     const watchPartyControllerCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix', 'Controllers', 'StreamFlixController.WatchParty.cs'), 'utf8');
     assert.match(watchPartyControllerCs, /TryResolveAuthorizedWatchPartyMedia/, 'WatchParty Create & set_media must enforce Jellyfin user IsVisible and per-profile AllowedLibraryIds');

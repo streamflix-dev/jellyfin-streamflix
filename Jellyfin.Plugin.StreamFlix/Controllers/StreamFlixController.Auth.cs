@@ -665,7 +665,7 @@ public partial class StreamFlixController
             expiresAt = session.ExpiresAt,
             jellyfinAccessToken = adminAuth?.AccessToken,
             user = adminAuth?.User,
-            sessionInfo = adminAuth?.SessionInfo,
+            sessionInfo = JellyfinCompat.GetAuthenticationSessionInfoCompat(adminAuth),
             serverId = _appHost.SystemId,
         });
     }
@@ -872,7 +872,7 @@ public partial class StreamFlixController
                 expiresAt = session.ExpiresAt,
                 jellyfinAccessToken = shareToken ? authRes.AccessToken : null,
                 user = shareToken ? authRes.User : null,
-                sessionInfo = shareToken ? authRes.SessionInfo : null,
+                sessionInfo = shareToken ? JellyfinCompat.GetAuthenticationSessionInfoCompat(authRes) : null,
                 serverId = _appHost.SystemId,
             });
         }
@@ -1000,7 +1000,7 @@ public partial class StreamFlixController
             expiresAt = session.ExpiresAt,
             jellyfinAccessToken = adminAuth?.AccessToken,
             user = adminAuth?.User,
-            sessionInfo = adminAuth?.SessionInfo,
+            sessionInfo = JellyfinCompat.GetAuthenticationSessionInfoCompat(adminAuth),
             serverId = _appHost.SystemId,
         });
     }
@@ -1092,7 +1092,7 @@ public partial class StreamFlixController
             serverId = _appHost.SystemId,
             serverName = _appHost.FriendlyName,
             user = authRes.User,
-            sessionInfo = authRes.SessionInfo,
+            sessionInfo = JellyfinCompat.GetAuthenticationSessionInfoCompat(authRes),
             profile = ownerProfile != null ? MapProfilePublic(config, ownerProfile, caller) : null,
         });
     }

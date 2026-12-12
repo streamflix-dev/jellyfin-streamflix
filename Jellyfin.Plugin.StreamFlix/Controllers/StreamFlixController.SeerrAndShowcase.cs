@@ -1156,7 +1156,7 @@ public partial class StreamFlixController
             {
                 var scopedUser = ResolveScopedNonAdminUserForCaller(Config, caller);
                 if (scopedUser == null
-                    || !existing.IsVisible(scopedUser)
+                    || !JellyfinCompat.IsItemVisibleCompat(existing, scopedUser)
                     || !JellyfinCompat.IsItemInAllowedLibraries(_libraryManager, scopedUser, existing, resolvedProfile?.AllowedLibraryIds)
                     || (resolvedProfile?.IsKids == true && !JellyfinCompat.IsKidsSafeItem(existing)))
                 {
