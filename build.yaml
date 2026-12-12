@@ -1,7 +1,7 @@
 ---
 name: "StreamFlix"
 guid: "7cc1a505-91f6-4661-b4f9-7eee8be33b19"
-version: "1.0.1.1"
+version: "1.0.2.0"
 targetAbi: "12.0.0.0"
 framework: "net10.0"
 owner: "StreamFlix"
@@ -10,7 +10,7 @@ description: >
   Transforms Jellyfin Web into StreamFlix 1.0 with a Zero-Flash dark cinema UI,
   guided 60-second setup wizard, server-synced per-profile themes, UI sizes & 14 languages,
   full Jellyfin BaseUrl subpath support, Brotli/Gzip pre-compressed assets,
-  admin-only fail-open recovery, 10-point health & proxy doctor, 1-click JSON migration backup,
+  admin-only fail-open recovery, 11-point health & proxy doctor, 1-click JSON migration backup,
   structured SF-* error codes with 1-click sanitized reporting, flexible authentication
   (Google Sign-In, Custom OpenID Connect SSO, Jellyfin login, LAN/Tailscale bypass & QR Guest Passes),
   dedicated Kids Mode, real-time synced Watch Together, Skip Intro & exact-credits Next Episode,
@@ -21,4 +21,4 @@ imageUrl: "https://raw.githubusercontent.com/streamflix-dev/jellyfin-streamflix/
 artifacts:
   - "Jellyfin.Plugin.StreamFlix.dll"
 changelog: >
-  - StreamFlix v1.0.1 (1.0.1.1): Fixed Admin Console script assembly on Linux release builds so regex backslashes in configPage.js are preserved byte-for-byte across all Jellyfin ABIs (10.9, 10.10, 10.11, and 12.x); added same-screen co-watching ("Watching on This Screen") profile progress mirroring in Watch Together; fixed Seerr search card hover CTA alignment and truncation; and hardened local redirects and log sanitization.
+  - StreamFlix v1.0.2 (1.0.2.0): Fixed Jellyfin 10.10.x binary ABI compatibility (AuthenticationResult.SessionInfo, BaseItem.IsVisible, and IUserDataManager.SaveUserData) in the jf109 package; scoped profile switcher artwork and API responses to user library and parental permissions (#54) and fixed profile photo upload logout loops, HMAC avatar auth, and native detail page card/track layout (#53); added LG webOS and Smart TV HTTPS iframe support, dedicated TV Sign-In Gate with opt-in Quick Connect (AllowTvQuickConnect) and automatic QR tab closing, video playback transparency across all presets/iOS/webOS, and TV overscan/clock fixes; added unified Jellyfin Media Player and multi-server switching with serverId credential isolation and QtWebEngine/non-admin Settings polish; overhauled Watch Together Guest Passes with a single universal combo QR, auto-provisioned hidden external Guest account, direct auto-join, Lobby initial title selection, and 2-hour idle / active-movie extension / immediate post-movie teardown; added Jellyfin MPV Shim and remote casting compatibility, admin Add to collection management, SF-HC-11 empty-password detection and 1-click randomization, hybrid laptop hover previews, mobile UI declutter fixes, 1:1 SF-* error-code parity, CodeQL security remediations, and modularized client/server/test files.

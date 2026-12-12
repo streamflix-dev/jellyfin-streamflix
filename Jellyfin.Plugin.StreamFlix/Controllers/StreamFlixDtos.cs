@@ -137,6 +137,11 @@ public class VerifyAdultPinRequest
     public string? Pin { get; set; }
 }
 
+public class QuickConnectPollRequest
+{
+    public string? Secret { get; set; }
+}
+
 public class SaveProfileRequest
 {
     public string? Id { get; set; }
@@ -249,6 +254,13 @@ public class SaveProfileUiPreferencesRequest
 public class UploadProfileAvatarRequest
 {
     public string? DataUrl { get; set; }
+
+    public string? CurrentPin { get; set; }
+}
+
+public class ClearProfileAvatarRequest
+{
+    public string? CurrentPin { get; set; }
 }
 
 public class ClientApiVerifyPinRequest
@@ -279,6 +291,8 @@ public class SaveAdminConfigRequest
     public bool EnableGoogleSignIn { get; set; } = true;
 
     public bool AllowStandardJellyfinLogin { get; set; }
+
+    public bool AllowTvQuickConnect { get; set; }
 
     public bool AllowAdminFallbackLogin { get; set; }
 
@@ -433,6 +447,8 @@ public class ImportConfigBackupRequest
 
     public bool? AllowStandardJellyfinLogin { get; set; }
 
+    public bool? AllowTvQuickConnect { get; set; }
+
     public bool? AllowAdminFallbackLogin { get; set; }
 
     public bool? AdminFallbackLanOnly { get; set; }
@@ -575,6 +591,9 @@ public class CreateGuestPassRequest
     public int DurationHours { get; set; } = 24;
 
     public int MaxRedemptions { get; set; } = 2;
+
+    [JsonPropertyName("watchPartyRoomId")]
+    public string? WatchPartyRoomId { get; set; }
 }
 
 public class RevokeGuestPassRequest
@@ -726,6 +745,18 @@ public class LeaveWatchPartyRoomRequest
 
     [JsonPropertyName("closeRoom")]
     public bool CloseRoom { get; set; }
+}
+
+public class WatchPartyInviteQrRequest
+{
+    [JsonPropertyName("roomId")]
+    public string? RoomId { get; set; }
+
+    [JsonPropertyName("profileId")]
+    public string? ProfileId { get; set; }
+
+    [JsonPropertyName("clientOrigin")]
+    public string? ClientOrigin { get; set; }
 }
 
 public class WatchPartyCommandRequest

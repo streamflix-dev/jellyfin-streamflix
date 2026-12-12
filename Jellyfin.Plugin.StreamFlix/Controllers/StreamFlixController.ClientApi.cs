@@ -360,18 +360,21 @@ public partial class StreamFlixController
         {
             visible = allProfiles.Where(p => string.Equals(p.Id, caller.Session?.LockedProfileId, StringComparison.Ordinal) && !IsProfileLinkedToAdmin(p));
         }
-        else if (caller.IsAdmin || (hasHousehold && caller.Session != null && !string.Equals(caller.Session.AuthKind, StreamFlixSessionService.AuthKindJellyfin, StringComparison.Ordinal))
+        else if (caller.IsAdmin || (hasHousehold && caller.Session != null && !StreamFlixSessionService.IsNonAdminJellyfinAuthKind(caller.Session.AuthKind))
             || (caller.Session == null && config.BypassLoginGateOnLan && caller.IsLocalLan))
         {
-            var ownUid = caller.JellyfinUser?.Id.ToString("N");
+            var ownUid = caller.JellyfinUser?.Id ?? Guid.Empty;
             visible = allProfiles.Where(p => !IsExternalUserProfile(p)
-                || (!string.IsNullOrEmpty(ownUid) && string.Equals(p.JellyfinUserId, ownUid, StringComparison.OrdinalIgnoreCase))
+                || IsProfileLinkedToUserId(p, ownUid)
                 || (!string.IsNullOrWhiteSpace(p.GoogleAccountEmail) && DoesCallerOwnExplicitLock(config, p.GoogleAccountEmail, p.AccountLockKind, caller)));
         }
         else
         {
-            var scopedUid = caller.JellyfinUser?.Id.ToString("N") ?? caller.Session?.JellyfinUserId ?? string.Empty;
-            visible = allProfiles.Where(p => !string.IsNullOrEmpty(scopedUid) && string.Equals(p.JellyfinUserId, scopedUid, StringComparison.OrdinalIgnoreCase));
+            // Session identity takes precedence over the Authorization header, matching PublicConfig and CanCallerActivateProfile.
+            var scopedUid = caller.Session != null && Guid.TryParse(caller.Session.JellyfinUserId, out var parsedSessUid)
+                ? parsedSessUid
+                : caller.JellyfinUser?.Id ?? Guid.Empty;
+            visible = allProfiles.Where(p => !IsProfileLinkedToAdmin(p) && IsProfileLinkedToUserId(p, scopedUid));
         }
 
         var nowLocal = DateTime.Now;
@@ -575,7 +578,7 @@ public partial class StreamFlixController
 
         var isAdminUser = StreamFlixStartupTask.IsUserAdminCompat(user);
         var hasHouseholdSession = caller?.Session != null && !IsGuestSession(caller);
-        var ownsTarget = string.Equals(target.JellyfinUserId, user!.Id.ToString("N"), StringComparison.OrdinalIgnoreCase);
+        var ownsTarget = IsProfileLinkedToUserId(target, user!.Id);
         if (!isAdminUser && !hasHouseholdSession && !ownsTarget)
         {
             return StatusCode(StatusCodes.Status403Forbidden, new
@@ -624,7 +627,8 @@ public partial class StreamFlixController
 
         var item = _libraryManager.GetItemById(itemGuid);
         if (item == null
-            || !JellyfinCompat.IsItemAccessibleToUser(_libraryManager, item, user!, profile?.AllowedLibraryIds))
+            || !JellyfinCompat.IsItemAccessibleToUser(_libraryManager, item, user!, profile?.AllowedLibraryIds)
+            || (profile?.IsKids == true && !JellyfinCompat.IsKidsSafeItem(item)))
         {
             return NotFound(new
             {
@@ -696,7 +700,8 @@ public partial class StreamFlixController
             profile?.AllowedLibraryIds,
             config.HeroLibraryIds,
             scores,
-            displayPrefsManager);
+            displayPrefsManager,
+            enforceKidsSafeRatings: profile?.IsKids == true);
 
         return Ok(new
         {
@@ -845,7 +850,9 @@ public partial class StreamFlixController
         }
 
         var item = _libraryManager.GetItemById(itemGuid);
-        if (item == null || !JellyfinCompat.IsItemAccessibleToUser(_libraryManager, item, user!, profile?.AllowedLibraryIds))
+        if (item == null
+            || !JellyfinCompat.IsItemAccessibleToUser(_libraryManager, item, user!, profile?.AllowedLibraryIds)
+            || (profile?.IsKids == true && !JellyfinCompat.IsKidsSafeItem(item)))
         {
             return NotFound(new { ok = false, code = "item_not_found", message = "Item not found or not accessible." });
         }
@@ -862,7 +869,7 @@ public partial class StreamFlixController
     [Produces(MediaTypeNames.Application.Json)]
     public async Task<ActionResult<object>> ClientApiListWatchPartyRooms()
     {
-        var (ok, config, _, profile, _, errResult) = await AuthenticateClientApiAsync(requiredScope: "watchParty", maxPerMinute: 120).ConfigureAwait(false);
+        var (ok, config, _, profile, caller, errResult) = await AuthenticateClientApiAsync(requiredScope: "watchParty", maxPerMinute: 120).ConfigureAwait(false);
         if (!ok)
         {
             return errResult!;
@@ -877,7 +884,7 @@ public partial class StreamFlixController
         {
             ok = true,
             serverNowUtcMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-            rooms = StreamFlixWatchPartyService.ListActiveRooms(),
+            rooms = ListWatchPartyRoomsForCaller(caller!, profile),
         });
     }
 
@@ -1126,9 +1133,7 @@ public partial class StreamFlixController
         await SyncProfilesAsync(config, force: false).ConfigureAwait(false);
         await EnsureCallerJellyfinProfileIfNeededAsync(config, caller).ConfigureAwait(false);
 
-        var userNorm = caller.JellyfinUser.Id.ToString("N");
-        var linkedProfile = (config.Profiles ?? new List<StreamFlixProfileConfig>())
-            .FirstOrDefault(p => string.Equals(p.JellyfinUserId, userNorm, StringComparison.OrdinalIgnoreCase));
+        var linkedProfile = FindProfileLinkedToUserId(config, caller.JellyfinUser.Id);
 
         // Continuously enforce Kids Bedtime on active /Api/v1/* endpoints so cached pre-bedtime tokens cannot bypass bedtime!
         if (enforceKidsBedtime
@@ -1267,8 +1272,25 @@ public partial class StreamFlixController
         CallerContext? caller,
         DateTime localNow)
     {
+        JUser? linkedUser = null;
+        var isAdmin = StreamFlixStartupTask.IsOwnerProfile(p);
+        if (!string.IsNullOrWhiteSpace(p.JellyfinUserId) && Guid.TryParse(p.JellyfinUserId, out var uid))
+        {
+            linkedUser = _userManager.GetUserById(uid);
+            if (linkedUser != null)
+            {
+                isAdmin = StreamFlixStartupTask.IsUserAdminCompat(linkedUser);
+            }
+        }
+
         var lockEmail = string.IsNullOrWhiteSpace(p.GoogleAccountEmail) ? null : p.GoogleAccountEmail.Trim();
         var callerOwnsLock = caller != null && lockEmail != null && DoesCallerOwnExplicitLock(config, lockEmail, p.AccountLockKind, caller);
+        var accountLockSatisfied = lockEmail == null || callerOwnsLock || caller?.IsAdmin == true;
+        var exposeLinkScope = caller != null && ShouldExposeProfileLinkScope(
+            CanCallerActivateProfile(config, p, linkedUser, isAdmin, caller, out _),
+            accountLockSatisfied,
+            IsEffectiveActiveAdmin(caller),
+            caller.JellyfinUser != null && IsProfileLinkedToUserId(p, caller.JellyfinUser.Id));
         return new
         {
             id = p.Id,
@@ -1277,6 +1299,7 @@ public partial class StreamFlixController
             avatarColorHex = SanitizeHexColor(p.AvatarColorHex),
             useCustomAvatarImage = p.UseCustomAvatarImage && !string.IsNullOrWhiteSpace(p.AvatarImageTag),
             avatarImageTag = p.UseCustomAvatarImage ? (p.AvatarImageTag ?? string.Empty) : string.Empty,
+            avatarToken = ComputeAvatarToken(config, p),
             isKids = p.IsKids,
             kidsExitPinRequired = p.IsKids && p.KidsExitPinRequired,
             bedtimeActive = IsProfileInBedtimeWindowLocalNow(p, localNow),
@@ -1286,11 +1309,11 @@ public partial class StreamFlixController
             accountLocked = lockEmail != null,
             accountLockKind = lockEmail != null ? ResolveEffectiveLockKind(config, p) : string.Empty,
             accountLockHint = lockEmail != null ? StreamFlixSessionService.MaskEmail(lockEmail) : null,
-            accountLockSatisfied = lockEmail == null || callerOwnsLock || caller?.IsAdmin == true,
+            accountLockSatisfied,
             bedtimeStart = NormalizeTimeString(p.BedtimeStart),
             bedtimeEnd = NormalizeTimeString(p.BedtimeEnd),
             showInHouseholdPicker = !IsExternalUserProfile(p),
-            jellyfinUserId = p.JellyfinUserId,
+            jellyfinUserId = exposeLinkScope ? p.JellyfinUserId : null,
             preferences = BuildEffectiveClientPreferencesDto(config, p),
         };
     }

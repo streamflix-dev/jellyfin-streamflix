@@ -179,7 +179,7 @@ public partial class StreamFlixController
 
         var item = _libraryManager.GetItemById(parsedGuid);
         if (item == null
-            || (!effectiveAdmin && caller.JellyfinUser != null && !item.IsVisible(caller.JellyfinUser))
+            || (!effectiveAdmin && caller.JellyfinUser != null && !JellyfinCompat.IsItemVisibleCompat(item, caller.JellyfinUser))
             || !IsItemAllowedForCallerProfileLibraries(config, caller, effectiveAdmin, item, profileId))
         {
             return NotFound(new { ok = false, code = "item_not_found", message = "Media item was not found." });
@@ -190,7 +190,7 @@ public partial class StreamFlixController
         {
             var parentSeries = _libraryManager.GetItemById(ep.SeriesId);
             if (parentSeries != null
-                && (effectiveAdmin || caller.JellyfinUser == null || parentSeries.IsVisible(caller.JellyfinUser))
+                && (effectiveAdmin || caller.JellyfinUser == null || JellyfinCompat.IsItemVisibleCompat(parentSeries, caller.JellyfinUser))
                 && IsItemAllowedForCallerProfileLibraries(config, caller, effectiveAdmin, parentSeries, profileId))
             {
                 targetItem = parentSeries;
@@ -301,34 +301,30 @@ public partial class StreamFlixController
             return true;
         }
 
+        var user = caller.JellyfinUser;
+        bool ProfileAllows(StreamFlixProfileConfig p) =>
+            JellyfinCompat.IsItemInAllowedLibraries(_libraryManager, user, item, p.AllowedLibraryIds)
+            && (!p.IsKids || JellyfinCompat.IsKidsSafeItem(item));
+
         if (IsGuestSession(caller))
         {
             var guestProfile = FindProfile(config, caller.Session?.LockedProfileId);
-            return guestProfile == null
-                || JellyfinCompat.IsItemInAllowedLibraries(_libraryManager, caller.JellyfinUser, item, guestProfile.AllowedLibraryIds);
+            return guestProfile != null && ProfileAllows(guestProfile);
         }
 
-        var callerUid = caller.JellyfinUser.Id.ToString("N");
         var linkedProfiles = (config.Profiles ?? new List<StreamFlixProfileConfig>())
-            .Where(p => string.Equals(p.JellyfinUserId, callerUid, StringComparison.OrdinalIgnoreCase))
+            .Where(p => IsProfileLinkedToUserId(p, user.Id))
             .ToList();
         if (linkedProfiles.Count == 0)
         {
             return true;
         }
 
-        if (!string.IsNullOrWhiteSpace(requestedProfileId))
-        {
-            var matched = linkedProfiles.FirstOrDefault(p =>
-                string.Equals(p.Id, requestedProfileId, StringComparison.OrdinalIgnoreCase)
-                || string.Equals(p.Name, requestedProfileId, StringComparison.OrdinalIgnoreCase));
-            if (matched != null)
-            {
-                return JellyfinCompat.IsItemInAllowedLibraries(_libraryManager, caller.JellyfinUser, item, matched.AllowedLibraryIds);
-            }
-        }
-
-        return linkedProfiles.Any(p => JellyfinCompat.IsItemInAllowedLibraries(_libraryManager, caller.JellyfinUser, item, p.AllowedLibraryIds));
+        // Without an explicit linked profile, require every profile on this account to allow the item (never widen via Any).
+        var requested = FindProfile(config, requestedProfileId);
+        return requested != null && linkedProfiles.Contains(requested)
+            ? ProfileAllows(requested)
+            : linkedProfiles.All(ProfileAllows);
     }
 
     [HttpGet("Trailers/Embed/{youtubeId}")]
@@ -345,7 +341,7 @@ public partial class StreamFlixController
     {
         if (string.IsNullOrWhiteSpace(youtubeId) || !YouTubeIdRegex.IsMatch(youtubeId.Trim()))
         {
-            return BadRequest("Invalid YouTube video ID.");
+            return BadRequest(new { code = "invalid_payload", message = "Invalid YouTube video ID." });
         }
 
         var cleanId = youtubeId.Trim();

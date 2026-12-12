@@ -137,16 +137,18 @@
             return;
         }
         // Never show library movie pictures on the unauthenticated login / setup screens — only in the profile picker.
-        if (!isPickerGateView(viewKey) || !hasHouseholdAccess()) {
+        if (!isPickerGateView(viewKey) || !hasHouseholdAccess() || isGuestPassSession()) {
             if (grid.innerHTML !== '') {
                 grid.innerHTML = '';
             }
+            grid.removeAttribute('data-wall-sig');
             return;
         }
         var items = getShowcaseItemsForWall();
-        var existingImgs = grid.querySelectorAll('img');
-        if (grid.children.length === 0 || (existingImgs.length === 0 && items.length > 0)) {
-            grid.innerHTML = buildNetflixBackdropWallGridTilesHtml();
+        var wallSig = items.map(function (x) { return normalizeGuid(x.id); }).join(',');
+        if (grid.children.length === 0 || grid.getAttribute('data-wall-sig') !== wallSig) {
+            grid.setAttribute('data-wall-sig', wallSig);
+            grid.innerHTML = buildNetflixBackdropWallGridTilesHtml(items);
             bindNetflixWallImageFallbacks(grid);
         }
     }
@@ -232,12 +234,13 @@
             + '<div class="streamflix-modal-actions streamflix-modal-actions-end">'
             + '  <button type="button" class="streamflix-ghost-btn" id="bfx-err-copy-url">Copy GitHub Link</button>'
             + '  <button type="button" class="streamflix-ghost-btn" id="bfx-err-copy-latest">Copy Diagnostic Report</button>'
-            + '  <a class="streamflix-btn-primary" href="' + escapeHtml(docsUrl) + '" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">Open on GitHub &#8599;</a>'
+            + '  <a class="streamflix-btn-primary" id="bfx-err-open-github" href="' + escapeHtml(docsUrl) + '" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">Open on GitHub &#8599;</a>'
             + '  <button type="button" class="streamflix-ghost-btn" data-err-close="1">Close</button>'
             + '</div>', { className: 'bfx-err-ref-modal' });
 
         var copyUrlBtn = m.modal.querySelector('#bfx-err-copy-url');
         var copyLatestBtn = m.modal.querySelector('#bfx-err-copy-latest');
+        var openGhBtn = m.modal.querySelector('#bfx-err-open-github');
         var closeBtn = m.modal.querySelector('[data-err-close="1"]');
         if (copyUrlBtn) {
             copyUrlBtn.addEventListener('click', function () {
@@ -248,6 +251,14 @@
             copyLatestBtn.addEventListener('click', function () {
                 var md = buildDiagnosticReportMarkdown({ code: cleanCode || undefined });
                 copyTextToClipboard(md, 'Diagnostic report copied to clipboard.');
+            });
+        }
+        if (openGhBtn && window.NativeShell && typeof window.NativeShell.openUrl === 'function') {
+            openGhBtn.addEventListener('click', function (ev) {
+                ev.preventDefault();
+                try {
+                    window.NativeShell.openUrl(docsUrl);
+                } catch (eOpen) {}
             });
         }
         if (closeBtn) {
@@ -394,11 +405,19 @@
         return toast;
     }
 
+    // Stacked modals each register a document keydown listener; only the top-most open backdrop may handle Escape/Back.
+    function isTopModalBackdrop(el) {
+        var open = document.querySelectorAll('.streamflix-modal-backdrop:not(.streamflix-modal-leave)');
+        return !open.length || open[open.length - 1] === el;
+    }
+
     function openModal(innerHtml, options) {
         options = options || {};
         var backdrop = document.createElement('div');
         var overAdmin = Boolean(options.overAdmin || state.embeddedAdminModalOpen || document.getElementById('bfx-embedded-admin-modal'));
-        backdrop.className = 'streamflix-modal-backdrop streamflix-modal-animated' + (overAdmin ? ' is-over-admin' : '');
+        backdrop.className = 'streamflix-modal-backdrop streamflix-modal-animated'
+            + (overAdmin ? ' is-over-admin' : '')
+            + (options.allowInVideoPlayer ? ' is-over-player' : '');
         var safeModalCls = sanitizeClassNames(options.className);
         backdrop.innerHTML = '<div class="streamflix-modal' + (safeModalCls ? ' ' + safeModalCls : '') + '" role="dialog" aria-modal="true">' + innerHtml + '</div>';
         document.body.appendChild(backdrop);
@@ -406,9 +425,9 @@
         var priorFocus = document.activeElement;
 
         function onKey(ev) {
-            if (isRemoteBackEvent(ev) && options.dismissible !== false) {
+            if (isRemoteBackEvent(ev) && options.dismissible !== false && isTopModalBackdrop(backdrop)) {
                 ev.preventDefault();
-                ev.stopPropagation();
+                ev.stopImmediatePropagation();
                 close();
             }
         }
@@ -594,7 +613,7 @@
 
     function getShowcaseItemsForWall() {
         var list = [];
-        if (!hasHouseholdAccess()) {
+        if (!hasHouseholdAccess() || isGuestPassSession()) {
             return list;
         }
         var seen = {};
@@ -633,8 +652,9 @@
             return Boolean((it.ImageTags && it.ImageTags.Primary) || it.SeriesPrimaryImageTag);
         }
 
-        // 1. Server-provided showcaseItems from /StreamFlix/PublicConfig ([AllowAnonymous])
-        if (state.config && Array.isArray(state.config.showcaseItems)) {
+        // 1. Authoritative server-scoped showcaseItems from /StreamFlix/PublicConfig
+        var hasAuthoritativeServerShowcase = Boolean(state.configLoadedFromServer && state.config && Array.isArray(state.config.showcaseItems));
+        if (hasAuthoritativeServerShowcase) {
             state.config.showcaseItems.forEach(function (it) {
                 if (it && (it.id || it.Id)) {
                     var hb = typeof it.hasBackdrop === 'boolean' ? it.hasBackdrop : (it.BackdropImageTags ? inferDtoBackdrop(it) : undefined);
@@ -644,45 +664,43 @@
             });
         }
 
-        // 2. Loaded Cinema Hub movies & series if available in memory
-        if (state.hubData) {
-            var memPools = [
-                state.hubData.heroItems,
-                state.hubData.top10Items,
-                state.hubData.allMovies,
-                state.hubData.allSeries
-            ];
-            memPools.forEach(function (pool) {
-                if (Array.isArray(pool)) {
-                    pool.forEach(function (it) {
-                        if (it && it.Id && (it.Type === 'Movie' || it.Type === 'Series')) {
-                            pushCandidate(it.Id, it.Name, it.Type, inferDtoBackdrop(it), inferDtoPrimary(it));
-                        }
-                    });
-                }
-            });
-        }
+        // Only supplement before the server responds, and strictly from caches scoped to the exact active user/session
+        if (!hasAuthoritativeServerShowcase) {
+            var activeUidNorm = normalizeGuid(getActiveUserId());
+            if (state.hubData && activeUidNorm && state.hubData.userId && normalizeGuid(state.hubData.userId) === activeUidNorm) {
+                var memPools = [
+                    state.hubData.heroItems,
+                    state.hubData.top10Items,
+                    state.hubData.allMovies,
+                    state.hubData.allSeries
+                ];
+                memPools.forEach(function (pool) {
+                    if (Array.isArray(pool)) {
+                        pool.forEach(function (it) {
+                            if (it && it.Id && (it.Type === 'Movie' || it.Type === 'Series')) {
+                                pushCandidate(it.Id, it.Name, it.Type, inferDtoBackdrop(it), inferDtoPrimary(it));
+                            }
+                        });
+                    }
+                });
+            }
 
-        // 3. Cached showcase items in localStorage
-        var cachedShowcase = loadJson(SHOWCASE_ITEMS_KEY, []);
-        if (Array.isArray(cachedShowcase)) {
-            cachedShowcase.forEach(function (it) {
-                if (it && (it.id || it.Id)) {
-                    var hbCached = typeof it.hasBackdrop === 'boolean' ? it.hasBackdrop : undefined;
-                    var hpCached = typeof it.hasPrimary === 'boolean' ? it.hasPrimary : true;
-                    pushCandidate(it.id || it.Id, it.name || it.Name, it.type || it.Type, hbCached, hpCached);
-                }
-            });
-        }
-
-        // 4. Cached items in state.itemCache
-        if (state.itemCache && typeof state.itemCache === 'object') {
-            Object.keys(state.itemCache).forEach(function (k) {
-                var it = state.itemCache[k];
-                if (it && it.Id && (it.Type === 'Movie' || it.Type === 'Series')) {
-                    pushCandidate(it.Id, it.Name, it.Type, inferDtoBackdrop(it), inferDtoPrimary(it));
-                }
-            });
+            var cachedShowcase = loadJson(SHOWCASE_ITEMS_KEY, null);
+            var expectedScope = typeof getShowcaseCacheScopeKey === 'function' ? getShowcaseCacheScopeKey(state.config) : '';
+            if (cachedShowcase && !Array.isArray(cachedShowcase)
+                && typeof cachedShowcase.scope === 'string' && expectedScope && cachedShowcase.scope === expectedScope
+                && Array.isArray(cachedShowcase.items)) {
+                cachedShowcase.items.forEach(function (it) {
+                    if (it && (it.id || it.Id)) {
+                        var hbCached = typeof it.hasBackdrop === 'boolean' ? it.hasBackdrop : undefined;
+                        var hpCached = typeof it.hasPrimary === 'boolean' ? it.hasPrimary : true;
+                        pushCandidate(it.id || it.Id, it.name || it.Name, it.type || it.Type, hbCached, hpCached);
+                    }
+                });
+            } else if (Array.isArray(cachedShowcase)) {
+                // Purge legacy unscoped localStorage showcase arrays so prior users' artwork cannot leak
+                try { localStorage.removeItem(SHOWCASE_ITEMS_KEY); } catch (ePurgeLegacy) {}
+            }
         }
 
         // Prefer titles with verified backdrops first so the wall avoids missing-image tiles
@@ -691,8 +709,8 @@
         return withBd.length >= 12 ? withBd.concat(other) : list;
     }
 
-    function buildNetflixBackdropWallGridTilesHtml() {
-        var items = getShowcaseItemsForWall();
+    function buildNetflixBackdropWallGridTilesHtml(precomputedItems) {
+        var items = Array.isArray(precomputedItems) ? precomputedItems : getShowcaseItemsForWall();
         var totalTiles = 36;
         var fallbackPalettes = [
             'linear-gradient(135deg, #2b090c 0%, #12131a 60%, #090a0f 100%)',
@@ -1052,7 +1070,16 @@
         var isTvGate = (typeof detectTvEnvironment === 'function' && detectTvEnvironment())
             || (typeof isTvOrDpadActive === 'function' && isTvOrDpadActive());
         var isPhoneGate = !isTvGate && (typeof detectPhoneEnvironment === 'function' && detectPhoneEnvironment());
-        var showQrSidePanel = !state.guestPassExpanded && !state.adminLoginExpanded && (ssoEnabled || stdEnabled) && (isTvGate || Boolean(state.tvQrExpanded));
+        var tvQuickConnectReady = isTvGate && Boolean(state.config && state.config.allowTvQuickConnect && state.config.quickConnectEnabled);
+        var showTvQuickConnect = tvQuickConnectReady && !state.guestPassExpanded && !state.adminLoginExpanded && Boolean(state.tvQuickConnectExpanded);
+        var showQrSidePanel = isTvGate
+            ? (!state.guestPassExpanded && !state.adminLoginExpanded && !showTvQuickConnect)
+            : (!state.guestPassExpanded && !state.adminLoginExpanded && (ssoEnabled || stdEnabled) && Boolean(state.tvQrExpanded));
+        var tvQcFootBtnHtml = (tvQuickConnectReady && !showTvQuickConnect)
+            ? ('<button type="button" class="streamflix-admin-fallback-link" id="streamflix-expand-tv-qc">'
+                + icon('link') + '<span>' + escapeHtml(sfT('quick_connect')) + '</span>'
+                + '</button>')
+            : '';
         var qrToggleFootBtnHtml = (!isPhoneGate && !isTvGate && (ssoEnabled || stdEnabled))
             ? ('<button type="button" class="streamflix-admin-fallback-link" id="streamflix-toggle-tv-qr">'
                 + icon('qr') + '<span>' + escapeHtml(state.tvQrExpanded ? sfT('hide_phone_qr') : sfT('scan_phone')) + '</span>'
@@ -1111,7 +1138,68 @@
             ? ('Sign in with Google, ' + escapeHtml(oidcLabel) + ', or your Jellyfin account to unlock ' + escapeHtml(getBrandName()) + ' and choose who\'s watching.')
             : ('Sign in with ' + (oidcEnabled ? escapeHtml(oidcLabel) : 'Google') + ' or your Jellyfin account to unlock ' + escapeHtml(getBrandName()) + ' and choose who\'s watching.');
 
-        if (state.guestPassExpanded) {
+        if (isTvGate && !state.guestPassExpanded && !state.adminLoginExpanded) {
+            // Smart TV Sign-In Gate: Scan with Phone QR (+ Jellyfin Password when enabled; optional Quick Connect behind button)
+            if (showTvQuickConnect) {
+                viewKey = 'auth-tv-qc';
+                stageHtml = ''
+                    + '<div class="streamflix-center-stage">'
+                    + '  <div class="streamflix-auth-single-wrap">'
+                    + '    <div class="streamflix-auth-card streamflix-tv-qc-card">'
+                    + '      <div class="streamflix-auth-kicker">Quick Connect</div>'
+                    + '      <h1>' + escapeHtml(sfT('quick_connect')) + '</h1>'
+                    + '      <div class="streamflix-tv-qr-code-pill streamflix-tv-qc-code-pill" id="streamflix-tv-qc-code">' + escapeHtml((state.tvQuickConnectData && state.tvQuickConnectData.code) || '••••••') + '</div>'
+                    + '      <p class="streamflix-tv-qr-sub" id="streamflix-tv-qc-status">Enter this code under Quick Connect on your phone or browser to sign in.</p>'
+                    + '      <button type="button" class="streamflix-link-btn" id="streamflix-refresh-tv-qc">Refresh Quick Connect code</button>'
+                    + alertsHtml
+                    + '      <div class="streamflix-auth-foot">'
+                    + '        <button type="button" class="streamflix-link-btn" id="streamflix-collapse-tv-qc">← Back to Sign-In</button>'
+                    + '      </div>'
+                    + '    </div>'
+                    + '  </div>'
+                    + '</div>';
+            } else if (stdEnabled) {
+                viewKey = 'auth-tv-std';
+                stageHtml = ''
+                    + '<div class="streamflix-center-stage">'
+                    + '  <div class="streamflix-tv-auth-split">'
+                    + tvQrPanelHtml
+                    + '    <div class="streamflix-auth-card">'
+                    + '      <h1>' + escapeHtml(sfT('sign_in')) + '</h1>'
+                    + '      <p>Sign in with your Jellyfin account to unlock ' + escapeHtml(getBrandName()) + ' on this TV.</p>'
+                    + alertsHtml
+                    + buildPasswordLoginFormHtml({
+                        endpoint: '/StreamFlix/Auth/StandardLogin',
+                        buttonLabel: 'Sign In',
+                        usernamePlaceholder: 'Jellyfin username',
+                        passwordPlaceholder: 'Password',
+                        adminOnly: false
+                    })
+                    + (tvQcFootBtnHtml ? ('      <div class="streamflix-auth-foot streamflix-auth-foot-row">' + tvQcFootBtnHtml + '      </div>') : '')
+                    + '    </div>'
+                    + '  </div>'
+                    + '</div>';
+            } else {
+                viewKey = 'auth-tv';
+                var tvQrOnlyPanelHtml = ''
+                    + '<div class="streamflix-tv-qr-panel">'
+                    + '  <div class="streamflix-auth-kicker">Instant Sign-In</div>'
+                    + '  <h2>' + escapeHtml(sfT('scan_phone')) + '</h2>'
+                    + '  <div class="streamflix-tv-qr-box" id="streamflix-tv-qr-svg"><span class="streamflix-inline-spinner"></span></div>'
+                    + '  <div class="streamflix-tv-qr-code-pill" id="streamflix-tv-qr-code">' + escapeHtml((state.tvPairData && state.tvPairData.code) || '•••-•••') + '</div>'
+                    + '  <p class="streamflix-tv-qr-sub" id="streamflix-tv-qr-status">Point your phone camera at the QR code to unlock ' + escapeHtml(getBrandName()) + ' without typing.</p>'
+                    + alertsHtml
+                    + '  <button type="button" class="streamflix-link-btn" id="streamflix-refresh-tv-qr">Refresh QR code</button>'
+                    + (tvQcFootBtnHtml ? ('  <div class="streamflix-auth-foot streamflix-auth-foot-row">' + tvQcFootBtnHtml + '  </div>') : '')
+                    + '</div>';
+                stageHtml = ''
+                    + '<div class="streamflix-center-stage">'
+                    + '  <div class="streamflix-auth-single-wrap">'
+                    + tvQrOnlyPanelHtml
+                    + '  </div>'
+                    + '</div>';
+            }
+        } else if (state.guestPassExpanded) {
             viewKey = 'auth-guest';
             stageHtml = ''
                 + '<div class="streamflix-center-stage">'
@@ -1259,12 +1347,25 @@
         var hasPendingOidcNow = typeof loadPendingOidcFlow === 'function' && Boolean(loadPendingOidcFlow());
         transitionAppPhase(hasPendingOidcNow ? APP_PHASES.OIDC_PENDING : APP_PHASES.AUTH_REQUIRED);
 
-        var authActionsHtml = (typeof canCancelExplicitAuthToPicker === 'function' && canCancelExplicitAuthToPicker())
-            ? ('<button type="button" class="streamflix-ghost-btn" id="streamflix-cancel-explicit-auth-btn">'
-                + icon('chevronLeft') + '<span>Back to Profiles</span></button>')
-            : '';
+        var canSwitchSrv = canSwitchJellyfinServer();
+        var authActionsHtml = ''
+            + (canSwitchSrv
+                ? ('<button type="button" class="streamflix-ghost-btn" id="streamflix-gate-switch-server-btn" title="Switch Jellyfin Server">'
+                    + icon('server') + '<span>' + escapeHtml(sfT('switch_server')) + '</span></button>')
+                : '')
+            + ((typeof canCancelExplicitAuthToPicker === 'function' && canCancelExplicitAuthToPicker())
+                ? ('<button type="button" class="streamflix-ghost-btn" id="streamflix-cancel-explicit-auth-btn">'
+                    + icon('chevronLeft') + '<span>Back to Profiles</span></button>')
+                : '');
 
         var root = setGateView(viewKey, authActionsHtml, stageHtml);
+
+        var gateSwitchServerBtn = root.querySelector('#streamflix-gate-switch-server-btn');
+        if (gateSwitchServerBtn) {
+            gateSwitchServerBtn.addEventListener('click', function () {
+                openJellyfinServerSelector();
+            });
+        }
 
         var cancelExplicitAuthBtn = root.querySelector('#streamflix-cancel-explicit-auth-btn');
         if (cancelExplicitAuthBtn) {
@@ -1315,9 +1416,13 @@
         if (expandAdminBtn) {
             expandAdminBtn.addEventListener('click', function () {
                 state.guestPassExpanded = false;
+                state.tvQuickConnectExpanded = false;
                 state.adminLoginExpanded = true;
                 if (typeof stopTvPairSignInPolling === 'function') {
                     stopTvPairSignInPolling();
+                }
+                if (typeof stopTvQuickConnectPolling === 'function') {
+                    stopTvQuickConnectPolling();
                 }
                 renderGoogleAuthGate();
             });
@@ -1335,9 +1440,13 @@
         if (expandGuestBtn) {
             expandGuestBtn.addEventListener('click', function () {
                 state.adminLoginExpanded = false;
+                state.tvQuickConnectExpanded = false;
                 state.guestPassExpanded = true;
                 if (typeof stopTvPairSignInPolling === 'function') {
                     stopTvPairSignInPolling();
+                }
+                if (typeof stopTvQuickConnectPolling === 'function') {
+                    stopTvQuickConnectPolling();
                 }
                 renderGoogleAuthGate();
             });
@@ -1371,10 +1480,47 @@
             });
         }
 
+        var expandTvQcBtn = root.querySelector('#streamflix-expand-tv-qc');
+        if (expandTvQcBtn) {
+            expandTvQcBtn.addEventListener('click', function () {
+                state.tvQuickConnectExpanded = true;
+                if (typeof stopTvPairSignInPolling === 'function') {
+                    stopTvPairSignInPolling();
+                }
+                renderGoogleAuthGate();
+            });
+        }
+
+        var collapseTvQcBtn = root.querySelector('#streamflix-collapse-tv-qc');
+        if (collapseTvQcBtn) {
+            collapseTvQcBtn.addEventListener('click', function () {
+                state.tvQuickConnectExpanded = false;
+                if (typeof stopTvQuickConnectPolling === 'function') {
+                    stopTvQuickConnectPolling();
+                }
+                renderGoogleAuthGate();
+            });
+        }
+
+        var refreshTvQcBtn = root.querySelector('#streamflix-refresh-tv-qc');
+        if (refreshTvQcBtn) {
+            refreshTvQcBtn.addEventListener('click', function () {
+                if (typeof startOrRefreshTvQuickConnect === 'function') {
+                    startOrRefreshTvQuickConnect(true);
+                }
+            });
+        }
+
         if (showQrSidePanel && typeof startOrRefreshTvPairQr === 'function') {
             startOrRefreshTvPairQr(false);
         } else if (!showQrSidePanel && typeof stopTvPairSignInPolling === 'function') {
             stopTvPairSignInPolling();
+        }
+
+        if (showTvQuickConnect && typeof startOrRefreshTvQuickConnect === 'function') {
+            startOrRefreshTvQuickConnect(false);
+        } else if (typeof stopTvQuickConnectPolling === 'function') {
+            stopTvQuickConnectPolling();
         }
 
         var guestForm = root.querySelector('#streamflix-guest-redeem-form');
@@ -1420,11 +1566,19 @@
         if (!busy) {
             setTimeout(function () {
                 var primarySsoBtn = loginBtn || oidcBtn;
-                var focusTarget = viewKey === 'auth-guest'
-                    ? root.querySelector('#streamflix-guest-code-input')
-                    : ((viewKey === 'auth' || viewKey === 'auth-hybrid')
-                        ? (primarySsoBtn || root.querySelector('#streamflix-login-username'))
-                        : (root.querySelector('#streamflix-login-username') || primarySsoBtn));
+                var focusTarget;
+                if (viewKey === 'auth-guest') {
+                    focusTarget = root.querySelector('#streamflix-guest-code-input');
+                } else if (viewKey === 'auth-tv-qc') {
+                    focusTarget = root.querySelector('#streamflix-refresh-tv-qc') || root.querySelector('#streamflix-collapse-tv-qc');
+                } else if (viewKey === 'auth-tv' || viewKey === 'auth-tv-std') {
+                    // Never auto-focus the username input on TVs: it pops the full-screen OS keyboard over the QR code.
+                    focusTarget = root.querySelector('#streamflix-refresh-tv-qr') || root.querySelector('#streamflix-expand-tv-qc') || primarySsoBtn;
+                } else if (viewKey === 'auth' || viewKey === 'auth-hybrid') {
+                    focusTarget = primarySsoBtn || root.querySelector('#streamflix-login-username');
+                } else {
+                    focusTarget = root.querySelector('#streamflix-login-username') || primarySsoBtn;
+                }
                 if (focusTarget) {
                     try { focusTarget.focus(); } catch (e) {}
                 }

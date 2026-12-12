@@ -97,6 +97,19 @@ public static class StreamFlixErrorCodes
     public const string ClientApiRateLimited = "SF-API-904";
     public const string ClientApiOriginDenied = "SF-API-905";
 
+    // Server Health Check Diagnostics (SF-HC-01..11)
+    public const string HealthCheckWebBundle = "SF-HC-01";
+    public const string HealthCheckConfigPersistence = "SF-HC-02";
+    public const string HealthCheckHouseholdSecurity = "SF-HC-03";
+    public const string HealthCheckProfileLinks = "SF-HC-04";
+    public const string HealthCheckMediaLibraries = "SF-HC-05";
+    public const string HealthCheckProxyHeaders = "SF-HC-06";
+    public const string HealthCheckOidc = "SF-HC-07";
+    public const string HealthCheckSeerr = "SF-HC-08";
+    public const string HealthCheckSkipIntro = "SF-HC-09";
+    public const string HealthCheckCooperativeMiddleware = "SF-HC-10";
+    public const string HealthCheckEmptyProfilePasswords = "SF-HC-11";
+
     /// <summary>
     /// External GitHub documentation URL where all <c>SF-*</c> error explanations and remediation steps are hosted.
     /// </summary>
@@ -115,6 +128,7 @@ public static class StreamFlixErrorCodes
         ["invalid_credentials"] = InvalidCredentials,
         ["login_locked"] = LoginRateLimited,
         ["google_disabled"] = GoogleSignInDisabled,
+        ["google_not_configured"] = GoogleSignInDisabled,
         ["google_unverified"] = GoogleTokenUnverified,
         ["not_approved"] = GoogleAccountNotApproved,
         ["standard_login_disabled"] = StandardLoginDisabled,
@@ -122,13 +136,19 @@ public static class StreamFlixErrorCodes
         ["lan_only"] = AdminFallbackDisabled,
         ["remote_access_disabled"] = RemoteAccessDisabled,
         ["cross_origin_forbidden"] = CrossOriginForbidden,
+        ["quickconnect_disabled"] = StandardLoginDisabled,
+        ["quickconnect_invalid"] = InvalidCredentials,
+        ["quickconnect_expired"] = InvalidCredentials,
 
         ["oidc_disabled"] = OidcNotConfigured,
         ["oidc_unconfigured"] = OidcNotConfigured,
         ["oidc_discovery_failed"] = OidcDiscoveryFailed,
         ["oidc_state_invalid"] = OidcStateInvalidOrExpired,
         ["oidc_handoff_expired"] = OidcStateInvalidOrExpired,
+        ["oidc_begin_failed"] = OidcTokenExchangeFailed,
         ["oidc_exchange_failed"] = OidcTokenExchangeFailed,
+        ["oidc_callback_error"] = OidcAccountNotApproved,
+        ["oidc_session_invalid"] = OidcAccountNotApproved,
         ["oidc_not_approved"] = OidcAccountNotApproved,
         ["oidc_poll_invalid"] = OidcPollSecretInvalid,
 
@@ -160,27 +180,42 @@ public static class StreamFlixErrorCodes
         ["seerr_timeout"] = SeerrTimeout,
         ["seerr_request_failed"] = SeerrRequestFailed,
         ["seerr_cancel_failed"] = SeerrRequestFailed,
+        ["invalid_media"] = SeerrRequestFailed,
         ["seerr_quota_exceeded"] = SeerrQuotaExceeded,
-        ["rate_limited"] = SeerrRateLimited,
+        ["seerr_rate_limited"] = SeerrRateLimited,
+        ["rate_limited"] = RateLimitedGeneric,
 
         ["guest_passes_disabled"] = GuestPassDisabled,
         ["guest_invalid"] = GuestPassInvalidOrExpired,
         ["guest_expired"] = GuestPassInvalidOrExpired,
         ["guest_handoff_missing"] = GuestPassInvalidOrExpired,
+        ["guest_handoff_expired"] = GuestPassInvalidOrExpired,
         ["guest_locked"] = GuestPassRateLimited,
         ["guest_pass_restricted"] = GuestPassRestricted,
         ["guest_pass_permission_required"] = GuestPassRestricted,
         ["guest_profile_locked"] = GuestPassRestricted,
+        ["guest_profile_invalid"] = GuestPassRestricted,
+        ["guest_user_unavailable"] = GuestPassRestricted,
+        ["guest_auth_failed"] = GuestPassRestricted,
         ["guest_admin_forbidden"] = GuestPassAdminForbidden,
+        ["admin_profile_forbidden"] = GuestPassAdminForbidden,
 
         ["admin_required"] = AdminRequired,
         ["admin_only"] = AdminRequired,
+        ["admin_not_found"] = ForbiddenGeneric,
+        ["admin_token_failed"] = InternalServerError,
         ["boot_blocked"] = BootBundleBlocked,
         ["room_not_found"] = WatchPartyNotFound,
         ["host_only"] = WatchPartyForbidden,
         ["watch_party_disabled"] = WatchPartyForbidden,
         ["watchparty_disabled"] = WatchPartyForbidden,
+        ["watchparty_media_forbidden"] = WatchPartyForbidden,
+        ["guest_forbidden"] = WatchPartyForbidden,
+        ["external_profile_forbidden"] = WatchPartyForbidden,
         ["kids_forbidden"] = WatchPartyForbidden,
+        ["invalid_position"] = WatchPartyError,
+        ["invalid_targets"] = WatchPartyError,
+        ["invalid_payload"] = BadRequestPayload,
         ["invalid_item_id"] = BadRequestPayload,
         ["invalid_code"] = BadRequestPayload,
         ["code_expired"] = NotFoundGeneric,
@@ -222,14 +257,39 @@ public static class StreamFlixErrorCodes
         return GitHubErrorDocsBaseUrl;
     }
 
+    internal static bool HasSymbolicCode(string? symbolicCode)
+        => !string.IsNullOrWhiteSpace(symbolicCode) && BySymbolicCode.ContainsKey(symbolicCode.Trim());
+
     public static string Resolve(string? symbolicCode, int statusCode, string? routePath = null)
     {
-        if (!string.IsNullOrWhiteSpace(symbolicCode) && BySymbolicCode.TryGetValue(symbolicCode.Trim(), out var mapped))
+        var path = (routePath ?? string.Empty).ToLowerInvariant();
+        if (!string.IsNullOrWhiteSpace(symbolicCode))
         {
-            return mapped;
+            var trimmedCode = symbolicCode.Trim();
+            if (string.Equals(trimmedCode, "rate_limited", StringComparison.OrdinalIgnoreCase)
+                && path.Contains("/seerr/", StringComparison.Ordinal))
+            {
+                return SeerrRateLimited;
+            }
+
+            if (BySymbolicCode.TryGetValue(trimmedCode, out var mapped))
+            {
+                return mapped;
+            }
         }
 
-        var path = (routePath ?? string.Empty).ToLowerInvariant();
+        if (path.Contains("/api/v1/", StringComparison.Ordinal))
+        {
+            return statusCode switch
+            {
+                400 => BadRequestPayload,
+                401 => ClientApiAuthRequired,
+                403 => ClientApiScopeDisabled,
+                404 => NotFoundGeneric,
+                429 => ClientApiRateLimited,
+                _ => InternalServerError,
+            };
+        }
         if (path.Contains("/auth/tvpair/", StringComparison.Ordinal))
         {
             return statusCode switch
@@ -354,12 +414,17 @@ public sealed class StreamFlixErrorEnvelopeAttribute : ResultFilterAttribute
         string? symbolicCode = null;
         string? kindField = null;
         var hasErrorCodeAlready = false;
+        var hasHttpStatusAlready = false;
 
         foreach (var p in props)
         {
             if (string.Equals(p.Name, "errorCode", StringComparison.OrdinalIgnoreCase))
             {
                 hasErrorCodeAlready = true;
+            }
+            else if (string.Equals(p.Name, "httpStatus", StringComparison.OrdinalIgnoreCase))
+            {
+                hasHttpStatusAlready = true;
             }
             else if (string.Equals(p.Name, "code", StringComparison.OrdinalIgnoreCase))
             {
@@ -383,7 +448,7 @@ public sealed class StreamFlixErrorEnvelopeAttribute : ResultFilterAttribute
             && string.IsNullOrEmpty(symbolicCode)
             && string.Equals(kindField, "none", StringComparison.OrdinalIgnoreCase);
         var isErrorPayload = statusCode >= 400 || (okField == false && !isNormalNegativeLookup);
-        if (!isErrorPayload || hasErrorCodeAlready)
+        if (!isErrorPayload || (hasErrorCodeAlready && hasHttpStatusAlready))
         {
             base.OnResultExecuting(context);
             return;
@@ -404,18 +469,24 @@ public sealed class StreamFlixErrorEnvelopeAttribute : ResultFilterAttribute
             dict[camelName] = p.GetValue(val);
         }
 
-        var resolvedCode = StreamFlixErrorCodes.Resolve(
-            symbolicCode,
-            statusCode >= 400 ? statusCode : 400,
-            context.HttpContext.Request.Path.Value);
-
         if (!dict.ContainsKey("code") && !string.IsNullOrEmpty(symbolicCode))
         {
             dict["code"] = symbolicCode;
         }
 
-        dict["errorCode"] = resolvedCode;
-        dict["httpStatus"] = statusCode >= 400 ? statusCode : 200;
+        if (!hasErrorCodeAlready)
+        {
+            dict["errorCode"] = StreamFlixErrorCodes.Resolve(
+                symbolicCode,
+                statusCode >= 400 ? statusCode : 400,
+                context.HttpContext.Request.Path.Value);
+        }
+
+        if (!hasHttpStatusAlready)
+        {
+            dict["httpStatus"] = statusCode >= 400 ? statusCode : 200;
+        }
+
         objResult.Value = dict;
 
         base.OnResultExecuting(context);
@@ -460,7 +531,9 @@ public sealed class StreamFlixSameOriginGuardAttribute : ActionFilterAttribute
             req.Host.Value,
             trustedForwardedHost,
             originHdr,
-            req.Headers["Sec-Fetch-Site"].ToString()))
+            req.Headers["Sec-Fetch-Site"].ToString(),
+            req.Headers["User-Agent"].ToString(),
+            req.Headers["Referer"].ToString()))
         {
             context.Result = new ObjectResult(new
             {
@@ -479,19 +552,50 @@ public sealed class StreamFlixSameOriginGuardAttribute : ActionFilterAttribute
         base.OnActionExecuting(context);
     }
 
+    private static readonly Regex SmartTvEmbeddedShellUaRegex = new(
+        @"\b(Web0S|WebOS|NetCast|SMART-TV|SmartTV|Tizen|HbbTV)\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled,
+        TimeSpan.FromMilliseconds(100));
+
     public static bool IsSameOriginOrNativeRequest(
         string? requestHost,
         string? forwardedHost,
         string? originHeader,
-        string? secFetchSiteHeader)
+        string? secFetchSiteHeader,
+        string? userAgentHeader = null,
+        string? refererHeader = null)
     {
         var secSite = (secFetchSiteHeader ?? string.Empty).Trim();
+        var origin = (originHeader ?? string.Empty).Trim();
+        var reqHostClean = (requestHost ?? string.Empty).Trim();
+
         if (string.Equals(secSite, "cross-site", StringComparison.OrdinalIgnoreCase))
         {
-            return false;
+            // Hosted Smart TV WebView shells (e.g. jellyfin-webos running on file://) embed the same-origin
+            // Jellyfin web app inside an iframe. Over HTTPS, Chromium reports Sec-Fetch-Site: cross-site
+            // due to the file:// ancestor even though Origin and Referer strictly match this Jellyfin host.
+            if (string.IsNullOrWhiteSpace(userAgentHeader)
+                || !SmartTvEmbeddedShellUaRegex.IsMatch(userAgentHeader)
+                || string.IsNullOrEmpty(origin)
+                || !Uri.TryCreate(origin, UriKind.Absolute, out var tvOriginUri)
+                || !IsHttpScheme(tvOriginUri)
+                || !MatchesRequestOrForwardedHost(tvOriginUri, reqHostClean, forwardedHost))
+            {
+                return false;
+            }
+
+            var refClean = (refererHeader ?? string.Empty).Trim();
+            if (!string.IsNullOrEmpty(refClean)
+                && (!Uri.TryCreate(refClean, UriKind.Absolute, out var refUri)
+                    || !IsHttpScheme(refUri)
+                    || !MatchesRequestOrForwardedHost(refUri, reqHostClean, forwardedHost)))
+            {
+                return false;
+            }
+
+            return true;
         }
 
-        var origin = (originHeader ?? string.Empty).Trim();
         if (string.IsNullOrEmpty(origin))
         {
             return true;
@@ -519,8 +623,21 @@ public sealed class StreamFlixSameOriginGuardAttribute : ActionFilterAttribute
         }
 
         var originAuth = originUri.Authority;
-        var reqHostClean = (requestHost ?? string.Empty).Trim();
-        if (!string.IsNullOrEmpty(reqHostClean) && AuthoritiesMatch(originUri, reqHostClean))
+        if (MatchesRequestOrForwardedHost(originUri, reqHostClean, forwardedHost))
+        {
+            return true;
+        }
+
+        return string.IsNullOrEmpty(reqHostClean) && !string.IsNullOrEmpty(originAuth);
+    }
+
+    private static bool IsHttpScheme(Uri uri) =>
+        string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase);
+
+    private static bool MatchesRequestOrForwardedHost(Uri candidateUri, string reqHostClean, string? forwardedHost)
+    {
+        if (!string.IsNullOrEmpty(reqHostClean) && AuthoritiesMatch(candidateUri, reqHostClean))
         {
             return true;
         }
@@ -529,14 +646,14 @@ public sealed class StreamFlixSameOriginGuardAttribute : ActionFilterAttribute
         {
             foreach (var fh in forwardedHost.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             {
-                if (AuthoritiesMatch(originUri, fh))
+                if (AuthoritiesMatch(candidateUri, fh))
                 {
                     return true;
                 }
             }
         }
 
-        return string.IsNullOrEmpty(reqHostClean) && !string.IsNullOrEmpty(originAuth);
+        return false;
     }
 
     private static bool AuthoritiesMatch(Uri originUri, string candidateHostPort)

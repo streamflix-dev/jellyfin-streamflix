@@ -573,7 +573,17 @@ public partial class StreamFlixController
     private string ResolveSafeRelativeWebPath(string? requested)
     {
         var pathBase = Request.PathBase.HasValue ? Request.PathBase.Value.TrimEnd('/') : string.Empty;
-        if (pathBase.StartsWith("//", StringComparison.Ordinal) || pathBase.Contains('\\') || pathBase.Any(char.IsControl))
+        if (string.IsNullOrEmpty(pathBase)
+            && StreamFlixSessionService.IsTrustedReverseProxyConnection(HttpContext?.Connection?.RemoteIpAddress, Config.TreatTailscaleAsLocalLan))
+        {
+            var fwdPrefix = Request.Headers["X-Forwarded-Prefix"].ToString().Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault();
+            if (!string.IsNullOrWhiteSpace(fwdPrefix) && fwdPrefix.StartsWith('/'))
+            {
+                pathBase = fwdPrefix.TrimEnd('/');
+            }
+        }
+
+        if (pathBase.StartsWith("//", StringComparison.Ordinal) || pathBase.Contains('\\') || pathBase.Contains(':') || pathBase.Any(char.IsControl))
         {
             pathBase = string.Empty;
         }

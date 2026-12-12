@@ -70,17 +70,8 @@ public partial class StreamFlixController
             await RevokeGuestJellyfinSessionsAsync(gpId).ConfigureAwait(false);
         }
 
-        var eligibleProfiles = (config.Profiles ?? new List<StreamFlixProfileConfig>())
-            .Where(p => !IsProfileLinkedToAdmin(p))
-            .Select(p => new
-            {
-                id = p.Id,
-                name = p.Name,
-                avatarEmoji = p.AvatarEmoji,
-                avatarColorHex = SanitizeHexColor(p.AvatarColorHex),
-                isKids = p.IsKids,
-            })
-            .ToList();
+        var eligibleProfiles = BuildEligibleGuestProfiles(config);
+        var defaultGuest = FindReusableGuestProfile(config);
 
         var passes = (config.GuestPasses ?? new List<StreamFlixGuestPass>())
             .OrderByDescending(p => p.CreatedAtUtc, StringComparer.Ordinal)
@@ -91,6 +82,7 @@ public partial class StreamFlixController
         {
             passes,
             eligibleProfiles,
+            defaultGuestProfileId = defaultGuest?.Id ?? string.Empty,
         });
     }
 
@@ -100,9 +92,9 @@ public partial class StreamFlixController
     public async Task<ActionResult<object>> CreateGuestPass([FromBody] CreateGuestPassRequest? request)
     {
         SetNoStoreSecurityHeaders();
-        if (request == null || string.IsNullOrWhiteSpace(request.ProfileId))
+        if (request == null)
         {
-            return BadRequest(new { message = "Choose a non-administrator profile for the Guest Pass." });
+            return BadRequest(new { message = "Missing Guest Pass request." });
         }
 
         var config = Config;
@@ -117,12 +109,42 @@ public partial class StreamFlixController
             return BadRequest(new { code = "guest_passes_disabled", message = "Temporary Guest Passes are turned off in StreamFlix settings." });
         }
 
+        // Validate the Watch Party room before persisting so an ended room never leaves an orphaned pass behind.
+        string? cleanWpRoom = null;
+        var wpItemId = string.Empty;
+        var wpItemName = string.Empty;
+        if (!string.IsNullOrWhiteSpace(request.WatchPartyRoomId))
+        {
+            cleanWpRoom = StreamFlixWatchPartyService.SanitizeRoomCode(request.WatchPartyRoomId);
+            var roomError = ResolveGuestPassWatchPartyRoom(cleanWpRoom, out wpItemId, out wpItemName);
+            if (roomError != null)
+            {
+                return roomError;
+            }
+        }
+
         await SyncProfilesAsync(config, force: false).ConfigureAwait(false);
 
-        var profile = FindProfile(config, request.ProfileId);
-        if (profile == null)
+        StreamFlixProfileConfig? profile;
+        var createdAutoGuestProfile = false;
+        if (IsAutoGuestProfileRequest(request.ProfileId))
         {
-            return NotFound(new { message = "Selected profile was not found." });
+            var (resolvedGuest, createdNew, provisionErr) = await EnsureOrResolveAutoGuestProfileAsync(config).ConfigureAwait(false);
+            if (resolvedGuest == null)
+            {
+                return StatusCode(500, new { code = "guest_user_unavailable", message = provisionErr ?? "Could not create or link the external Guest account." });
+            }
+
+            profile = resolvedGuest;
+            createdAutoGuestProfile = createdNew;
+        }
+        else
+        {
+            profile = FindProfile(config, request.ProfileId);
+            if (profile == null)
+            {
+                return NotFound(new { message = "Selected profile was not found." });
+            }
         }
 
         if (IsProfileLinkedToAdmin(profile))
@@ -134,7 +156,10 @@ public partial class StreamFlixController
             });
         }
 
-        var hours = Math.Clamp(request.DurationHours <= 0 ? 24 : request.DurationHours, 1, 720);
+        var isWatchPartyPass = !string.IsNullOrEmpty(cleanWpRoom);
+        var hours = isWatchPartyPass
+            ? Math.Clamp(request.DurationHours <= 0 ? 2 : request.DurationHours, 1, 6)
+            : Math.Clamp(request.DurationHours <= 0 ? 24 : request.DurationHours, 1, 720);
         var maxRedemptions = Math.Clamp(request.MaxRedemptions, 0, 100);
         var rawLabel = (request.Label ?? string.Empty).Trim();
         if (rawLabel.Length > 48)
@@ -155,6 +180,9 @@ public partial class StreamFlixController
             RedemptionCount = 0,
             Revoked = false,
             SecretNonce = Convert.ToBase64String(RandomNumberGenerator.GetBytes(18)),
+            WatchPartyRoomId = cleanWpRoom ?? string.Empty,
+            WatchPartyItemId = wpItemId,
+            WatchPartyItemName = (wpItemName ?? string.Empty).Trim(),
         };
 
         string code;
@@ -162,6 +190,20 @@ public partial class StreamFlixController
         await SyncLock.WaitAsync().ConfigureAwait(false);
         try
         {
+            // Re-bind under SyncLock: the host may have changed or ended the room since the pre-check above,
+            // and media-change rebinding (also under SyncLock) would otherwise miss this not-yet-inserted pass.
+            if (isWatchPartyPass)
+            {
+                var roomError = ResolveGuestPassWatchPartyRoom(cleanWpRoom, out wpItemId, out wpItemName);
+                if (roomError != null)
+                {
+                    return roomError;
+                }
+
+                pass.WatchPartyItemId = wpItemId;
+                pass.WatchPartyItemName = (wpItemName ?? string.Empty).Trim();
+            }
+
             config.GuestPasses ??= new List<StreamFlixGuestPass>();
             PruneDeadGuestPassesNoLock(config, out prunedCreateIds);
             var activeCount = config.GuestPasses.Count(g => GetGuestPassStatus(g) == "active");
@@ -205,12 +247,25 @@ public partial class StreamFlixController
         var shareUrl = BuildAbsoluteGuestPassUri(code);
         var qrSvg = StreamFlixQrCode.GenerateSvg(shareUrl);
 
+        string? comboUrl = null;
+        string? comboQrSvg = null;
+        if (!string.IsNullOrEmpty(cleanWpRoom))
+        {
+            comboUrl = BuildGuestPassShareUrl(code, cleanWpRoom);
+            comboQrSvg = StreamFlixQrCode.GenerateSvg(comboUrl, borderModules: 3, ariaLabel: "Guest Pass Watch Party QR Code");
+        }
+
         return Ok(new
         {
             pass = MapGuestPassAdmin(config, pass),
             code,
             shareUrl,
             qrSvg,
+            comboUrl,
+            comboQrSvg,
+            createdAutoGuestProfile,
+            eligibleProfiles = BuildEligibleGuestProfiles(config),
+            defaultGuestProfileId = FindReusableGuestProfile(config)?.Id ?? string.Empty,
         });
     }
 
@@ -235,7 +290,7 @@ public partial class StreamFlixController
         }
 
         var code = StreamFlixSessionService.ComputeGuestPassCode(config, pass);
-        var shareUrl = BuildAbsoluteGuestPassUri(code);
+        var shareUrl = BuildGuestPassShareUrl(code, pass.WatchPartyRoomId);
         var qrSvg = StreamFlixQrCode.GenerateSvg(shareUrl);
 
         return Ok(new
@@ -338,7 +393,12 @@ public partial class StreamFlixController
             return LocalRedirect(BuildGuestReturnUrl(safeWebBase, "This Guest Pass is no longer linked to an eligible profile."));
         }
 
-        // Issue a 90-second HttpOnly handoff cookie; RedemptionCount is only incremented when the real browser
+        if (!string.IsNullOrWhiteSpace(pass.WatchPartyRoomId))
+        {
+            validWpCode = pass.WatchPartyRoomId;
+        }
+
+        // Issue a 3-minute HttpOnly handoff cookie; RedemptionCount is only incremented when the real browser
         // calls POST /StreamFlix/Guest/Complete so chat preview / link-unfurler bots never burn redemptions.
         var handoffPayload = new StreamFlixSessionService.GuestHandoffPayload(
             PassId: pass.Id,
@@ -348,13 +408,13 @@ public partial class StreamFlixController
             config,
             StreamFlixSessionService.GuestHandoffTokenPurpose,
             handoffPayload,
-            TimeSpan.FromSeconds(90));
+            TimeSpan.FromSeconds(180));
 
         AppendHandoffCookie(
             StreamFlixSessionService.GuestHandoffCookieName,
             signedCookie,
             "/StreamFlix/Guest",
-            TimeSpan.FromSeconds(90));
+            TimeSpan.FromSeconds(180));
 
         return LocalRedirect(BuildGuestReturnUrl(safeWebBase, errorMessage: null, validWpCode, validWpItem));
     }
@@ -497,13 +557,237 @@ public partial class StreamFlixController
                 return true;
             }
 
-            var activeUid = caller.JellyfinUser.Id.ToString("N");
+            var activeUid = caller.JellyfinUser.Id;
             return (config.Profiles ?? new List<StreamFlixProfileConfig>())
-                .Any(p => string.Equals(p.JellyfinUserId, activeUid, StringComparison.OrdinalIgnoreCase)
-                    && IsProfileAllowedGuestPassManager(config, p));
+                .Any(p => IsProfileLinkedToUserId(p, activeUid) && IsProfileAllowedGuestPassManager(config, p));
         }
 
         return IsEffectiveActiveAdmin(caller);
+    }
+
+    // Rejects ended rooms and movie-completed rooms so a new Watch Party Guest Pass is never dead on arrival.
+    private ActionResult? ResolveGuestPassWatchPartyRoom(string? cleanRoom, out string itemId, out string itemName)
+    {
+        itemId = string.Empty;
+        itemName = string.Empty;
+        if (string.IsNullOrEmpty(cleanRoom)
+            || !StreamFlixWatchPartyService.TryGetActiveRoomGuestPassState(cleanRoom, DateTimeOffset.UtcNow, out itemId, out itemName, out _, out var movieCompleted))
+        {
+            return NotFound(new { code = "room_not_found", message = "That Watch Party room is no longer active." });
+        }
+
+        return movieCompleted
+            ? BadRequest(new { message = "Start the next title before creating a Watch Party Guest Pass." })
+            : null;
+    }
+
+    internal static bool IsAutoGuestProfileRequest(string? rawProfileId)
+    {
+        var clean = (rawProfileId ?? string.Empty).Trim();
+        return string.IsNullOrEmpty(clean)
+            || string.Equals(clean, "auto", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(clean, "auto_guest", StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static bool IsGuestNamedProfile(StreamFlixProfileConfig? profile) =>
+        profile != null
+        && (string.Equals(profile.Name?.Trim(), "Guest", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(profile.JellyfinUsername?.Trim(), "Guest", StringComparison.OrdinalIgnoreCase));
+
+    internal static StreamFlixProfileConfig? FindReusableGuestProfileForConfig(
+        PluginConfiguration config,
+        Func<StreamFlixProfileConfig, bool> isAdminPredicate,
+        Func<StreamFlixProfileConfig, bool> hasUsableUserPredicate)
+    {
+        var nonAdmin = (config.Profiles?.ToArray() ?? Array.Empty<StreamFlixProfileConfig>())
+            .Where(p => p != null && !StreamFlixStartupTask.IsOwnerProfile(p) && !isAdminPredicate(p) && hasUsableUserPredicate(p))
+            .ToList();
+
+        var exactNamed = nonAdmin.Where(IsGuestNamedProfile).ToList();
+        var exactMatch = exactNamed.FirstOrDefault(p => IsExternalUserProfile(p) && !p.IsKids)
+            ?? exactNamed.FirstOrDefault(p => !p.IsKids)
+            ?? exactNamed.FirstOrDefault();
+        if (exactMatch != null)
+        {
+            return exactMatch;
+        }
+
+        // Reuse a previously auto-provisioned external Guest account (e.g. "Guest 2" when an admin already owned "Guest").
+        return nonAdmin.FirstOrDefault(p =>
+            p.IsPluginCreatedJellyfinUser
+            && p.HideFromHouseholdPicker
+            && !p.IsKids
+            && (p.Name ?? string.Empty).Trim().StartsWith("Guest", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private bool HasUsableNonAdminLinkedUser(StreamFlixProfileConfig profile)
+    {
+        if (string.IsNullOrWhiteSpace(profile.JellyfinUserId) || !Guid.TryParse(profile.JellyfinUserId, out var uid))
+        {
+            return false;
+        }
+
+        var u = _userManager.GetUserById(uid);
+        return u != null
+            && !StreamFlixStartupTask.IsUserDisabledCompat(u)
+            && !StreamFlixStartupTask.IsUserAdminCompat(u);
+    }
+
+    private StreamFlixProfileConfig? FindReusableGuestProfile(PluginConfiguration config) =>
+        FindReusableGuestProfileForConfig(config, IsProfileLinkedToAdmin, HasUsableNonAdminLinkedUser);
+
+    private List<object> BuildEligibleGuestProfiles(PluginConfiguration config)
+    {
+        return (config.Profiles?.ToArray() ?? Array.Empty<StreamFlixProfileConfig>())
+            .Where(p => p != null && !IsProfileLinkedToAdmin(p))
+            .OrderByDescending(p => IsGuestNamedProfile(p) && IsExternalUserProfile(p) && !p.IsKids)
+            .ThenByDescending(p => IsGuestNamedProfile(p) && !p.IsKids)
+            .ThenByDescending(IsGuestNamedProfile)
+            .Select(p => (object)new
+            {
+                id = p.Id,
+                name = p.Name,
+                avatarEmoji = p.AvatarEmoji,
+                avatarColorHex = SanitizeHexColor(p.AvatarColorHex),
+                isKids = p.IsKids,
+                isExternalUser = IsExternalUserProfile(p),
+            })
+            .ToList();
+    }
+
+    private async Task<(StreamFlixProfileConfig? Profile, bool CreatedNew, string? ErrorMessage)> EnsureOrResolveAutoGuestProfileAsync(PluginConfiguration config)
+    {
+        await SyncLock.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            config.Profiles ??= new List<StreamFlixProfileConfig>();
+
+            // 1. Reuse an existing non-admin Guest profile linked to an enabled non-admin Jellyfin user.
+            var existing = FindReusableGuestProfile(config);
+            if (existing != null)
+            {
+                return (existing, false, null);
+            }
+
+            // 2. Reuse an existing enabled non-admin Jellyfin user named "Guest" (case-insensitive).
+            var existingGuestUser = StreamFlixStartupTask.GetAllUsersCompat(_userManager)
+                .FirstOrDefault(u =>
+                    u != null
+                    && string.Equals((u.Username ?? string.Empty).Trim(), "Guest", StringComparison.OrdinalIgnoreCase)
+                    && !StreamFlixStartupTask.IsUserAdminCompat(u)
+                    && !StreamFlixStartupTask.IsUserDisabledCompat(u));
+
+            if (existingGuestUser != null)
+            {
+                // If that Jellyfin user is already linked to another non-admin profile, reuse that profile directly.
+                var linkedProfile = config.Profiles.FirstOrDefault(p =>
+                    p != null
+                    && !IsProfileLinkedToAdmin(p)
+                    && IsProfileLinkedToUserId(p, existingGuestUser.Id));
+                if (linkedProfile != null)
+                {
+                    return (linkedProfile, false, null);
+                }
+
+                // If an unlinked non-admin "Guest" profile already exists, bind it to this Jellyfin user.
+                var unlinkedGuest = config.Profiles.FirstOrDefault(p =>
+                    p != null
+                    && !StreamFlixStartupTask.IsOwnerProfile(p)
+                    && !IsProfileLinkedToAdmin(p)
+                    && IsGuestNamedProfile(p)
+                    && !HasUsableNonAdminLinkedUser(p));
+                if (unlinkedGuest != null)
+                {
+                    unlinkedGuest.JellyfinUserId = existingGuestUser.Id.ToString("N");
+                    unlinkedGuest.JellyfinUsername = existingGuestUser.Username;
+                    unlinkedGuest.IsPluginCreatedJellyfinUser = false;
+                    unlinkedGuest.HideFromHouseholdPicker = true;
+                    Plugin.Instance?.SaveConfiguration();
+                    return (unlinkedGuest, false, null);
+                }
+
+                var wrapped = new StreamFlixProfileConfig
+                {
+                    Id = $"streamflix_{Guid.NewGuid():N}",
+                    Name = "Guest",
+                    AvatarColorHex = "#0EA5E9",
+                    AvatarEmoji = "🎟️",
+                    IsKids = false,
+                    MaturityRating = "TV-MA / R (All Maturity Levels)",
+                    AutoplayNextEpisode = true,
+                    AutoplayPreviews = true,
+                    JellyfinUserId = existingGuestUser.Id.ToString("N"),
+                    JellyfinUsername = existingGuestUser.Username,
+                    IsPluginCreatedJellyfinUser = false,
+                    PermissionsInitialized = true,
+                    HideFromHouseholdPicker = true,
+                    AutoProvisionedFromJellyfinLogin = false,
+                };
+                config.Profiles.Add(wrapped);
+                Plugin.Instance?.SaveConfiguration();
+                _logger.LogInformation("StreamFlix: linked external Guest profile to existing Jellyfin user '{Username}'.", existingGuestUser.Username);
+                return (wrapped, true, null);
+            }
+
+            // 3. Provision a brand-new dedicated non-admin external Jellyfin user ("Guest", or "Guest 2" if "Guest" is an admin/disabled account).
+            var availableUsername = StreamFlixStartupTask.GetAvailableUsername(_userManager, "Guest");
+            JUser createdUser;
+            try
+            {
+                createdUser = await StreamFlixStartupTask.CreatePluginManagedUserAsync(_userManager, availableUsername, _logger).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "StreamFlix: failed to auto-provision external Guest Jellyfin user '{Username}'.", availableUsername);
+                return (null, false, "Could not auto-create the Guest account on Jellyfin. Create a non-administrator 'Guest' user in Jellyfin Dashboard -> Users and try again.");
+            }
+
+            if (StreamFlixStartupTask.IsUserAdminCompat(createdUser) || StreamFlixStartupTask.IsUserDisabledCompat(createdUser))
+            {
+                return (null, false, "The Guest account is disabled or marked as Administrator and cannot be used for Guest Passes.");
+            }
+
+            if (StreamFlixStartupTask.EnsureUserSyncPlayAccess(createdUser, allowCreateAndJoin: true))
+            {
+                try
+                {
+                    await _userManager.UpdateUserAsync(createdUser).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogDebug(ex, "StreamFlix: non-fatal SyncPlay permission update skipped for '{Username}'.", createdUser.Username);
+                }
+            }
+
+            var displayName = config.Profiles.Any(p => p != null && string.Equals(p.Name?.Trim(), "Guest", StringComparison.OrdinalIgnoreCase))
+                ? createdUser.Username
+                : "Guest";
+            var createdProfile = new StreamFlixProfileConfig
+            {
+                Id = $"streamflix_{Guid.NewGuid():N}",
+                Name = displayName,
+                AvatarColorHex = "#0EA5E9",
+                AvatarEmoji = "🎟️",
+                IsKids = false,
+                MaturityRating = "TV-MA / R (All Maturity Levels)",
+                AutoplayNextEpisode = true,
+                AutoplayPreviews = true,
+                JellyfinUserId = createdUser.Id.ToString("N"),
+                JellyfinUsername = createdUser.Username,
+                IsPluginCreatedJellyfinUser = true,
+                PermissionsInitialized = true,
+                HideFromHouseholdPicker = true,
+                AutoProvisionedFromJellyfinLogin = false,
+            };
+            config.Profiles.Add(createdProfile);
+            Plugin.Instance?.SaveConfiguration();
+            _logger.LogInformation("StreamFlix: auto-provisioned external Guest profile '{ProfileName}' (Jellyfin user '{Username}').", createdProfile.Name, createdUser.Username);
+            return (createdProfile, true, null);
+        }
+        finally
+        {
+            SyncLock.Release();
+        }
     }
 
     private static string GetGuestPassStatus(StreamFlixGuestPass pass)
@@ -513,7 +797,15 @@ public partial class StreamFlixController
             return "revoked";
         }
 
-        if (!DateTimeOffset.TryParse(pass.ExpiresAtUtc, out var exp) || exp <= DateTimeOffset.UtcNow)
+        var isWatchPartyPass = !string.IsNullOrWhiteSpace(pass.WatchPartyRoomId);
+        if (isWatchPartyPass)
+        {
+            if (!StreamFlixWatchPartyService.IsWatchPartyGuestPassActive(pass, out _))
+            {
+                return "expired";
+            }
+        }
+        else if (!DateTimeOffset.TryParse(pass.ExpiresAtUtc, out var exp) || exp <= DateTimeOffset.UtcNow)
         {
             return "expired";
         }
@@ -531,7 +823,7 @@ public partial class StreamFlixController
         var liveProfile = FindProfile(config, pass.ProfileId);
         var status = GetGuestPassStatus(pass);
         var code = !pass.Revoked ? StreamFlixSessionService.ComputeGuestPassCode(config, pass) : string.Empty;
-        var shareUrl = !string.IsNullOrEmpty(code) ? BuildAbsoluteGuestPassUri(code) : string.Empty;
+        var shareUrl = !string.IsNullOrEmpty(code) ? BuildGuestPassShareUrl(code, pass.WatchPartyRoomId) : string.Empty;
         return new
         {
             id = pass.Id,
@@ -550,6 +842,9 @@ public partial class StreamFlixController
             status,
             code,
             shareUrl,
+            watchPartyRoomId = pass.WatchPartyRoomId ?? string.Empty,
+            watchPartyItemId = pass.WatchPartyItemId ?? string.Empty,
+            watchPartyItemName = pass.WatchPartyItemName ?? string.Empty,
         };
     }
 
@@ -613,6 +908,22 @@ public partial class StreamFlixController
     {
         return $"{RewriteLoopbackBaseUrlToLanIp(BuildAbsolutePublicBaseUrl())}/StreamFlix/Guest/{Uri.EscapeDataString(code)}";
     }
+
+    /// <summary>Builds the Guest Pass share URL, carrying <c>?watchparty=</c> for Watch-Party-scoped passes.</summary>
+    private string BuildGuestPassShareUrl(string code, string? watchPartyRoomId)
+    {
+        var url = BuildAbsoluteGuestPassUri(code);
+        return string.IsNullOrWhiteSpace(watchPartyRoomId)
+            ? url
+            : $"{url}?watchparty={Uri.EscapeDataString(watchPartyRoomId.Trim())}";
+    }
+
+    private static bool IsWatchPartyScopedGuestPass(PluginConfiguration config, string? guestPassId) =>
+        !string.IsNullOrWhiteSpace(guestPassId)
+        && (config.GuestPasses ?? new List<StreamFlixGuestPass>()).ToArray().Any(g =>
+            g != null
+            && string.Equals(g.Id, guestPassId, StringComparison.Ordinal)
+            && !string.IsNullOrWhiteSpace(g.WatchPartyRoomId));
 
     internal static string RewriteLoopbackBaseUrlToLanIp(string baseUrl)
     {
@@ -845,6 +1156,153 @@ public partial class StreamFlixController
         return revokedCount;
     }
 
+    private async Task<int> RevokeWatchPartyGuestPassesAsync(PluginConfiguration config, string? roomId, string? keepItemId = null)
+    {
+        var cleanRoom = StreamFlixWatchPartyService.SanitizeRoomCode(roomId);
+        if (string.IsNullOrEmpty(cleanRoom))
+        {
+            return 0;
+        }
+
+        // Fast lock-free skip when no Guest Pass references this Watch Party room.
+        var snapshot = config.GuestPasses?.ToArray();
+        if (snapshot == null || snapshot.Length == 0
+            || !Array.Exists(snapshot, g => g != null && string.Equals(g.WatchPartyRoomId, cleanRoom, StringComparison.OrdinalIgnoreCase)))
+        {
+            return 0;
+        }
+
+        var normKeep = StreamFlixWatchPartyService.NormalizeGuidId(keepItemId);
+        var revokedIds = new List<string>();
+        await SyncLock.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (config.GuestPasses == null || config.GuestPasses.Count == 0)
+            {
+                return 0;
+            }
+
+            var changed = false;
+            var nowIso = DateTimeOffset.UtcNow.ToString("O");
+            foreach (var pass in config.GuestPasses)
+            {
+                if (pass == null || !string.Equals(pass.WatchPartyRoomId, cleanRoom, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (!string.IsNullOrEmpty(normKeep))
+                {
+                    var locked = StreamFlixWatchPartyService.NormalizeGuidId(pass.WatchPartyItemId);
+                    if (string.IsNullOrEmpty(locked) || string.Equals(locked, normKeep, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+                }
+
+                if (!pass.Revoked)
+                {
+                    pass.Revoked = true;
+                    pass.RevokedAtUtc = nowIso;
+                    changed = true;
+                }
+
+                if (!string.IsNullOrWhiteSpace(pass.Id))
+                {
+                    revokedIds.Add(pass.Id);
+                }
+            }
+
+            if (PruneDeadGuestPassesNoLock(config, out var prunedIds) > 0)
+            {
+                changed = true;
+                foreach (var pid in prunedIds)
+                {
+                    if (!revokedIds.Contains(pid, StringComparer.Ordinal))
+                    {
+                        revokedIds.Add(pid);
+                    }
+                }
+            }
+
+            if (changed)
+            {
+                Plugin.Instance?.SaveConfiguration();
+            }
+        }
+        finally
+        {
+            SyncLock.Release();
+        }
+
+        var terminated = 0;
+        foreach (var gpId in revokedIds)
+        {
+            terminated += await RevokeGuestJellyfinSessionsAsync(gpId).ConfigureAwait(false);
+        }
+
+        return terminated;
+    }
+
+    private async Task BindOrRevokeWatchPartyGuestPassesOnMediaChangeAsync(
+        PluginConfiguration config,
+        string? roomId,
+        string? newItemId,
+        string? newItemName)
+    {
+        var cleanRoom = StreamFlixWatchPartyService.SanitizeRoomCode(roomId);
+        var normItem = StreamFlixWatchPartyService.NormalizeGuidId(newItemId);
+        if (string.IsNullOrEmpty(cleanRoom) || string.IsNullOrEmpty(normItem))
+        {
+            return;
+        }
+
+        var needsRevokeCheck = false;
+        await SyncLock.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (config.GuestPasses == null || config.GuestPasses.Count == 0)
+            {
+                return;
+            }
+
+            var boundAny = false;
+            foreach (var pass in config.GuestPasses)
+            {
+                if (pass == null || pass.Revoked || !string.Equals(pass.WatchPartyRoomId, cleanRoom, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                var locked = StreamFlixWatchPartyService.NormalizeGuidId(pass.WatchPartyItemId);
+                if (string.IsNullOrEmpty(locked))
+                {
+                    pass.WatchPartyItemId = normItem;
+                    pass.WatchPartyItemName = (newItemName ?? string.Empty).Trim();
+                    boundAny = true;
+                }
+                else if (!string.Equals(locked, normItem, StringComparison.OrdinalIgnoreCase))
+                {
+                    needsRevokeCheck = true;
+                }
+            }
+
+            if (boundAny)
+            {
+                Plugin.Instance?.SaveConfiguration();
+            }
+        }
+        finally
+        {
+            SyncLock.Release();
+        }
+
+        if (needsRevokeCheck)
+        {
+            await RevokeWatchPartyGuestPassesAsync(config, cleanRoom, keepItemId: normItem).ConfigureAwait(false);
+        }
+    }
+
     private async Task<ActionResult<object>> RedeemGuestPassAndActivateAsync(
         PluginConfiguration config,
         string rawCode,
@@ -998,6 +1456,17 @@ public partial class StreamFlixController
 
         var guestCaller = new CallerContext(guestSession, true, false, StreamFlixSessionService.IsLocalLanRequest(HttpContext, config.TreatTailscaleAsLocalLan), user);
         var mappedProfile = MapProfilePublic(config, profile, guestCaller);
+        var effectiveWpItemId = pass.WatchPartyItemId ?? string.Empty;
+        var effectiveWpItemName = pass.WatchPartyItemName ?? string.Empty;
+        if (!string.IsNullOrWhiteSpace(pass.WatchPartyRoomId) && string.IsNullOrWhiteSpace(effectiveWpItemId))
+        {
+            if (StreamFlixWatchPartyService.TryGetActiveRoomMediaScope(pass.WatchPartyRoomId, out var liveItemId, out var liveItemName)
+                && !string.IsNullOrWhiteSpace(liveItemId))
+            {
+                effectiveWpItemId = liveItemId;
+                effectiveWpItemName = liveItemName;
+            }
+        }
 
         return Ok(new
         {
@@ -1007,6 +1476,9 @@ public partial class StreamFlixController
             expiresAt = guestSession.ExpiresAt,
             guestPassId = pass.Id,
             guestPassLabel = pass.Label,
+            guestPassWatchPartyRoomId = pass.WatchPartyRoomId ?? string.Empty,
+            guestPassWatchPartyItemId = effectiveWpItemId,
+            guestPassWatchPartyItemName = effectiveWpItemName,
             lockedProfileId = profile.Id,
             activation = new
             {
@@ -1017,7 +1489,7 @@ public partial class StreamFlixController
                 serverId = _appHost.SystemId,
                 serverName = _appHost.FriendlyName,
                 user = authResult.User,
-                sessionInfo = authResult.SessionInfo,
+                sessionInfo = JellyfinCompat.GetAuthenticationSessionInfoCompat(authResult),
                 profile = mappedProfile,
             },
         });

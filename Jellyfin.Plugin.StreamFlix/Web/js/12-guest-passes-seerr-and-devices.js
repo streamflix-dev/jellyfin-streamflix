@@ -13,6 +13,7 @@
         }
         var passes = [];
         var eligibleProfiles = [];
+        var defaultGuestProfileId = '';
         var spotlightInfo = null;
         var loading = true;
         var busyAction = false;
@@ -55,11 +56,15 @@
                 return;
             }
 
-            var hasEligible = eligibleProfiles.length > 0;
-            var profileOpts = eligibleProfiles.map(function (p) {
-                var tag = p.isKids ? ' (Kids)' : '';
-                return '<option value="' + escapeHtml(p.id) + '">' + escapeHtml((p.avatarEmoji ? p.avatarEmoji + ' ' : '') + p.name + tag) + '</option>';
-            }).join('');
+            var hasDefaultGuest = Boolean(defaultGuestProfileId && eligibleProfiles.some(function (p) { return p && p.id === defaultGuestProfileId; }));
+            var profileOpts = (!hasDefaultGuest
+                ? '<option value="auto_guest" selected>🎟️ Guest (External — Auto)</option>'
+                : '')
+                + eligibleProfiles.map(function (p) {
+                    var tag = p.isKids ? ' (Kids)' : (p.isExternalUser ? ' (External)' : '');
+                    var isDef = hasDefaultGuest && p.id === defaultGuestProfileId;
+                    return '<option value="' + escapeHtml(p.id) + '"' + (isDef ? ' selected' : '') + '>' + escapeHtml((p.avatarEmoji ? p.avatarEmoji + ' ' : '') + p.name + tag) + '</option>';
+                }).join('');
 
             var phoneShareReady = canUsePhoneNativeShare();
             var spotlightHtml = '';
@@ -151,45 +156,43 @@
             }
 
             bodyEl.innerHTML = ''
-                + (hasEligible
-                    ? '<form class="bfx-gp-form" id="bfx-gp-create-form">'
-                    + '  <div class="bfx-gp-field bfx-gp-field-grow">'
-                    + '    <label for="bfx-gp-label">Guest Label</label>'
-                    + '    <input type="text" id="bfx-gp-label" class="streamflix-login-input" maxlength="60" placeholder="Weekend Guest, House Sitter…" />'
-                    + '  </div>'
-                    + '  <div class="bfx-gp-field">'
-                    + '    <label for="bfx-gp-profile">Locked Profile</label>'
-                    + '    <select id="bfx-gp-profile" class="streamflix-select">' + profileOpts + '</select>'
-                    + '  </div>'
-                    + '  <div class="bfx-gp-field">'
-                    + '    <label for="bfx-gp-hours">Expires In</label>'
-                    + '    <select id="bfx-gp-hours" class="streamflix-select">'
-                    + '      <option value="4">4 hours</option>'
-                    + '      <option value="12">12 hours</option>'
-                    + '      <option value="24" selected>24 hours</option>'
-                    + '      <option value="48">48 hours</option>'
-                    + '      <option value="72">3 days</option>'
-                    + '      <option value="168">7 days</option>'
-                    + '      <option value="336">14 days</option>'
-                    + '      <option value="720">30 days</option>'
-                    + '    </select>'
-                    + '  </div>'
-                    + '  <div class="bfx-gp-field bfx-gp-field-span-sm">'
-                    + '    <label for="bfx-gp-max">Max Devices</label>'
-                    + '    <select id="bfx-gp-max" class="streamflix-select">'
-                    + '      <option value="1">1 device</option>'
-                    + '      <option value="2" selected>2 devices</option>'
-                    + '      <option value="3">3 devices</option>'
-                    + '      <option value="5">5 devices</option>'
-                    + '      <option value="10">10 devices</option>'
-                    + '      <option value="0">Unlimited</option>'
-                    + '    </select>'
-                    + '  </div>'
-                    + '  <div class="bfx-gp-field bfx-gp-field-btn">'
-                    + '    <button type="submit" class="streamflix-btn-primary" id="bfx-gp-create-btn">' + iconLabel('plus', 'Create Pass') + '</button>'
-                    + '  </div>'
-                    + '</form>'
-                    : '<div class="streamflix-auth-alert streamflix-auth-alert-error" style="margin-bottom:16px;">Create at least one non-Administrator household profile first — Guest Passes never grant access to Administrator accounts.</div>')
+                + '<form class="bfx-gp-form" id="bfx-gp-create-form">'
+                + '  <div class="bfx-gp-field bfx-gp-field-grow">'
+                + '    <label for="bfx-gp-label">Guest Label</label>'
+                + '    <input type="text" id="bfx-gp-label" class="streamflix-login-input" maxlength="60" placeholder="Weekend Guest, House Sitter…" />'
+                + '  </div>'
+                + '  <div class="bfx-gp-field">'
+                + '    <label for="bfx-gp-profile">Locked Profile</label>'
+                + '    <select id="bfx-gp-profile" class="streamflix-select">' + profileOpts + '</select>'
+                + '  </div>'
+                + '  <div class="bfx-gp-field">'
+                + '    <label for="bfx-gp-hours">Expires In</label>'
+                + '    <select id="bfx-gp-hours" class="streamflix-select">'
+                + '      <option value="4">4 hours</option>'
+                + '      <option value="12">12 hours</option>'
+                + '      <option value="24" selected>24 hours</option>'
+                + '      <option value="48">48 hours</option>'
+                + '      <option value="72">3 days</option>'
+                + '      <option value="168">7 days</option>'
+                + '      <option value="336">14 days</option>'
+                + '      <option value="720">30 days</option>'
+                + '    </select>'
+                + '  </div>'
+                + '  <div class="bfx-gp-field bfx-gp-field-span-sm">'
+                + '    <label for="bfx-gp-max">Max Devices</label>'
+                + '    <select id="bfx-gp-max" class="streamflix-select">'
+                + '      <option value="1">1 device</option>'
+                + '      <option value="2" selected>2 devices</option>'
+                + '      <option value="3">3 devices</option>'
+                + '      <option value="5">5 devices</option>'
+                + '      <option value="10">10 devices</option>'
+                + '      <option value="0">Unlimited</option>'
+                + '    </select>'
+                + '  </div>'
+                + '  <div class="bfx-gp-field bfx-gp-field-btn">'
+                + '    <button type="submit" class="streamflix-btn-primary" id="bfx-gp-create-btn">' + iconLabel('plus', 'Create Pass') + '</button>'
+                + '  </div>'
+                + '</form>'
                 + spotlightHtml
                 + '<div class="bfx-gp-list-head">'
                 + '  <span>Active Passes (' + passes.length + ')</span>'
@@ -273,7 +276,7 @@
                         return;
                     }
                     var labelVal = (bodyEl.querySelector('#bfx-gp-label').value || '').trim();
-                    var profVal = bodyEl.querySelector('#bfx-gp-profile').value;
+                    var profVal = bodyEl.querySelector('#bfx-gp-profile').value || 'auto_guest';
                     var hoursVal = parseInt(bodyEl.querySelector('#bfx-gp-hours').value, 10) || 24;
                     var rawMaxVal = parseInt(bodyEl.querySelector('#bfx-gp-max').value, 10);
                     var maxVal = isNaN(rawMaxVal) ? 2 : rawMaxVal;
@@ -293,6 +296,15 @@
                         })
                     }).then(function (res) {
                         busyAction = false;
+                        if (res && Array.isArray(res.eligibleProfiles)) {
+                            eligibleProfiles = res.eligibleProfiles;
+                        }
+                        if (res && typeof res.defaultGuestProfileId === 'string') {
+                            defaultGuestProfileId = res.defaultGuestProfileId;
+                        }
+                        if (res && res.createdAutoGuestProfile && typeof fetchPublicConfig === 'function') {
+                            fetchPublicConfig(true).catch(function () {});
+                        }
                         if (res && res.pass) {
                             spotlightInfo = res;
                             passes.unshift(res.pass);
@@ -370,6 +382,7 @@
                 loading = false;
                 passes = (res && Array.isArray(res.passes)) ? res.passes : [];
                 eligibleProfiles = (res && Array.isArray(res.eligibleProfiles)) ? res.eligibleProfiles : [];
+                defaultGuestProfileId = (res && typeof res.defaultGuestProfileId === 'string') ? res.defaultGuestProfileId : '';
                 renderBody();
             })
             .catch(function (err) {
@@ -381,243 +394,6 @@
                     }
                 }
             });
-    }
-
-    function openActiveDevicesModal() {
-        var devices = [];
-        var loading = true;
-        var busyAction = false;
-
-        var m = openModal(''
-            + '<div class="bfx-modal-top">'
-            + '  <div class="bfx-modal-top-title">'
-            + '    <span class="bfx-modal-kicker">' + icon('shield') + ' <span>SESSION SECURITY</span></span>'
-            + '    <h2>Active Devices</h2>'
-            + '    <p class="streamflix-modal-text">Signed-in TVs, phones, browsers, and Guest Passes — sign out any individual device without logging out everyone else.</p>'
-            + '  </div>'
-            + '  <button type="button" class="streamflix-detail-close bfx-modal-close-inline" data-act="close" aria-label="Close">' + icon('close') + '</button>'
-            + '</div>'
-            + '<div id="bfx-dev-body"><div class="bfx-modal-loading"><div class="streamflix-spinner-ring"></div><span>Loading signed-in devices…</span></div></div>', {
-            className: 'streamflix-modal-lg bfx-devices-modal'
-        });
-
-        m.modal.querySelector('[data-act="close"]').addEventListener('click', function () {
-            m.close(false);
-        });
-
-        function resolveDeviceIconName(dev) {
-            var hint = (String((dev && dev.deviceName) || '') + ' ' + String((dev && dev.appName) || '')).toLowerCase();
-            if (/\b(tv|roku|chromecast|fire|webos|tizen|vidaa|shield|kodi|infuse|swiftfin)\b/.test(hint)) {
-                return 'tv';
-            }
-            if (/\b(iphone|ipod|android|ios|mobile|phone|findroid|streamyfin)\b/.test(hint)) {
-                return 'smartphone';
-            }
-            return 'laptop';
-        }
-
-        function fetchDevices() {
-            loading = true;
-            renderBody();
-            var localDevId = getJellyfinDeviceInfo().deviceId || '';
-            apiFetch('/StreamFlix/Devices?currentDeviceId=' + encodeURIComponent(localDevId))
-                .then(function (res) {
-                    loading = false;
-                    devices = (res && Array.isArray(res.devices)) ? res.devices : [];
-                    renderBody();
-                })
-                .catch(function (err) {
-                    loading = false;
-                    if (!m.isClosed()) {
-                        var bodyEl = m.modal.querySelector('#bfx-dev-body');
-                        if (bodyEl) {
-                            bodyEl.innerHTML = '<div class="streamflix-auth-alert streamflix-auth-alert-error">' + escapeHtml((err && err.message) || 'Administrator session required to view active devices.') + '</div>';
-                        }
-                    }
-                });
-        }
-
-        function renderBody() {
-            if (m.isClosed()) {
-                return;
-            }
-            var bodyEl = m.modal.querySelector('#bfx-dev-body');
-            if (!bodyEl) {
-                return;
-            }
-            if (loading) {
-                bodyEl.innerHTML = '<div class="bfx-modal-loading"><div class="streamflix-spinner-ring"></div><span>Loading signed-in devices…</span></div>';
-                return;
-            }
-
-            var liveCount = devices.filter(function (d) { return d && (d.isLive || d.nowPlaying); }).length;
-            var summaryText = !devices.length
-                ? 'No active device tokens found.'
-                : (devices.length + ' signed-in ' + (devices.length === 1 ? 'device' : 'devices') + (liveCount > 0 ? ' · ' + liveCount + ' online now' : ''));
-
-            var rowsHtml = '';
-            if (!devices.length) {
-                rowsHtml = '<div class="bfx-gp-empty">No signed-in devices are currently registered on this Jellyfin server.</div>';
-            } else {
-                rowsHtml = devices.map(function (d, idx) {
-                    var icoName = resolveDeviceIconName(d);
-                    var isLiveNow = Boolean(d.isLive || d.nowPlaying);
-                    var pCol = sanitizeHexColor(d.profileColorHex, '#2b2b2b');
-                    var relLast = formatRelativePast(d.lastActivityUtc);
-                    var appLabel = d.appName || 'Jellyfin Client';
-                    if (d.appVersion && String(appLabel).indexOf(d.appVersion) === -1) {
-                        appLabel += ' ' + d.appVersion;
-                    }
-                    return ''
-                        + '<div class="bfx-dev-row' + (d.isCurrentDevice ? ' is-current' : '') + '">'
-                        + '  <div class="bfx-dev-ico' + (isLiveNow ? ' is-live' : '') + '">' + icon(icoName) + '</div>'
-                        + '  <div class="bfx-dev-main">'
-                        + '    <div class="bfx-dev-top">'
-                        + '      <span class="bfx-dev-name">' + escapeHtml(d.deviceName || 'Unknown Device') + '</span>'
-                        + (d.isCurrentDevice ? '<span class="bfx-dev-badge is-self">This Device</span>' : '')
-                        + (d.nowPlaying
-                            ? '<span class="bfx-dev-badge is-playing">' + icon('play') + '<span>' + escapeHtml(d.nowPlaying) + '</span></span>'
-                            : (d.isLive ? '<span class="bfx-dev-badge is-live">Online</span>' : ''))
-                        + (d.isGuestPass
-                            ? '<span class="bfx-dev-badge is-guest">' + escapeHtml(d.guestPassLabel ? ('Guest · ' + d.guestPassLabel) : 'Guest Pass') + '</span>'
-                            : '')
-                        + (d.isAdminUser ? '<span class="bfx-dev-badge is-admin">Admin</span>' : '')
-                        + '    </div>'
-                        + '    <div class="bfx-dev-sub">'
-                        + (d.profileName
-                            ? '<span class="bfx-dev-prof"><span class="bfx-dev-prof-dot" style="background:' + escapeHtml(pCol) + ';">' + escapeHtml(d.profileEmoji || '🎬') + '</span>' + escapeHtml(d.profileName) + '</span><span>•</span>'
-                            : (d.jellyfinUsername ? '<span>User: <strong>' + escapeHtml(d.jellyfinUsername) + '</strong></span><span>•</span>' : ''))
-                        + '      <span>' + escapeHtml(appLabel) + '</span>'
-                        + (relLast ? '<span>•</span><span>' + escapeHtml(relLast) + '</span>' : '')
-                        + '    </div>'
-                        + '  </div>'
-                        + '  <div class="bfx-dev-actions">'
-                        + '    <button type="button" class="streamflix-btn-danger bfx-btn-xs" data-dev-idx="' + idx + '">' + (d.isCurrentDevice ? 'Sign Out Here' : 'Sign Out') + '</button>'
-                        + '  </div>'
-                        + '</div>';
-                }).join('');
-            }
-
-            bodyEl.innerHTML = ''
-                + '<div class="bfx-dev-toolbar">'
-                + '  <div class="bfx-dev-summary">' + escapeHtml(summaryText) + '</div>'
-                + '  <div class="bfx-dev-toolbar-btns">'
-                + '    <button type="button" class="streamflix-ghost-btn bfx-btn-xs" id="bfx-dev-refresh-btn">' + iconLabel('refresh', 'Refresh') + '</button>'
-                + (devices.length > 0
-                    ? '    <button type="button" class="streamflix-btn-danger bfx-btn-xs" id="bfx-dev-revoke-all-btn">Sign Out All Devices</button>'
-                    : '')
-                + '  </div>'
-                + '</div>'
-                + '<div class="bfx-dev-list">' + rowsHtml + '</div>';
-
-            var refreshBtn = bodyEl.querySelector('#bfx-dev-refresh-btn');
-            if (refreshBtn) {
-                refreshBtn.addEventListener('click', function () {
-                    if (!busyAction) {
-                        fetchDevices();
-                    }
-                });
-            }
-
-            var revokeAllBtn = bodyEl.querySelector('#bfx-dev-revoke-all-btn');
-            if (revokeAllBtn) {
-                revokeAllBtn.addEventListener('click', function () {
-                    if (busyAction) {
-                        return;
-                    }
-                    confirmDialog({
-                        title: 'Sign out all devices?',
-                        message: 'Every TV, phone, browser, Guest Pass, and this device will immediately be signed out.',
-                        confirmText: 'Sign Out All'
-                    }).then(function (ok) {
-                        if (!ok || busyAction) {
-                            return;
-                        }
-                        busyAction = true;
-                        revokeAllBtn.disabled = true;
-                        apiFetch('/StreamFlix/Sessions/RevokeAll', {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: '{}'
-                        }).then(function () {
-                            busyAction = false;
-                            m.close(true);
-                            showToast('All devices signed out.', 'info');
-                            signOutHousehold();
-                        }).catch(function (err) {
-                            busyAction = false;
-                            revokeAllBtn.disabled = false;
-                            showToast((err && err.message) || 'Could not sign out all devices.', 'error');
-                        });
-                    });
-                });
-            }
-
-            Array.prototype.forEach.call(bodyEl.querySelectorAll('[data-dev-idx]'), function (btn) {
-                btn.addEventListener('click', function () {
-                    if (busyAction) {
-                        return;
-                    }
-                    var idx = parseInt(btn.getAttribute('data-dev-idx'), 10);
-                    var target = devices[idx];
-                    if (!target || !target.deviceId) {
-                        return;
-                    }
-                    var executeRevoke = function () {
-                        busyAction = true;
-                        btn.disabled = true;
-                        apiFetch('/StreamFlix/Devices/Revoke', {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({
-                                deviceId: target.deviceId,
-                                userId: target.userId || ''
-                            })
-                        }).then(function (res) {
-                            busyAction = false;
-                            if ((res && res.wasCurrentDevice) || target.isCurrentDevice) {
-                                m.close(true);
-                                showToast('Signed out this device.', 'info');
-                                signOutHousehold();
-                                return;
-                            }
-                            devices = devices.filter(function (item) {
-                                if (!item) { return false; }
-                                if (String(item.deviceId || '').toLowerCase() !== String(target.deviceId || '').toLowerCase()) {
-                                    return true;
-                                }
-                                if (target.userId && item.userId && String(item.userId).toLowerCase() !== String(target.userId).toLowerCase()) {
-                                    return true;
-                                }
-                                return false;
-                            });
-                            showToast('Signed out "' + (target.deviceName || 'device') + '".', 'info');
-                            renderBody();
-                        }).catch(function (err) {
-                            busyAction = false;
-                            btn.disabled = false;
-                            showToast((err && err.message) || 'Could not sign out device.', 'error');
-                        });
-                    };
-
-                    if (target.isCurrentDevice) {
-                        confirmDialog({
-                            title: 'Sign out this device?',
-                            message: 'You are currently using "' + (target.deviceName || 'this device') + '". You will need to sign in again immediately.',
-                            confirmText: 'Sign Out'
-                        }).then(function (ok) {
-                            if (ok) {
-                                executeRevoke();
-                            }
-                        });
-                    } else {
-                        executeRevoke();
-                    }
-                });
-            });
-        }
-
-        fetchDevices();
     }
 
     function applySeerrStatusUpdate(tmdbId, isTv, nextStatus, nextLabel) {

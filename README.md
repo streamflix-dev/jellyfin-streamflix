@@ -20,7 +20,7 @@ Runs entirely inside your existing Jellyfin server (root `/` or any `/jellyfin` 
 </div>
 
 > [!NOTE]
-> **StreamFlix `1.0` Stable (`v1.0.0` / `1.0.1.0`):** Available now on the `main` stable repository channel for Jellyfin `10.9.x`, `10.10.x`, `10.11.x`, and `12.x`. Release packages include `SHA256SUMS.txt` and GitHub Sigstore build provenance attestations.
+> **StreamFlix `1.0` Stable (`v1.0.2` / `1.0.2.0`):** Available now on the `main` stable repository channel for Jellyfin `10.9.x`, `10.10.x`, `10.11.x`, and `12.x`. Release packages include `SHA256SUMS.txt` and GitHub Sigstore build provenance attestations.
 
 ---
 
@@ -96,7 +96,7 @@ Open **Jellyfin Dashboard → Plugins → Repositories → `+`**, paste your pre
     <td colspan="2" align="center">
       <img src="docs/screenshots/v09-admin-console.jpg" alt="StreamFlix Calm 7-Tab Admin Console" />
       <br />
-      <sub><b>6. Calm 7-Tab Admin Console</b> — Progressive-disclosure settings, 60-second Setup Wizard, 10-Point Health Doctor &amp; Custom Client API v1 controls</sub>
+      <sub><b>6. Calm 7-Tab Admin Console</b> — Progressive-disclosure settings, 60-second Setup Wizard, 11-Point Health Doctor &amp; Custom Client API v1 controls</sub>
     </td>
   </tr>
 </table>
@@ -184,9 +184,9 @@ Open **Jellyfin Dashboard → Plugins → Repositories → `+`**, paste your pre
       <sub><b>Custom Client API (<code>/StreamFlix/Api/v1</code>)</b> — Master switch, 6 granular capability scopes &amp; strict opt-in CORS allowlist</sub>
     </td>
     <td width="50%" align="center" valign="top">
-      <img src="docs/screenshots/v10-health-and-backup.jpg" alt="StreamFlix 10-Point Health Check and Proxy Config Generator" />
+      <img src="docs/screenshots/v10-health-and-backup.jpg" alt="StreamFlix 11-Point Health Check and Proxy Config Generator" />
       <br />
-      <sub><b>10-Point Health Doctor &amp; Proxy Generator</b> — Subpath/HTTPS checks, Nginx/Caddy/Traefik/<code>fail2ban</code> generator &amp; JSON backup</sub>
+      <sub><b>11-Point Health Doctor &amp; Proxy Generator</b> — Subpath/HTTPS/password checks (<code>SF-HC-01</code>–<code>11</code>), Nginx/Caddy/Traefik/<code>fail2ban</code> generator &amp; JSON backup</sub>
     </td>
   </tr>
   <tr>
@@ -209,10 +209,10 @@ Open **Jellyfin Dashboard → Plugins → Repositories → `+`**, paste your pre
 
 | Pillar | Highlights |
 | :--- | :--- |
-| **Cinema Discovery & UI** | Zero-flash `IStartupFilter` boot curtain · Billboard Hero with muted trailer previews · Hover Video Previews · `Ctrl+K` Command Palette & `?` shortcut guide · Franchise Collection timelines (`BoxSet`) · My List filters & batch *Manage Continue Watching* · 4 Visual Presets · `Standard` & `Large` UI Sizes · 14 UI Languages |
-| **Cinema Player & Audio** | Unified **Skip Intro / Recap / Credits** (`MediaSegments` + Intro Skipper + Chapters) · Per-profile **Auto-Skip** with 4.5s `Undo` toast · Slide-in **Episodes & Chapters** drawer · `0.75×`–`2×` Speed, **Sleep Timer** (`15m`/`30m`/`60m`/`End of Ep`) & **PiP** · Persistent frosted-glass **Music & Audiobook Mini-Player** |
-| **Household SSO & Profiles** | **Custom OIDC (`PKCE`)** (`Pocket ID`, `Authentik`, `Authelia`, `Keycloak`) · **Google OAuth 2.0** · **Scan with Phone** QR pairing · LAN & Tailscale (`100.64.0.0/10`) auto-bypass · Real Jellyfin User per profile · **Custom Photo Avatars** (magic-byte validated binary storage) · PBKDF2-SHA256 (`210k`) PINs · Kids Mode + server-enforced Bedtime Lock |
-| **Social & Guest Access** | Server-authoritative **Watch Together** sync rooms (host lock, drift correction, automatic episode transitions) · **Temporary SVG QR Guest Passes** (time-limited, device-capped, locked to one non-admin profile) · Optional **Live TV** hub with 3-hour inline EPG & 1-click DVR |
+| **Cinema Discovery & UI** | Zero-flash `IStartupFilter` boot curtain · Billboard Hero with muted trailer previews · Hybrid/touchscreen-safe Hover Video Previews · `Ctrl+K` Command Palette & `?` shortcut guide · Franchise Collection timelines (`BoxSet`) & admin **Add to Collection** · My List filters & batch *Manage Continue Watching* · 4 Visual Presets · `Standard` & `Large` UI Sizes · 14 UI Languages |
+| **Cinema Player, TV & Cast** | Unified **Skip Intro / Recap / Credits** (`MediaSegments` + Intro Skipper + Chapters) · Per-profile **Auto-Skip** with 4.5s `Undo` toast · Slide-in **Episodes & Chapters** drawer · `0.75×`–`2×` Speed, **Sleep Timer** (`15m`/`30m`/`60m`/`End of Ep`) & **PiP** · **Remote Casting / Play on Device** (Google Cast & Jellyfin MPV Shim compatibility with live remote control bar) · **LG webOS & Smart TV** overscan OSD & video transparency · Persistent frosted-glass **Music & Audiobook Mini-Player** |
+| **Household SSO & Profiles** | **Custom OIDC (`PKCE`)** (`Pocket ID`, `Authentik`, `Authelia`, `Keycloak`) · **Google OAuth 2.0** · **Scan with Phone** QR pairing (with automatic tab close) · **TV Sign-In Gate** (Scan with Phone, opt-in Jellyfin **Quick Connect**, and optional Jellyfin password) · **Multi-Server & JMP Server Switching** (`serverId`-isolated sessions) · LAN & Tailscale (`100.64.0.0/10`) auto-bypass · Real Jellyfin User per profile with library-scoped artwork · **Custom Photo Avatars** (magic-byte validated binary storage & scoped HMAC tokens) · PBKDF2-SHA256 (`210k`) PINs · Kids Mode + server-enforced Bedtime Lock |
+| **Social & Guest Access** | Server-authoritative **Watch Together** sync rooms (host lock, drift correction, same-screen Co-Watching, single universal combo QR invites & automatic episode transitions) · **Movie-Scoped Watch Party & Temporary SVG QR Guest Passes** (auto-provisioned hidden external `Guest` account, 2-hour idle / active-movie extension / immediate post-movie teardown, and server-side route scoping) · Optional **Live TV** hub with 3-hour inline EPG & 1-click DVR |
 | **Keyless Seerr Requests** | Search TMDB & request Movies or multi-season TV Series directly inside StreamFlix without exposing your Seerr API key · 4K / HD Radarr & Sonarr server selection · Rolling 7-day per-profile request quotas · Live download progress & `"N Ready"` header notification badge |
 | **Custom Client API (`v1`)** | 24 authenticated REST endpoints under **`/StreamFlix/Api/v1/*`** for native Apple TV, Android TV, iOS, Android, Roku, Kodi, MPV & Electron apps — covering QR Pairing, OIDC PKCE Relay, Guest Passes, Intro Skipper-compatible Segments, Discovery, Watch Together & Keyless Seerr |
 
@@ -249,38 +249,46 @@ node tests/smoke-ui-state.mjs
 ```text
 Jellyfin.Plugin.StreamFlix/
 ├── Configuration/
-│   ├── PluginConfiguration.cs                  # Strongly-typed XML + atomic shadow-backup config model
-│   ├── configPage.html                         # 7-tab Admin Console & Setup Wizard HTML shell (MSBuild-assembled)
-│   ├── configPage.css                          # Admin Console stylesheet
-│   └── configPage.js                           # Admin Console, Setup Wizard & Proxy/fail2ban Generator logic
+│   ├── PluginConfiguration.cs                     # Strongly-typed XML + atomic shadow-backup config model
+│   ├── configPage.html                            # 7-tab Admin Console & Setup Wizard HTML shell (MSBuild-assembled)
+│   ├── configPage.css                             # Admin Console stylesheet
+│   └── js/                                        # 01..04 modular Admin Console scripts (concatenated via MSBuild)
 ├── Controllers/
-│   ├── StreamFlixController.cs                 # Core config, session, security headers & asset endpoints
-│   ├── StreamFlixController.Auth.cs            # HMAC-SHA256 tokens, Google OAuth, QR Pairing & Admin Elevation
-│   ├── StreamFlixController.OidcAndRelay.cs    # Custom OpenID Connect (PKCE) & Desktop/Mobile Relay views
-│   ├── StreamFlixController.ClientApi.cs       # /StreamFlix/Api/v1/* Custom Client REST API (24 endpoints, 6 scopes)
+│   ├── StreamFlixController.cs                    # Core config, session, security headers & asset endpoints
+│   ├── StreamFlixController.Auth.cs               # HMAC-SHA256 tokens, Google OAuth, Quick Connect & Admin Elevation
+│   ├── StreamFlixController.Pairing.cs            # Scan-with-Phone QR device pairing endpoints
+│   ├── StreamFlixController.OidcAndRelay.cs       # Custom OpenID Connect (PKCE) & Desktop/Mobile Relay views
+│   ├── StreamFlixController.ClientApi.cs          # /StreamFlix/Api/v1/* Custom Client REST API (24 endpoints, 6 scopes)
 │   ├── StreamFlixController.DevicesAndSessions.cs # Active devices, global revocation & session diagnostics
-│   ├── StreamFlixController.GuestPasses.cs     # Temporary SVG QR Guest Passes & profile-locked sessions
-│   ├── StreamFlixController.HubBootstrap.cs    # Single-roundtrip Cinema Hub bootstrap, Health Check & JSON Backup
-│   ├── StreamFlixController.Profiles.cs        # Profile CRUD, PBKDF2 PINs, Bedtime Lock & binary photo avatars
-│   ├── StreamFlixController.SeerrAndShowcase.cs# Keyless Seerr / Jellyseerr proxy, 7-day quotas & Collection Showcase
-│   ├── StreamFlixController.Trailers.cs        # Cached local & YouTube trailer resolver + embed relay
-│   ├── StreamFlixController.WatchParty.cs      # Server-authoritative Watch Together sync endpoints
-│   └── StreamFlixDtos.cs                       # Request & response DTO contracts
+│   ├── StreamFlixController.GuestPasses.cs        # Temporary SVG QR Guest Passes & profile-locked sessions
+│   ├── StreamFlixController.HubBootstrap.cs       # Single-roundtrip Cinema Hub bootstrap, 11-Point Health Check & Backup
+│   ├── StreamFlixController.Profiles.cs           # Profile CRUD, activation, PBKDF2 PINs & Bedtime Lock
+│   ├── StreamFlixController.AvatarsAndPrefs.cs    # Binary photo avatars (HMAC tokens) & synced UI preferences
+│   ├── StreamFlixController.SeerrAndShowcase.cs   # Keyless Seerr / Jellyseerr proxy, 7-day quotas & Collection Showcase
+│   ├── StreamFlixController.Trailers.cs           # Cached local & YouTube trailer resolver + embed relay
+│   ├── StreamFlixController.WatchParty.cs         # Server-authoritative Watch Together, Co-Watching & QR invite endpoints
+│   └── StreamFlixDtos.cs                          # Request & response DTO contracts
 ├── Services/
-│   ├── JellyfinCompat.cs                       # Multi-ABI reflection layer (10.9 / 10.10 / 10.11 / 12.0)
-│   ├── StreamFlixErrorCodes.cs                 # Structured SF-* error catalog & Same-Origin/CORS security filter
-│   ├── StreamFlixOidcService.cs                # OpenID Connect discovery, PKCE & JWKS token verification
-│   ├── StreamFlixSeerrService.cs               # Bounded-cache Seerr / Jellyseerr / Radarr / Sonarr client
-│   ├── StreamFlixSessionService.cs             # HMAC-SHA256 sessions, PBKDF2 PINs, SSRF socket guard & fail2ban
-│   ├── StreamFlixStartupFilter.cs              # Zero-flash IStartupFilter boot curtain & ETag revalidation
-│   └── StreamFlixWatchPartyService.cs          # Monotonic Watch Together room & timeline state machine
+│   ├── JellyfinCompat*.cs                         # 3 partial files: Multi-ABI reflection layer (10.9 / 10.10 / 10.11 / 12.0)
+│   ├── StreamFlixErrorCodes.cs                    # Structured SF-* error catalog & Same-Origin/CORS security filter
+│   ├── StreamFlixOidcService.cs                   # OpenID Connect discovery, PKCE & JWKS token verification
+│   ├── StreamFlixQrCode.cs                        # Zero-dependency ISO/IEC 18004 local SVG QR code encoder
+│   ├── StreamFlixSeerrService*.cs                 # 3 partial files: Bounded-cache Seerr / Radarr / Sonarr client
+│   ├── StreamFlixSessionService.cs                # HMAC-SHA256 sessions, PBKDF2 PINs, SSRF socket guard & fail2ban
+│   ├── StreamFlixStartupFilter.cs                 # Zero-flash IStartupFilter boot curtain, Quick Connect guard & ETag
+│   ├── StreamFlixStartupTask.cs                   # Scheduled startup maintenance task
+│   ├── StreamFlixTvPairService.cs                 # TV QR pairing state & global guess-rate cap
+│   └── StreamFlixWatchPartyService.cs             # Monotonic Watch Together room & timeline state machine
 ├── Web/
-│   ├── css/                                    # 01..09 modular stylesheets (presets, responsive & TV D-pad)
-│   └── js/                                     # 01..14 modular client runtime (18 balanced modules, zero external deps)
-Jellyfin.Plugin.StreamFlix.Tests/               # xUnit security, auth, SSRF, Watch Party & Client API test suite
+│   ├── css/                                       # 01..09b modular stylesheets (14 files: presets, responsive, cast & TV)
+│   └── js/                                        # 01a..14b modular client runtime (26 balanced ES5 modules, zero deps)
+Jellyfin.Plugin.StreamFlix.Tests/                  # xUnit suites split by domain (Core, Auth, Profiles, WatchParty, Errors, Hardening)
+tests/
+├── smoke-ui-state.mjs                             # Smoke suite entrypoint
+└── smoke/                                         # 01..05 modular UI, CSS, bundle, security & feature smoke checks
 docs/
-├── screenshots/                                # Real Chromium showcase captures (CC-BY Blender Open Movies)
-└── wiki/                                       # Official GitHub Wiki source pages (auto-synced via Actions)
+├── screenshots/                                   # Real Chromium showcase captures (CC-BY Blender Open Movies)
+└── wiki/                                          # Official GitHub Wiki source pages (auto-synced via Actions)
 ```
 
 ---

@@ -37,9 +37,9 @@ public static class StreamFlixQrCode
     };
 
     /// <summary>
-    /// Encodes a UTF-8 string (up to 360 UTF-8 bytes) as a crisp, standalone SVG QR Code.
+    /// Encodes a UTF-8 string (up to 362 UTF-8 bytes) as a crisp, standalone SVG QR Code.
     /// </summary>
-    public static string GenerateSvg(string payload, int borderModules = 3)
+    public static string GenerateSvg(string payload, int borderModules = 3, string? ariaLabel = null)
     {
         if (string.IsNullOrEmpty(payload))
         {
@@ -91,7 +91,12 @@ public static class StreamFlixQrCode
         sb.Append(viewSize.ToString(CultureInfo.InvariantCulture));
         sb.Append(' ');
         sb.Append(viewSize.ToString(CultureInfo.InvariantCulture));
-        sb.Append("\" shape-rendering=\"crispEdges\" role=\"img\" aria-label=\"Guest Pass QR Code\">");
+        var safeAriaLabel = string.IsNullOrWhiteSpace(ariaLabel)
+            ? "Guest Pass QR Code"
+            : System.Net.WebUtility.HtmlEncode(ariaLabel.Trim());
+        sb.Append("\" shape-rendering=\"crispEdges\" role=\"img\" aria-label=\"");
+        sb.Append(safeAriaLabel);
+        sb.Append("\">");
         sb.Append("<rect width=\"100%\" height=\"100%\" fill=\"#ffffff\" rx=\"2\"/>");
         sb.Append("<path fill=\"#000000\" d=\"");
 

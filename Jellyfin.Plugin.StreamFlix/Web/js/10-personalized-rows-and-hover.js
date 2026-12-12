@@ -770,12 +770,32 @@
             return;
         }
         hoverPreview.installed = true;
-        var mq = window.matchMedia ? window.matchMedia('(hover: hover) and (pointer: fine)') : null;
-        if (!mq || !mq.matches) {
+        // Support mouse/trackpad hover on touchscreen & 2-in-1 hybrid laptops (where primary pointer may report coarse)
+        var anyHoverMq = window.matchMedia ? window.matchMedia('(any-hover: hover)') : null;
+        var hoverMq = window.matchMedia ? window.matchMedia('(hover: hover)') : null;
+        var supportsHover = Boolean((anyHoverMq && anyHoverMq.matches) || (hoverMq && hoverMq.matches));
+        if (!supportsHover) {
             return;
         }
+        var lastPointerWasTouch = false;
+        document.addEventListener('pointerdown', function (ev) {
+            if (ev && ev.pointerType === 'touch') {
+                lastPointerWasTouch = true;
+                hidePreviewNow();
+            } else if (ev && ev.pointerType && ev.pointerType !== 'touch') {
+                lastPointerWasTouch = false;
+            }
+        }, true);
+        document.addEventListener('pointermove', function (ev) {
+            if (ev && ev.pointerType === 'mouse') {
+                lastPointerWasTouch = false;
+            }
+        }, true);
         document.body.classList.add('bfx-hover-previews');
         document.addEventListener('mouseover', function (ev) {
+            if (lastPointerWasTouch || (document.body && document.body.classList.contains('bfx-phone-mode'))) {
+                return;
+            }
             if (hoverPreview.suppressUntil && Date.now() < hoverPreview.suppressUntil) {
                 return;
             }

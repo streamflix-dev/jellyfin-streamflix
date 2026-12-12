@@ -189,9 +189,18 @@
                     body: JSON.stringify({ code: code })
                 }).then(function (res) {
                     if (res && res.ok) {
-                        showToast('Device (' + (res.code || code) + ') unlocked! Pick who\'s watching on your screen.', 'success', 4500);
+                        showToast('Device (' + (res.code || code) + ') unlocked! Closing this tab…', 'success', 4500);
                         m.close();
                         finish(res);
+                        tryCloseCurrentBrowserTab();
+                        setTimeout(tryCloseCurrentBrowserTab, 120);
+                        setTimeout(tryCloseCurrentBrowserTab, 450);
+                        // Mobile browsers often block window.close() on tabs opened from a camera QR scan
+                        setTimeout(function () {
+                            if (!window.closed) {
+                                showToast('Your screen is signed in. You can close this tab.', 'info', 6000);
+                            }
+                        }, 700);
                         return;
                     }
                     busy = false;
@@ -348,7 +357,10 @@
                 }
                 if (res.status === 'complete' && res.verified && res.sessionToken) {
                     stopTvPairSignInPolling();
+                    stopTvQuickConnectPolling();
                     state.tvPairData = null;
+                    state.tvQuickConnectData = null;
+                    state.tvQuickConnectExpanded = false;
                     state.tvQrExpanded = false;
                     state.explicitAuthPrompt = false;
                     setHouseholdSession({
@@ -368,7 +380,7 @@
                     var pendingId = takePendingProfileId();
                     fetchPublicConfig().then(function () {
                         var pending = pendingId ? findProfileById(pendingId) : null;
-                        if (!pending && res.authKind === 'jellyfin' && !res.isAdmin) {
+                        if (!pending && (res.authKind === 'jellyfin' || res.authKind === 'quickconnect') && !res.isAdmin) {
                             var activatable = getProfiles().filter(function (p) { return p && p.canActivate !== false; });
                             if (activatable.length === 1) {
                                 pending = activatable[0];
@@ -390,6 +402,199 @@
                 }
             });
         }, 2000);
+    }
+
+    var tvQuickConnectPollTimer = null;
+    var tvQuickConnectRestarts = 0;
+
+    function stopTvQuickConnectPolling() {
+        if (tvQuickConnectPollTimer) {
+            clearInterval(tvQuickConnectPollTimer);
+            tvQuickConnectPollTimer = null;
+        }
+        state.tvQuickConnectInFlight = false;
+    }
+
+    function mountTvQuickConnectIntoGate() {
+        var codeEl = document.getElementById('streamflix-tv-qc-code');
+        var statusEl = document.getElementById('streamflix-tv-qc-status');
+        if (!codeEl || !state.tvQuickConnectData) {
+            return;
+        }
+        codeEl.textContent = state.tvQuickConnectData.code || '------';
+        if (statusEl) {
+            statusEl.textContent = 'Enter this code under Quick Connect on your phone or browser to sign in.';
+        }
+    }
+
+    function startOrRefreshTvQuickConnect(forceNew) {
+        if (state.tvQuickConnectStarting) {
+            return;
+        }
+        if (!forceNew && state.tvQuickConnectData && state.tvQuickConnectData.secret && state.tvQuickConnectData.code) {
+            mountTvQuickConnectIntoGate();
+            ensureTvQuickConnectPollLoop();
+            return;
+        }
+        state.tvQuickConnectStarting = true;
+        apiFetch('/StreamFlix/Auth/QuickConnect/Begin', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: '{}'
+        }).then(function (res) {
+            state.tvQuickConnectStarting = false;
+            if (!res || res.enabled === false) {
+                state.tvQuickConnectData = null;
+                var disStatus = document.getElementById('streamflix-tv-qc-status');
+                var disCode = document.getElementById('streamflix-tv-qc-code');
+                if (disCode) { disCode.textContent = 'OFF'; }
+                if (disStatus) { disStatus.textContent = 'Quick Connect is currently disabled in Jellyfin Dashboard -> General.'; }
+                return;
+            }
+            if (!res.secret || !res.code) {
+                return;
+            }
+            state.tvQuickConnectData = {
+                code: String(res.code),
+                secret: String(res.secret)
+            };
+            mountTvQuickConnectIntoGate();
+            ensureTvQuickConnectPollLoop();
+        }).catch(function () {
+            state.tvQuickConnectStarting = false;
+            var errEl = document.getElementById('streamflix-tv-qc-status');
+            if (errEl) {
+                errEl.textContent = 'Could not generate a Quick Connect code right now.';
+            }
+        });
+    }
+
+    function setTvQuickConnectStatus(text) {
+        var stEl = document.getElementById('streamflix-tv-qc-status');
+        if (stEl && text) {
+            stEl.textContent = text;
+        }
+    }
+
+    // Bounded backoff so a broken Quick Connect backend cannot tight-loop Begin/Poll requests.
+    function restartTvQuickConnectWithBackoff() {
+        state.tvQuickConnectData = null;
+        tvQuickConnectRestarts++;
+        if (tvQuickConnectRestarts > 5) {
+            stopTvQuickConnectPolling();
+            setTvQuickConnectStatus('Quick Connect is unavailable right now. Use Refresh Quick Connect code to try again.');
+            return;
+        }
+        setTimeout(function () {
+            if (isGateOpen() && state.tvQuickConnectExpanded) {
+                startOrRefreshTvQuickConnect(true);
+            }
+        }, Math.min(30000, 1000 * Math.pow(2, tvQuickConnectRestarts - 1)));
+    }
+
+    function ensureTvQuickConnectPollLoop() {
+        if (tvQuickConnectPollTimer) {
+            return;
+        }
+        tvQuickConnectPollTimer = setInterval(function () {
+            if (!isGateOpen() || (hasHouseholdAccess() && !state.explicitAuthPrompt)) {
+                stopTvQuickConnectPolling();
+                return;
+            }
+            var d = state.tvQuickConnectData;
+            if (!d || !d.secret || state.tvQuickConnectInFlight) {
+                return;
+            }
+            state.tvQuickConnectInFlight = true;
+            apiFetch('/StreamFlix/Auth/QuickConnect/Poll', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ secret: d.secret })
+            }).then(function (res) {
+                state.tvQuickConnectInFlight = false;
+                if (!res || !res.status || res.status === 'pending') {
+                    tvQuickConnectRestarts = 0;
+                    return;
+                }
+                if (res.status === 'expired' || res.status === 'invalid') {
+                    restartTvQuickConnectWithBackoff();
+                    return;
+                }
+                if (res.status === 'disabled' || res.status === 'denied') {
+                    stopTvQuickConnectPolling();
+                    setTvQuickConnectStatus(res.message);
+                    return;
+                }
+                if (res.status === 'approved' && res.verified && res.sessionToken) {
+                    tvQuickConnectRestarts = 0;
+                    stopTvQuickConnectPolling();
+                    stopTvPairSignInPolling();
+                    state.tvQuickConnectData = null;
+                    state.tvQuickConnectExpanded = false;
+                    state.tvPairData = null;
+                    state.tvQrExpanded = false;
+                    state.explicitAuthPrompt = false;
+                    setHouseholdSession({
+                        token: res.sessionToken,
+                        authKind: res.authKind || 'quickconnect',
+                        providerName: '',
+                        email: '',
+                        username: res.username || '',
+                        userId: res.userId || '',
+                        name: res.name || res.username || '',
+                        picture: '',
+                        isAdmin: Boolean(res.isAdmin),
+                        expiresAt: res.expiresAt || ''
+                    });
+                    clearActiveProfileState(true);
+                    if (res.jellyfinAccessToken && res.userId) {
+                        if (res.isAdmin) {
+                            saveAdminAuth({
+                                userId: res.userId,
+                                userName: res.username || '',
+                                accessToken: res.jellyfinAccessToken,
+                                serverId: res.serverId || (state.config && state.config.serverId),
+                                user: res.user || null
+                            });
+                        }
+                        applyJellyfinServerCredentials({
+                            serverId: res.serverId || (state.config && state.config.serverId),
+                            userId: res.userId,
+                            accessToken: res.jellyfinAccessToken,
+                            user: res.user || null,
+                            sessionInfo: res.sessionInfo || null
+                        });
+                    } else {
+                        clearLocalJellyfinAuth();
+                    }
+                    var pendingId = takePendingProfileId();
+                    fetchPublicConfig().then(function () {
+                        var pending = pendingId ? findProfileById(pendingId) : null;
+                        if (!pending && !res.isAdmin) {
+                            var activatable = getProfiles().filter(function (p) { return p && p.canActivate !== false; });
+                            if (activatable.length === 1) {
+                                pending = activatable[0];
+                            }
+                        }
+                        renderProfilePickerGate();
+                        if (pending) {
+                            handleSelectProfile(pending);
+                        } else {
+                            showToast('Signed in via Quick Connect' + (res.name ? (' as ' + res.name) : ''), 'success');
+                        }
+                    });
+                }
+            }).catch(function (err) {
+                state.tvQuickConnectInFlight = false;
+                var st = err && err.status;
+                if (st === 403) {
+                    stopTvQuickConnectPolling();
+                    setTvQuickConnectStatus((err.rawMessage || err.message) || 'Quick Connect sign-in was denied.');
+                } else if (st === 400 || st === 401 || st === 404) {
+                    restartTvQuickConnectWithBackoff();
+                }
+            });
+        }, 2500);
     }
 
     function canOpenExternalSystemBrowser() {
@@ -485,6 +690,7 @@
         state.guestPassExpanded = false;
         state.tvQrExpanded = false;
         stopTvPairSignInPolling();
+        stopTvQuickConnectPolling();
         state.startingGoogleDesktopRelay = false;
         state.startingOidcRedirect = false;
         clearPendingGoogleDesktopFlow();
@@ -1145,6 +1351,7 @@
         };
         var okFlag = param('sf_guest');
         var errMsg = param('sf_guest_error');
+        var wpCode = param('watchparty');
         if (!okFlag && !errMsg) {
             return null;
         }
@@ -1159,7 +1366,8 @@
         }
         return {
             complete: okFlag === '1',
-            error: errMsg
+            error: errMsg,
+            watchPartyCode: wpCode
         };
     }
 
@@ -1167,6 +1375,9 @@
         state.guestPassExpanded = false;
         state.adminLoginExpanded = false;
         var passLabel = res.guestPassLabel || 'Guest Pass';
+        var wpRoomFromPass = String(res.guestPassWatchPartyRoomId || '').trim().toUpperCase();
+        var wpItemFromPass = String(res.guestPassWatchPartyItemId || '').trim();
+        var wpItemNameFromPass = String(res.guestPassWatchPartyItemName || '').trim();
         setHouseholdSession({
             token: res.sessionToken,
             authKind: 'guest_pass',
@@ -1175,9 +1386,26 @@
             name: passLabel,
             guestPassId: res.guestPassId || '',
             lockedProfileId: res.lockedProfileId || '',
+            guestPassWatchPartyRoomId: wpRoomFromPass,
+            guestPassWatchPartyItemId: wpItemFromPass,
+            guestPassWatchPartyItemName: wpItemNameFromPass,
             picture: '',
             expiresAt: res.expiresAt || ''
         });
+
+        // Clear any previous Watch Party room and persist the redeemed pass's room so post-reload boot joins immediately.
+        if (typeof setJoinedWatchPartyGroupId === 'function') {
+            setJoinedWatchPartyGroupId('');
+        }
+        if (wpRoomFromPass && typeof PENDING_WATCHPARTY_KEY === 'string') {
+            try {
+                sessionStorage.setItem(PENDING_WATCHPARTY_KEY, JSON.stringify({
+                    roomId: wpRoomFromPass,
+                    itemId: wpItemFromPass,
+                    capturedAt: Date.now()
+                }));
+            } catch (eWp) {}
+        }
 
         var act = res.activation;
         if (act && act.accessToken && act.userId) {
@@ -1187,17 +1415,25 @@
             activated.accessToken = act.accessToken;
             activated.serverId = act.serverId || (state.config && state.config.serverId) || '';
 
+            if (typeof clearRemoteCastTarget === 'function') {
+                clearRemoteCastTarget(true);
+            }
             saveActiveProfileState(activated, true);
 
-            applyJellyfinServerCredentials({
-                serverId: activated.serverId,
-                userId: activated.jellyfinUserId,
-                accessToken: activated.accessToken,
-                user: act.user || null,
-                sessionInfo: act.sessionInfo || null
-            });
+            var credReady = Promise.race([
+                Promise.resolve(applyJellyfinServerCredentials({
+                    serverId: activated.serverId,
+                    userId: activated.jellyfinUserId,
+                    accessToken: activated.accessToken,
+                    user: act.user || null,
+                    sessionInfo: act.sessionInfo || null
+                })).catch(function () {}),
+                new Promise(function (resolve) { setTimeout(resolve, 1500); })
+            ]);
 
-            return fetchPublicConfig().then(function () {
+            return credReady.then(function () {
+                return fetchPublicConfig(true);
+            }).then(function () {
                 closeOverlayGate();
                 closeAccountDropdown();
                 ensureHeaderWidgets();
@@ -1212,14 +1448,18 @@
         }
 
         clearActiveProfileState(true);
-        return fetchPublicConfig().then(function () {
+        return fetchPublicConfig(true).then(function () {
             var locked = res.lockedProfileId ? findProfileById(res.lockedProfileId) : (getProfiles()[0] || null);
             if (locked) {
-                handleSelectProfile(locked);
-            } else {
-                renderProfilePickerGate();
+                return activateServerProfile(locked, '').then(function () {
+                    showToast('Welcome! Guest Pass activated.', 'success');
+                    if (typeof processPendingWatchPartyIfReady === 'function') {
+                        processPendingWatchPartyIfReady();
+                    }
+                    return res;
+                });
             }
-            showToast('Welcome! Guest Pass activated.', 'success');
+            renderGoogleAuthGate(null, 'This Guest Pass profile is currently unavailable.');
             return res;
         });
     }
@@ -1253,10 +1493,22 @@
 
     function redeemGuestPassCode(rawCode) {
         var cleaned = String(rawCode || '').trim();
+        var pastedWpCode = (typeof extractWatchPartyCodeFromInput === 'function')
+            ? extractWatchPartyCodeFromInput(cleaned)
+            : '';
         // Accept full invite URLs pasted into the code input as well as raw codes
         var urlMatch = cleaned.match(/\/StreamFlix\/Guest\/([A-Za-z0-9_-]+)/i);
         if (urlMatch && urlMatch[1]) {
             cleaned = urlMatch[1];
+        }
+        if (pastedWpCode && typeof PENDING_WATCHPARTY_KEY === 'string') {
+            try {
+                sessionStorage.setItem(PENDING_WATCHPARTY_KEY, JSON.stringify({
+                    roomId: pastedWpCode,
+                    itemId: '',
+                    capturedAt: Date.now()
+                }));
+            } catch (ePasteWp) {}
         }
         var dev = getJellyfinDeviceInfo();
         return apiFetch('/StreamFlix/Guest/Redeem', {
@@ -1438,6 +1690,7 @@
     function activateServerProfile(profile, suppliedPin, extraOpts) {
         extraOpts = extraOpts || {};
         var dev = getJellyfinDeviceInfo();
+        var prevProfileId = state.activeProfile ? state.activeProfile.id : '';
         var prevUserId = (state.activeProfile && state.activeProfile.jellyfinUserId)
             || (window.ApiClient && typeof window.ApiClient.getCurrentUserId === 'function' ? window.ApiClient.getCurrentUserId() : '');
         var exitingKidsId = extraOpts.exitingKidsProfileId
@@ -1496,9 +1749,22 @@
                 clearAdminAuth();
             }
 
+            // Profile-scoped artwork/library lists must be dropped before CACHED_CONFIG_KEY is persisted (and before any reload)
+            var normNewUid = normalizeGuid(activated.jellyfinUserId);
+            var normPrevUid = normalizeGuid(prevUserId);
+            if (activated.id !== prevProfileId || normNewUid !== normPrevUid) {
+                if (typeof clearRemoteCastTarget === 'function') {
+                    clearRemoteCastTarget(true);
+                }
+                if (state.config) {
+                    state.config.showcaseItems = [];
+                    state.config.serverLibraries = [];
+                }
+                try { localStorage.removeItem(SHOWCASE_ITEMS_KEY); } catch (eSc) {}
+            }
+
             if (state.config) {
-                var sessionHasAdmin = Boolean(state.googleUser && (state.googleUser.isAdmin || state.googleUser.authKind === 'jellyfin_admin'));
-                state.config.isAdmin = (Boolean(activated.isAdmin) || sessionHasAdmin) && !isGuestPassSession();
+                state.config.isAdmin = Boolean(activated.isAdmin) && !isGuestPassSession();
                 if (!state.config.isAdmin) {
                     state.config.serverUsers = [];
                     state.config.approvedGoogleAccounts = [];
@@ -1516,7 +1782,7 @@
                         }
                     }
                 }
-                saveJson(CACHED_CONFIG_KEY, state.config);
+                persistCachedConfigSnapshot(state.config);
             }
 
             applyJellyfinServerCredentials({
@@ -1582,8 +1848,6 @@
 
             // If we just completed Google OAuth, or #fallbackPage ("Page not found") is mounted, or the Jellyfin user changed,
             // navigate cleanly to #/home and reload once so Jellyfin Web boots directly on #/home with fresh credentials
-            var normNewUid = normalizeGuid(activated.jellyfinUserId);
-            var normPrevUid = normalizeGuid(prevUserId);
             var hasFallbackPage = Boolean(document.querySelector('#fallbackPage:not(.hide)'));
             var hasLoginPage = typeof isOnJellyfinLoginPage === 'function' && isOnJellyfinLoginPage();
             var missingHomePage = !document.getElementById('indexPage');
@@ -2011,7 +2275,7 @@
                 if (res.serverId) {
                     state.config.serverId = res.serverId;
                 }
-                saveJson(CACHED_CONFIG_KEY, state.config);
+                persistCachedConfigSnapshot(state.config);
             }
             enterAdminRouteWithAuth({
                 userId: res.userId,

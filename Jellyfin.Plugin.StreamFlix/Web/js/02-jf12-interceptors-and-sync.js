@@ -643,6 +643,17 @@
         } catch (eObs) {}
     }
 
+    function getStreamFlixBoundServerId(adm) {
+        return (adm && adm.serverId)
+            || (state.activeProfile && state.activeProfile.serverId)
+            || (state.config && state.config.serverId)
+            || '';
+    }
+
+    function isStreamFlixBoundApiClient(ac, adm) {
+        return isApiClientOnServer(ac, getStreamFlixBoundServerId(adm));
+    }
+
     function patchSingleApiClientInstance(ac) {
         if (!ac || ac.__streamflixPatched) {
             return ac;
@@ -663,6 +674,9 @@
             ac.__origGetCurrentUserId = origGetCurrentUserId;
             ac.getCurrentUserId = function () {
                 var adm = getActiveAdminAuthForRoute();
+                if (!isStreamFlixBoundApiClient(ac, adm)) {
+                    return origGetCurrentUserId();
+                }
                 if (adm && adm.userId) {
                     return adm.userId;
                 }
@@ -675,6 +689,9 @@
             ac.__origAccessToken = origAccessToken;
             ac.accessToken = function () {
                 var adm = getActiveAdminAuthForRoute();
+                if (!isStreamFlixBoundApiClient(ac, adm)) {
+                    return origAccessToken();
+                }
                 if (adm && adm.accessToken) {
                     return adm.accessToken;
                 }
@@ -686,7 +703,7 @@
             var origIsLoggedIn = ac.isLoggedIn.bind(ac);
             ac.__origIsLoggedIn = origIsLoggedIn;
             ac.isLoggedIn = function () {
-                if (getActiveToken() && getActiveUserId()) {
+                if (isStreamFlixBoundApiClient(ac, getActiveAdminAuthForRoute()) && getActiveToken() && getActiveUserId()) {
                     return true;
                 }
                 return origIsLoggedIn();
@@ -698,7 +715,7 @@
             ac.__origGetCurrentUser = origGetCurrentUser;
             ac.getCurrentUser = function (enableCache) {
                 var adm = getActiveAdminAuthForRoute();
-                if (adm && adm.user && adm.userId) {
+                if (adm && adm.user && adm.userId && isStreamFlixBoundApiClient(ac, adm)) {
                     var sid = resolveKnownServerId(adm.serverId);
                     if (sid && !adm.user.ServerId) {
                         adm.user.ServerId = sid;
@@ -834,7 +851,12 @@
                             try {
                                 var apiRes = origGetApi(itemOrServerId);
                                 if (apiRes) {
-                                    var activeTok = getActiveToken();
+                                    var reqSid = typeof itemOrServerId === 'string'
+                                        ? itemOrServerId
+                                        : String((itemOrServerId && (itemOrServerId.ServerId || itemOrServerId.serverId)) || '');
+                                    var boundSid = getStreamFlixBoundServerId(getActiveAdminAuthForRoute());
+                                    var sameServer = !reqSid || !boundSid || normalizeGuid(reqSid) === normalizeGuid(boundSid);
+                                    var activeTok = sameServer ? getActiveToken() : null;
                                     if (activeTok && typeof apiRes.update === 'function' && apiRes.accessToken !== activeTok) {
                                         try { apiRes.update({ accessToken: activeTok }); } catch (eUpd) {}
                                     }
@@ -904,33 +926,38 @@
                 creds.Servers = [];
             }
 
-            if (creds.Servers.length === 0) {
-                creds.Servers.push({
-                    ManualAddress: address,
-                    LocalAddress: address,
-                    manualAddressOnly: true,
-                    LastConnectionMode: 2,
-                    Id: serverId,
-                    Name: (state.config && state.config.serverName) || 'StreamFlix',
-                    UserId: authPayload.userId,
-                    AccessToken: authPayload.accessToken,
-                    DateLastAccessed: Date.now()
-                });
-            } else {
-                for (var i = 0; i < creds.Servers.length; i++) {
-                    var srv = creds.Servers[i];
-                    srv.ManualAddress = srv.ManualAddress || address;
-                    srv.LocalAddress = srv.LocalAddress || address;
-                    srv.manualAddressOnly = true;
-                    srv.LastConnectionMode = 2;
-                    if (serverId) {
-                        srv.Id = serverId;
-                    }
-                    srv.UserId = authPayload.userId;
-                    srv.AccessToken = authPayload.accessToken;
-                    srv.DateLastAccessed = Date.now();
+            // Only touch the saved entry for this server: other saved servers keep their own Id / UserId / AccessToken.
+            var normAddr = function (a) {
+                return String(a || '').trim().replace(/\/+$/, '').toLowerCase();
+            };
+            var addrKey = normAddr(address);
+            var srv = null;
+            for (var i = 0; i < creds.Servers.length && !srv; i++) {
+                var cand = creds.Servers[i];
+                if (!cand) {
+                    continue;
+                }
+                var isMatch = cand.Id
+                    ? Boolean(serverId && normalizeGuid(cand.Id) === normalizeGuid(serverId))
+                    : Boolean(addrKey && (normAddr(cand.ManualAddress) === addrKey || normAddr(cand.LocalAddress) === addrKey));
+                if (isMatch) {
+                    srv = cand;
                 }
             }
+            if (!srv) {
+                srv = { Name: (state.config && state.config.serverName) || 'StreamFlix' };
+                creds.Servers.push(srv);
+            }
+            srv.ManualAddress = srv.ManualAddress || address;
+            srv.LocalAddress = srv.LocalAddress || address;
+            srv.manualAddressOnly = true;
+            srv.LastConnectionMode = 2;
+            if (serverId) {
+                srv.Id = serverId;
+            }
+            srv.UserId = authPayload.userId;
+            srv.AccessToken = authPayload.accessToken;
+            srv.DateLastAccessed = Date.now();
 
             localStorage.setItem('jellyfin_credentials', JSON.stringify(creds));
         } catch (e) {}
@@ -980,6 +1007,10 @@
 
             for (var tIdx = 0; tIdx < targetClients.length; tIdx++) {
                 var client = targetClients[tIdx];
+                // Clients bound to another saved server keep their own credentials
+                if (!isApiClientOnServer(client, serverId)) {
+                    continue;
+                }
                 patchSingleApiClientInstance(client);
                 if (client._serverInfo) {
                     if (serverId) {
@@ -1067,6 +1098,7 @@
             icon: icon,
             useCustomAvatarImage: Boolean(p.useCustomAvatarImage),
             avatarImageTag: String(p.avatarImageTag || ''),
+            avatarToken: /^[0-9a-f]{32}$/i.test(String(p.avatarToken || '')) ? String(p.avatarToken) : '',
             avatarColorIndex: typeof p.avatarColorIndex === 'number' ? p.avatarColorIndex : 0,
             avatarIconIndex: typeof p.avatarIconIndex === 'number' ? p.avatarIconIndex : 0,
             isKids: Boolean(p.isKids),
@@ -1121,9 +1153,11 @@
         return s;
     }
 
+    // Every sign-in starts a new household identity: drop any prior adminAuth (admin logins re-save their own right after)
     function setHouseholdSession(session) {
         state.explicitAuthPrompt = false;
         state.googleUser = session;
+        clearAdminAuth();
         saveJson(GOOGLE_KEY, session);
     }
 
@@ -1171,6 +1205,55 @@
         );
     }
 
+    function getWatchPartyGuestScope() {
+        if (!isGuestPassSession()) {
+            return null;
+        }
+        var cfg = state.config || {};
+        var sess = state.googleUser || {};
+        var roomId = String(cfg.guestPassWatchPartyRoomId || sess.guestPassWatchPartyRoomId || '').trim().toUpperCase();
+        if (!roomId) {
+            return null;
+        }
+        var liveGroup = (typeof watchPartyState !== 'undefined' && watchPartyState && watchPartyState.activeGroup
+            && String(watchPartyState.activeGroup.roomId || '').trim().toUpperCase() === roomId)
+            ? watchPartyState.activeGroup
+            : null;
+        var itemId = (liveGroup && liveGroup.itemId)
+            ? String(liveGroup.itemId).trim()
+            : String(cfg.guestPassWatchPartyItemId || sess.guestPassWatchPartyItemId || '').trim();
+        var itemName = (liveGroup && liveGroup.itemName)
+            ? String(liveGroup.itemName).trim()
+            : String(cfg.guestPassWatchPartyItemName || sess.guestPassWatchPartyItemName || '').trim();
+        return {
+            roomId: roomId,
+            itemId: itemId,
+            itemName: itemName
+        };
+    }
+
+    // Watch-Party-scoped Guest Passes may only play the active Watch Party title; returns true when blocked.
+    function isPlaybackBlockedByWatchPartyGuestScope(itemId, silent) {
+        var scope = getWatchPartyGuestScope();
+        if (!scope) {
+            return false;
+        }
+        var allowedNorm = scope.itemId ? normalizeGuid(scope.itemId) : '';
+        if (allowedNorm && normalizeGuid(itemId) === allowedNorm) {
+            return false;
+        }
+        if (!silent) {
+            if (!allowedNorm) {
+                showToast('Waiting for the host to start the movie in this Watch Party.', 'info');
+            } else if (scope.itemName) {
+                showToast('This Guest Pass is only for “' + scope.itemName + '” in the Watch Party.', 'info');
+            } else {
+                showToast('This Guest Pass is limited to the active Watch Party movie.', 'info');
+            }
+        }
+        return true;
+    }
+
     function areGuestPassesEnabled() {
         return !(state.config && state.config.enableGuestPasses === false);
     }
@@ -1180,7 +1263,7 @@
         if (!cfg || !cfg.seerrEnabled) {
             return false;
         }
-        if (isGuestPassSession() && !cfg.seerrAllowGuests) {
+        if (isGuestPassSession() && (!cfg.seerrAllowGuests || getWatchPartyGuestScope())) {
             return false;
         }
         if (state.activeProfile && state.activeProfile.isKids && !cfg.seerrAllowKids) {
@@ -1200,6 +1283,9 @@
         if (typeof stopStreamFlixAudioMiniPlayer === 'function') {
             stopStreamFlixAudioMiniPlayer({ skipReport: true });
         }
+        if (typeof clearRemoteCastTarget === 'function') {
+            clearRemoteCastTarget(true);
+        }
         if (typeof osdState !== 'undefined' && osdState) {
             osdState.episodesCache = {};
             osdState.segmentsCache = {};
@@ -1215,6 +1301,7 @@
         state.ambientCache = {};
         state.personalRowsByUser = {};
         if (state.hubData) {
+            state.hubData.userId = null;
             state.hubData.heroItems = [];
             state.hubData.filteredHeroPool = [];
             state.hubData.popularScores = {};
@@ -1230,10 +1317,34 @@
         }
         if (state.config) {
             state.config.showcaseItems = [];
+            state.config.serverLibraries = [];
             state.config.serverUsers = [];
             state.config.approvedGoogleAccounts = [];
             state.config.approvedOidcUsers = [];
         }
+    }
+
+    function getShowcaseCacheScopeKey(cfg) {
+        var c = cfg || state.config || {};
+        var sess = c.session || null;
+        var sessAuth = (sess && sess.authKind) ? String(sess.authKind) : '';
+        var sessUid = (sess && sess.userId) ? normalizeGuid(sess.userId) : '';
+        var sessEmail = (sess && sess.email) ? String(sess.email).trim().toLowerCase() : '';
+        var activeUid = (typeof getActiveUserId === 'function' && getActiveUserId()) ? normalizeGuid(getActiveUserId()) : '';
+        var activeProfId = (state.activeProfile && state.activeProfile.id) ? String(state.activeProfile.id) : '';
+        var profIds = Array.isArray(c.profiles)
+            ? c.profiles.map(function (p) { return p && p.id ? String(p.id) : ''; }).filter(Boolean).sort().join(',')
+            : '';
+        return [
+            c.isAdmin ? 'adm1' : 'adm0',
+            c.isGuestPass ? 'gp1' : 'gp0',
+            sessAuth,
+            sessUid,
+            sessEmail,
+            activeUid,
+            activeProfId,
+            profIds
+        ].join('|');
     }
 
     function handleHouseholdSessionLost() {
@@ -1241,6 +1352,9 @@
         var wasGuest = isGuestPassSession();
         if (typeof stopStreamFlixAudioMiniPlayer === 'function') {
             stopStreamFlixAudioMiniPlayer({ skipReport: true });
+        }
+        if (typeof clearRemoteCastTarget === 'function') {
+            clearRemoteCastTarget(true);
         }
         if (state.activeDetailModal && typeof state.activeDetailModal.close === 'function') {
             try { state.activeDetailModal.close(true); } catch (eDm) {}
@@ -1250,9 +1364,17 @@
         if (typeof stopTvPairSignInPolling === 'function') {
             stopTvPairSignInPolling();
         }
+        if (typeof stopTvQuickConnectPolling === 'function') {
+            stopTvQuickConnectPolling();
+        }
+        state.tvQuickConnectExpanded = false;
+        // Lost Guest Pass sessions always get the full teardown + Sign-In Gate, never the household picker on LAN bypass.
+        if (wasGuest && typeof detachEndedWatchPartyCleanly === 'function') {
+            try { detachEndedWatchPartyCleanly(false, 'Your Guest Pass has expired or was revoked.', { forceGuestTeardown: true }); } catch (eGpLost) {}
+        }
         clearHouseholdSession();
         var openAccess = isOpenWithoutLogin(state.config);
-        if (!openAccess && typeof detachEndedWatchPartyCleanly === 'function') {
+        if (!openAccess && !wasGuest && typeof detachEndedWatchPartyCleanly === 'function') {
             try { detachEndedWatchPartyCleanly(false); } catch (eWpLost) {}
         }
         if (!openAccess && typeof clearCoWatchProfiles === 'function') {
@@ -1262,13 +1384,9 @@
             state.config.hasAccess = openAccess;
             state.config.session = null;
             state.config.isAdmin = false;
-            state.config.isGuestPass = false;
-            state.config.guestPassLabel = '';
-            state.config.guestPassExpiresAt = null;
-            state.config.lockedProfileId = null;
-            if (!openAccess) {
-                clearShowcaseAndMediaCaches();
-            }
+            clearGuestPassConfigFields(state.config);
+            clearShowcaseAndMediaCaches();
+            persistCachedConfigSnapshot(state.config);
         }
         if (state.verifyingGoogle || !state.config || openAccess) {
             return;
@@ -1279,11 +1397,69 @@
             : null);
     }
 
+    // Copies server-authoritative display/permission fields onto state.activeProfile (never auth fields such as
+    // accessToken/jellyfinUserId/serverId/user). Always persists the per-tab copy; the shared household default
+    // (PROFILE_KEY) is only overwritten when requested or when it already holds this same profile (multi-tab isolation).
+    function syncActiveProfileFields(normalized, updateSharedHouseholdDefault) {
+        var ap = state.activeProfile;
+        if (!ap || !normalized || ap.id !== normalized.id) {
+            return false;
+        }
+        var fields = ['name', 'color', 'icon', 'isAdmin', 'isOwner', 'isKids', 'kidsExitPinRequired',
+            'canManageGuestPasses', 'allowLiveTv', 'useCustomAvatarImage', 'avatarImageTag', 'avatarToken',
+            'autoplayNextEpisode', 'autoplayPreviews', 'autoSkipIntroMode', 'bedtimeStart', 'bedtimeEnd', 'seerrRequestQuota'];
+        for (var i = 0; i < fields.length; i++) {
+            ap[fields[i]] = normalized[fields[i]];
+        }
+        ap.allowedLibraryIds = Array.isArray(normalized.allowedLibraryIds) ? normalized.allowedLibraryIds.slice() : [];
+        var shared = updateSharedHouseholdDefault === true ? null : loadJson(PROFILE_KEY, null);
+        saveActiveProfileState(ap, updateSharedHouseholdDefault === true || Boolean(shared && shared.id === ap.id));
+        return true;
+    }
+
+    function mergeProfileSnapshotIntoState(rawProfile) {
+        if (!rawProfile || typeof rawProfile !== 'object' || !rawProfile.id) {
+            return null;
+        }
+        var hasConfig = Boolean(state.config && typeof state.config === 'object');
+        var list = hasConfig && Array.isArray(state.config.profiles) ? state.config.profiles.slice() : [];
+        var existingIdx = -1;
+        for (var i = 0; i < list.length; i++) {
+            if (list[i] && list[i].id === rawProfile.id) {
+                existingIdx = i;
+                break;
+            }
+        }
+        var normalized = normalizeProfileModel(rawProfile, existingIdx >= 0 ? existingIdx : list.length);
+        if (hasConfig) {
+            if (existingIdx >= 0) {
+                list[existingIdx] = normalized;
+            } else {
+                list.push(normalized);
+            }
+            state.config.profiles = list;
+            persistCachedConfigSnapshot(state.config);
+        }
+        syncActiveProfileFields(normalized, false);
+        return normalized;
+    }
+
     function applyConfigFromServerResponse(cfg) {
         if (!cfg || typeof cfg !== 'object') {
             return state.config;
         }
+        // Only full PublicConfig / BuildPublicState responses may replace state.config or clear sessions/auth.
+        // Single-profile mutations (/Avatar, /Avatar/Clear, /UiPreferences) return { ok, profile } instead.
+        if (!Array.isArray(cfg.profiles) || typeof cfg.hasAccess !== 'boolean') {
+            if (cfg.profile && typeof cfg.profile === 'object' && cfg.profile.id) {
+                mergeProfileSnapshotIntoState(cfg.profile);
+            }
+            return state.config;
+        }
         var prevCfg = state.config || DEFAULT_CONFIG;
+        // Captured before state.config/session are replaced so an expired Guest Pass still gets its full teardown.
+        var hadGuestPassToken = Boolean(state.googleUser && state.googleUser.token && state.googleUser.authKind === 'guest_pass');
+        var prevWpScope = hadGuestPassToken && typeof getWatchPartyGuestScope === 'function' ? getWatchPartyGuestScope() : null;
         var rawProfiles = Array.isArray(cfg.profiles) ? cfg.profiles : [];
         var normalizedProfiles = rawProfiles.map(function (p, i) {
             return normalizeProfileModel(p, i);
@@ -1295,13 +1471,23 @@
             || Boolean(cfg.enableCustomOidc && cfg.oidcConfigured)
             || Boolean(cfg.allowStandardJellyfinLogin);
         var resolvedAccess = Boolean(cfg.hasAccess) || (bypassLan && isLocalLan && gateConfigured);
+        var prevScopeKey = getShowcaseCacheScopeKey(prevCfg);
+        var nextScopeKey = getShowcaseCacheScopeKey(cfg);
+        if (prevScopeKey && nextScopeKey && prevScopeKey !== nextScopeKey) {
+            state.itemCache = {};
+        }
+        state.configLoadedFromServer = true;
         var serverShowcase = [];
-        if (resolvedAccess) {
-            serverShowcase = Array.isArray(cfg.showcaseItems) && cfg.showcaseItems.length > 0
-                ? cfg.showcaseItems
-                : ((prevCfg && Array.isArray(prevCfg.showcaseItems)) ? prevCfg.showcaseItems : []);
+        if (resolvedAccess && !cfg.isGuestPass) {
+            if (Array.isArray(cfg.showcaseItems)) {
+                serverShowcase = cfg.showcaseItems;
+            } else if (prevScopeKey === nextScopeKey && prevCfg && Array.isArray(prevCfg.showcaseItems)) {
+                serverShowcase = prevCfg.showcaseItems;
+            }
             if (serverShowcase.length > 0) {
-                saveJson(SHOWCASE_ITEMS_KEY, serverShowcase);
+                saveJson(SHOWCASE_ITEMS_KEY, { scope: nextScopeKey, items: serverShowcase });
+            } else {
+                try { localStorage.removeItem(SHOWCASE_ITEMS_KEY); } catch (e) {}
             }
         } else {
             try { localStorage.removeItem(SHOWCASE_ITEMS_KEY); } catch (e) {}
@@ -1394,6 +1580,8 @@
             oidcRequireAllowlist: Boolean(cfg.oidcRequireAllowlist),
             hasOidcClientSecret: Boolean(cfg.hasOidcClientSecret),
             allowStandardJellyfinLogin: Boolean(cfg.allowStandardJellyfinLogin),
+            allowTvQuickConnect: Boolean(cfg.allowTvQuickConnect),
+            quickConnectEnabled: Boolean(cfg.quickConnectEnabled),
             allowAdminFallbackLogin: Boolean(cfg.allowAdminFallbackLogin),
             adminFallbackLanOnly: Boolean(cfg.adminFallbackLanOnly),
             bypassLoginGateOnLan: bypassLan,
@@ -1414,6 +1602,9 @@
             isGuestPass: Boolean(cfg.isGuestPass),
             guestPassLabel: typeof cfg.guestPassLabel === 'string' ? cfg.guestPassLabel : '',
             guestPassExpiresAt: cfg.guestPassExpiresAt || null,
+            guestPassWatchPartyRoomId: typeof cfg.guestPassWatchPartyRoomId === 'string' ? cfg.guestPassWatchPartyRoomId : '',
+            guestPassWatchPartyItemId: typeof cfg.guestPassWatchPartyItemId === 'string' ? cfg.guestPassWatchPartyItemId : '',
+            guestPassWatchPartyItemName: typeof cfg.guestPassWatchPartyItemName === 'string' ? cfg.guestPassWatchPartyItemName : '',
             lockedProfileId: cfg.lockedProfileId || null,
             seerrEnabled: Boolean(cfg.seerrEnabled),
             seerrAllowKids: Boolean(cfg.seerrAllowKids),
@@ -1457,19 +1648,9 @@
             profiles: normalizedProfiles
         };
 
-        if (state.activeProfile && state.activeProfile.id && normalizedProfiles.length > 0) {
+        if (state.activeProfile && state.activeProfile.id) {
             for (var apIdx = 0; apIdx < normalizedProfiles.length; apIdx++) {
-                if (normalizedProfiles[apIdx].id === state.activeProfile.id) {
-                    state.activeProfile.isAdmin = normalizedProfiles[apIdx].isAdmin;
-                    state.activeProfile.canManageGuestPasses = normalizedProfiles[apIdx].canManageGuestPasses;
-                    state.activeProfile.allowLiveTv = normalizedProfiles[apIdx].allowLiveTv;
-                    state.activeProfile.useCustomAvatarImage = normalizedProfiles[apIdx].useCustomAvatarImage;
-                    state.activeProfile.avatarImageTag = normalizedProfiles[apIdx].avatarImageTag;
-                    state.activeProfile.autoSkipIntroMode = normalizedProfiles[apIdx].autoSkipIntroMode;
-                    saveJson(PROFILE_KEY, state.activeProfile);
-                    if (typeof saveSessionJson === 'function') {
-                        saveSessionJson(TAB_PROFILE_KEY, state.activeProfile);
-                    }
+                if (syncActiveProfileFields(normalizedProfiles[apIdx], false)) {
                     break;
                 }
             }
@@ -1478,6 +1659,13 @@
         // A token the server no longer accepts has expired or been revoked ("Sign out all devices")
         if (state.googleUser && state.googleUser.token) {
             if (!cfg.session) {
+                if (hadGuestPassToken && typeof detachEndedWatchPartyCleanly === 'function') {
+                    try {
+                        detachEndedWatchPartyCleanly(false, prevWpScope
+                            ? 'This Watch Party Guest Pass has expired.'
+                            : 'Your Guest Pass has expired or was revoked.', { forceGuestTeardown: true });
+                    } catch (eGpExpired) {}
+                }
                 clearHouseholdSession();
             } else {
                 var sessionUpdated = false;
@@ -1539,12 +1727,15 @@
             neutralizeConflictingBrandingCss();
         }
 
-        saveJson(CACHED_CONFIG_KEY, state.config);
+        persistCachedConfigSnapshot(state.config);
         var wm = document.querySelector('#streamflix-overlay-root .streamflix-wordmark');
         if (wm) {
             wm.textContent = getBrandLogoText();
         }
         replaceToolbarLogoInPlace();
+        if (typeof enhanceItemDetailPage === 'function') {
+            enhanceItemDetailPage();
+        }
         refreshNetflixBackdropWallInPlace();
 
         if (prevEnableHeroTrailer && !nextEnableHeroTrailer && typeof stopHeroVideoPreview === 'function') {

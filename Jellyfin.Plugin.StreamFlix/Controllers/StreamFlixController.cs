@@ -20,10 +20,12 @@ using MediaBrowser.Controller;
 using MediaBrowser.Controller.Authentication;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Net;
+using MediaBrowser.Controller.QuickConnect;
 using MediaBrowser.Controller.Session;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 #if JF1011 || JF12
@@ -94,7 +96,9 @@ public partial class StreamFlixController : ControllerBase
 
     private static DateTime _showcaseCachedAtUtc = DateTime.MinValue;
 
-    private static List<object> _showcaseCache = new();
+    private static List<JellyfinCompat.ShowcaseItemDto> _showcaseCache = new();
+
+    private static readonly ConcurrentDictionary<string, (DateTime CachedAtUtc, List<JellyfinCompat.ShowcaseItemDto> Items)> ScopedShowcaseCache = new(StringComparer.OrdinalIgnoreCase);
 
     private static DateTime _popularCachedAtUtc = DateTime.MinValue;
 
@@ -272,6 +276,7 @@ public partial class StreamFlixController : ControllerBase
             config.RequireGoogleAuth = true;
             config.EnableGoogleSignIn = request.EnableGoogleSignIn;
             config.AllowStandardJellyfinLogin = request.AllowStandardJellyfinLogin;
+            config.AllowTvQuickConnect = request.AllowTvQuickConnect;
             config.AllowAdminFallbackLogin = request.AllowAdminFallbackLogin;
             config.AdminFallbackLanOnly = request.AdminFallbackLanOnly;
             config.BypassLoginGateOnLan = request.BypassLoginGateOnLan;
@@ -643,6 +648,35 @@ public partial class StreamFlixController : ControllerBase
                 && IsJellyfinUserAllowedStandardLogin(caller.JellyfinUser, caller.IsLocalLan));
     }
 
+    private IQuickConnect? GetQuickConnectService()
+    {
+        try
+        {
+            return HttpContext?.RequestServices?.GetService<IQuickConnect>();
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private bool IsServerQuickConnectEnabled()
+    {
+        try
+        {
+            return GetQuickConnectService()?.IsEnabled == true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private bool IsQuickConnectEnabled(PluginConfiguration? config = null)
+    {
+        return (config ?? Config).AllowTvQuickConnect && IsServerQuickConnectEnabled();
+    }
+
     private ObjectResult GoogleRequired(PluginConfiguration? config = null)
     {
         var cfg = config ?? Config;
@@ -707,6 +741,29 @@ public partial class StreamFlixController : ControllerBase
                     else
                     {
                         sessionIsAdmin = true;
+                    }
+                }
+            }
+            else if (string.Equals(session.AuthKind, StreamFlixSessionService.AuthKindQuickConnect, StringComparison.Ordinal))
+            {
+                if (!IsQuickConnectEnabled(config) || !Guid.TryParse(session.JellyfinUserId, out var qcUid))
+                {
+                    session = null;
+                }
+                else
+                {
+                    var u = _userManager.GetUserById(qcUid);
+                    if (u == null || StreamFlixStartupTask.IsUserDisabledCompat(u))
+                    {
+                        session = null;
+                    }
+                    else if (StreamFlixStartupTask.IsUserAdminCompat(u))
+                    {
+                        sessionIsAdmin = true;
+                    }
+                    else if (!IsJellyfinUserAllowedStandardLogin(u, isLocalLan))
+                    {
+                        session = null;
                     }
                 }
             }
@@ -835,7 +892,7 @@ public partial class StreamFlixController : ControllerBase
         else if (!caller.IsAdmin)
         {
             var isLanBypassOnly = caller.Session == null && config.BypassLoginGateOnLan && caller.IsLocalLan;
-            var isNonAdminJfSession = (caller.Session != null && string.Equals(caller.Session.AuthKind, StreamFlixSessionService.AuthKindJellyfin, StringComparison.Ordinal))
+            var isNonAdminJfSession = (caller.Session != null && StreamFlixSessionService.IsNonAdminJellyfinAuthKind(caller.Session.AuthKind))
                 || (caller.Session == null && !isLanBypassOnly && caller.IsJellyfinAuthenticated && caller.JellyfinUser != null);
             if (isNonAdminJfSession)
             {
@@ -872,6 +929,18 @@ public partial class StreamFlixController : ControllerBase
             ? (config.GuestPasses ?? new List<StreamFlixGuestPass>())
                 .FirstOrDefault(g => string.Equals(g.Id, caller.Session!.GuestPassId, StringComparison.Ordinal))
             : null;
+        var activeWpRoomId = isGuestPass ? (activeGuestPass?.WatchPartyRoomId ?? string.Empty) : string.Empty;
+        var activeWpItemId = isGuestPass ? (activeGuestPass?.WatchPartyItemId ?? string.Empty) : string.Empty;
+        var activeWpItemName = isGuestPass ? (activeGuestPass?.WatchPartyItemName ?? string.Empty) : string.Empty;
+        if (!string.IsNullOrWhiteSpace(activeWpRoomId) && string.IsNullOrWhiteSpace(activeWpItemId))
+        {
+            if (StreamFlixWatchPartyService.TryGetActiveRoomMediaScope(activeWpRoomId, out var liveWpItemId, out var liveWpItemName)
+                && !string.IsNullOrWhiteSpace(liveWpItemId))
+            {
+                activeWpItemId = liveWpItemId;
+                activeWpItemName = liveWpItemName;
+            }
+        }
 
         var approvedSnapshot = (config.ApprovedGoogleAccounts ?? new List<string>()).ToList();
         var approvedOidcSnapshot = (config.ApprovedOidcUsers ?? new List<string>()).ToList();
@@ -882,7 +951,8 @@ public partial class StreamFlixController : ControllerBase
             StreamFlixOidcService.WarmDiscoveryInBackground(config);
         }
         var seerrConfigured = StreamFlixSeerrService.IsConfigured(config);
-        var seerrEnabled = hasAccess && seerrConfigured && (!isGuestPass || config.SeerrAllowGuests);
+        var seerrEnabled = hasAccess && seerrConfigured
+            && (!isGuestPass || (config.SeerrAllowGuests && string.IsNullOrWhiteSpace(activeGuestPass?.WatchPartyRoomId)));
         var heroLibrariesSnapshot = (config.HeroLibraryIds ?? new List<string>())
             .Where(id => !string.IsNullOrWhiteSpace(id))
             .Select(id => id.Trim())
@@ -916,6 +986,8 @@ public partial class StreamFlixController : ControllerBase
             oidcRequireAllowlist = config.OidcRequireAllowlist,
             hasOidcClientSecret = effectiveAdmin && !string.IsNullOrWhiteSpace(config.OidcClientSecret),
             allowStandardJellyfinLogin = config.AllowStandardJellyfinLogin,
+            allowTvQuickConnect = config.AllowTvQuickConnect,
+            quickConnectEnabled = IsQuickConnectEnabled(config),
             allowAdminFallbackLogin = config.AllowAdminFallbackLogin,
             adminFallbackLanOnly = config.AdminFallbackLanOnly,
             bypassLoginGateOnLan = config.BypassLoginGateOnLan,
@@ -934,7 +1006,12 @@ public partial class StreamFlixController : ControllerBase
             hasAnyAdultPin = hasAccess && !isGuestPass && (config.Profiles ?? new List<StreamFlixProfileConfig>()).Any(p => !p.IsKids && StreamFlixSessionService.IsConfiguredPin(p.PinCode)),
             isGuestPass,
             guestPassLabel = activeGuestPass?.Label,
-            guestPassExpiresAt = activeGuestPass?.ExpiresAtUtc ?? caller.Session?.ExpiresAt.ToString("O"),
+            guestPassExpiresAt = !string.IsNullOrWhiteSpace(activeWpRoomId)
+                ? caller.Session?.ExpiresAt.ToString("O")
+                : (activeGuestPass?.ExpiresAtUtc ?? caller.Session?.ExpiresAt.ToString("O")),
+            guestPassWatchPartyRoomId = isGuestPass ? activeWpRoomId : null,
+            guestPassWatchPartyItemId = isGuestPass ? activeWpItemId : null,
+            guestPassWatchPartyItemName = isGuestPass ? activeWpItemName : null,
             lockedProfileId = isGuestPass ? caller.Session?.LockedProfileId : null,
             seerrConfigured = effectiveAdmin && seerrConfigured,
             seerrEnabled,
@@ -958,7 +1035,7 @@ public partial class StreamFlixController : ControllerBase
             heroSlideCount = Math.Clamp(config.HeroSlideCount <= 0 ? 8 : config.HeroSlideCount, 1, 15),
             heroSelectionMode = NormalizeHeroSelectionMode(config.HeroSelectionMode),
             heroContentType = NormalizeHeroContentType(config.HeroContentType),
-            heroLibraryIds = heroLibrariesSnapshot,
+            heroLibraryIds = hasAccess ? heroLibrariesSnapshot : new List<string>(),
             enableHeroTrailerPreview = config.EnableHeroTrailerPreview,
             heroTrailerPreviewSeconds = Math.Clamp(config.HeroTrailerPreviewSeconds <= 0 ? 6 : config.HeroTrailerPreviewSeconds, 3, 30),
             allowHeroTrailerAudio = config.AllowHeroTrailerAudio,
@@ -981,13 +1058,13 @@ public partial class StreamFlixController : ControllerBase
             homeHiddenRows = NormalizeHomeRowIds(config.HomeHiddenRows),
             showLibrariesInNav = config.ShowLibrariesInNav,
             navHiddenBuiltIns = navHiddenBuiltInsSnapshot,
-            navLibraryIds = navLibraryIdsSnapshot,
+            navLibraryIds = hasAccess ? navLibraryIdsSnapshot : new List<string>(),
             approvedGoogleAccounts = hasAccess && effectiveAdmin ? approvedSnapshot : new List<string>(),
             approvedOidcUsers = hasAccess && effectiveAdmin ? approvedOidcSnapshot : new List<string>(),
             serverUsers,
-            serverLibraries = hasAccess ? JellyfinCompat.GetServerMediaLibraries(_libraryManager) : new List<object>(),
+            serverLibraries = hasAccess && effectiveAdmin ? JellyfinCompat.GetServerMediaLibraries(_libraryManager) : new List<object>(),
             profiles = hasAccess ? profilesSnapshot.Select(p => MapProfilePublic(config, p, caller)).ToList() : new List<object>(),
-            showcaseItems = hasAccess && !isGuestPass ? GetShowcaseItemsCached(_libraryManager) : new List<object>(),
+            showcaseItems = hasAccess && !isGuestPass ? GetShowcaseItemsForCaller(config, caller, profilesSnapshot, effectiveAdmin) : new List<JellyfinCompat.ShowcaseItemDto>(),
         };
     }
 
@@ -1289,8 +1366,9 @@ public partial class StreamFlixController : ControllerBase
         Response.Headers["Content-Security-Policy"] = "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'";
     }
 
-    private static object BuildAdminConfigResponse(PluginConfiguration config)
+    private object BuildAdminConfigResponse(PluginConfiguration config)
     {
+        var emptyPasswordUsers = StreamFlixStartupTask.FindEmptyPasswordLinkedUsers(config, _userManager);
         return new
         {
             version = Plugin.VersionString,
@@ -1300,6 +1378,9 @@ public partial class StreamFlixController : ControllerBase
             requireGoogleAuth = true,
             enableGoogleSignIn = config.EnableGoogleSignIn,
             allowStandardJellyfinLogin = config.AllowStandardJellyfinLogin,
+            allowTvQuickConnect = config.AllowTvQuickConnect,
+            serverQuickConnectEnabled = IsServerQuickConnectEnabled(),
+            quickConnectEnabled = IsQuickConnectEnabled(config),
             allowAdminFallbackLogin = config.AllowAdminFallbackLogin,
             adminFallbackLanOnly = config.AdminFallbackLanOnly,
             bypassLoginGateOnLan = config.BypassLoginGateOnLan,
@@ -1365,8 +1446,19 @@ public partial class StreamFlixController : ControllerBase
             clientApiAllowSeerr = config.ClientApiAllowSeerr,
             customClientAllowedOrigins = NormalizeClientAllowedOrigins(config.CustomClientAllowedOrigins),
             setupWizardCompleted = config.SetupWizardCompleted,
+            emptyPasswordProfileCount = emptyPasswordUsers.Count,
+            emptyPasswordProfiles = ProjectEmptyPasswordProfiles(emptyPasswordUsers),
         };
     }
+
+    private static List<object> ProjectEmptyPasswordProfiles(IEnumerable<StreamFlixStartupTask.EmptyPasswordProfileInfo> users) =>
+        users.Select(x => (object)new
+        {
+            profileId = x.ProfileId,
+            profileName = x.ProfileName,
+            username = x.Username,
+            label = StreamFlixStartupTask.FormatEmptyPasswordProfileLabel(x),
+        }).ToList();
 
     private ActionResult ServeAsset(Plugin.EmbeddedAssetBundle asset, string contentType)
     {

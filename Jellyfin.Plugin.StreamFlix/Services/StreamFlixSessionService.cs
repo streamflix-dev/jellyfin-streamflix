@@ -26,6 +26,16 @@ public static class StreamFlixSessionService
     public const string AuthKindOidc = "oidc";
     public const string AuthKindJellyfin = "jellyfin";
     public const string AuthKindJellyfinAdmin = "jellyfin_admin";
+    public const string AuthKindQuickConnect = "quickconnect";
+
+    public static bool IsJellyfinAuthKind(string? kind)
+        => string.Equals(kind, AuthKindJellyfin, StringComparison.Ordinal)
+            || string.Equals(kind, AuthKindJellyfinAdmin, StringComparison.Ordinal)
+            || string.Equals(kind, AuthKindQuickConnect, StringComparison.Ordinal);
+
+    public static bool IsNonAdminJellyfinAuthKind(string? kind)
+        => string.Equals(kind, AuthKindJellyfin, StringComparison.Ordinal)
+            || string.Equals(kind, AuthKindQuickConnect, StringComparison.Ordinal);
     public const string AuthKindGuestPass = "guest_pass";
     public const string GuestHandoffCookieName = "sf_guest_handoff";
     public const string GuestHandoffTokenPurpose = "guest_handoff";
@@ -228,7 +238,9 @@ public static class StreamFlixSessionService
         var expires = DateTimeOffset.UtcNow.AddDays(lifetimeDays);
         var cleanKind = string.Equals(authKind, AuthKindJellyfinAdmin, StringComparison.Ordinal)
             ? AuthKindJellyfinAdmin
-            : AuthKindJellyfin;
+            : (string.Equals(authKind, AuthKindQuickConnect, StringComparison.Ordinal)
+                ? AuthKindQuickConnect
+                : AuthKindJellyfin);
 
         var payload = JsonSerializer.SerializeToUtf8Bytes(new SessionPayload
         {
@@ -366,7 +378,22 @@ public static class StreamFlixSessionService
             return false;
         }
 
-        if (!DateTimeOffset.TryParse(pass.ExpiresAtUtc, out var expiresAt) || expiresAt <= DateTimeOffset.UtcNow)
+        var isWatchPartyPass = !string.IsNullOrWhiteSpace(pass.WatchPartyRoomId);
+        if (!DateTimeOffset.TryParse(pass.ExpiresAtUtc, out var expiresAt))
+        {
+            failureReason = "This Guest Pass has expired.";
+            return false;
+        }
+
+        if (isWatchPartyPass)
+        {
+            if (!StreamFlixWatchPartyService.IsWatchPartyGuestPassActive(pass, out var wpFailure))
+            {
+                failureReason = wpFailure ?? "This Watch Party has ended.";
+                return false;
+            }
+        }
+        else if (expiresAt <= DateTimeOffset.UtcNow)
         {
             failureReason = "This Guest Pass has expired.";
             return false;
@@ -396,8 +423,13 @@ public static class StreamFlixSessionService
         var maxAllowed = DateTimeOffset.UtcNow.AddDays(30);
         var passExpires = DateTimeOffset.TryParse(pass.ExpiresAtUtc, out var parsedExp)
             ? parsedExp
-            : DateTimeOffset.UtcNow.AddHours(24);
-        var expires = passExpires < maxAllowed ? passExpires : maxAllowed;
+            : DateTimeOffset.UtcNow.AddHours(string.IsNullOrWhiteSpace(pass.WatchPartyRoomId) ? 24 : 2);
+        // Watch-Party-scoped Guest Passes validate live room/movie state on every request, so set the signed token
+        // ceiling to the 6h safety cap to allow movies longer than 2 hours to finish without cutting off mid-playback.
+        var tokenHorizon = string.IsNullOrWhiteSpace(pass.WatchPartyRoomId)
+            ? passExpires
+            : StreamFlixWatchPartyService.ComputeWatchPartyGuestPassHardCeiling(pass, passExpires);
+        var expires = tokenHorizon < maxAllowed ? tokenHorizon : maxAllowed;
         var label = string.IsNullOrWhiteSpace(pass.Label) ? profile.Name : pass.Label.Trim();
 
         var payload = JsonSerializer.SerializeToUtf8Bytes(new SessionPayload
@@ -497,6 +529,52 @@ public static class StreamFlixSessionService
     }
 
     /// <summary>
+    /// Computes a scoped capability token (32 lowercase hex chars) authorizing native &lt;img&gt; loads of a profile's custom avatar.
+    /// Revoked when the avatar changes or is cleared, or when the session version increments.
+    /// </summary>
+    public static string ComputeProfileAvatarToken(PluginConfiguration config, string? profileId, string? avatarImageTag)
+    {
+        var body = BuildProfileAvatarTokenBody(config, profileId, avatarImageTag);
+        return body == null ? string.Empty : FormatProfileAvatarToken(GetOrCreateKey(config), body);
+    }
+
+    /// <summary>
+    /// Validates a profile avatar capability token in constant time without creating or mutating the signing key.
+    /// </summary>
+    public static bool ValidateProfileAvatarToken(PluginConfiguration config, string? profileId, string? avatarImageTag, string? candidateToken)
+    {
+        var body = BuildProfileAvatarTokenBody(config, profileId, avatarImageTag);
+        var candidate = (candidateToken ?? string.Empty).Trim().ToLowerInvariant();
+        if (body == null || candidate.Length != 32 || string.IsNullOrWhiteSpace(config.SessionSigningKey))
+        {
+            return false;
+        }
+
+        try
+        {
+            var key = Convert.FromBase64String(config.SessionSigningKey);
+            return key.Length >= MinSigningKeyBytes
+                && CryptographicOperations.FixedTimeEquals(
+                    Encoding.ASCII.GetBytes(FormatProfileAvatarToken(key, body)),
+                    Encoding.ASCII.GetBytes(candidate));
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+    }
+
+    private static string? BuildProfileAvatarTokenBody(PluginConfiguration config, string? profileId, string? avatarImageTag)
+    {
+        var id = (profileId ?? string.Empty).Trim();
+        var tag = (avatarImageTag ?? string.Empty).Trim();
+        return id.Length == 0 || tag.Length == 0 ? null : $"profile_avatar:v1:{config.SessionVersion}:{id}:{tag}";
+    }
+
+    private static string FormatProfileAvatarToken(byte[] key, string body) =>
+        Convert.ToHexString(Sign(key, body), 0, 16).ToLowerInvariant();
+
+    /// <summary>
     /// Validates a session token. Returns null when it is missing, forged, expired, revoked, or no longer permitted.
     /// </summary>
     public static SessionInfo? Validate(PluginConfiguration config, string? token)
@@ -576,6 +654,16 @@ public static class StreamFlixSessionService
                 return new SessionInfo(string.Empty, expires, AuthKindJellyfin, payload.U, payload.Un);
             }
 
+            if (string.Equals(kind, AuthKindQuickConnect, StringComparison.Ordinal))
+            {
+                if (string.IsNullOrWhiteSpace(payload.U))
+                {
+                    return null;
+                }
+
+                return new SessionInfo(string.Empty, expires, AuthKindQuickConnect, payload.U, payload.Un);
+            }
+
             if (string.Equals(kind, AuthKindJellyfinAdmin, StringComparison.Ordinal))
             {
                 if (string.IsNullOrWhiteSpace(payload.U))
@@ -595,11 +683,13 @@ public static class StreamFlixSessionService
 
                 var pass = (config.GuestPasses ?? new())
                     .FirstOrDefault(g => string.Equals(g.Id, payload.Gp, StringComparison.Ordinal));
+                var isWatchPartyPass = pass != null && !string.IsNullOrWhiteSpace(pass.WatchPartyRoomId);
                 if (pass == null
                     || pass.Revoked
                     || !string.Equals(pass.ProfileId, payload.Lp, StringComparison.Ordinal)
                     || !DateTimeOffset.TryParse(pass.ExpiresAtUtc, out var passExpires)
-                    || passExpires <= DateTimeOffset.UtcNow)
+                    || (!isWatchPartyPass && passExpires <= DateTimeOffset.UtcNow)
+                    || (isWatchPartyPass && !StreamFlixWatchPartyService.IsWatchPartyGuestPassActive(pass, out _)))
                 {
                     return null;
                 }
@@ -611,7 +701,9 @@ public static class StreamFlixSessionService
                     return null;
                 }
 
-                var effectiveExpires = passExpires < expires ? passExpires : expires;
+                var effectiveExpires = isWatchPartyPass
+                    ? expires
+                    : (passExpires < expires ? passExpires : expires);
                 return new SessionInfo(
                     string.Empty,
                     effectiveExpires,

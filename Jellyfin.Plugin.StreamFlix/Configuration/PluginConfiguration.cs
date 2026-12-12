@@ -167,6 +167,22 @@ public class StreamFlixGuestPass
     public string? RevokedAtUtc { get; set; }
 
     public string SecretNonce { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the Watch Party room code when this Guest Pass is scoped strictly to a live Watch Party.
+    /// Empty for general-purpose temporary Guest Passes.
+    /// </summary>
+    public string WatchPartyRoomId { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the normalized Jellyfin item ID (movie or episode) locked to this Watch Party Guest Pass.
+    /// </summary>
+    public string WatchPartyItemId { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets a display-name snapshot of the movie or episode locked to this Watch Party Guest Pass.
+    /// </summary>
+    public string WatchPartyItemName { get; set; } = string.Empty;
 }
 
 /// <summary>
@@ -184,6 +200,7 @@ public class PluginConfiguration : BasePluginConfiguration
         RequireGoogleAuth = true;
         EnableGoogleSignIn = true;
         AllowStandardJellyfinLogin = false;
+        AllowTvQuickConnect = false;
         AllowAdminFallbackLogin = false;
         AdminFallbackLanOnly = false;
         BypassLoginGateOnLan = false;
@@ -289,6 +306,12 @@ public class PluginConfiguration : BasePluginConfiguration
     /// the "Who's watching?" screen (either alongside Google Sign-In in Hybrid Mode or instead of Google Sign-In).
     /// </summary>
     public bool AllowStandardJellyfinLogin { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether an optional Jellyfin Quick Connect button is enabled
+    /// on the Smart TV Sign-In Gate (disabled by default; requires Quick Connect enabled in Jellyfin).
+    /// </summary>
+    public bool AllowTvQuickConnect { get; set; }
 
     /// <summary>
     /// Gets or sets a value indicating whether an opt-in "Admin Sign-In" link (disabled by default) is shown on the
