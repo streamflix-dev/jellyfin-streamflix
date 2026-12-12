@@ -20,7 +20,7 @@ Runs entirely inside your existing Jellyfin server (root `/` or any `/jellyfin` 
 </div>
 
 > [!NOTE]
-> **StreamFlix `1.0` Stable (`v1.0.1` / `1.0.1.1`):** Available now on the `main` stable repository channel for Jellyfin `10.9.x`, `10.10.x`, `10.11.x`, and `12.x` (with `v1.0.2` release candidates on the `dev` channel). Release packages include `SHA256SUMS.txt` and GitHub Sigstore build provenance attestations.
+> **StreamFlix `1.0` Stable (`v1.0.2` / `1.0.2.0`):** Available now on the `main` stable repository channel for Jellyfin `10.9.x`, `10.10.x`, `10.11.x`, and `12.x`. Release packages include `SHA256SUMS.txt` and GitHub Sigstore build provenance attestations.
 
 ---
 
