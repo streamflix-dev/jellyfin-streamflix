@@ -300,11 +300,7 @@ public partial class StreamFlixController : ControllerBase
 
             if (request.ApprovedGoogleAccounts != null)
             {
-                config.ApprovedGoogleAccounts = request.ApprovedGoogleAccounts
-                    .Select(e => (e ?? string.Empty).Trim().ToLowerInvariant())
-                    .Where(e => EmailRegex.IsMatch(e))
-                    .Distinct(StringComparer.OrdinalIgnoreCase)
-                    .ToList();
+                config.ApprovedGoogleAccounts = NormalizeEmailList(request.ApprovedGoogleAccounts);
                 if (config.ApprovedGoogleAccounts.Count > 0)
                 {
                     config.FirstGoogleAccountClaimed = true;
@@ -320,11 +316,7 @@ public partial class StreamFlixController : ControllerBase
 
             if (request.HeroLibraryIds != null)
             {
-                config.HeroLibraryIds = request.HeroLibraryIds
-                    .Where(id => !string.IsNullOrWhiteSpace(id))
-                    .Select(id => id.Trim())
-                    .Distinct(StringComparer.OrdinalIgnoreCase)
-                    .ToList();
+                config.HeroLibraryIds = NormalizeTrimmedList(request.HeroLibraryIds);
             }
 
             config.ShowLibrariesInNav = request.ShowLibrariesInNav;
@@ -335,11 +327,7 @@ public partial class StreamFlixController : ControllerBase
 
             if (request.NavLibraryIds != null)
             {
-                config.NavLibraryIds = request.NavLibraryIds
-                    .Where(id => !string.IsNullOrWhiteSpace(id))
-                    .Select(id => id.Trim())
-                    .Distinct(StringComparer.OrdinalIgnoreCase)
-                    .ToList();
+                config.NavLibraryIds = NormalizeTrimmedList(request.NavLibraryIds);
             }
 
             config.EnableHeroTrailerPreview = request.EnableHeroTrailerPreview;
@@ -529,11 +517,7 @@ public partial class StreamFlixController : ControllerBase
             config.OidcRequireAllowlist = request.OidcRequireAllowlist;
             if (request.ApprovedOidcUsers != null)
             {
-                config.ApprovedOidcUsers = request.ApprovedOidcUsers
-                    .Select(u => (u ?? string.Empty).Trim())
-                    .Where(u => !string.IsNullOrEmpty(u))
-                    .Distinct(StringComparer.OrdinalIgnoreCase)
-                    .ToList();
+                config.ApprovedOidcUsers = NormalizeTrimmedList(request.ApprovedOidcUsers);
             }
 
             var prevSeerrUrl = config.SeerrUrl ?? string.Empty;
@@ -1163,6 +1147,7 @@ public partial class StreamFlixController : ControllerBase
         {
             "series",
             "movies",
+            "books",
             "hot",
             "livetv",
             "collections",
@@ -1172,6 +1157,24 @@ public partial class StreamFlixController : ControllerBase
         return raw
             .Where(id => !string.IsNullOrWhiteSpace(id) && allowedBuiltIns.Contains(id!.Trim()))
             .Select(id => id!.Trim().ToLowerInvariant())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    private static List<string> NormalizeTrimmedList(IEnumerable<string?> items)
+    {
+        return items
+            .Where(v => !string.IsNullOrWhiteSpace(v))
+            .Select(v => v!.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    private static List<string> NormalizeEmailList(IEnumerable<string?> items)
+    {
+        return items
+            .Select(e => (e ?? string.Empty).Trim().ToLowerInvariant())
+            .Where(e => EmailRegex.IsMatch(e))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
     }

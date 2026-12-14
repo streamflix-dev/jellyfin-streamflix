@@ -48,6 +48,19 @@
         var modalLogoUrl = getItemLogoUrl(item, 720);
 
         var isLiveTvItem = item.Type === 'TvChannel' || item.Type === 'Program';
+        var isBookItem = item.Type === 'Book';
+        var canSearchSubtitles = typeof canManageSubtitlesForItem === 'function' && canManageSubtitlesForItem(item, function () {
+            if (!modalClosed && modalBackdrop.parentNode) {
+                var subMoreBtn = qModal('#streamflix-modal-subtitles-btn');
+                if (subMoreBtn && typeof canManageSubtitlesForItem === 'function' && canManageSubtitlesForItem(resolvedItem || item)) {
+                    subMoreBtn.style.display = '';
+                    syncMoreWrapVisibility();
+                }
+                if (resolvedItem) {
+                    renderEnrichedDetails(resolvedItem);
+                }
+            }
+        });
         var recordableProgram = item.Type === 'Program'
             ? item
             : ((item.Type === 'TvChannel' && item.CurrentProgram && item.CurrentProgram.Id) ? item.CurrentProgram : null);
@@ -123,7 +136,9 @@
             || (item.Type === 'TvChannel' && item.CurrentProgram && item.CurrentProgram.Overview ? item.CurrentProgram.Overview : '')
             || (isLiveTvItem ? 'Live broadcast stream.' : 'No description available.');
 
-        var playBtnInitialLabel = iconLabel('play', isLiveTvItem ? 'Watch Live' : (item.Type === 'BoxSet' ? 'Play Collection' : (hasResume ? 'Resume' : 'Play')));
+        var playBtnInitialLabel = isBookItem
+            ? iconLabel('book', hasResume ? 'Continue Reading' : 'Read')
+            : iconLabel('play', isLiveTvItem ? 'Watch Live' : (item.Type === 'BoxSet' ? 'Play Collection' : (hasResume ? 'Resume' : 'Play')));
         var buildInlineGenreLinksHtml = function (gList) {
             if (!Array.isArray(gList) || !gList.length) {
                 return '';
@@ -162,11 +177,11 @@
             underlyingBackdrop.classList.remove('noBackdrop');
         }
 
-        var hasWatchTogetherOpt = !isLiveTvItem && typeof isWatchTogetherEnabled === 'function' && isWatchTogetherEnabled();
+        var hasWatchTogetherOpt = !isLiveTvItem && !isBookItem && typeof isWatchTogetherEnabled === 'function' && isWatchTogetherEnabled();
         var wpLiveNow = Boolean(hasWatchTogetherOpt && typeof watchPartyState !== 'undefined' && watchPartyState.activeGroup);
-        var hasRemoteCastOpt = item.Type !== 'Book' && item.Type !== 'Program'
+        var hasRemoteCastOpt = !isBookItem && item.Type !== 'Program'
             && typeof canUseRemoteCastControl === 'function' && canUseRemoteCastControl();
-        var hasInitialMoreActions = Boolean(hasWatchTogetherOpt || hasRemoteCastOpt || showModalDownload || (!isLiveTvItem && canManageMedia));
+        var hasInitialMoreActions = Boolean(hasWatchTogetherOpt || hasRemoteCastOpt || canSearchSubtitles || showModalDownload || (!isLiveTvItem && canManageMedia));
 
         var modalBackdrop = document.createElement('div');
         modalBackdrop.className = 'streamflix-modal-backdrop';
@@ -193,7 +208,7 @@
                 : '')
             + '        <div class="streamflix-hero-actions">'
             + '          <button type="button" class="streamflix-hero-play" id="streamflix-modal-play-btn">' + playBtnInitialLabel + '</button>'
-            + (!isLiveTvItem && item.Type !== 'BoxSet'
+            + (!isLiveTvItem && !isBookItem && item.Type !== 'BoxSet'
                 ? '          <button type="button" class="streamflix-hero-secondary bfx-modal-trailer-btn" id="streamflix-modal-trailer-btn" style="display:none;">' + iconLabel('film', sfT('trailer')) + '</button>'
                 : '')
             + (isLiveTvItem
@@ -209,7 +224,7 @@
                 ? '          <button type="button" class="streamflix-hero-icon-btn' + (isFav ? ' active' : '') + '" id="streamflix-modal-fav-btn" data-bfx-tip="' + (isFav ? 'Remove from My List' : 'Add to My List') + '" aria-label="My List">' + icon(isFav ? 'check' : 'plus') + '</button>'
                 : '')
             + (!isLiveTvItem
-                ? '          <button type="button" class="streamflix-hero-icon-btn' + (isPlayed ? ' active' : '') + '" id="streamflix-modal-watched-btn" data-bfx-tip="' + (isPlayed ? 'Mark unwatched' : 'Mark watched') + '" aria-label="Watched">' + icon('eye') + '</button>'
+                ? '          <button type="button" class="streamflix-hero-icon-btn' + (isPlayed ? ' active' : '') + '" id="streamflix-modal-watched-btn" data-bfx-tip="' + (isBookItem ? (isPlayed ? 'Mark unread' : 'Mark as read') : (isPlayed ? 'Mark unwatched' : 'Mark watched')) + '" aria-label="' + (isBookItem ? 'Read' : 'Watched') + '">' + icon('eye') + '</button>'
                 : '')
             + '          <div class="bfx-modal-more-wrap" id="streamflix-modal-more-wrap"' + (hasInitialMoreActions ? '' : ' style="display:none;"') + '>'
             + '            <button type="button" class="streamflix-hero-icon-btn' + (wpLiveNow ? ' active is-live' : '') + '" id="streamflix-modal-more-btn" data-bfx-tip="More options" aria-label="More options" aria-haspopup="menu">' + icon('moreHorizontal') + '</button>'
@@ -220,6 +235,7 @@
             + (hasRemoteCastOpt
                 ? '              <button type="button" class="bfx-more-menu-item" id="streamflix-modal-cast-btn" role="menuitem">' + icon('cast') + '<span>Play on Device</span></button>'
                 : '')
+            + '              <button type="button" class="bfx-more-menu-item" id="streamflix-modal-subtitles-btn" role="menuitem"' + (canSearchSubtitles ? '' : ' style="display:none;"') + '>' + icon('subtitles') + '<span>Search Subtitles</span></button>'
             + '              <button type="button" class="bfx-more-menu-item" id="streamflix-modal-download-btn" role="menuitem"' + (showModalDownload ? '' : ' style="display:none;"') + '>' + icon('download') + '<span>Download</span></button>'
             + (!isLiveTvItem && canManageMedia
                 ? '              <button type="button" class="bfx-more-menu-item" id="streamflix-modal-manage-btn" role="menuitem">' + icon('edit') + '<span>Edit &amp; Manage Media</span></button>'
@@ -599,7 +615,7 @@
             watchedBtn.addEventListener('click', function () {
                 var nextPlayed = !(item.UserData && item.UserData.Played);
                 watchedBtn.classList.toggle('active', nextPlayed);
-                watchedBtn.setAttribute('data-bfx-tip', nextPlayed ? 'Mark unwatched' : 'Mark watched');
+                watchedBtn.setAttribute('data-bfx-tip', isBookItem ? (nextPlayed ? 'Mark unread' : 'Mark as read') : (nextPlayed ? 'Mark unwatched' : 'Mark watched'));
                 togglePlayedItem(item, null, function (appliedPlayed) {
                     if (typeof syncSeriesModalEpisodesHook === 'function') {
                         syncSeriesModalEpisodesHook(appliedPlayed);
@@ -639,6 +655,32 @@
                         }
                     });
                 }
+            });
+        }
+
+        var openModalSubtitleSearch = function () {
+            var targetSubItem = resolvedItem || item;
+            if (typeof openRemoteSubtitleSearchModal !== 'function' || !targetSubItem || !targetSubItem.Id) {
+                return;
+            }
+            openRemoteSubtitleSearchModal(targetSubItem, {
+                onSubtitleDownloaded: function (freshItem, newSub) {
+                    if (!freshItem || modalClosed || !modalBackdrop.parentNode) {
+                        return;
+                    }
+                    if (newSub && typeof newSub.Index === 'number') {
+                        selectedSubtitleStreamIndex = newSub.Index;
+                    }
+                    renderEnrichedDetails(freshItem);
+                }
+            });
+        };
+
+        var subModalMoreBtn = qModal('#streamflix-modal-subtitles-btn');
+        if (subModalMoreBtn) {
+            subModalMoreBtn.addEventListener('click', function () {
+                closeMoreMenu();
+                openModalSubtitleSearch();
             });
         }
 
@@ -696,6 +738,9 @@
                             state.hubData && state.hubData.allMovies,
                             state.hubData && state.hubData.allSeries,
                             state.hubData && state.hubData.collectionsItems,
+                            state.hubData && state.hubData.allBooks,
+                            state.hubData && state.hubData.recentBooks,
+                            state.hubData && state.hubData.resumeBookItems,
                             state.searchResults,
                             state.browseFilter && state.browseFilter.items
                         ];
@@ -782,6 +827,11 @@
             if (dlBtn && typeof canUserDownloadItem === 'function') {
                 dlBtn.style.display = canUserDownloadItem(fullItem) ? '' : 'none';
             }
+            var canSubNow = typeof canManageSubtitlesForItem === 'function' && canManageSubtitlesForItem(fullItem);
+            var subMoreBtnNow = qModal('#streamflix-modal-subtitles-btn');
+            if (subMoreBtnNow) {
+                subMoreBtnNow.style.display = canSubNow ? '' : 'none';
+            }
             var fullHasBackdrop = (fullItem.BackdropImageTags && fullItem.BackdropImageTags.length > 0)
                 || (fullItem.Type !== 'TvChannel')
                 || (fullItem.CurrentProgram && ((fullItem.CurrentProgram.BackdropImageTags && fullItem.CurrentProgram.BackdropImageTags.length > 0) || (fullItem.CurrentProgram.ImageTags && (fullItem.CurrentProgram.ImageTags.Thumb || fullItem.CurrentProgram.ImageTags.Primary))));
@@ -822,6 +872,11 @@
             var videoStreams = streams.filter(function (s) { return s.Type === 'Video'; });
             var audioStreams = streams.filter(function (s) { return s.Type === 'Audio'; });
             var subStreams = streams.filter(function (s) { return s.Type === 'Subtitle'; });
+            // Drop a stale selection (e.g. an external subtitle that was just deleted).
+            if (streams.length > 0 && selectedSubtitleStreamIndex !== null && selectedSubtitleStreamIndex !== -1
+                && !subStreams.some(function (s) { return s.Index === selectedSubtitleStreamIndex; })) {
+                selectedSubtitleStreamIndex = null;
+            }
 
             // Render clean monochrome technical spec tags when EnableRichDetailBadges is active
             var richBadgesOn = !(state.config && state.config.enableRichDetailBadges === false);
@@ -885,6 +940,12 @@
                             qList.push({ cls: 'is-ch', text: '5.1' });
                         }
                     }
+                    if (fullItem.Type === 'Book' && typeof getBookFormatLabel === 'function') {
+                        var bkFmtBadge = getBookFormatLabel(fullItem);
+                        if (bkFmtBadge) {
+                            qList.push({ cls: 'is-codec', text: bkFmtBadge });
+                        }
+                    }
                     if (subStreams.length > 0) {
                         qList.push({ cls: 'is-cc', text: 'CC' });
                     }
@@ -894,9 +955,9 @@
                 }
             }
 
-            // Render compact Audio & Subtitles selector bar (skip redundant static Video pill when Rich Badges are active)
+            // Render compact Audio & Subtitles selector bar (plus 1-click Find Subtitles for authorized video items)
             var tracksEl = qModal('#streamflix-modal-tracks-container');
-            if (tracksEl && ((!richBadgesOn && videoStreams.length > 0) || audioStreams.length > 0 || subStreams.length > 0)) {
+            if (tracksEl && ((!richBadgesOn && videoStreams.length > 0) || audioStreams.length > 0 || subStreams.length > 0 || canSubNow)) {
                 var pillsHtml = '';
                 if (!richBadgesOn && videoStreams.length > 0) {
                     var vLabel = videoStreams[0].DisplayTitle || videoStreams[0].Codec || 'HD';
@@ -904,17 +965,21 @@
                 }
                 if (audioStreams.length > 0) {
                     var aOpts = audioStreams.map(function (a) {
-                        var isDef = a.IsDefault ? ' selected' : '';
+                        var isDef = (selectedAudioStreamIndex !== null ? a.Index === selectedAudioStreamIndex : a.IsDefault) ? ' selected' : '';
                         return '<option value="' + a.Index + '"' + isDef + '>' + escapeHtml(a.DisplayTitle || a.Language || ('Track ' + a.Index)) + '</option>';
                     }).join('');
                     pillsHtml += '<div class="streamflix-modal-track-pill"><span class="track-label">Audio</span><select id="streamflix-modal-audio-select">' + aOpts + '</select></div>';
                 }
                 if (subStreams.length > 0) {
-                    var sOpts = '<option value="-1">Off</option>' + subStreams.map(function (s) {
-                        var isDef = s.IsDefault ? ' selected' : '';
+                    var sOpts = '<option value="-1"' + (selectedSubtitleStreamIndex === -1 ? ' selected' : '') + '>Off</option>' + subStreams.map(function (s) {
+                        var isDef = (selectedSubtitleStreamIndex !== null ? s.Index === selectedSubtitleStreamIndex : s.IsDefault) ? ' selected' : '';
                         return '<option value="' + s.Index + '"' + isDef + '>' + escapeHtml(s.DisplayTitle || s.Language || ('Sub ' + s.Index)) + '</option>';
                     }).join('');
                     pillsHtml += '<div class="streamflix-modal-track-pill"><span class="track-label">Subtitles</span><select id="streamflix-modal-sub-select">' + sOpts + '</select></div>';
+                }
+                if (canSubNow) {
+                    pillsHtml += '<button type="button" class="streamflix-modal-track-pill bfx-modal-sub-search-btn" id="streamflix-modal-sub-search-btn">'
+                        + icon('search') + '<span>Find Subtitles</span></button>';
                 }
                 tracksEl.innerHTML = pillsHtml ? ('<div class="streamflix-modal-tracks-row">' + pillsHtml + '</div>') : '';
 
@@ -929,6 +994,10 @@
                     sSelEl.addEventListener('change', function () {
                         selectedSubtitleStreamIndex = parseInt(sSelEl.value, 10);
                     });
+                }
+                var subSearchInlineBtn = qModal('#streamflix-modal-sub-search-btn');
+                if (subSearchInlineBtn) {
+                    subSearchInlineBtn.addEventListener('click', openModalSubtitleSearch);
                 }
             }
 
@@ -949,6 +1018,9 @@
             var creditsEl = qModal('#streamflix-modal-credits-container');
             if (creditsEl) {
                 var people = Array.isArray(fullItem.People) ? fullItem.People : [];
+                var authors = fullItem.Type === 'Book'
+                    ? people.filter(function (p) { return p && (p.Type === 'Author' || p.Type === 'Writer') && p.Name; }).slice(0, 3)
+                    : [];
                 var directors = people.filter(function (p) { return p && p.Type === 'Director' && p.Name; }).slice(0, 2);
                 var cast = people.filter(function (p) { return p && p.Type === 'Actor' && p.Name; }).slice(0, 4);
                 var effectiveGenres = (Array.isArray(fullItem.Genres) && fullItem.Genres.length) ? fullItem.Genres : genres;
@@ -960,6 +1032,9 @@
                 };
 
                 var sideLines = [];
+                if (authors.length) {
+                    sideLines.push('<div class="bfx-side-meta-line"><span class="bfx-side-meta-label">Author:</span> ' + renderInlinePeople(authors, 'Author') + '</div>');
+                }
                 if (cast.length) {
                     sideLines.push('<div class="bfx-side-meta-line"><span class="bfx-side-meta-label">Cast:</span> ' + renderInlinePeople(cast, 'Actor') + '</div>');
                 }
@@ -975,7 +1050,7 @@
                         .filter(Boolean)
                         .slice(0, 2);
                     if (studioNames.length) {
-                        sideLines.push('<div class="bfx-side-meta-line"><span class="bfx-side-meta-label">Studio:</span> <span class="bfx-studio-chip">' + escapeHtml(studioNames.join(', ')) + '</span></div>');
+                        sideLines.push('<div class="bfx-side-meta-line"><span class="bfx-side-meta-label">' + (fullItem.Type === 'Book' ? 'Publisher:' : 'Studio:') + '</span> <span class="bfx-studio-chip">' + escapeHtml(studioNames.join(', ')) + '</span></div>');
                     }
                 }
                 creditsEl.innerHTML = sideLines.join('');

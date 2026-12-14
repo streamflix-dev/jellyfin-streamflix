@@ -3,12 +3,7 @@
        PART B2. WATCH PARTY ROOM MANAGEMENT, INVITES & MODAL INTERFACE
        ====================================================================== */
     function formatWatchPartyClock(sec) {
-        var total = Math.max(0, Math.round(Number(sec) || 0));
-        var h = Math.floor(total / 3600);
-        var m = Math.floor((total % 3600) / 60);
-        var s = total % 60;
-        var pad = function (n) { return n < 10 ? ('0' + n) : String(n); };
-        return h > 0 ? (h + ':' + pad(m) + ':' + pad(s)) : (m + ':' + pad(s));
+        return formatClockSeconds(sec, true);
     }
 
     function formatWatchPartyMediaLabel(roomOrItem) {

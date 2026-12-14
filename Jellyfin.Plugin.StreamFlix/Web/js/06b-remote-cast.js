@@ -466,16 +466,7 @@
     }
 
     function formatRemoteClockTicks(ticks) {
-        var secs = Math.max(0, Math.floor((Number(ticks) || 0) / 10000000));
-        var h = Math.floor(secs / 3600);
-        var m = Math.floor((secs % 3600) / 60);
-        var s = secs % 60;
-        var sStr = s < 10 ? ('0' + s) : String(s);
-        if (h > 0) {
-            var mStr = m < 10 ? ('0' + m) : String(m);
-            return h + ':' + mStr + ':' + sStr;
-        }
-        return m + ':' + sStr;
+        return formatClockSeconds((Number(ticks) || 0) / 10000000, false);
     }
 
     function formatRemoteNowPlayingTitle(np) {

@@ -389,7 +389,7 @@ public static partial class JellyfinCompat
                     }
 
                     var rawType = (cf.CollectionType?.ToString() ?? string.Empty).ToLowerInvariant();
-                    if (rawType is "music" or "books" or "audiobooks" or "photos" or "playlists" or "livetv")
+                    if (rawType is "music" or "audiobooks" or "photos" or "playlists" or "livetv")
                     {
                         continue;
                     }
@@ -500,10 +500,12 @@ public static partial class JellyfinCompat
                 favoriteItems = Array.Empty<object>(),
                 allMovies = Array.Empty<object>(),
                 allSeries = Array.Empty<object>(),
+                allBooks = Array.Empty<object>(),
                 collectionsItems = Array.Empty<object>(),
                 filteredHeroPool = Array.Empty<object>(),
                 totalMoviesCount = 0,
                 totalSeriesCount = 0,
+                totalBooksCount = 0,
                 totalCollectionsCount = 0,
                 popularScores = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase),
             };
@@ -563,8 +565,25 @@ public static partial class JellyfinCompat
             resumeAudioItems = SafeGetItems(libraryManager, audioQuery).ToArray();
         }
 
+        var booksCountQuery = CreateScopedQuery(user, new[] { BaseItemKind.Book }, ancestorScope);
+        var totalBooksCount = enforceKidsSafeRatings ? 0 : SafeGetCount(libraryManager, booksCountQuery);
+
+        var bookItems = (IReadOnlyList<BaseItem>)Array.Empty<BaseItem>();
+        if (!enforceKidsSafeRatings && totalBooksCount > 0)
+        {
+            var booksQuery = CreateScopedQuery(user, new[] { BaseItemKind.Book }, ancestorScope);
+            booksQuery.Limit = 120;
+            booksQuery.OrderBy = new[]
+            {
+                (JSortBy.DateCreated, JSortOrder.Descending),
+                (JSortBy.SortName, JSortOrder.Ascending),
+            };
+            bookItems = SafeGetItems(libraryManager, booksQuery);
+        }
+
         var resumeBookItems = Array.Empty<BaseItem>();
-        if (userPrefs.HomeSections.Any(s => string.Equals(s, "resumebook", StringComparison.OrdinalIgnoreCase)))
+        if (!enforceKidsSafeRatings
+            && (totalBooksCount > 0 || userPrefs.HomeSections.Any(s => string.Equals(s, "resumebook", StringComparison.OrdinalIgnoreCase))))
         {
             var bookQuery = CreateScopedQuery(user, new[] { BaseItemKind.Book }, ancestorScope);
             bookQuery.IsResumable = true;
@@ -573,7 +592,10 @@ public static partial class JellyfinCompat
             resumeBookItems = SafeGetItems(libraryManager, bookQuery).ToArray();
         }
 
-        var favQuery = CreateScopedQuery(user, new[] { BaseItemKind.Movie, BaseItemKind.Series, BaseItemKind.Episode, BaseItemKind.BoxSet }, ancestorScope);
+        var favKinds = enforceKidsSafeRatings
+            ? new[] { BaseItemKind.Movie, BaseItemKind.Series, BaseItemKind.Episode, BaseItemKind.BoxSet }
+            : new[] { BaseItemKind.Movie, BaseItemKind.Series, BaseItemKind.Episode, BaseItemKind.BoxSet, BaseItemKind.Book };
+        var favQuery = CreateScopedQuery(user, favKinds, ancestorScope);
         favQuery.IsFavorite = true;
         favQuery.Limit = 48;
         favQuery.OrderBy = new[]
@@ -620,7 +642,8 @@ public static partial class JellyfinCompat
             }
 
             var ct = (cf.CollectionType?.ToString() ?? string.Empty).ToLowerInvariant();
-            if (ct is "music" or "books" or "audiobooks" or "photos" or "playlists" or "livetv")
+            if (ct is "music" or "audiobooks" or "photos" or "playlists" or "livetv"
+                || (enforceKidsSafeRatings && ct == "books"))
             {
                 continue;
             }
@@ -629,6 +652,7 @@ public static partial class JellyfinCompat
             {
                 "movies" => new[] { BaseItemKind.Movie },
                 "tvshows" => new[] { BaseItemKind.Series },
+                "books" => new[] { BaseItemKind.Book },
                 "boxsets" => new[] { BaseItemKind.BoxSet },
                 _ => new[] { BaseItemKind.Movie, BaseItemKind.Series, BaseItemKind.Video },
             };
@@ -730,10 +754,12 @@ public static partial class JellyfinCompat
             favoriteItems = favItems.Select(i => MapItemSummaryDto(i, user, userDataManager, libraryManager, serverId)).ToList(),
             allMovies = movieItems.Select(i => MapItemSummaryDto(i, user, userDataManager, libraryManager, serverId)).ToList(),
             allSeries = seriesItems.Select(i => MapItemSummaryDto(i, user, userDataManager, libraryManager, serverId)).ToList(),
+            allBooks = bookItems.Select(i => MapItemSummaryDto(i, user, userDataManager, libraryManager, serverId)).ToList(),
             collectionsItems = collectionItems.Select(i => MapItemSummaryDto(i, user, userDataManager, libraryManager, serverId)).ToList(),
             filteredHeroPool = filteredHeroPool.Select(i => MapItemSummaryDto(i, user, userDataManager, libraryManager, serverId)).ToList(),
             totalMoviesCount = enforceKidsSafeRatings ? movieItems.Count : Math.Max(totalMoviesCount, movieItems.Count),
             totalSeriesCount = enforceKidsSafeRatings ? seriesItems.Count : Math.Max(totalSeriesCount, seriesItems.Count),
+            totalBooksCount = enforceKidsSafeRatings ? 0 : Math.Max(totalBooksCount, bookItems.Count),
             totalCollectionsCount = Math.Max(totalCollectionsCount, collectionItems.Count),
             popularScores = scopedPopularScores,
         };

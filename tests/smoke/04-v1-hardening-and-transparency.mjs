@@ -220,12 +220,17 @@ export async function runV1HardeningAndTransparencyChecks() {
     const prefsBaseIdx = css08.indexOf('a.emby-button.listItem' + quickConnectNot + ',');
     const prefsHoverIdx = css08.indexOf('a.emby-button' + quickConnectNot + ':hover');
     assert.ok(prefsBaseIdx > 0 && prefsHoverIdx > prefsBaseIdx, 'H6: #46 Settings row :hover background must come after the equal-specificity transparent base rule');
-    const portalAppends = [...configJs.matchAll(/parentNode !== document\.body\)\s*\{\s*document\.body\.appendChild\((\w+)\)/g)].map((m) => m[1]);
-    assert.ok(portalAppends.length >= 5, 'H7: Admin Console portal modals must be detected');
-    for (const portalVar of new Set(portalAppends)) {
-        assert.ok(configJs.includes(portalVar + ".classList.add('bfx-portal-backdrop')"), 'H7: Admin modal "' + portalVar + '" moved to <body> must add .bfx-portal-backdrop');
+    assert.match(configJs, /function openPortalModal\([\s\S]*?\.classList\.add\('bfx-portal-backdrop'\)[\s\S]*?document\.body\.appendChild\(/, 'H7: openPortalModal helper must tag .bfx-portal-backdrop and attach to <body>');
+    assert.match(configJs, /function closePortalModal\([\s\S]*?page\.appendChild\(/, 'H7: closePortalModal helper must re-parent modal back into #StreamFlixConfigPage');
+    for (const portalId of ['#StreamFlixQrModal', '#StreamFlixConfirmModal', '#StreamFlixImportPreviewModal', '#StreamFlixSetupWizardModal', '#StreamFlixProxyGenModal']) {
+        assert.ok(configJs.includes("closePortalModal('" + portalId + "')"), 'H7: Admin modal ' + portalId + ' must close via closePortalModal()');
     }
-    assert.match(configJs, /function closeProxyGenModal\(\)\s*\{[\s\S]*?page\.appendChild\(m\)/, 'H7: Proxy generator modal must re-parent into the page when closed');
+    assert.match(configJs, /function openQrModal\([\s\S]*?openPortalModal\('#StreamFlixQrModal'\)/, 'H7: QR modal must open via openPortalModal()');
+    assert.match(configJs, /function confirmAction\([\s\S]*?openPortalModal\(modal\)/, 'H7: Confirm modal must open via openPortalModal()');
+    assert.match(configJs, /function openImportPreviewModal\([\s\S]*?openPortalModal\(modalEl\)/, 'H7: Import preview modal must open via openPortalModal()');
+    assert.match(configJs, /function openSetupWizard\([\s\S]*?openPortalModal\('#StreamFlixSetupWizardModal'\)/, 'H7: Setup wizard modal must open via openPortalModal()');
+    assert.match(configJs, /function openProxyGenModal\([\s\S]*?openPortalModal\('#StreamFlixProxyGenModal'\)/, 'H7: Proxy generator modal must open via openPortalModal()');
+    assert.match(configJs, /function closeProxyGenModal\(\)\s*\{\s*closePortalModal\('#StreamFlixProxyGenModal'\);/, 'H7: Proxy generator modal must re-parent into the page when closed');
     assert.match(configJs, /function openAdminProfileEditor\(profileId\)\s*\{\s*ensureClientBundle\(\)\.then\(/, 'Admin profile editor must wait for the client bundle before opening');
     const errorCodesCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix', 'Services', 'StreamFlixErrorCodes.cs'), 'utf8');
     const csCodes = [...new Set([...errorCodesCs.matchAll(/"(SF-[A-Z]+-\d+)"/g)].map((m) => m[1]))].sort();

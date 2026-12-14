@@ -270,14 +270,29 @@
                     });
                 });
 
-                function closeConfirmModal(accepted) {
-                    var modal = $('#StreamFlixConfirmModal');
-                    if (modal) {
-                        modal.classList.add('hide');
-                        if (modal.parentNode !== page) {
-                            page.appendChild(modal);
+                function openPortalModal(selOrEl) {
+                    var m = typeof selOrEl === 'string' ? $(selOrEl) : selOrEl;
+                    if (!m) { return null; }
+                    m.classList.add('bfx-portal-backdrop');
+                    if (m.parentNode !== document.body) {
+                        document.body.appendChild(m);
+                    }
+                    m.classList.remove('hide');
+                    return m;
+                }
+
+                function closePortalModal(selOrEl) {
+                    var m = typeof selOrEl === 'string' ? $(selOrEl) : selOrEl;
+                    if (m) {
+                        m.classList.add('hide');
+                        if (m.parentNode !== page) {
+                            page.appendChild(m);
                         }
                     }
+                }
+
+                function closeConfirmModal(accepted) {
+                    closePortalModal('#StreamFlixConfirmModal');
                     var resolver = activeConfirmResolver;
                     activeConfirmResolver = null;
                     if (resolver) {
@@ -287,13 +302,7 @@
 
                 function closeQrModal() {
                     qrModalOpen = false;
-                    var modal = $('#StreamFlixQrModal');
-                    if (modal) {
-                        modal.classList.add('hide');
-                        if (modal.parentNode !== page) {
-                            page.appendChild(modal);
-                        }
-                    }
+                    closePortalModal('#StreamFlixQrModal');
                 }
 
                 function renderSafeQrSvg(targetEl, rawSvg) {
@@ -359,14 +368,7 @@
                     }
                     renderSafeQrSvg($('#StreamFlixQrSvgHost'), info.qrSvg || '');
                     qrModalOpen = true;
-                    var qrModal = $('#StreamFlixQrModal');
-                    if (qrModal) {
-                        qrModal.classList.add('bfx-portal-backdrop');
-                        if (qrModal.parentNode !== document.body) {
-                            document.body.appendChild(qrModal);
-                        }
-                        qrModal.classList.remove('hide');
-                    }
+                    openPortalModal('#StreamFlixQrModal');
                 }
 
                 function confirmAction(text, title, confirmLabel) {
@@ -383,11 +385,7 @@
                     $('#StreamFlixConfirmBody').textContent = text || '';
                     $('#StreamFlixConfirmAcceptBtn').textContent = confirmLabel || 'Confirm';
                     confirmOpenedAt = Date.now();
-                    modal.classList.add('bfx-portal-backdrop');
-                    if (modal.parentNode !== document.body) {
-                        document.body.appendChild(modal);
-                    }
-                    modal.classList.remove('hide');
+                    openPortalModal(modal);
                     setTimeout(function () {
                         var cancelBtn = $('#StreamFlixConfirmCancelBtn');
                         if (cancelBtn) {

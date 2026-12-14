@@ -287,11 +287,7 @@ public partial class StreamFlixController
 
                 if (request.ApprovedGoogleAccounts != null)
                 {
-                    config.ApprovedGoogleAccounts = request.ApprovedGoogleAccounts
-                        .Select(e => (e ?? string.Empty).Trim().ToLowerInvariant())
-                        .Where(e => EmailRegex.IsMatch(e))
-                        .Distinct(StringComparer.OrdinalIgnoreCase)
-                        .ToList();
+                    config.ApprovedGoogleAccounts = NormalizeEmailList(request.ApprovedGoogleAccounts);
                     if (config.ApprovedGoogleAccounts.Count > 0)
                     {
                         config.FirstGoogleAccountClaimed = true;
@@ -331,11 +327,7 @@ public partial class StreamFlixController
 
             if (request.HeroLibraryIds != null)
             {
-                config.HeroLibraryIds = request.HeroLibraryIds
-                    .Where(id => !string.IsNullOrWhiteSpace(id))
-                    .Select(id => id.Trim())
-                    .Distinct(StringComparer.OrdinalIgnoreCase)
-                    .ToList();
+                config.HeroLibraryIds = NormalizeTrimmedList(request.HeroLibraryIds);
             }
 
             if (request.ShowLibrariesInNav.HasValue)
@@ -350,11 +342,7 @@ public partial class StreamFlixController
 
             if (request.NavLibraryIds != null)
             {
-                config.NavLibraryIds = request.NavLibraryIds
-                    .Where(id => !string.IsNullOrWhiteSpace(id))
-                    .Select(id => id.Trim())
-                    .Distinct(StringComparer.OrdinalIgnoreCase)
-                    .ToList();
+                config.NavLibraryIds = NormalizeTrimmedList(request.NavLibraryIds);
             }
 
             if (request.EnableHeroTrailerPreview.HasValue)
@@ -528,11 +516,7 @@ public partial class StreamFlixController
 
             if (request.ApprovedOidcUsers != null)
             {
-                config.ApprovedOidcUsers = request.ApprovedOidcUsers
-                    .Select(u => (u ?? string.Empty).Trim())
-                    .Where(u => !string.IsNullOrEmpty(u))
-                    .Distinct(StringComparer.OrdinalIgnoreCase)
-                    .ToList();
+                config.ApprovedOidcUsers = NormalizeTrimmedList(request.ApprovedOidcUsers);
             }
 
             if (request.EnableGuestPasses.HasValue)

@@ -112,7 +112,7 @@ public static class StreamFlixTvPairService
             }
 
             var pairId = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
-            var pollSecret = Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
+            var pollSecret = StreamFlixSessionService.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
             var pollHash = SHA256.HashData(Encoding.ASCII.GetBytes(pollSecret));
 
             string normCode;
@@ -283,13 +283,5 @@ public static class StreamFlixTvPairService
                 PairIdByCode.TryRemove(kv.Value.NormalizedCode, out _);
             }
         }
-    }
-
-    private static string Base64UrlEncode(byte[] bytes)
-    {
-        return Convert.ToBase64String(bytes)
-            .TrimEnd('=')
-            .Replace('+', '-')
-            .Replace('/', '_');
     }
 }

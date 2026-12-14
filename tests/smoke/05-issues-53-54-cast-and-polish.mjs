@@ -968,6 +968,10 @@ export async function runIssuesAndPolishChecks() {
         castCtx.icon = (name) => '<svg data-icon="' + name + '"></svg>';
         castCtx.escapeHtml = (s) => String(s);
         castCtx.safeHttpOrRelativeUrl = (u) => u;
+        const core01a = fs.readFileSync(path.join(jsDir, '01a-core-state-and-storage.js'), 'utf8');
+        const fmtStart = core01a.indexOf('    function formatClockSeconds(');
+        const fmtEnd = core01a.indexOf('\n    function formatDurationMinutes(', fmtStart);
+        vm.runInContext(core01a.slice(fmtStart, fmtEnd), castCtx);
         vm.runInContext(barSlice, castCtx);
 
         castCtx.state.remoteCastState = Object.assign({}, sortedSessions[0], {
@@ -1248,6 +1252,102 @@ export async function runIssuesAndPolishChecks() {
         assert.equal((js12dFull.match(/!isVideoPlayerActive\(\)[^\n]*&& !document\.getElementById\('bfx-wp-modal-root'\)\) \{\s*openWatchTogetherModal\(\{\}\);/g) || []).length, 2, 'Pending Watch Party auto-open must not stack duplicate modals');
         assert.match(js12dFull, /var switchTargetHtml = \(hasDifferentTarget && canControl && !guestTitleLocked\)/, 'Scoped Guest Passes must not see Switch Party once the title is locked');
         assert.match(js12dFull, /if \(leavingWpGuest\) \{[\s\S]*?m\.close\(\);\s*detachEndedWatchPartyCleanly\(false, 'You left the Watch Party\.', \{ forceGuestTeardown: true \}\);/, 'Scoped Guest Pass Leave must end the guest session instead of auto-rejoining');
+
+        // 10. Full Books Library Support, Remote Subtitle Search & UI Polish / Bloat Removal
+        {
+            const compatCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Services/JellyfinCompat.cs'), 'utf8');
+            const filterCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Services/StreamFlixStartupFilter.cs'), 'utf8');
+            const js01aFull = fs.readFileSync(path.join(jsDir, '01a-core-state-and-storage.js'), 'utf8');
+            const js01bFull = fs.readFileSync(path.join(jsDir, '01b-api-and-auth-transport.js'), 'utf8');
+            const js07bFull = fs.readFileSync(path.join(jsDir, '07b-video-player-drawers-and-skip.js'), 'utf8');
+            const js08bFull = fs.readFileSync(path.join(jsDir, '08b-search-and-hub-cards.js'), 'utf8');
+            const js09aFull = fs.readFileSync(path.join(jsDir, '09a-smart-collections-and-catalog.js'), 'utf8');
+            const js09bFull = fs.readFileSync(path.join(jsDir, '09b-livetv-and-hub-render.js'), 'utf8');
+            const js11Full = fs.readFileSync(path.join(jsDir, '11-media-detail-modal.js'), 'utf8');
+            const js11bFull = fs.readFileSync(path.join(jsDir, '11b-manage-media-tools.js'), 'utf8');
+            const js14bFull = fs.readFileSync(path.join(jsDir, '14b-dpad-and-command-palette.js'), 'utf8');
+            const css05Full = fs.readFileSync(path.join(cssDir, '05-phone-tv-and-player-drawers.css'), 'utf8');
+            const css06Full = fs.readFileSync(path.join(cssDir, '06-login-top10-and-detail-modal.css'), 'utf8');
+            const css09aFull = fs.readFileSync(path.join(cssDir, '09a-kids-and-watch-together.css'), 'utf8');
+            const cfgHtml = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Configuration/configPage.html'), 'utf8');
+
+            // 10a. Books support & Kids fail-closed gating
+            assert.match(compatCs, /var totalBooksCount = enforceKidsSafeRatings \? 0 : SafeGetCount\(libraryManager, booksCountQuery\);/, 'HubBootstrap Books count must fail closed in Kids Mode');
+            assert.match(compatCs, /if \(!enforceKidsSafeRatings && totalBooksCount > 0\)/, 'HubBootstrap Books query must fail closed in Kids Mode');
+            assert.match(compatCs, /BaseItemKind\.Book/, 'HubBootstrap must query BaseItemKind.Book');
+            assert.equal((js01bFull.match(/nav_books:/g) || []).length, 14, 'All 14 locales must define nav_books');
+            assert.match(js08aFull, /function openBookReaderItem\(/, 'Book reader launch helper must exist');
+            assert.match(js08bFull, /function getBookFormatLabel\(/, 'Book format badge helper must exist');
+            assert.match(js09aFull, /if \(kidsOn && ct === 'books'\)/, 'Book libraries must stay hidden in Kids Mode');
+            assert.match(js09aFull, /pills\.push\(\{ id: 'books', label: sfT\('nav_books'\), hide: !hasBooksTab \}\);/, 'Built-in Books nav pill must exist');
+            assert.match(js09aFull, /d\.allBooks \|\| \[\]/, 'Interactive card binding must index d.allBooks');
+            assert.match(js09bFull, /else if \(cat === 'books'\)/, 'Hub must render dedicated Books category view');
+            assert.match(js09bFull, /data-mylist-filter="books"[\s\S]*?sfT\('nav_books'\)/, 'My List must support Books filter chip');
+            assert.match(js11Full, /var isBookItem =[\s\S]*?playBtnInitialLabel = isBookItem[\s\S]*?'Continue Reading' : 'Read'/, 'Detail modal must customize layout for Books');
+            assert.match(cfgHtml, /data-nav-builtin="books"/, 'Admin Console must include Books built-in nav toggle');
+
+            // 10b. Remote Subtitle Search & security gating
+            assert.match(filterCs, /IsSubtitleManagementRequest\(method, reqPath\)[\s\S]*?TryRejectRestrictedUserEndpointAsync\(context, "search or modify subtitles"\)/, 'StartupFilter must block Guest and Kids users from remote subtitle search/modification');
+            assert.match(js11bFull, /function canManageSubtitlesForItem\(item, onPolicyLoaded\)/, 'Subtitle permission helper must exist');
+            assert.match(js11bFull, /function openRemoteSubtitleSearchModal\(item, opts\)/, 'Remote Subtitle Search modal must exist');
+            assert.match(js11bFull, /\/RemoteSearch\/Subtitles\//, 'Remote Subtitle Search must call Jellyfin RemoteSearch/Subtitles API');
+            assert.match(js11bFull, /\/Videos\/' \+ encodeURIComponent\(itemId\) \+ '\/Subtitles\//, 'External subtitle delete must call Jellyfin DELETE /Videos/{id}/Subtitles/{idx}');
+            assert.match(js11Full, /id="streamflix-modal-sub-search-btn"/, 'Detail modal must include inline Find Subtitles trigger');
+            assert.match(js07bFull, /id="bfx-tracks-sub-search-btn"/, 'Video Player Audio & Subtitles popover must include Search Subtitles button');
+            assert.match(css06Full, /\.bfx-sub-modal\s*\{/, 'Remote Subtitle Search modal CSS must exist');
+            assert.match(css05Full, /\.bfx-tracks-sub-search-btn\s*\{/, 'Video player OSD subtitle search button CSS must exist');
+
+            // 10c. UI polish & verified bloat removal + runtime formatter checks
+            assert.doesNotMatch(js01aFull, /\bheroPaused\b|\bnotificationsLoadedForUser\b|\bnotificationsLoading\b/, 'Dead state properties must stay removed');
+            assert.doesNotMatch(js01bFull, /\bnew_badge:|\bquick_jump:/, 'Unused i18n keys must stay removed');
+            assert.match(js14bFull, /function openShortcutsGuideModal\(\)[\s\S]*?openModal\([\s\S]*?onClose:[\s\S]*?document\.removeEventListener\('keydown', onQuestionKey\)/, 'Shortcuts Guide modal must use openModal to prevent keydown listener leaks');
+            assert.match(js14bFull, /function openCommandPaletteModal\(\)[\s\S]*?openModal\([\s\S]*?onClose:[\s\S]*?document\.removeEventListener\('keydown', onPaletteKey, true\)/, 'Command Palette modal must use openModal to prevent keydown listener leaks');
+            assert.match(css09aFull, /#streamflix-account-dropdown \.bfx-dd-tile-label\s*\{[\s\S]*?overflow:\s*hidden !important;[\s\S]*?text-overflow:\s*ellipsis !important;/, 'Account menu quick tile labels must clip cleanly with ellipsis');
+            assert.match(css05Full, /\.streamflix-detail-close:focus-visible/, 'Desktop :focus-visible outline rules must cover interactive StreamFlix controls');
+
+            // 10d. Book reader dispatch, mid-playback subtitle tracks, Kids Books fail-closed, hover preview & palette Books
+            const js07aFull = fs.readFileSync(path.join(jsDir, '07a-video-player-osd-core.js'), 'utf8');
+            const js10Full = fs.readFileSync(path.join(jsDir, '10-personalized-rows-and-hover.js'), 'utf8');
+            const js12bFull = fs.readFileSync(path.join(jsDir, '12b-kids-mode.js'), 'utf8');
+            assert.match(js08aFull, /var mediaTypeAttr = itemType === 'Book'\s*\? 'Book'/, 'Shortcut dispatch must tag Books with data-mediatype="Book"');
+            assert.match(js08aFull, /function openBookReaderItem\([\s\S]*?if \(tryInPlaceJellyfinShortcutPlay\(id, [^\n]*\)\) \{\s*return;\s*\}[\s\S]*?var pm = /, 'Book reader must dispatch through Jellyfin shortcuts before playbackManager/details fallbacks');
+            assert.match(js07bFull, /function showOsdDynamicSubtitleTrack\(idx\)[\s\S]*?'\/Subtitles\/' \+ encodeURIComponent\(String\(idx\)\) \+ '\/0\/Stream\.vtt'[\s\S]*?buildJellyfinAuthHeaders\([\s\S]*?new Blob\(\[vtt\], \{ type: 'text\/vtt' \}\)[\s\S]*?trackEl\.track\.mode = 'showing'/, 'Mid-playback subtitles must load as an authenticated WebVTT Blob track');
+            assert.match(js07bFull, /function clearOsdDynamicSubtitleTrack\(\)[\s\S]*?removeChild\(dyn\.el\)[\s\S]*?URL\.revokeObjectURL\(dyn\.url\)/, 'Dynamic subtitle track teardown must remove the <track> and revoke its Blob URL');
+            assert.match(js07bFull, /clearOsdDynamicSubtitleTrack\(\);\s*if \(safeIdx >= 0 && isOsdDynamicSubtitleIndex\(safeIdx\)\) \{\s*playerIdx = -1;/, 'Track switches must tear down the dynamic track and turn native subtitles off for dynamic indices');
+            assert.match(js07aFull, /function unbindOsdVideo\(\)[\s\S]*?clearOsdDynamicSubtitleTrack\(\);/, 'Exiting playback must tear down the dynamic subtitle track');
+            assert.match(js07bFull, /onSubtitleDeleted: function \(deletedIdx\)[\s\S]*?applyOsdTrackSelection\('subtitle', -1, true\)/, 'Deleting the active external subtitle must reset the OSD selection');
+            assert.match(js07bFull, /var wasPlaying = Boolean\(!inWatchParty && /, 'Subtitle search must not pause/resume during Watch Party playback');
+            assert.doesNotMatch(js07bFull, /Subtitle downloaded and selected\./, 'Subtitle download must not double-toast in the video player');
+            assert.match(js11bFull, /opts\.onSubtitleDeleted\(safeIdx\)/, 'Subtitle modal must notify callers about deleted external subtitles');
+            assert.match(js09aFull, /IncludeItemTypes=Movie,Series' \+ \(allowBooks \? ',Book' : ''\)/, 'Browse filters must include Books outside Kids Mode');
+            assert.match(js09aFull, /state\.browseFilter\.items = filterItemsForKidsMode\(/, 'Browse filter results must pass through the Kids filter');
+            assert.match(js10Full, /item\.Type === 'Book'\s*\|\| item\.Type === 'Audio' \|\| item\.Type === 'AudioBook'[^\n]*resolveItemTrailerDescriptor/, 'Hover preview must never resolve trailers for Books or audio');
+            assert.match(js10Full, /isBook \? \(pct \? 'Continue Reading' : 'Read'\)/, 'Hover preview CTA must use reading labels for Books');
+            assert.match(js14bFull, /!isKidsProfileActive\(\) && state\.hubData && state\.hubData\.allBooks/, 'Command Palette must search local Books outside Kids Mode');
+            assert.match(js14bFull, /it\.Type === 'Book' \? 'Book' : 'Movie'/, 'Command Palette must label Books as Book');
+            assert.match(js14bFull, /if \(!m\.isClosed\(\)\) \{ renderList\(\); \}/, 'Command Palette async results must not render into a closed modal');
+
+            const kidsFilterStart = js12bFull.indexOf('    function filterItemsForKidsMode(');
+            const kidsFilterEnd = js12bFull.indexOf('\n    function itemMatchesKidsWorld(', kidsFilterStart);
+            const kidsCtx = vm.createContext({ kidsOn: true });
+            vm.runInContext('function isKidsProfileActive() { return kidsOn; }\n' + js12bFull.slice(kidsFilterStart, kidsFilterEnd), kidsCtx);
+            const kidsPool = [{ Type: 'Book', Name: 'Dune' }, { Type: 'Movie', OfficialRating: 'G' }, { Type: 'Movie', OfficialRating: 'R' }];
+            const kidsKept = kidsCtx.filterItemsForKidsMode(kidsPool);
+            assert.equal(kidsKept.length, 1, 'Kids filter must reject Books and adult ratings');
+            assert.equal(kidsKept[0].Type, 'Movie');
+            kidsCtx.kidsOn = false;
+            assert.equal(kidsCtx.filterItemsForKidsMode(kidsPool).length, 3, 'Non-Kids profiles must keep Books');
+
+            const fmtCtx = vm.createContext({});
+            const fmtSliceStart = js01aFull.indexOf('    function formatClockSeconds(');
+            const fmtSliceEnd = js01aFull.indexOf('\n    var SVG_NS =', fmtSliceStart);
+            vm.runInContext(js01aFull.slice(fmtSliceStart, fmtSliceEnd), fmtCtx);
+            assert.equal(fmtCtx.formatClockSeconds(65, false), '1:05');
+            assert.equal(fmtCtx.formatClockSeconds(3661, true), '1:01:01');
+            assert.equal(fmtCtx.formatDurationMinutes(120), '2h', 'Exact hours must not leave trailing whitespace');
+            assert.equal(fmtCtx.formatDurationMinutes(125), '2h 5m');
+            assert.equal(fmtCtx.formatDurationMinutes(42), '42m');
+        }
     }
-    console.log('[PASS] 1.0 hardening audit (palette, Kids caches, #46 hover order, Admin portals, Error-Codes 1:1, wiki drift, security headers, icons, Seerr cards, co-watching, empty-password remediation, video transparency, #53 avatar & detail card fixes, Add to Collection, Watch Party QR, #54 profile switcher library scoping, remote cast, webOS TV, desktop/mobile UI & debloat) verified');
+    console.log('[PASS] 1.0 hardening audit (palette, Kids caches, #46 hover order, Admin portals, Error-Codes 1:1, wiki drift, security headers, icons, Seerr cards, co-watching, empty-password remediation, video transparency, #53 avatar & detail card fixes, Add to Collection, Watch Party QR, #54 profile switcher library scoping, remote cast, webOS TV, desktop/mobile UI, Books hub, Remote Subtitles & debloat) verified');
 }

@@ -21,6 +21,9 @@
         playState: null,
         audioIndex: null,
         subtitleIndex: null,
+        dynamicSubTrack: null,
+        dynamicSubSeq: 0,
+        dynamicSubKeys: {},
         tracksItemId: '',
         lastSwitchedEpisodeId: '',
         episodesCache: {},
@@ -411,6 +414,7 @@
         }
         osdState.video = null;
         osdState.videoHandlers = null;
+        clearOsdDynamicSubtitleTrack();
         document.body.classList.remove('bfx-webgpu-no-pip');
     }
 
@@ -1097,14 +1101,7 @@
     }
 
     function formatClockHmsFromSec(sec) {
-        var s = Math.max(0, Math.floor(Number(sec) || 0));
-        var hrs = Math.floor(s / 3600);
-        var mins = Math.floor((s % 3600) / 60);
-        var rem = s % 60;
-        if (hrs > 0) {
-            return hrs + ':' + (mins < 10 ? '0' : '') + mins + ':' + (rem < 10 ? '0' : '') + rem;
-        }
-        return mins + ':' + (rem < 10 ? '0' : '') + rem;
+        return formatClockSeconds(sec, false);
     }
 
     function seekOsdToSeconds(targetSec) {

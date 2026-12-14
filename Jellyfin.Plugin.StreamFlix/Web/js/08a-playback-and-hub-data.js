@@ -92,12 +92,52 @@
         if (totalMins <= 0) {
             return '';
         }
-        if (totalMins < 60) {
-            return totalMins + 'm';
+        return formatDurationMinutes(totalMins);
+    }
+
+    function openBookReaderItem(bookItem, fallbackId) {
+        var id = (bookItem && bookItem.Id) || fallbackId;
+        if (!id) {
+            return;
         }
-        var hrs = Math.floor(totalMins / 60);
-        var mins = totalMins % 60;
-        return hrs + 'h ' + (mins > 0 ? mins + 'm' : '');
+        var bookSrv = (bookItem && bookItem.ServerId) || resolveKnownServerId();
+        var openNativeBookDetails = function () {
+            window.location.hash = '#/details?id=' + encodeURIComponent(id) + (bookSrv ? '&serverId=' + encodeURIComponent(bookSrv) : '');
+        };
+        // Bundled Jellyfin Web does not expose playbackManager globally: dispatch through shortcuts.js first.
+        if (tryInPlaceJellyfinShortcutPlay(id, bookItem && bookItem.Type ? bookItem : { Id: id, Type: 'Book', ServerId: bookSrv })) {
+            return;
+        }
+        try {
+            var pm = window.StreamFlixPlaybackManager || window.playbackManager;
+            if (pm && typeof pm.play === 'function') {
+                var startPlay = function (fullBook) {
+                    if (!fullBook || !fullBook.Id) {
+                        openNativeBookDetails();
+                        return;
+                    }
+                    try {
+                        var playPromise = pm.play({ items: [fullBook] });
+                        if (playPromise && typeof playPromise.catch === 'function') {
+                            playPromise.catch(openNativeBookDetails);
+                        }
+                    } catch (ePlay) {
+                        openNativeBookDetails();
+                    }
+                };
+                if (bookItem && (bookItem.MediaType || bookItem.Path || bookItem.MediaSources)) {
+                    startPlay(bookItem);
+                } else if (typeof fetchFullItemDetails === 'function') {
+                    fetchFullItemDetails(id).then(function (fullBook) {
+                        startPlay(fullBook || bookItem);
+                    }).catch(openNativeBookDetails);
+                } else {
+                    startPlay(bookItem);
+                }
+                return;
+            }
+        } catch (eBookPm) {}
+        openNativeBookDetails();
     }
 
     function toggleFavoriteItem(item, btnEl) {
@@ -165,10 +205,13 @@
                 item.UserData.PlayedPercentage = 0;
             }
             if (btnEl) {
+                var playedLabel = item.Type === 'Book'
+                    ? (nextPlayed ? 'Mark unread' : 'Mark as read')
+                    : (nextPlayed ? 'Mark unwatched' : 'Mark watched');
                 btnEl.classList.toggle('active', nextPlayed);
-                btnEl.setAttribute('aria-label', nextPlayed ? 'Mark unwatched' : 'Mark watched');
+                btnEl.setAttribute('aria-label', playedLabel);
                 if (btnEl.hasAttribute('title')) {
-                    btnEl.setAttribute('title', nextPlayed ? 'Mark unwatched' : 'Mark watched');
+                    btnEl.setAttribute('title', playedLabel);
                 }
             }
             // Favorites/played state is per Jellyfin user, so every profile's cached personal rows are stale
@@ -560,7 +603,9 @@
                         ? Number(itemObj.UserData.PlaybackPositionTicks)
                         : 0));
             var actionName = posTicks > 0 ? 'resume' : 'play';
-            var mediaTypeAttr = (isAudioType || (isLiveChannel && itemObj && itemObj.ChannelType === 'Radio')) ? 'Audio' : 'Video';
+            var mediaTypeAttr = itemType === 'Book'
+                ? 'Book'
+                : ((isAudioType || (isLiveChannel && itemObj && itemObj.ChannelType === 'Radio')) ? 'Audio' : 'Video');
 
             // IMPORTANT: In Jellyfin Web's shortcuts.js, dom.parentWithAttribute(e.target, 'data-id') stops at the first element with data-id
             // and reads data-serverid, data-type, data-mediatype, data-isfolder, and data-positionticks from THAT element.
@@ -681,8 +726,7 @@
             return;
         }
         if (itemObj && itemObj.Type === 'Book') {
-            var bookSrv = itemObj.ServerId || resolveKnownServerId();
-            window.location.hash = '#/details?id=' + encodeURIComponent(targetId) + (bookSrv ? '&serverId=' + encodeURIComponent(bookSrv) : '');
+            openBookReaderItem(itemObj, targetId);
             return;
         }
         if (itemObj && isPhotoMediaItem(itemObj) && !(isRemoteCasting && remoteCast.isDirectSession && remoteCast.supportsPhoto)) {
@@ -709,8 +753,7 @@
             }
             if (playableItem && playableItem.Type === 'Book') {
                 hidePlaybackLoader();
-                var resolvedBookSrv = playableItem.ServerId || resolveKnownServerId();
-                window.location.hash = '#/details?id=' + encodeURIComponent(playableItem.Id || targetId) + (resolvedBookSrv ? '&serverId=' + encodeURIComponent(resolvedBookSrv) : '');
+                openBookReaderItem(playableItem, targetId);
                 return;
             }
             if (playableItem && isPhotoMediaItem(playableItem) && !(isRemoteCasting && remoteCast.isDirectSession && remoteCast.supportsPhoto)) {
@@ -1579,6 +1622,7 @@
 
         stampServerIdOnItems(boot.allMovies);
         stampServerIdOnItems(boot.allSeries);
+        stampServerIdOnItems(boot.allBooks);
         stampServerIdOnItems(boot.resumeItems);
         stampServerIdOnItems(boot.resumeAudioItems);
         stampServerIdOnItems(boot.resumeBookItems);
@@ -1612,8 +1656,10 @@
         state.hubData.userHomePreferences = homePrefs;
         state.hubData.allMovies = dedupeMediaItems(kFilter(boot.allMovies || []));
         state.hubData.allSeries = dedupeMediaItems(kFilter(boot.allSeries || []));
+        state.hubData.allBooks = kidsActive ? [] : dedupeMediaItems(boot.allBooks || []);
         state.hubData.recentMovies = filterLatestPlayedIfConfigured(state.hubData.allMovies, homePrefs.hidePlayedInLatest).slice(0, 18);
         state.hubData.recentSeries = filterLatestPlayedIfConfigured(state.hubData.allSeries, homePrefs.hidePlayedInLatest).slice(0, 18);
+        state.hubData.recentBooks = filterLatestPlayedIfConfigured(state.hubData.allBooks, homePrefs.hidePlayedInLatest).slice(0, 18);
         state.hubData.rawHeroItems = dedupeMediaItems([].concat(state.hubData.allMovies.slice(0, 18), state.hubData.allSeries.slice(0, 18))).slice(0, 15);
         state.hubData.rawTop10Items = [];
         state.hubData.resumeItems = dedupeMediaItems(kFilter(boot.resumeItems || []));
@@ -1629,9 +1675,11 @@
 
         var rawMoviesTotal = Number(boot.totalMoviesCount) || 0;
         var rawSeriesTotal = Number(boot.totalSeriesCount) || 0;
+        var rawBooksTotal = Number(boot.totalBooksCount) || 0;
         var rawColsTotal = Number(boot.totalCollectionsCount) || 0;
         state.hubData.totalMoviesCount = kidsActive ? state.hubData.allMovies.length : Math.max(rawMoviesTotal, state.hubData.allMovies.length);
         state.hubData.totalSeriesCount = kidsActive ? state.hubData.allSeries.length : Math.max(rawSeriesTotal, state.hubData.allSeries.length);
+        state.hubData.totalBooksCount = kidsActive ? 0 : Math.max(rawBooksTotal, state.hubData.allBooks.length);
         state.hubData.totalCollectionsCount = kidsActive ? state.hubData.collectionsItems.length : Math.max(rawColsTotal, state.hubData.collectionsItems.length);
 
         recomputeHubDerivedLists();
@@ -1699,14 +1747,17 @@
             state.hubData.favoriteItems = snapList(snap.favoriteItems);
             state.hubData.allMovies = snapList(snap.allMovies);
             state.hubData.allSeries = snapList(snap.allSeries);
+            state.hubData.allBooks = kidsActive ? [] : (Array.isArray(snap.allBooks) ? snap.allBooks : []);
             state.hubData.recentMovies = filterLatestPlayedIfConfigured(state.hubData.allMovies, snapHomePrefs.hidePlayedInLatest).slice(0, 18);
             state.hubData.recentSeries = filterLatestPlayedIfConfigured(state.hubData.allSeries, snapHomePrefs.hidePlayedInLatest).slice(0, 18);
+            state.hubData.recentBooks = filterLatestPlayedIfConfigured(state.hubData.allBooks, snapHomePrefs.hidePlayedInLatest).slice(0, 18);
             state.hubData.collectionsItems = snapList(snap.collectionsItems);
             state.hubData.libraryLatest = (Array.isArray(snap.libraryLatest) ? snap.libraryLatest : []).filter(Boolean).map(function (le) {
                 return { id: le.id, name: le.name, collectionType: le.collectionType, items: snapList(le.items) };
             });
             state.hubData.totalMoviesCount = Number(snap.totalMoviesCount) || state.hubData.allMovies.length;
             state.hubData.totalSeriesCount = Number(snap.totalSeriesCount) || state.hubData.allSeries.length;
+            state.hubData.totalBooksCount = kidsActive ? 0 : (Number(snap.totalBooksCount) || state.hubData.allBooks.length);
             state.hubData.totalCollectionsCount = Number(snap.totalCollectionsCount) || state.hubData.collectionsItems.length;
             state.hubData.views = sortViewsByOrderedIds(Array.isArray(snap.views) ? snap.views : [], snapHomePrefs.orderedViews);
             state.hubData.popularScores = (snap.popularScores && typeof snap.popularScores === 'object') ? snap.popularScores : {};
@@ -1735,12 +1786,14 @@
                 favoriteItems: (d.favoriteItems || []).slice(0, 24),
                 allMovies: (d.allMovies || []).slice(0, 48),
                 allSeries: (d.allSeries || []).slice(0, 48),
+                allBooks: (d.allBooks || []).slice(0, 48),
                 collectionsItems: (d.collectionsItems || []).slice(0, 36),
                 libraryLatest: (d.libraryLatest || []).map(function (le) {
                     return { id: le.id, name: le.name, collectionType: le.collectionType, items: (le.items || []).slice(0, 16) };
                 }),
                 totalMoviesCount: d.totalMoviesCount || 0,
                 totalSeriesCount: d.totalSeriesCount || 0,
+                totalBooksCount: d.totalBooksCount || 0,
                 totalCollectionsCount: d.totalCollectionsCount || 0,
                 views: (d.views || []).slice(0, 24),
                 popularScores: d.popularScores || {}
@@ -1935,7 +1988,11 @@
             }
 
             // Stage 2: Full catalog rows & non-blocking SWR popularity scores
-            var pFavs = fetchUserItems(uid, 'IncludeItemTypes=Movie,Series,Episode,BoxSet&Recursive=true&Filters=IsFavorite&Limit=48&Fields=' + fields);
+            var hasBookViews = !isKidsProfileActive() && (state.hubData.views || []).some(function (v) {
+                return v && String(v.CollectionType || '').toLowerCase() === 'books';
+            });
+            var favTypes = isKidsProfileActive() ? 'Movie,Series,Episode,BoxSet' : 'Movie,Series,Episode,BoxSet,Book';
+            var pFavs = fetchUserItems(uid, 'IncludeItemTypes=' + favTypes + '&Recursive=true&Filters=IsFavorite&Limit=48&Fields=' + fields);
             var pMovies = fetchUserItems(uid, 'IncludeItemTypes=Movie&Recursive=true&Limit=96&SortBy=DateCreated,SortName&SortOrder=Descending&Fields=' + fields);
             var pSeries = fetchUserItems(uid, 'IncludeItemTypes=Series&Recursive=true&Limit=96&SortBy=DateCreated,SortName&SortOrder=Descending&Fields=' + fields + ',ChildCount');
             var pCollections = fetchUserItems(uid, 'IncludeItemTypes=BoxSet&Recursive=true&Limit=72&SortBy=SortName&SortOrder=Ascending&Fields=' + fields);
@@ -1943,8 +2000,14 @@
                 ? ('/StreamFlix/PopularScores?profileId=' + encodeURIComponent(state.activeProfile.id))
                 : '/StreamFlix/PopularScores';
             var pPopular = apiFetch(popularQuery).catch(function () { return { scores: {} }; });
+            var pBooks = hasBookViews
+                ? fetchUserItems(uid, 'IncludeItemTypes=Book&Recursive=true&Limit=96&SortBy=DateCreated,SortName&SortOrder=Descending&Fields=' + fields + ',Container').catch(function () { return { Items: [], TotalRecordCount: 0 }; })
+                : Promise.resolve({ Items: [], TotalRecordCount: 0 });
+            var pResumeBooks = hasBookViews
+                ? fetchUserItems(uid, 'IncludeItemTypes=Book&Recursive=true&Filters=IsResumable&Limit=12&SortBy=DatePlayed&SortOrder=Descending&Fields=' + fields + ',Container').catch(function () { return { Items: [] }; })
+                : Promise.resolve({ Items: [] });
 
-            return Promise.all([pFavs, pMovies, pSeries, pCollections, pPopular]);
+            return Promise.all([pFavs, pMovies, pSeries, pCollections, pPopular, pBooks, pResumeBooks]);
         }).then(function (results) {
             if (!results || state.hubLoadSeq !== reqSeq || normalizeGuid(getJellyfinAuthContext().userId) !== normalizeGuid(auth.userId)) {
                 return null;
@@ -1954,11 +2017,15 @@
             state.hubData.favoriteItems = kFilter((results[0] && results[0].Items) || []);
             state.hubData.allMovies = kFilter((results[1] && results[1].Items) || []);
             state.hubData.allSeries = kFilter((results[2] && results[2].Items) || []);
+            state.hubData.allBooks = kidsActive ? [] : dedupeMediaItems((results[5] && results[5].Items) || []);
+            state.hubData.resumeBookItems = kidsActive ? [] : dedupeMediaItems((results[6] && results[6].Items) || []);
             state.hubData.recentMovies = filterLatestPlayedIfConfigured(state.hubData.allMovies, fbPrefs.hidePlayedInLatest).slice(0, 18);
             state.hubData.recentSeries = filterLatestPlayedIfConfigured(state.hubData.allSeries, fbPrefs.hidePlayedInLatest).slice(0, 18);
+            state.hubData.recentBooks = filterLatestPlayedIfConfigured(state.hubData.allBooks, fbPrefs.hidePlayedInLatest).slice(0, 18);
             state.hubData.collectionsItems = kFilter((results[3] && results[3].Items) || []);
             var rawMoviesTotal = Number(results[1] && results[1].TotalRecordCount) || 0;
             var rawSeriesTotal = Number(results[2] && results[2].TotalRecordCount) || 0;
+            var rawBooksTotal = Number(results[5] && results[5].TotalRecordCount) || 0;
             var rawCollectionsTotal = Number(results[3] && results[3].TotalRecordCount) || 0;
             state.hubData.totalMoviesCount = kidsActive
                 ? state.hubData.allMovies.length
@@ -1966,6 +2033,9 @@
             state.hubData.totalSeriesCount = kidsActive
                 ? state.hubData.allSeries.length
                 : Math.max(rawSeriesTotal, state.hubData.allSeries.length);
+            state.hubData.totalBooksCount = kidsActive
+                ? 0
+                : Math.max(rawBooksTotal, state.hubData.allBooks.length);
             state.hubData.totalCollectionsCount = kidsActive
                 ? state.hubData.collectionsItems.length
                 : Math.max(rawCollectionsTotal, state.hubData.collectionsItems.length);
@@ -1983,13 +2053,16 @@
                         return false;
                     }
                     var ct = String(v.CollectionType || '').toLowerCase();
-                    return !(ct === 'music' || ct === 'books' || ct === 'audiobooks' || ct === 'photos' || ct === 'playlists' || ct === 'livetv');
+                    if (kidsActive && ct === 'books') {
+                        return false;
+                    }
+                    return !(ct === 'music' || ct === 'audiobooks' || ct === 'photos' || ct === 'playlists' || ct === 'livetv');
                 });
                 if (videoViews.length > 0) {
                     extraPromises.push(
                         Promise.all(videoViews.map(function (vv) {
                             var ct = String(vv.CollectionType || '').toLowerCase();
-                            var iTypes = ct === 'movies' ? 'Movie' : (ct === 'tvshows' ? 'Series' : (ct === 'boxsets' ? 'BoxSet' : 'Movie,Series,Video'));
+                            var iTypes = ct === 'movies' ? 'Movie' : (ct === 'tvshows' ? 'Series' : (ct === 'books' ? 'Book' : (ct === 'boxsets' ? 'BoxSet' : 'Movie,Series,Video')));
                             var latestFilter = fbPrefs.hidePlayedInLatest ? '&Filters=IsUnplayed' : '';
                             return fetchUserItems(uid, 'ParentId=' + encodeURIComponent(vv.Id) + '&Recursive=true&IncludeItemTypes=' + iTypes + latestFilter + '&Limit=20&SortBy=DateCreated,SortName&SortOrder=Descending&Fields=' + fields)
                                 .then(function (r) { return { view: vv, items: (r && r.Items) || [] }; })

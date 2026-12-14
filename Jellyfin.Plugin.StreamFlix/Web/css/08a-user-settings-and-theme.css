@@ -295,16 +295,6 @@ body.bfx-settings-route .bfx-prefs-subpage-enhanced form {
     border-color: #e5e7eb;
     color: #000000 !important;
 }
-.bfx-prefs-pill-btn.is-accent {
-    background: rgba(99, 102, 241, 0.2);
-    border-color: rgba(129, 140, 248, 0.45);
-    color: #e0e7ff !important;
-}
-.bfx-prefs-pill-btn.is-accent:hover {
-    background: rgba(99, 102, 241, 0.32);
-    border-color: rgba(165, 180, 252, 0.65);
-    color: #ffffff !important;
-}
 
 /* Grouped Settings Cards (.bfx-prefs-group) & Unified Calm Monochrome Icons */
 .bfx-prefs-group {

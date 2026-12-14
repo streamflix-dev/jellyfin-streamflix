@@ -53,7 +53,14 @@ public class StreamFlixStartupFilter : IStartupFilter
     {
         var reqPath = context.Request.Path.Value;
         var method = reqPath != null ? context.Request.Method : string.Empty;
-        if (IsQuickConnectAuthorizeRequest(method, reqPath) && await TryRejectRestrictedQuickConnectApproverAsync(context).ConfigureAwait(false))
+        if (IsQuickConnectAuthorizeRequest(method, reqPath)
+            && await TryRejectRestrictedUserEndpointAsync(context, "approve Quick Connect sign-ins").ConfigureAwait(false))
+        {
+            return;
+        }
+
+        if (IsSubtitleManagementRequest(method, reqPath)
+            && await TryRejectRestrictedUserEndpointAsync(context, "search or modify subtitles").ConfigureAwait(false))
         {
             return;
         }
@@ -246,6 +253,58 @@ public class StreamFlixStartupFilter : IStartupFilter
         HttpMethods.IsPost(method ?? string.Empty)
         && !string.IsNullOrEmpty(path)
         && path.TrimEnd('/').EndsWith("/QuickConnect/Authorize", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Returns true when the request targets Jellyfin's remote subtitle search/download/preview or external subtitle
+    /// upload/deletion routes (<c>/Items/{id}/RemoteSearch/Subtitles*</c>, <c>POST/DELETE /Videos/{id}/Subtitles*</c>,
+    /// or <c>GET/HEAD /Providers/Subtitles/*</c>), including subpath deployments.
+    /// </summary>
+    internal static bool IsSubtitleManagementRequest(string? method, string? requestPath)
+    {
+        if (string.IsNullOrEmpty(method) || string.IsNullOrEmpty(requestPath))
+        {
+            return false;
+        }
+
+        var segments = SplitPathSegments(requestPath);
+        var isRead = HttpMethods.IsGet(method) || HttpMethods.IsHead(method);
+        if (isRead || HttpMethods.IsPost(method) || HttpMethods.IsDelete(method))
+        {
+            for (var i = 0; i + 3 < segments.Length; i++)
+            {
+                if (SegmentEquals(segments[i], "Items")
+                    && SegmentEquals(segments[i + 2], "RemoteSearch")
+                    && SegmentEquals(segments[i + 3], "Subtitles"))
+                {
+                    return true;
+                }
+            }
+
+            if (isRead)
+            {
+                for (var i = 0; i + 1 < segments.Length; i++)
+                {
+                    if (SegmentEquals(segments[i], "Providers") && SegmentEquals(segments[i + 1], "Subtitles"))
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        if (HttpMethods.IsDelete(method) || HttpMethods.IsPost(method))
+        {
+            for (var i = 0; i + 2 < segments.Length; i++)
+            {
+                if (SegmentEquals(segments[i], "Videos") && SegmentEquals(segments[i + 2], "Subtitles"))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>
     /// Returns the StreamFlix error code that forbids this caller from approving native Quick Connect requests
@@ -551,7 +610,7 @@ public class StreamFlixStartupFilter : IStartupFilter
         return true;
     }
 
-    private async Task<bool> TryRejectRestrictedQuickConnectApproverAsync(HttpContext context)
+    private async Task<bool> TryRejectRestrictedUserEndpointAsync(HttpContext context, string actionDescription)
     {
         var config = Plugin.Instance?.Configuration;
         var authContext = context.RequestServices?.GetService<IAuthorizationContext>();
@@ -561,22 +620,33 @@ public class StreamFlixStartupFilter : IStartupFilter
         }
 
         string? errorCode;
+        AuthorizationInfo? info = null;
         try
         {
-            var info = await authContext.GetAuthorizationInfo(context).ConfigureAwait(false);
+            info = await authContext.GetAuthorizationInfo(context).ConfigureAwait(false);
             if (info == null || !info.IsAuthenticated || info.IsApiKey)
             {
                 return false;
             }
 
-            errorCode = GetRestrictedQuickConnectApproverErrorCode(
-                info.DeviceId,
-                info.UserId != Guid.Empty && StreamFlixController.IsJellyfinUserKidsProfile(config, info.UserId));
+            // Guest Pass devices are rejected before the (config-enumerating) Kids profile lookup runs.
+            errorCode = IsGuestPassDevice(info.DeviceId)
+                ? StreamFlixErrorCodes.GuestPassRestricted
+                : GetRestrictedQuickConnectApproverErrorCode(
+                    info.DeviceId,
+                    info.UserId != Guid.Empty && StreamFlixController.IsJellyfinUserKidsProfile(config, info.UserId));
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex, "StreamFlix: Quick Connect approver check skipped.");
-            return false;
+            // Fail closed for Guest Pass devices: an unexpected evaluation error must never grant access.
+            if (info == null || !info.IsAuthenticated || info.IsApiKey || !IsGuestPassDevice(info.DeviceId))
+            {
+                _logger.LogDebug(ex, "StreamFlix: Restricted endpoint check skipped.");
+                return false;
+            }
+
+            _logger.LogWarning(ex, "StreamFlix: Restricted endpoint check failed; denying Guest Pass request.");
+            errorCode = StreamFlixErrorCodes.GuestPassRestricted;
         }
 
         if (errorCode == null || context.Response.HasStarted)
@@ -588,14 +658,16 @@ public class StreamFlixStartupFilter : IStartupFilter
         context.Response.StatusCode = StatusCodes.Status403Forbidden;
         context.Response.ContentType = "application/json; charset=utf-8";
         context.Response.Headers["Cache-Control"] = "no-store";
-        await context.Response.WriteAsync(JsonSerializer.Serialize(new
+        if (!HttpMethods.IsHead(context.Request.Method))
         {
-            code = isGuest ? "guest_pass_restricted" : "kids_forbidden",
-            errorCode,
-            message = isGuest
-                ? "Guest Passes cannot approve Quick Connect sign-ins."
-                : "Kids profiles cannot approve Quick Connect sign-ins.",
-        })).ConfigureAwait(false);
+            await context.Response.WriteAsync(JsonSerializer.Serialize(new
+            {
+                code = isGuest ? "guest_pass_restricted" : "kids_forbidden",
+                errorCode,
+                message = (isGuest ? "Guest Passes cannot " : "Kids profiles cannot ") + actionDescription + ".",
+            })).ConfigureAwait(false);
+        }
+
         return true;
     }
 

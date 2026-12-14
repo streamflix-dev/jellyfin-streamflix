@@ -417,16 +417,7 @@
     }
 
     function formatSeerrMinutes(mins) {
-        var m = Number(mins || 0);
-        if (!m || m <= 0 || !isFinite(m)) {
-            return '';
-        }
-        var hrs = Math.floor(m / 60);
-        var rem = m % 60;
-        if (hrs > 0) {
-            return rem > 0 ? (hrs + 'h ' + rem + 'm') : (hrs + 'h');
-        }
-        return rem + 'm';
+        return formatDurationMinutes(mins);
     }
 
     function quickRequestSeerrMovie(seerrItem) {

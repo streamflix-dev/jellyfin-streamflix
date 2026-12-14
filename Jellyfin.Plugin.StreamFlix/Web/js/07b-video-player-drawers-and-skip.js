@@ -452,15 +452,86 @@
         });
     }
 
+    function isOsdDynamicSubtitleIndex(idx) {
+        var info = osdState.info;
+        return Boolean(info && info.Id && osdState.dynamicSubKeys[normalizeGuid(info.Id) + ':' + idx]);
+    }
+
+    function clearOsdDynamicSubtitleTrack() {
+        var dyn = osdState.dynamicSubTrack;
+        osdState.dynamicSubTrack = null;
+        osdState.dynamicSubSeq++;
+        if (dyn) {
+            if (dyn.el.parentNode) {
+                dyn.el.parentNode.removeChild(dyn.el);
+            }
+            try { URL.revokeObjectURL(dyn.url); } catch (eRevoke) {}
+        }
+    }
+
+    // Subtitles downloaded mid-playback are missing from the player's frozen PlaybackInfo streams, so the player
+    // would turn them off. Render them as an authenticated WebVTT <track> on the <video> element instead.
+    function showOsdDynamicSubtitleTrack(idx) {
+        clearOsdDynamicSubtitleTrack();
+        var vid = osdState.video;
+        var info = osdState.info;
+        var stream = getOsdMediaStreams().filter(function (st) { return st && st.Type === 'Subtitle' && st.Index === idx; })[0];
+        var src = info && Array.isArray(info.MediaSources) ? info.MediaSources[0] : null;
+        var mediaSourceId = (src && src.Id) || (info && info.Id);
+        var fetchFn = nativeFetch || window.fetch;
+        if (!vid || !info || !info.Id || !stream || typeof fetchFn !== 'function' || typeof Blob !== 'function') {
+            return;
+        }
+        var seq = osdState.dynamicSubSeq;
+        // Offset 0: Jellyfin HLS playlists span the full runtime, so cue times match video.currentTime.
+        var url = apiBase() + '/Videos/' + encodeURIComponent(info.Id) + '/' + encodeURIComponent(mediaSourceId)
+            + '/Subtitles/' + encodeURIComponent(String(idx)) + '/0/Stream.vtt';
+        fetchFn(url, { headers: buildJellyfinAuthHeaders({ Accept: 'text/vtt,*/*' }) }).then(function (res) {
+            if (!res.ok) {
+                throw new Error('HTTP ' + res.status);
+            }
+            return res.text();
+        }).then(function (vtt) {
+            if (seq !== osdState.dynamicSubSeq || osdState.video !== vid || osdState.subtitleIndex !== idx) {
+                return;
+            }
+            var blobUrl = URL.createObjectURL(new Blob([vtt], { type: 'text/vtt' }));
+            var trackEl = document.createElement('track');
+            trackEl.kind = 'subtitles';
+            trackEl.label = String(stream.DisplayTitle || stream.Language || 'Subtitles');
+            if (/^[a-z]{2,3}$/i.test(String(stream.Language || ''))) {
+                trackEl.srclang = stream.Language;
+            }
+            trackEl.src = blobUrl;
+            trackEl.default = true;
+            vid.appendChild(trackEl);
+            osdState.dynamicSubTrack = { el: trackEl, url: blobUrl };
+            if (trackEl.track) {
+                trackEl.track.mode = 'showing';
+            }
+        }).catch(function () {
+            if (seq === osdState.dynamicSubSeq) {
+                showToast('Could not load the downloaded subtitle.', 'error');
+            }
+        });
+    }
+
     function applyOsdTrackSelection(kind, idx, isAutoApply) {
         var safeIdx = parseInt(idx, 10);
         if (isNaN(safeIdx) || safeIdx < -1 || safeIdx > 999) {
             return;
         }
+        // Index sent to the player: dynamically injected subtitles turn the player's own subtitles off.
+        var playerIdx = safeIdx;
         if (kind === 'audio') {
             osdState.audioIndex = safeIdx;
         } else {
             osdState.subtitleIndex = safeIdx;
+            clearOsdDynamicSubtitleTrack();
+            if (safeIdx >= 0 && isOsdDynamicSubtitleIndex(safeIdx)) {
+                playerIdx = -1;
+                showOsdDynamicSubtitleTrack(safeIdx);
+            }
         }
         if (!isAutoApply) {
             recordSeriesTrackPreference(kind, safeIdx);
@@ -471,10 +542,10 @@
             var pm = window.StreamFlixPlaybackManager || window.playbackManager;
             if (pm) {
                 if (kind === 'audio' && typeof pm.setAudioStreamIndex === 'function') {
-                    pm.setAudioStreamIndex(safeIdx);
+                    pm.setAudioStreamIndex(playerIdx);
                     appliedViaPm = true;
                 } else if (kind === 'subtitle' && typeof pm.setSubtitleStreamIndex === 'function') {
-                    pm.setSubtitleStreamIndex(safeIdx);
+                    pm.setSubtitleStreamIndex(playerIdx);
                     appliedViaPm = true;
                 }
             }
@@ -492,7 +563,7 @@
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
                         Name: cmdName,
-                        Arguments: { Index: String(safeIdx) }
+                        Arguments: { Index: String(playerIdx) }
                     })
                 }).catch(function () {});
             };
@@ -546,9 +617,10 @@
         var streams = getOsdMediaStreams();
         var audios = streams.filter(function (st) { return st && st.Type === 'Audio'; });
         var subs = streams.filter(function (st) { return st && st.Type === 'Subtitle'; });
+        var canSearchSubs = Boolean(osdState.info && typeof canManageSubtitlesForItem === 'function' && canManageSubtitlesForItem(osdState.info));
 
         // Fallback if server hasn't returned MediaStreams for an unusual source: open Jellyfin's native menu cleanly
-        if (!audios.length && !subs.length) {
+        if (!audios.length && !subs.length && !canSearchSubs) {
             var page = document.getElementById('videoOsdPage');
             var fallbackBtn = page && (page.querySelector('.btnSubtitles:not(.hide)') || page.querySelector('.btnAudio:not(.hide)'));
             if (fallbackBtn) {
@@ -625,7 +697,12 @@
                 + '      <div class="bfx-tracks-list">' + audioListHtml + '</div>'
                 + '    </div>'
                 + '    <div class="bfx-tracks-col">'
-                + '      <div class="bfx-tracks-heading">Subtitles</div>'
+                + '      <div class="bfx-tracks-heading-row">'
+                + '        <div class="bfx-tracks-heading">Subtitles</div>'
+                + (canSearchSubs
+                    ? '<button type="button" class="bfx-tracks-sub-search-btn" id="bfx-tracks-sub-search-btn">' + icon('search') + '<span>Search</span></button>'
+                    : '')
+                + '      </div>'
                 + '      <div class="bfx-tracks-list">' + subListHtml + '</div>'
                 + '    </div>'
                 + '  </div>'
@@ -657,6 +734,50 @@
                     renderPopoverColumns();
                 });
             });
+            var subSearchOsdBtn = wrap.querySelector('#bfx-tracks-sub-search-btn');
+            if (subSearchOsdBtn && typeof openRemoteSubtitleSearchModal === 'function' && osdState.info) {
+                subSearchOsdBtn.addEventListener('click', function () {
+                    var targetInfo = osdState.info;
+                    var vid = osdState.video;
+                    // Never pause/resume locally during Watch Party playback: it would desync the room.
+                    var inWatchParty = typeof watchPartyState !== 'undefined' && watchPartyState && watchPartyState.activeGroup;
+                    var wasPlaying = Boolean(!inWatchParty && vid && !vid.paused && !vid.ended);
+                    closeOsdTracksPopover();
+                    if (wasPlaying) {
+                        try { vid.pause(); } catch (ePause) {}
+                    }
+                    var isCurrentItem = function (it) {
+                        return Boolean(it && osdState.info && normalizeGuid(osdState.info.Id) === normalizeGuid(it.Id));
+                    };
+                    openRemoteSubtitleSearchModal(targetInfo, {
+                        allowInVideoPlayer: true,
+                        onSubtitleDownloaded: function (freshItem, newSub) {
+                            if (!isCurrentItem(freshItem)) {
+                                return;
+                            }
+                            var hasNewSub = Boolean(newSub && typeof newSub.Index === 'number');
+                            if (hasNewSub && !getOsdMediaStreams().some(function (st) { return st && st.Type === 'Subtitle' && st.Index === newSub.Index; })) {
+                                osdState.dynamicSubKeys[normalizeGuid(freshItem.Id) + ':' + newSub.Index] = true;
+                            }
+                            osdState.info.MediaStreams = freshItem.MediaStreams || osdState.info.MediaStreams;
+                            osdState.info.MediaSources = freshItem.MediaSources || osdState.info.MediaSources;
+                            if (hasNewSub) {
+                                applyOsdTrackSelection('subtitle', newSub.Index);
+                            }
+                        },
+                        onSubtitleDeleted: function (deletedIdx) {
+                            if (isCurrentItem(targetInfo) && osdState.subtitleIndex === deletedIdx) {
+                                applyOsdTrackSelection('subtitle', -1, true);
+                            }
+                        },
+                        onClose: function () {
+                            if (wasPlaying && osdState.video && osdState.video.paused && !osdState.video.ended) {
+                                try { osdState.video.play(); } catch (eResume) {}
+                            }
+                        }
+                    });
+                });
+            }
             Array.prototype.forEach.call(wrap.querySelectorAll('[data-sub-idx]'), function (btn) {
                 btn.addEventListener('click', function () {
                     var idx = parseInt(btn.getAttribute('data-sub-idx'), 10);
@@ -1324,6 +1445,7 @@
         osdState.playState = null;
         osdState.audioIndex = null;
         osdState.subtitleIndex = null;
+        osdState.dynamicSubKeys = {};
         osdState.tracksItemId = '';
         osdState.lastKnownPosTicks = 0;
         osdState.lastKnownDurTicks = 0;

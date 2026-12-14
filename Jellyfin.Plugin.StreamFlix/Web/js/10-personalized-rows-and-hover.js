@@ -313,7 +313,8 @@
         if (!item || !item.Id || !canAutoplayHoverCardVideo()) {
             return;
         }
-        if (item.Type === 'BoxSet' || item.Type === 'TvChannel' || item.Type === 'Program' || typeof resolveItemTrailerDescriptor !== 'function') {
+        if (item.Type === 'BoxSet' || item.Type === 'TvChannel' || item.Type === 'Program' || item.Type === 'Book'
+            || item.Type === 'Audio' || item.Type === 'AudioBook' || typeof resolveItemTrailerDescriptor !== 'function') {
             return;
         }
         var targetId = item.Id;
@@ -548,13 +549,19 @@
         var logo = getItemLogoUrl(item, 420);
         var rating = item.CommunityRating ? Number(item.CommunityRating).toFixed(1) : '';
         var year = item.ProductionYear ? String(item.ProductionYear) : '';
-        var runtime = item.Type === 'Series' ? 'Series' : (item.Type === 'BoxSet' ? 'Collection' : (isPhotoMediaItem(item) ? 'Photos' : formatRuntimeTicks(item.RunTimeTicks).trim()));
+        var isBook = item.Type === 'Book';
+        var runtime = item.Type === 'Series' ? 'Series'
+            : (item.Type === 'BoxSet' ? 'Collection'
+                : (isBook ? (getBookFormatLabel(item) || 'Book')
+                    : (isPhotoMediaItem(item) ? 'Photos' : formatRuntimeTicks(item.RunTimeTicks).trim())));
         var isFav = item.UserData && item.UserData.IsFavorite;
         var isPlayed = item.UserData && item.UserData.Played;
         var pct = item.UserData && item.UserData.PlayedPercentage ? Math.min(100, Math.max(2, Math.round(item.UserData.PlayedPercentage))) : 0;
         var genres = Array.isArray(item.Genres) ? item.Genres.slice(0, 3) : [];
         var sub = item.Type === 'Episode' ? ('S' + (item.ParentIndexNumber || 1) + ':E' + (item.IndexNumber || 1) + ' · ' + item.Name) : '';
-        var left = pct ? formatTimeLeft(item) : '';
+        var left = pct && !isBook ? formatTimeLeft(item) : '';
+        var ctaLabel = item.Type === 'BoxSet' ? 'Explore' : (isBook ? (pct ? 'Continue Reading' : 'Read') : (pct ? sfT('resume') : sfT('play')));
+        var playedTip = isBook ? (isPlayed ? 'Mark unread' : 'Mark as read') : (isPlayed ? 'Mark unwatched' : 'Mark watched');
         var safePlaceholder = placeholder ? safeCssUrl(placeholder) : '';
         return ''
             + '<div class="bfx-pv-media" data-pv="info">'
@@ -569,9 +576,9 @@
             + '</div>'
             + '<div class="bfx-pv-body" data-pv="info">'
             + '  <div class="bfx-pv-actions">'
-            + '    <button type="button" class="bfx-pv-play" data-pv="' + (item.Type === 'BoxSet' ? 'info' : 'play') + '" aria-label="' + (item.Type === 'BoxSet' ? 'Explore' : (pct ? sfT('resume') : sfT('play'))) + '">' + icon('play') + '<span>' + escapeHtml(item.Type === 'BoxSet' ? 'Explore' : (pct ? sfT('resume') : sfT('play'))) + '</span></button>'
+            + '    <button type="button" class="bfx-pv-play" data-pv="' + (item.Type === 'BoxSet' ? 'info' : 'play') + '" aria-label="' + escapeHtml(ctaLabel) + '">' + icon(isBook ? 'book' : 'play') + '<span>' + escapeHtml(ctaLabel) + '</span></button>'
             + '    <button type="button" class="bfx-pv-btn' + (isFav ? ' active' : '') + '" data-pv="fav" title="' + (isFav ? 'Remove from My List' : 'Add to My List') + '" aria-label="My List">' + icon(isFav ? 'check' : 'plus') + '</button>'
-            + (item.Type !== 'BoxSet' ? '    <button type="button" class="bfx-pv-btn' + (isPlayed ? ' active' : '') + '" data-pv="played" title="' + (isPlayed ? 'Mark unwatched' : 'Mark watched') + '" aria-label="Watched">' + icon('eye') + '</button>' : '')
+            + (item.Type !== 'BoxSet' ? '    <button type="button" class="bfx-pv-btn' + (isPlayed ? ' active' : '') + '" data-pv="played" title="' + playedTip + '" aria-label="' + (isBook ? 'Read' : 'Watched') + '">' + icon('eye') + '</button>' : '')
             + (pct > 0 ? '    <button type="button" class="bfx-pv-btn bfx-pv-remove" data-pv="remove-resume" title="Remove from Continue Watching" aria-label="Remove from Continue Watching">' + icon('close') + '</button>' : '')
             + '    <button type="button" class="bfx-pv-btn bfx-pv-more" data-pv="info" title="More info" aria-label="More info">' + icon('chevronDown') + '</button>'
             + '  </div>'

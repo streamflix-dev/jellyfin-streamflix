@@ -45,6 +45,20 @@ public partial class StreamFlixController
         return Content(js, "application/javascript; charset=utf-8");
     }
 
+    private ActionResult<object> BuildLoginLockedResult(TimeSpan retryAfter, Func<int, string> messageFactory)
+    {
+        var secs = Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds));
+        Response.Headers["Retry-After"] = secs.ToString(CultureInfo.InvariantCulture);
+        return StatusCode(429, new
+        {
+            verified = false,
+            code = "login_locked",
+            errorCode = StreamFlixErrorCodes.LoginRateLimited,
+            retryAfterSeconds = secs,
+            message = messageFactory(secs),
+        });
+    }
+
     [HttpPost("Auth/AdminRecoveryLogin")]
     [AllowAnonymous]
     [Produces(MediaTypeNames.Application.Json)]
@@ -55,16 +69,7 @@ public partial class StreamFlixController
         var lockKey = "admin_recovery|" + StreamFlixSessionService.GetRateLimitClientKey(HttpContext);
         if (StreamFlixSessionService.IsLoginLockedOut(lockKey, out var retryAfter))
         {
-            var secs = Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds));
-            Response.Headers["Retry-After"] = secs.ToString(CultureInfo.InvariantCulture);
-            return StatusCode(429, new
-            {
-                verified = false,
-                code = "login_locked",
-                errorCode = StreamFlixErrorCodes.LoginRateLimited,
-                retryAfterSeconds = secs,
-                message = $"Too many failed recovery sign-in attempts. Please wait {secs} seconds.",
-            });
+            return BuildLoginLockedResult(retryAfter, secs => $"Too many failed recovery sign-in attempts. Please wait {secs} seconds.");
         }
 
         var username = (request?.Username ?? string.Empty).Trim();
@@ -93,16 +98,7 @@ public partial class StreamFlixController
         var targetLockKey = "adm_recovery_target|" + username.ToLowerInvariant();
         if (StreamFlixSessionService.IsLoginLockedOut(targetLockKey, out var targetRetryAfter))
         {
-            var secs = Math.Max(1, (int)Math.Ceiling(targetRetryAfter.TotalSeconds));
-            Response.Headers["Retry-After"] = secs.ToString(CultureInfo.InvariantCulture);
-            return StatusCode(429, new
-            {
-                verified = false,
-                code = "login_locked",
-                errorCode = StreamFlixErrorCodes.LoginRateLimited,
-                retryAfterSeconds = secs,
-                message = $"Too many failed recovery sign-in attempts. Please wait {secs} seconds.",
-            });
+            return BuildLoginLockedResult(targetRetryAfter, secs => $"Too many failed recovery sign-in attempts. Please wait {secs} seconds.");
         }
 
         var remoteIp = StreamFlixSessionService.GetTrustedClientIp(HttpContext, config.TreatTailscaleAsLocalLan);
@@ -373,16 +369,7 @@ public partial class StreamFlixController
         var rateKey = "verify_google|" + StreamFlixSessionService.GetRateLimitClientKey(HttpContext);
         if (!StreamFlixSessionService.TryConsumeRateWindow(rateKey, 20, TimeSpan.FromMinutes(5), out var retryAfter))
         {
-            var secs = Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds));
-            Response.Headers["Retry-After"] = secs.ToString(CultureInfo.InvariantCulture);
-            return StatusCode(429, new
-            {
-                verified = false,
-                code = "login_locked",
-                errorCode = StreamFlixErrorCodes.LoginRateLimited,
-                retryAfterSeconds = secs,
-                message = $"Too many Google sign-in attempts. Please wait {secs} seconds.",
-            });
+            return BuildLoginLockedResult(retryAfter, secs => $"Too many Google sign-in attempts. Please wait {secs} seconds.");
         }
 
         if (string.IsNullOrWhiteSpace(request?.AccessToken))
@@ -588,15 +575,7 @@ public partial class StreamFlixController
         if (StreamFlixSessionService.IsLoginLockedOut(lockKey, out var retryAfter)
             || StreamFlixSessionService.IsLoginLockedOut(targetLockKey, out retryAfter))
         {
-            var secs = Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds));
-            Response.Headers["Retry-After"] = secs.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            return StatusCode(429, new
-            {
-                verified = false,
-                code = "login_locked",
-                retryAfterSeconds = secs,
-                message = $"Too many failed sign-in attempts. Try again in {Math.Max(1, (secs + 59) / 60)} min.",
-            });
+            return BuildLoginLockedResult(retryAfter, secs => $"Too many failed sign-in attempts. Try again in {Math.Max(1, (secs + 59) / 60)} min.");
         }
 
         var user = await StreamFlixStartupTask.AuthenticateUserCompatAsync(
@@ -930,15 +909,7 @@ public partial class StreamFlixController
         if (StreamFlixSessionService.IsLoginLockedOut(lockKey, out var retryAfter)
             || StreamFlixSessionService.IsLoginLockedOut(targetLockKey, out retryAfter))
         {
-            var secs = Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds));
-            Response.Headers["Retry-After"] = secs.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            return StatusCode(429, new
-            {
-                verified = false,
-                code = "login_locked",
-                retryAfterSeconds = secs,
-                message = $"Too many failed sign-in attempts. Try again in {Math.Max(1, (secs + 59) / 60)} min.",
-            });
+            return BuildLoginLockedResult(retryAfter, secs => $"Too many failed sign-in attempts. Try again in {Math.Max(1, (secs + 59) / 60)} min.");
         }
 
         var user = await StreamFlixStartupTask.AuthenticateUserCompatAsync(
@@ -1303,8 +1274,9 @@ public partial class StreamFlixController
 
     internal static bool IsJellyfinUserKidsProfile(PluginConfiguration config, Guid userId)
     {
-        return (config.Profiles ?? new List<StreamFlixProfileConfig>())
-            .Any(p => p.IsKids
+        return (config.Profiles?.ToArray() ?? Array.Empty<StreamFlixProfileConfig>())
+            .Any(p => p != null
+                && p.IsKids
                 && !string.IsNullOrWhiteSpace(p.JellyfinUserId)
                 && Guid.TryParse(p.JellyfinUserId, out var linkedUid)
                 && linkedUid == userId);

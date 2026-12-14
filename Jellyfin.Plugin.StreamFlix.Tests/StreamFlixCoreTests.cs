@@ -46,12 +46,25 @@ public partial class StreamFlixCoreTests
     }
 
     [Fact]
-    public void NormalizeNavHiddenBuiltIns_PreservesLiveTvAndStripsInvalidEntries()
+    public void NormalizeNavHiddenBuiltIns_PreservesLiveTvAndBooksAndStripsInvalidEntries()
     {
         var normalized = StreamFlixController.NormalizeNavHiddenBuiltIns(
-            new[] { "Series", " livetv ", "MOVIES", "unknown_tab", string.Empty, null, "LIVETV", "hot" });
-        Assert.Equal(new[] { "series", "livetv", "movies", "hot" }, normalized);
+            new[] { "Series", " livetv ", "MOVIES", "BOOKS", "unknown_tab", string.Empty, null, "LIVETV", "hot" });
+        Assert.Equal(new[] { "series", "livetv", "movies", "books", "hot" }, normalized);
         Assert.Empty(StreamFlixController.NormalizeNavHiddenBuiltIns(null));
+    }
+
+    [Fact]
+    public void ResolveSafeBookContainer_ExtractsSafeExtensionWithoutLeakingPath()
+    {
+        Assert.Equal("epub", JellyfinCompat.ResolveSafeBookContainer("epub", "/media/books/dune.epub"));
+        Assert.Equal("pdf", JellyfinCompat.ResolveSafeBookContainer("PDF, zip", null));
+        Assert.Equal("cbz", JellyfinCompat.ResolveSafeBookContainer(null, "/mnt/secret/library/comics/vol1.CBZ"));
+        Assert.Equal("mobi", JellyfinCompat.ResolveSafeBookContainer(".mobi", null));
+        Assert.Null(JellyfinCompat.ResolveSafeBookContainer(null, "/mnt/secret/library/noext"));
+        Assert.Null(JellyfinCompat.ResolveSafeBookContainer("../etc/passwd", null));
+        Assert.Null(JellyfinCompat.ResolveSafeBookContainer("very-long-extension-name", null));
+        Assert.Null(JellyfinCompat.ResolveSafeBookContainer(null, null));
     }
 
     [Fact]

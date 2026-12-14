@@ -1828,8 +1828,15 @@
             state.liveTvData = null;
             state.liveTvEpg = null;
             state.hotTabExtra = null;
-            if (activated.isKids && state.activeCategory === 'livetv') {
-                state.activeCategory = 'all';
+            if (activated.isKids) {
+                var activeCat = state.activeCategory || 'all';
+                var activeLibId = activeCat.indexOf('lib:') === 0 ? normalizeGuid(activeCat.slice(4)) : '';
+                var onBooksLib = !!activeLibId && (state.hubData.views || []).some(function (v) {
+                    return v && normalizeGuid(v.Id) === activeLibId && String(v.CollectionType || '').toLowerCase() === 'books';
+                });
+                if (activeCat === 'livetv' || activeCat === 'books' || onBooksLib) {
+                    state.activeCategory = 'all';
+                }
             }
             state.searchQuery = '';
             state.searchResults = null;
@@ -2183,6 +2190,34 @@
         navigateDirectAdminTarget(hashDest);
     }
 
+    function syncAdminAuthFromLiveClient() {
+        var liveInfo = getUnderlyingApiClientAuth();
+        if (liveInfo.userId && liveInfo.accessToken) {
+            saveAdminAuth({
+                userId: liveInfo.userId,
+                userName: (liveInfo.client && liveInfo.client._currentUser && liveInfo.client._currentUser.Name) || 'Administrator',
+                accessToken: liveInfo.accessToken,
+                serverId: resolveKnownServerId(),
+                user: (liveInfo.client && liveInfo.client._currentUser) || null
+            });
+        }
+    }
+
+    function postElevateAdmin(pin) {
+        var dev = getJellyfinDeviceInfo();
+        return apiFetch('/StreamFlix/Auth/ElevateAdmin', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                deviceId: dev.deviceId,
+                deviceName: dev.deviceName,
+                appName: dev.appName,
+                appVersion: dev.appVersion,
+                pin: pin || ''
+            })
+        });
+    }
+
     var adminElevationInFlight = false;
     function warmAdminAuthSilently() {
         var canElevateCurrent = (typeof isActiveProfileAdmin === 'function' && isActiveProfileAdmin())
@@ -2195,18 +2230,7 @@
             return;
         }
         state.adminWarmAttempted = true;
-        var dev = getJellyfinDeviceInfo();
-        apiFetch('/StreamFlix/Auth/ElevateAdmin', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                deviceId: dev.deviceId,
-                deviceName: dev.deviceName,
-                appName: dev.appName,
-                appVersion: dev.appVersion,
-                pin: ''
-            })
-        }).then(function (res) {
+        postElevateAdmin('').then(function (res) {
             if (res && res.accessToken && res.userId) {
                 saveAdminAuth({
                     userId: res.userId,
@@ -2233,16 +2257,7 @@
             return;
         }
         if (!suppliedPin && isCurrentJellyfinClientAdmin()) {
-            var liveInfo = getUnderlyingApiClientAuth();
-            if (liveInfo.userId && liveInfo.accessToken) {
-                saveAdminAuth({
-                    userId: liveInfo.userId,
-                    userName: (liveInfo.client && liveInfo.client._currentUser && liveInfo.client._currentUser.Name) || 'Administrator',
-                    accessToken: liveInfo.accessToken,
-                    serverId: resolveKnownServerId(),
-                    user: (liveInfo.client && liveInfo.client._currentUser) || null
-                });
-            }
+            syncAdminAuthFromLiveClient();
             navigateDirectAdminTarget(dest);
             return;
         }
@@ -2254,18 +2269,7 @@
             return Promise.resolve();
         }
         adminElevationInFlight = true;
-        var dev = getJellyfinDeviceInfo();
-        return apiFetch('/StreamFlix/Auth/ElevateAdmin', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                deviceId: dev.deviceId,
-                deviceName: dev.deviceName,
-                appName: dev.appName,
-                appVersion: dev.appVersion,
-                pin: suppliedPin || ''
-            })
-        }).then(function (res) {
+        return postElevateAdmin(suppliedPin).then(function (res) {
             adminElevationInFlight = false;
             if (!res || !res.accessToken || !res.userId) {
                 throw new Error('Could not activate Administrator session.');

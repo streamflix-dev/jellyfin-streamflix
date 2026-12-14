@@ -341,8 +341,10 @@ button.headerSyncButton {
 }
 #streamflix-account-dropdown .bfx-dd-tile-label {
     white-space: nowrap !important;
-    overflow: visible !important;
-    text-overflow: clip !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    min-width: 0;
+    max-width: 100%;
 }
 #streamflix-account-dropdown .bfx-dd-label small {
     white-space: normal !important;

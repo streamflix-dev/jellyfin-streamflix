@@ -971,6 +971,7 @@
 
         var totalMoviesCount = Math.max(d.totalMoviesCount || 0, d.allMovies.length);
         var totalSeriesCount = Math.max(d.totalSeriesCount || 0, d.allSeries.length);
+        var totalBooksCount = Math.max(d.totalBooksCount || 0, (d.allBooks || []).length);
         var totalColsCount = Math.max(d.totalCollectionsCount || 0, d.collectionsItems.length);
 
         var rowsHtml = '';
@@ -981,7 +982,7 @@
         } else if (bf) {
             var bfKicker = bf.kind === 'genre'
                 ? 'Genre'
-                : (bf.role === 'Director' ? 'Directed by' : 'Featuring');
+                : (bf.role === 'Director' ? 'Directed by' : (bf.role === 'Author' ? 'Written by' : 'Featuring'));
             rowsHtml += ''
                 + '<section class="streamflix-row streamflix-row-grid streamflix-filter-view" data-row-id="browse-filter">'
                 + '  <div class="streamflix-filter-banner">'
@@ -1059,6 +1060,30 @@
                     footerHtml: serFooter
                 });
             }
+        } else if (cat === 'books') {
+            var allBooks = Array.isArray(d.allBooks) ? d.allBooks : [];
+            var recentBooks = Array.isArray(d.recentBooks) ? d.recentBooks : [];
+            var resumeBooks = Array.isArray(d.resumeBookItems) ? d.resumeBookItems : [];
+            if (resumeBooks.length > 0) {
+                rowsHtml += buildRowHtml('books-resume', rowTitle('Continue Reading'), resumeBooks.map(buildPosterCardHtml).join(''));
+            }
+            if (recentBooks.length > 0) {
+                rowsHtml += buildRowHtml('books-recent', rowTitle('Recently Added Books'), recentBooks.map(buildPosterCardHtml).join(''));
+            }
+            rowsHtml += buildGenreCollectionRowsHtml(allBooks);
+            if (allBooks.length > 0) {
+                var bkHdrBtn = buildBrowseCatalogBtnHtml('books', 'All Books', '', 'Book', totalBooksCount, false);
+                var bkFooter = totalBooksCount > allBooks.length
+                    ? ('<div class="bfx-grid-more-banner"><span>Showing the ' + allBooks.length + ' most recently added of <strong>' + totalBooksCount + '</strong> books.</span>'
+                        + buildBrowseCatalogBtnHtml('books', 'All Books', '', 'Book', totalBooksCount, true) + '</div>')
+                    : '';
+                rowsHtml += buildGridSectionHtml('books-all', rowTitle('All Books', totalBooksCount), allBooks, {
+                    actionHtml: bkHdrBtn,
+                    footerHtml: bkFooter
+                });
+            } else if (!resumeBooks.length) {
+                rowsHtml += buildEmptyStateHtml('book', 'No books found yet', 'Add a Books library in Jellyfin to browse and read titles here.');
+            }
         } else if (cat === 'livetv') {
             rowsHtml += buildLiveTvHubHtml();
         } else if (cat === 'collections') {
@@ -1074,10 +1099,15 @@
             if (d.favoriteItems.length > 0) {
                 var mlToolsOn = !(state.config && state.config.enableMyListTools === false);
                 var mlFilter = mlToolsOn ? (state.myListFilter || 'all') : 'all';
+                var hasFavBooks = d.favoriteItems.some(function (it) { return it && it.Type === 'Book'; });
+                if (mlFilter === 'books' && !hasFavBooks) {
+                    mlFilter = 'all';
+                }
                 var mlFiltered = d.favoriteItems.filter(function (it) {
                     if (!it) { return false; }
                     if (mlFilter === 'movies') { return it.Type === 'Movie'; }
                     if (mlFilter === 'series') { return it.Type === 'Series'; }
+                    if (mlFilter === 'books') { return it.Type === 'Book'; }
                     if (mlFilter === 'unwatched') { return !(it.UserData && it.UserData.Played); }
                     return true;
                 });
@@ -1086,6 +1116,7 @@
                         + '<button type="button" class="streamflix-pill bfx-ml-pill' + (mlFilter === 'all' ? ' active' : '') + '" data-mylist-filter="all">' + escapeHtml(sfT('all')) + '</button>'
                         + '<button type="button" class="streamflix-pill bfx-ml-pill' + (mlFilter === 'movies' ? ' active' : '') + '" data-mylist-filter="movies">' + escapeHtml(sfT('nav_movies')) + '</button>'
                         + '<button type="button" class="streamflix-pill bfx-ml-pill' + (mlFilter === 'series' ? ' active' : '') + '" data-mylist-filter="series">' + escapeHtml(sfT('nav_shows')) + '</button>'
+                        + (hasFavBooks ? '<button type="button" class="streamflix-pill bfx-ml-pill' + (mlFilter === 'books' ? ' active' : '') + '" data-mylist-filter="books">' + escapeHtml(sfT('nav_books')) + '</button>' : '')
                         + '<button type="button" class="streamflix-pill bfx-ml-pill' + (mlFilter === 'unwatched' ? ' active' : '') + '" data-mylist-filter="unwatched">' + escapeHtml(sfT('unwatched')) + '</button>'
                         + (mlFiltered.length >= 2
                             ? '<button type="button" class="streamflix-ghost-btn bfx-btn-xs" data-mylist-shuffle="1">' + icon('shuffle') + '<span>' + escapeHtml(sfT('shuffle')) + '</span></button>'
@@ -1238,7 +1269,7 @@
             };
             var buildMyMediaCardHtml = function (view) {
                 var ct = String((view && view.CollectionType) || '').toLowerCase();
-                var icoName = (ct === 'tvshows' || ct === 'livetv') ? 'tv' : (ct === 'boxsets' ? 'sliders' : 'film');
+                var icoName = (ct === 'tvshows' || ct === 'livetv') ? 'tv' : (ct === 'books' ? 'book' : (ct === 'boxsets' ? 'sliders' : 'film'));
                 var artUrl = safeCssUrl(resolveMyMediaCardArtUrl(view));
                 var bgHtml = artUrl
                     ? '<div class="bfx-mymedia-bg" style="background-image:url(\'' + artUrl + '\');"></div>'
@@ -1246,7 +1277,7 @@
                 var actionAttr = '';
                 if (ct === 'livetv') {
                     actionAttr = 'data-cat-link="livetv"';
-                } else if (ct === 'music' || ct === 'books' || ct === 'audiobooks' || ct === 'photos' || ct === 'playlists') {
+                } else if (ct === 'music' || ct === 'audiobooks' || ct === 'photos' || ct === 'playlists') {
                     var srv = view.ServerId || (state.config && state.config.serverId) || '';
                     var nativeHref = '#/list.html?topParentId=' + encodeURIComponent(view.Id) + (srv ? ('&serverId=' + encodeURIComponent(srv)) : '');
                     actionAttr = 'data-native-lib-href="' + escapeHtml(nativeHref) + '"';
@@ -1348,7 +1379,7 @@
                 resumebook: function () {
                     var books = Array.isArray(d.resumeBookItems) ? d.resumeBookItems : [];
                     return books.length > 0
-                        ? buildRowHtml('resumebook', rowTitle('Continue Reading'), books.map(buildPosterCardHtml).join(''))
+                        ? buildRowHtml('resumebook', rowTitle('Continue Reading'), books.map(buildPosterCardHtml).join(''), { link: (Array.isArray(d.allBooks) && d.allBooks.length > 0) ? 'books' : '' })
                         : '';
                 },
                 resumeaudio: function () {
@@ -1555,6 +1586,7 @@
                         if (!it) { return false; }
                         if (mf === 'movies') { return it.Type === 'Movie'; }
                         if (mf === 'series') { return it.Type === 'Series'; }
+                        if (mf === 'books') { return it.Type === 'Book'; }
                         if (mf === 'unwatched') { return !(it.UserData && it.UserData.Played); }
                         return true;
                     });

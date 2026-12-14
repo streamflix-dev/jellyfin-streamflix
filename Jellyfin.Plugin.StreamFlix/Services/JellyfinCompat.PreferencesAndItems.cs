@@ -465,12 +465,17 @@ public static partial class JellyfinCompat
             .Select(rt => new { Url = rt.Url!, Name = rt.Name ?? string.Empty })
             .ToArray();
 
+        string? containerFormat = string.Equals(typeName, "Book", StringComparison.Ordinal)
+            ? ResolveSafeBookContainer(item.Container, item.Path)
+            : null;
+
         return new
         {
             Id = item.Id.ToString("N"),
             ServerId = serverId,
             Name = item.Name ?? string.Empty,
             Type = typeName,
+            Container = containerFormat,
             Overview = item.Overview,
             ProductionYear = item.ProductionYear,
             PremiereDate = item.PremiereDate?.ToString("O"),
@@ -502,6 +507,33 @@ public static partial class JellyfinCompat
                 PlayedPercentage = playedPct,
             },
         };
+    }
+
+    internal static string? ResolveSafeBookContainer(string? container, string? path)
+    {
+        var rawExt = !string.IsNullOrWhiteSpace(container)
+            ? container
+            : (string.IsNullOrWhiteSpace(path) ? null : System.IO.Path.GetExtension(path));
+        if (string.IsNullOrWhiteSpace(rawExt))
+        {
+            return null;
+        }
+
+        var cleanExt = rawExt.Split(',')[0].Trim().TrimStart('.').ToLowerInvariant();
+        if (cleanExt.Length is <= 0 or > 10)
+        {
+            return null;
+        }
+
+        foreach (var ch in cleanExt)
+        {
+            if (!((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9')))
+            {
+                return null;
+            }
+        }
+
+        return cleanExt;
     }
 
     private static List<string> GetBackdropTags(BaseItem item)

@@ -794,111 +794,130 @@
        ---------------------------------------------------------------------- */
     function openShortcutsGuideModal() {
         var existing = document.getElementById('bfx-shortcuts-modal-backdrop');
-        if (existing && existing.parentNode) {
-            existing.parentNode.removeChild(existing);
+        if (existing) {
+            if (typeof existing.__bfxClose === 'function') {
+                existing.__bfxClose();
+            } else if (existing.parentNode) {
+                existing.parentNode.removeChild(existing);
+            }
             return;
         }
-        var bd = document.createElement('div');
-        bd.id = 'bfx-shortcuts-modal-backdrop';
-        bd.className = 'streamflix-modal-backdrop';
-        bd.innerHTML = ''
-            + '<div class="streamflix-modal bfx-shortcuts-modal" role="dialog" aria-modal="true" aria-labelledby="bfx-shortcuts-title">'
-            + '  <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;">'
-            + '    <div>'
-            + '      <h2 id="bfx-shortcuts-title" style="margin:0;font-size:20px;font-weight:800;">Keyboard Shortcuts</h2>'
-            + '      <p class="streamflix-modal-text" style="margin:4px 0 0 0;">Navigate StreamFlix and control video playback hands-free.</p>'
-            + '    </div>'
-            + '    <button type="button" class="streamflix-ghost-btn" id="bfx-shortcuts-close" style="padding:7px 14px;">Close</button>'
-            + '  </div>'
-            + '  <div class="bfx-shortcuts-cols">'
-            + '    <div class="bfx-shortcuts-col">'
-            + '      <div class="bfx-shortcuts-sec">Browsing &amp; Navigation</div>'
-            + '      <div class="bfx-sc-row"><span>Quick Jump Command Palette</span><span><kbd>Ctrl</kbd>+<kbd>K</kbd></span></div>'
-            + '      <div class="bfx-sc-row"><span>Focus Search</span><span><kbd>/</kbd></span></div>'
-            + '      <div class="bfx-sc-row"><span>Keyboard Shortcut Guide</span><span><kbd>?</kbd></span></div>'
-            + '      <div class="bfx-sc-row"><span>Close Modal / Drawer</span><span><kbd>Esc</kbd></span></div>'
-            + '      <div class="bfx-sc-row"><span>Spatial D-Pad Navigation</span><span><kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd></span></div>'
-            + '    </div>'
-            + '    <div class="bfx-shortcuts-col">'
-            + '      <div class="bfx-shortcuts-sec">Video Player</div>'
-            + '      <div class="bfx-sc-row"><span>Play / Pause</span><span><kbd>Space</kbd> / <kbd>K</kbd></span></div>'
-            + '      <div class="bfx-sc-row"><span>Skip Intro / Recap / Credits</span><span><kbd>S</kbd></span></div>'
-            + '      <div class="bfx-sc-row"><span>Toggle Fullscreen</span><span><kbd>F</kbd></span></div>'
-            + '      <div class="bfx-sc-row"><span>Mute / Unmute</span><span><kbd>M</kbd></span></div>'
-            + '      <div class="bfx-sc-row"><span>Rewind / Fast-Forward</span><span><kbd>←</kbd> / <kbd>→</kbd></span></div>'
-            + '    </div>'
-            + '  </div>'
-            + '</div>';
-        var closeIt = function () {
-            document.removeEventListener('keydown', onKey);
-            if (bd.parentNode) { bd.parentNode.removeChild(bd); }
-        };
-        var onKey = function (e) {
-            if (e.key === 'Escape' || e.key === '?') {
+        var onQuestionKey = function (e) {
+            if (e.key === '?' && isTopModalBackdrop(m.el)) {
                 e.preventDefault();
-                closeIt();
+                m.close();
             }
         };
-        bd.addEventListener('click', function (ev) { if (ev.target === bd) { closeIt(); } });
-        document.body.appendChild(bd);
-        var cBtn = bd.querySelector('#bfx-shortcuts-close');
-        if (cBtn) { cBtn.addEventListener('click', closeIt); cBtn.focus(); }
-        document.addEventListener('keydown', onKey);
+        var m = openModal(''
+            + '<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:14px;">'
+            + '  <div>'
+            + '    <h2 id="bfx-shortcuts-title" style="margin:0;font-size:20px;font-weight:800;">Keyboard Shortcuts</h2>'
+            + '    <p class="streamflix-modal-text" style="margin:4px 0 0 0;">Navigate StreamFlix and control video playback hands-free.</p>'
+            + '  </div>'
+            + '  <button type="button" class="streamflix-detail-close bfx-modal-close-inline" id="bfx-shortcuts-close" aria-label="Close">' + icon('close') + '</button>'
+            + '</div>'
+            + '<div class="bfx-shortcuts-cols">'
+            + '  <div class="bfx-shortcuts-col">'
+            + '    <div class="bfx-shortcuts-sec">Browsing &amp; Navigation</div>'
+            + '    <div class="bfx-sc-row"><span>Quick Jump Command Palette</span><span><kbd>Ctrl</kbd>+<kbd>K</kbd></span></div>'
+            + '    <div class="bfx-sc-row"><span>Focus Search</span><span><kbd>/</kbd></span></div>'
+            + '    <div class="bfx-sc-row"><span>Keyboard Shortcut Guide</span><span><kbd>?</kbd></span></div>'
+            + '    <div class="bfx-sc-row"><span>Close Modal / Drawer</span><span><kbd>Esc</kbd></span></div>'
+            + '    <div class="bfx-sc-row"><span>Spatial D-Pad Navigation</span><span><kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd></span></div>'
+            + '  </div>'
+            + '  <div class="bfx-shortcuts-col">'
+            + '    <div class="bfx-shortcuts-sec">Video Player</div>'
+            + '    <div class="bfx-sc-row"><span>Play / Pause</span><span><kbd>Space</kbd> / <kbd>K</kbd></span></div>'
+            + '    <div class="bfx-sc-row"><span>Skip Intro / Recap / Credits</span><span><kbd>S</kbd></span></div>'
+            + '    <div class="bfx-sc-row"><span>Toggle Fullscreen</span><span><kbd>F</kbd></span></div>'
+            + '    <div class="bfx-sc-row"><span>Mute / Unmute</span><span><kbd>M</kbd></span></div>'
+            + '    <div class="bfx-sc-row"><span>Rewind / Fast-Forward</span><span><kbd>←</kbd> / <kbd>→</kbd></span></div>'
+            + '  </div>'
+            + '</div>', {
+            className: 'bfx-shortcuts-modal',
+            onClose: function () {
+                document.removeEventListener('keydown', onQuestionKey);
+            }
+        });
+        m.el.id = 'bfx-shortcuts-modal-backdrop';
+        m.el.__bfxClose = m.close;
+        m.modal.setAttribute('aria-labelledby', 'bfx-shortcuts-title');
+        var cBtn = m.modal.querySelector('#bfx-shortcuts-close');
+        if (cBtn) { cBtn.addEventListener('click', function () { m.close(); }); cBtn.focus(); }
+        document.addEventListener('keydown', onQuestionKey);
     }
 
     function openCommandPaletteModal() {
         var existing = document.getElementById('bfx-cmd-palette-backdrop');
-        if (existing && existing.parentNode) {
-            existing.parentNode.removeChild(existing);
+        if (existing) {
+            if (typeof existing.__bfxClose === 'function') {
+                existing.__bfxClose();
+            } else if (existing.parentNode) {
+                existing.parentNode.removeChild(existing);
+            }
             return;
         }
         if (typeof hidePreviewNow === 'function') {
             hidePreviewNow();
         }
-        var bd = document.createElement('div');
-        bd.id = 'bfx-cmd-palette-backdrop';
-        bd.className = 'streamflix-modal-backdrop bfx-cmd-backdrop';
-        bd.innerHTML = ''
-            + '<div class="streamflix-modal bfx-cmd-palette" role="dialog" aria-modal="true" aria-label="Quick Jump Command Palette">'
-            + '  <div class="bfx-cmd-head">'
-            + '    <span class="bfx-cmd-ico">' + icon('search') + '</span>'
-            + '    <input type="text" id="bfx-cmd-input" class="bfx-cmd-input" placeholder="Jump to a title, switch profile, change theme, or run an action…" autocomplete="off" />'
-            + '    <kbd class="bfx-cmd-esc">ESC</kbd>'
-            + '  </div>'
-            + '  <div class="bfx-cmd-results" id="bfx-cmd-results" role="listbox"></div>'
-            + '  <div class="bfx-cmd-foot">'
-            + '    <span><kbd>↑</kbd><kbd>↓</kbd> Navigate</span>'
-            + '    <span><kbd>Enter</kbd> Open</span>'
-            + '    <span><kbd>Shift</kbd>+<kbd>Enter</kbd> Play</span>'
-            + '    <span><kbd>?</kbd> All Shortcuts</span>'
-            + '  </div>'
-            + '</div>';
-        document.body.appendChild(bd);
-        var inputEl = bd.querySelector('#bfx-cmd-input');
-        var listEl = bd.querySelector('#bfx-cmd-results');
         var activeIdx = 0;
         var currentEntries = [];
         var remoteItems = [];
         var searchTimer = null;
+        var onPaletteKey = null;
 
-        var closePalette = function () {
-            if (searchTimer) { clearTimeout(searchTimer); }
-            document.removeEventListener('keydown', onPaletteKey, true);
-            if (bd.parentNode) { bd.parentNode.removeChild(bd); }
+        var m = openModal(''
+            + '<div class="bfx-cmd-head">'
+            + '  <span class="bfx-cmd-ico">' + icon('search') + '</span>'
+            + '  <input type="text" id="bfx-cmd-input" class="bfx-cmd-input" placeholder="Jump to a title, switch profile, change theme, or run an action…" autocomplete="off" />'
+            + '  <kbd class="bfx-cmd-esc">ESC</kbd>'
+            + '</div>'
+            + '<div class="bfx-cmd-results" id="bfx-cmd-results" role="listbox"></div>'
+            + '<div class="bfx-cmd-foot">'
+            + '  <span><kbd>↑</kbd><kbd>↓</kbd> Navigate</span>'
+            + '  <span><kbd>Enter</kbd> Open</span>'
+            + '  <span><kbd>Shift</kbd>+<kbd>Enter</kbd> Play</span>'
+            + '  <span><kbd>?</kbd> All Shortcuts</span>'
+            + '</div>', {
+            className: 'bfx-cmd-palette',
+            onClose: function () {
+                if (searchTimer) { clearTimeout(searchTimer); searchTimer = null; }
+                if (onPaletteKey) { document.removeEventListener('keydown', onPaletteKey, true); }
+            }
+        });
+        var bd = m.el;
+        bd.id = 'bfx-cmd-palette-backdrop';
+        bd.classList.add('bfx-cmd-backdrop');
+        bd.__bfxClose = m.close;
+        m.modal.setAttribute('aria-label', 'Quick Jump Command Palette');
+        var inputEl = bd.querySelector('#bfx-cmd-input');
+        var listEl = bd.querySelector('#bfx-cmd-results');
+        var closePalette = function () { m.close(); };
+        var hasBooksLibrary = function () {
+            var d = state.hubData;
+            if (!d || isKidsProfileActive()) { return false; }
+            return (Array.isArray(d.allBooks) && d.allBooks.length > 0)
+                || (Array.isArray(d.views) && d.views.some(function (v) { return v && String(v.CollectionType || '').toLowerCase() === 'books'; }));
         };
 
         var buildStaticActions = function () {
+            var kidsActive = isKidsProfileActive();
+            var hasBooksCmd = hasBooksLibrary();
             var acts = [
                 { kind: 'action', title: 'Go to Home', sub: 'Browse featured billboard & rows', iconName: 'home', run: function () { navigateToCategory('all'); } },
                 { kind: 'action', title: 'Browse Movies', sub: 'Filter cinema hub to films', iconName: 'film', run: function () { navigateToCategory('movies'); } },
-                { kind: 'action', title: 'Browse Series', sub: 'Filter cinema hub to TV shows', iconName: 'tv', run: function () { navigateToCategory('series'); } },
+                { kind: 'action', title: 'Browse Series', sub: 'Filter cinema hub to TV shows', iconName: 'tv', run: function () { navigateToCategory('series'); } }
+            ];
+            if (hasBooksCmd) {
+                acts.push({ kind: 'action', title: 'Browse Books', sub: 'Browse & read your Books library', iconName: 'book', run: function () { navigateToCategory('books'); } });
+            }
+            acts.push(
                 { kind: 'action', title: 'New & Popular', sub: 'Trending, Coming Soon & Just Added', iconName: 'sparkle', run: function () { navigateToCategory('hot'); } },
                 { kind: 'action', title: 'My List', sub: 'Saved favorites & watchlist', iconName: 'plus', run: function () { navigateToCategory('mylist'); } },
                 { kind: 'action', title: 'Surprise Me', sub: 'Pick a random title to watch', iconName: 'shuffle', run: function () { if (typeof triggerSurpriseMe === 'function') { triggerSurpriseMe(); } } },
                 { kind: 'action', title: 'Appearance & Home Layout', sub: 'Visual presets, UI size, language & rows', iconName: 'sliders', run: function () { openNavCustomizeModal(); } },
                 { kind: 'action', title: 'Keyboard Shortcuts (?)', sub: 'View player & navigation hotkeys', iconName: 'info', run: function () { openShortcutsGuideModal(); } }
-            ];
-            var kidsActive = isKidsProfileActive();
+            );
             if (state.config && state.config.enableWatchTogether !== false && !kidsActive) {
                 acts.push({ kind: 'action', title: 'Watch Together', sub: 'Host or join a synced watch party', iconName: 'users', run: function () { openWatchTogetherModal({}); } });
             }
@@ -951,6 +970,7 @@
                 state.hubData && state.hubData.allMovies,
                 state.hubData && state.hubData.allSeries,
                 state.hubData && state.hubData.collectionsItems,
+                !isKidsProfileActive() && state.hubData && state.hubData.allBooks,
                 remoteItems
             ];
             pools.forEach(function (pool) {
@@ -979,7 +999,7 @@
                     kind: 'media',
                     item: it,
                     title: it.Name || 'Untitled',
-                    sub: [it.Type === 'Series' ? 'Series' : (it.Type === 'BoxSet' ? 'Collection' : 'Movie'), it.ProductionYear || ''].filter(Boolean).join(' · '),
+                    sub: [it.Type === 'Series' ? 'Series' : (it.Type === 'BoxSet' ? 'Collection' : (it.Type === 'Book' ? 'Book' : 'Movie')), it.ProductionYear || ''].filter(Boolean).join(' · '),
                     run: function (playDirect) {
                         if (playDirect) {
                             navigateOrPlayItem(it);
@@ -1026,12 +1046,11 @@
             });
         };
 
-        var onPaletteKey = function (ev) {
-            if (ev.key === 'Escape') {
-                ev.preventDefault();
-                ev.stopPropagation();
-                closePalette();
-            } else if (ev.key === 'ArrowDown') {
+        onPaletteKey = function (ev) {
+            if (!isTopModalBackdrop(bd)) {
+                return;
+            }
+            if (ev.key === 'ArrowDown') {
                 ev.preventDefault();
                 if (currentEntries.length) {
                     activeIdx = (activeIdx + 1) % currentEntries.length;
@@ -1061,11 +1080,12 @@
             var q = String(inputEl.value || '').trim();
             var auth = getJellyfinAuthContext();
             if (q.length >= 2 && auth && auth.userId) {
+                var cmdTypes = hasBooksLibrary() ? 'Movie,Series,BoxSet,Book' : 'Movie,Series,BoxSet';
                 searchTimer = setTimeout(function () {
-                    apiFetch('/Items?userId=' + encodeURIComponent(auth.userId) + '&Recursive=true&IncludeItemTypes=Movie,Series,BoxSet&Fields=OfficialRating,Genres&SearchTerm=' + encodeURIComponent(q) + '&Limit=8')
+                    apiFetch('/Items?userId=' + encodeURIComponent(auth.userId) + '&Recursive=true&IncludeItemTypes=' + cmdTypes + '&Fields=OfficialRating,Genres&SearchTerm=' + encodeURIComponent(q) + '&Limit=8')
                         .then(function (res) {
                             remoteItems = filterItemsForKidsMode((res && Array.isArray(res.Items)) ? res.Items : []);
-                            if (bd.parentNode) { renderList(); }
+                            if (!m.isClosed()) { renderList(); }
                         })
                         .catch(function () {});
                 }, 180);
@@ -1074,7 +1094,6 @@
             }
         });
 
-        bd.addEventListener('click', function (ev) { if (ev.target === bd) { closePalette(); } });
         document.addEventListener('keydown', onPaletteKey, true);
         renderList();
         try { inputEl.focus(); } catch (eFoc) {}

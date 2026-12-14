@@ -25,7 +25,6 @@ public static class StreamFlixWatchPartyService
     private static readonly TimeSpan ParticipantStaleTimeout = TimeSpan.FromSeconds(45);
     private static readonly TimeSpan EmptyRoomGraceTimeout = TimeSpan.FromMinutes(20);
     private static readonly TimeSpan MaxRoomIdleLifetime = TimeSpan.FromHours(8);
-    internal static readonly TimeSpan WatchPartyGuestPassDefaultLifetime = TimeSpan.FromHours(2);
     internal static readonly TimeSpan WatchPartyGuestPassHardCeiling = TimeSpan.FromHours(6);
     private const double MovieCompletionEdgeToleranceSeconds = 1.5;
     private const double MinTrackableMovieDurationSeconds = 10.0;

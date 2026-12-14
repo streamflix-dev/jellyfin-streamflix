@@ -1577,10 +1577,7 @@ body.bfx-cast-probing .MuiMenu-root {
     transform: none;
     outline: none;
 }
-.bfx-dd-tile-ico,
-.bfx-dd-tile.is-cast .bfx-dd-tile-ico,
-.bfx-dd-tile.is-party .bfx-dd-tile-ico,
-.bfx-dd-tile.is-qc .bfx-dd-tile-ico {
+.bfx-dd-tile-ico {
     width: 34px;
     height: 34px;
     border-radius: 50%;

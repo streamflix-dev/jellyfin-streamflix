@@ -1664,12 +1664,12 @@ public static class StreamFlixSessionService
         return hmac.ComputeHash(Encoding.ASCII.GetBytes(body));
     }
 
-    private static string Base64UrlEncode(byte[] data)
+    internal static string Base64UrlEncode(byte[] data)
     {
         return Convert.ToBase64String(data).TrimEnd('=').Replace('+', '-').Replace('/', '_');
     }
 
-    private static byte[] Base64UrlDecode(string data)
+    internal static byte[] Base64UrlDecode(string data)
     {
         var s = data.Replace('-', '+').Replace('_', '/');
         switch (s.Length % 4)

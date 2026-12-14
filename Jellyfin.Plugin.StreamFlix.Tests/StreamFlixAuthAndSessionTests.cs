@@ -739,4 +739,26 @@ public partial class StreamFlixCoreTests
         Assert.Null(StreamFlixStartupFilter.GetRestrictedQuickConnectApproverErrorCode("streamflix-profile-adult", isKidsUser: false));
         Assert.Null(StreamFlixStartupFilter.GetRestrictedQuickConnectApproverErrorCode(null, isKidsUser: false));
     }
+
+    [Fact]
+    public void IsSubtitleManagementRequest_BlocksManagementRoutesButAllowsPlaybackSubtitles()
+    {
+        var itemId = Guid.NewGuid().ToString("N");
+        Assert.True(StreamFlixStartupFilter.IsSubtitleManagementRequest("GET", $"/Items/{itemId}/RemoteSearch/Subtitles/eng"));
+        Assert.True(StreamFlixStartupFilter.IsSubtitleManagementRequest("POST", $"/Items/{itemId}/RemoteSearch/Subtitles/abc123"));
+        Assert.True(StreamFlixStartupFilter.IsSubtitleManagementRequest("GET", $"/jellyfin/items/{itemId}/remotesearch/subtitles/spa"));
+        Assert.True(StreamFlixStartupFilter.IsSubtitleManagementRequest("DELETE", $"/Videos/{itemId}/Subtitles/3"));
+        Assert.True(StreamFlixStartupFilter.IsSubtitleManagementRequest("POST", $"/jellyfin/Videos/{itemId}/Subtitles"));
+        Assert.True(StreamFlixStartupFilter.IsSubtitleManagementRequest("GET", "/Providers/Subtitles/Subtitles/sub-1"));
+        Assert.True(StreamFlixStartupFilter.IsSubtitleManagementRequest("HEAD", $"/Items/{itemId}/RemoteSearch/Subtitles/eng"));
+        Assert.True(StreamFlixStartupFilter.IsSubtitleManagementRequest("HEAD", "/Providers/Subtitles/Subtitles/sub-1"));
+
+        // Normal subtitle stream delivery during Watch Party playback must remain allowed
+        Assert.False(StreamFlixStartupFilter.IsSubtitleManagementRequest("GET", $"/Videos/{itemId}/{itemId}/Subtitles/3/0/Stream.vtt"));
+        Assert.False(StreamFlixStartupFilter.IsSubtitleManagementRequest("GET", $"/Videos/{itemId}/Subtitles/3/Stream.srt"));
+        Assert.False(StreamFlixStartupFilter.IsSubtitleManagementRequest("HEAD", $"/Videos/{itemId}/{itemId}/Subtitles/3/0/Stream.vtt"));
+        Assert.False(StreamFlixStartupFilter.IsSubtitleManagementRequest("GET", "/Items/1234/PlaybackInfo"));
+        Assert.False(StreamFlixStartupFilter.IsSubtitleManagementRequest("GET", null));
+        Assert.False(StreamFlixStartupFilter.IsSubtitleManagementRequest(null, $"/Items/{itemId}/RemoteSearch/Subtitles/eng"));
+    }
 }

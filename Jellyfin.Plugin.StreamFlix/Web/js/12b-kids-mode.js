@@ -115,7 +115,8 @@
         }
         var adultRatingRe = /^(R|NC-17|TV-MA|18\+|18|16\+|MA\s*15\+|R18\+|FSK[\s-]*18|BBFC[\s-]*18|X|XXX|ADULT)$/i;
         return items.filter(function (it) {
-            if (!it) {
+            // Books are excluded from Kids profiles entirely (fail closed for cached/SWR arrays too).
+            if (!it || it.Type === 'Book') {
                 return false;
             }
             var rating = String(it.OfficialRating || '').trim();

@@ -187,7 +187,6 @@
         tvPairData: null,
         tvPairStarting: false,
         tvPairInFlight: false,
-        heroPaused: false,
         heroPreviewMuted: true,
         heroVideoActive: false,
         heroVideoItemId: '',
@@ -195,9 +194,6 @@
         heroTrailerInFlight: {},
         heroTrailerAttemptedSlide: '',
         notificationsOpen: false,
-        notificationsLoadedForUser: '',
-        notificationsLoading: false,
-        notifications: [],
         hotTabExtra: {
             loading: false,
             loadedForUser: '',
@@ -272,11 +268,14 @@
             favoriteItems: [],
             recentMovies: [],
             recentSeries: [],
+            recentBooks: [],
             allMovies: [],
             allSeries: [],
+            allBooks: [],
             collectionsItems: [],
             totalMoviesCount: 0,
             totalSeriesCount: 0,
+            totalBooksCount: 0,
             totalCollectionsCount: 0,
             views: [],
             userHomePreferences: null,
@@ -1044,8 +1043,35 @@
         collection: '<rect x="3.5" y="6.5" width="14" height="12" rx="2"/><path d="M7.5 3.5h11a2 2 0 0 1 2 2v10"/>',
         maximize: '<path d="M15 4h5v5M9 20H4v-5M20 4l-6 6M4 20l6-6"/>',
         flame: '<path d="M12 2.8c1.4 2.8 4.8 4.7 5.8 8.3a6.2 6.2 0 1 1-11.6 0c.5-1.8 1.6-3.2 2.6-4.1.2 1.5 1 2.5 2.1 2.9-.3-2.5.3-5 1.1-7.1z"/>',
-        seerrIcon: '<path d="M7.2 18.2h9.6a3.7 3.7 0 0 0 .55-7.36A5.2 5.2 0 0 0 7.1 9.4a3.5 3.5 0 0 0 .1 8.8z"/><path d="M12 10.6v5.2M9.4 13.2h5.2"/>'
+        seerrIcon: '<path d="M7.2 18.2h9.6a3.7 3.7 0 0 0 .55-7.36A5.2 5.2 0 0 0 7.1 9.4a3.5 3.5 0 0 0 .1 8.8z"/><path d="M12 10.6v5.2M9.4 13.2h5.2"/>',
+        book: '<path d="M2.5 5.5A2.5 2.5 0 0 1 5 3h5a3 3 0 0 1 2 1 3 3 0 0 1 2-1h5a2.5 2.5 0 0 1 2.5 2.5V19a1.5 1.5 0 0 1-1.5 1.5h-6a2.5 2.5 0 0 0-2 1 2.5 2.5 0 0 0-2-1H4A1.5 1.5 0 0 1 2.5 19z"/><path d="M12 4v16.5"/>'
     };
+
+    function formatClockSeconds(sec, useRound) {
+        var n = Number(sec);
+        if (!isFinite(n) || n <= 0) {
+            return '0:00';
+        }
+        var total = useRound ? Math.round(n) : Math.floor(n);
+        var h = Math.floor(total / 3600);
+        var m = Math.floor((total % 3600) / 60);
+        var s = total % 60;
+        var ss = (s < 10 ? '0' : '') + s;
+        return h > 0 ? (h + ':' + (m < 10 ? '0' : '') + m + ':' + ss) : (m + ':' + ss);
+    }
+
+    function formatDurationMinutes(totalMins) {
+        var minsNum = Math.round(Number(totalMins) || 0);
+        if (minsNum <= 0) {
+            return '';
+        }
+        var hrs = Math.floor(minsNum / 60);
+        var mins = minsNum % 60;
+        if (hrs > 0) {
+            return mins > 0 ? (hrs + 'h ' + mins + 'm') : (hrs + 'h');
+        }
+        return mins + 'm';
+    }
 
     function isLiveTvEnabledForCurrentProfile() {
         if (!state.config || state.config.enableLiveTv !== true) {

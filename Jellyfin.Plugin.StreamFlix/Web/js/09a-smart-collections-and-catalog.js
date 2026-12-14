@@ -180,8 +180,8 @@
         }
         [
             d.heroItems, d.resumeItems, d.resumeAudioItems || [], d.resumeBookItems || [], d.nextUpItems, d.top10Items,
-            d.favoriteItems, d.recentMovies, d.recentSeries, collectLibraryLatestItems(d),
-            d.allMovies, d.allSeries, d.collectionsItems,
+            d.favoriteItems, d.recentMovies, d.recentSeries, d.recentBooks || [], collectLibraryLatestItems(d),
+            d.allMovies, d.allSeries, d.allBooks || [], d.collectionsItems,
             state.searchResults || [], (state.browseFilter && state.browseFilter.items) || [],
             (state.libraryBrowser && state.libraryBrowser.items) || [], collectLibraryViewCachedItems(),
             (state.liveTvData && state.liveTvData.channels) || [],
@@ -341,6 +341,9 @@
         if (cat.indexOf('lib:') === 0) {
             var libId = cat.slice(4);
             var libEntry = state.libraryViewData && state.libraryViewData[normalizeGuid(libId)];
+            if (libEntry && libEntry.collectionType === 'books') {
+                return [];
+            }
             if (libEntry && Array.isArray(libEntry.heroItems) && libEntry.heroItems.length > 0) {
                 return libEntry.heroItems.slice(0, limit);
             }
@@ -352,7 +355,7 @@
         if (cat === 'series') {
             return (d.recentSeries && d.recentSeries.length) ? d.recentSeries.slice(0, limit) : (d.heroItems || []).slice(0, limit);
         }
-        if (cat === 'collections' || cat === 'mylist' || cat === 'top10' || cat === 'hot' || cat === 'livetv') {
+        if (cat === 'books' || cat === 'collections' || cat === 'mylist' || cat === 'top10' || cat === 'hot' || cat === 'livetv') {
             return [];
         }
         if (d.heroItems && d.heroItems.length) {
@@ -375,6 +378,8 @@
             basePool = dedupeMediaItems(d.allMovies);
         } else if (!basePool.length && cat === 'series' && Array.isArray(d.allSeries) && d.allSeries.length >= 2) {
             basePool = dedupeMediaItems(d.allSeries);
+        } else if (!basePool.length && cat === 'books' && Array.isArray(d.allBooks) && d.allBooks.length >= 2) {
+            basePool = dedupeMediaItems(d.allBooks);
         } else if (!basePool.length) {
             basePool = dedupeMediaItems([].concat(d.allMovies || [], d.allSeries || []));
         }
@@ -440,17 +445,21 @@
         }
 
         var d = state.hubData || {};
-        var fullLocalPool = dedupeMediaItems([].concat(d.allMovies || [], d.allSeries || []));
+        var allowBooks = !isKidsProfileActive();
+        var fullLocalPool = dedupeMediaItems([].concat(d.allMovies || [], d.allSeries || [], (allowBooks && d.allBooks) || []));
         var auth = getJellyfinAuthContext();
         var uid = auth && auth.userId ? encodeURIComponent(auth.userId) : '';
-        var fields = 'Overview,Genres,PrimaryImageAspectRatio,DateCreated';
         var targetLower = state.browseFilter.name.toLowerCase();
+        var browseQuery = function (filterParam) {
+            return 'Recursive=true&IncludeItemTypes=Movie,Series' + (allowBooks ? ',Book' : '') + '&' + filterParam +
+                '&SortBy=CommunityRating,DateCreated&SortOrder=Descending&Limit=100&Fields=Overview,Genres,PrimaryImageAspectRatio,DateCreated,OfficialRating,Container';
+        };
 
         var finish = function (serverItems, localFallback) {
             if (state.browseFilterSeq !== reqId || !state.browseFilter) {
                 return;
             }
-            state.browseFilter.items = dedupeMediaItems([].concat(serverItems || [], localFallback || []));
+            state.browseFilter.items = filterItemsForKidsMode(dedupeMediaItems([].concat(serverItems || [], localFallback || [])));
             state.browseFilter.loading = false;
             renderCinemaHubContents();
         };
@@ -465,7 +474,7 @@
                 finish([], localGenreHits);
                 return;
             }
-            fetchUserItems(uid, 'Recursive=true&IncludeItemTypes=Movie,Series&Genres=' + encodeURIComponent(state.browseFilter.name) + '&SortBy=CommunityRating,DateCreated&SortOrder=Descending&Limit=100&Fields=' + fields)
+            fetchUserItems(uid, browseQuery('Genres=' + encodeURIComponent(state.browseFilter.name)))
                 .then(function (res) {
                     finish((res && res.Items) || [], localGenreHits);
                 })
@@ -475,14 +484,14 @@
             return;
         }
 
-        // Person filter (Director / Cast)
+        // Person filter (Director / Cast / Author)
         if (!uid) {
             finish([], []);
             return;
         }
         var personNameEnc = encodeURIComponent(state.browseFilter.name);
         var personByIdPromise = state.browseFilter.id
-            ? fetchUserItems(uid, 'Recursive=true&IncludeItemTypes=Movie,Series&PersonIds=' + encodeURIComponent(state.browseFilter.id) + '&SortBy=CommunityRating,DateCreated&SortOrder=Descending&Limit=100&Fields=' + fields)
+            ? fetchUserItems(uid, browseQuery('PersonIds=' + encodeURIComponent(state.browseFilter.id)))
             : Promise.resolve({ Items: [] });
 
         personByIdPromise.then(function (resById) {
@@ -491,7 +500,7 @@
                 finish(byIdItems, []);
                 return null;
             }
-            return fetchUserItems(uid, 'Recursive=true&IncludeItemTypes=Movie,Series&Person=' + personNameEnc + '&SortBy=CommunityRating,DateCreated&SortOrder=Descending&Limit=100&Fields=' + fields)
+            return fetchUserItems(uid, browseQuery('Person=' + personNameEnc))
                 .then(function (resByName) {
                     finish((resByName && resByName.Items) || [], []);
                 });
@@ -902,12 +911,16 @@
 
     function getEligibleUserLibraryViews(d) {
         var views = (d && Array.isArray(d.views)) ? d.views : ((state.hubData && Array.isArray(state.hubData.views)) ? state.hubData.views : []);
-        var excluded = { music: 1, books: 1, audiobooks: 1, photos: 1, playlists: 1, livetv: 1 };
+        var kidsOn = typeof isKidsProfileActive === 'function' && isKidsProfileActive();
+        var excluded = { music: 1, audiobooks: 1, photos: 1, playlists: 1, livetv: 1 };
         return views.filter(function (v) {
             if (!v || !v.Id || !v.Name) {
                 return false;
             }
             var ct = String(v.CollectionType || '').toLowerCase();
+            if (kidsOn && ct === 'books') {
+                return false;
+            }
             return !excluded[ct];
         });
     }
@@ -924,6 +937,9 @@
         if (low === 'shows' || low === 'tv shows' || low === 'tv' || low === 'series') {
             return 'series';
         }
+        if (low === 'books' || low === 'ebooks' || low === 'e-books') {
+            return 'books';
+        }
         if (low === 'collections' || low === 'boxsets' || low === 'box sets' || ct === 'boxsets') {
             return 'collections';
         }
@@ -936,6 +952,9 @@
             return true;
         }
         if (!hiddenBuiltInMap.series && (low === 'shows' || low === 'tv shows' || low === 'tv' || low === 'series')) {
+            return true;
+        }
+        if (!hiddenBuiltInMap.books && (low === 'books' || low === 'ebooks' || low === 'e-books')) {
             return true;
         }
         if (!hiddenBuiltInMap.collections && (low === 'collections' || low === 'boxsets' || low === 'box sets')) {
@@ -1050,6 +1069,11 @@
             if (!hiddenBuiltInMap.movies && !suppressBuiltIn.movies) {
                 pills.push({ id: 'movies', label: sfT('nav_movies'), hide: !d.allMovies.length });
             }
+        }
+        if (!hiddenBuiltInMap.books && !suppressBuiltIn.books) {
+            var hasBooksTab = !(typeof isKidsProfileActive === 'function' && isKidsProfileActive())
+                && Boolean((Array.isArray(d.allBooks) && d.allBooks.length > 0) || (Array.isArray(d.resumeBookItems) && d.resumeBookItems.length > 0));
+            pills.push({ id: 'books', label: sfT('nav_books'), hide: !hasBooksTab });
         }
         if (!hiddenBuiltInMap.hot) {
             pills.push({ id: 'hot', label: sfT('nav_hot'), hide: !(d.allMovies.length || d.allSeries.length) });
@@ -1228,6 +1252,7 @@
         var builtIns = [
             { id: 'series', label: 'Shows' },
             { id: 'movies', label: 'Movies' },
+            { id: 'books', label: 'Books' },
             { id: 'hot', label: 'New & Popular' }
         ];
         if (typeof isLiveTvEnabledForCurrentProfile === 'function' && isLiveTvEnabledForCurrentProfile()) {
@@ -1258,7 +1283,7 @@
                 var norm = normalizeGuid(v.Id);
                 var on = Boolean(visibleLibMap[norm]);
                 var ct = String(v.CollectionType || '').toLowerCase();
-                var badge = ct === 'tvshows' ? 'TV' : (ct === 'movies' ? 'Movies' : (ct === 'boxsets' ? 'BoxSets' : 'Library'));
+                var badge = ct === 'tvshows' ? 'TV' : (ct === 'movies' ? 'Movies' : (ct === 'books' ? 'Books' : (ct === 'boxsets' ? 'BoxSets' : 'Library')));
                 return ''
                     + '<label class="bfx-nav-cust-chip">'
                     + '  <input type="checkbox" data-nav-lib-id="' + escapeHtml(v.Id) + '"' + (on ? ' checked' : '') + ' />'
@@ -1608,6 +1633,9 @@
         if (ct === 'tvshows') {
             return 'Series';
         }
+        if (ct === 'books') {
+            return 'Book';
+        }
         if (ct === 'boxsets') {
             return 'BoxSet';
         }
@@ -1650,7 +1678,7 @@
 
         var uid = encodeURIComponent(auth.userId);
         var pid = encodeURIComponent(view.Id);
-        var fields = 'Overview,Genres,PrimaryImageAspectRatio,DateCreated,ChildCount';
+        var fields = 'Overview,Genres,PrimaryImageAspectRatio,DateCreated,ChildCount,Container';
         var itemTypes = entry.itemTypes;
 
         var pRecent = fetchUserItems(uid, 'ParentId=' + pid + '&Recursive=true&IncludeItemTypes=' + encodeURIComponent(itemTypes) + '&Limit=60&SortBy=DateCreated,SortName&SortOrder=Descending&Fields=' + fields);
@@ -1782,7 +1810,10 @@
             if (!genres.length) {
                 var gSeen = {};
                 var d = state.hubData || {};
-                [].concat(d.allMovies || [], d.allSeries || []).forEach(function (it) {
+                var genreFallbackPool = lb.itemTypes === 'Book'
+                    ? (d.allBooks || [])
+                    : [].concat(d.allMovies || [], d.allSeries || []);
+                genreFallbackPool.forEach(function (it) {
                     (it.Genres || []).forEach(function (g) {
                         var gc = String(g || '').trim();
                         if (gc && !gSeen[gc]) {
@@ -1877,7 +1908,7 @@
 
         var uid = encodeURIComponent(auth.userId);
         var sortSpec = getLibraryBrowserSortSpec(lb.sortKey);
-        var fields = 'Overview,Genres,PrimaryImageAspectRatio,DateCreated,ChildCount,OfficialRating,RunTimeTicks,ProductionYear,CommunityRating';
+        var fields = 'Overview,Genres,PrimaryImageAspectRatio,DateCreated,ChildCount,OfficialRating,RunTimeTicks,ProductionYear,CommunityRating,Container';
         var params = [
             'Recursive=true',
             'StartIndex=' + startIdx,
@@ -2125,13 +2156,22 @@
         var sortOpts = LIBRARY_BROWSER_SORTS.map(function (s) {
             return '<option value="' + s.key + '"' + (lb.sortKey === s.key ? ' selected' : '') + '>' + escapeHtml(s.label) + '</option>';
         }).join('');
-        var watchOpts = [
-            { val: 'all', label: 'All Watch States' },
-            { val: 'unplayed', label: 'Unwatched' },
-            { val: 'played', label: 'Watched' },
-            { val: 'favorites', label: 'Favorites (My List)' },
-            { val: 'resumable', label: 'Continue Watching' }
-        ].map(function (w) {
+        var isBookBrowser = lb.itemTypes === 'Book';
+        var watchOpts = (isBookBrowser
+            ? [
+                { val: 'all', label: 'All Reading States' },
+                { val: 'unplayed', label: 'Unread' },
+                { val: 'played', label: 'Read' },
+                { val: 'favorites', label: 'Favorites (My List)' },
+                { val: 'resumable', label: 'Continue Reading' }
+            ]
+            : [
+                { val: 'all', label: 'All Watch States' },
+                { val: 'unplayed', label: 'Unwatched' },
+                { val: 'played', label: 'Watched' },
+                { val: 'favorites', label: 'Favorites (My List)' },
+                { val: 'resumable', label: 'Continue Watching' }
+            ]).map(function (w) {
             return '<option value="' + w.val + '"' + (lb.watchState === w.val ? ' selected' : '') + '>' + w.label + '</option>';
         }).join('');
 
@@ -2173,7 +2213,7 @@
                 ? '  <div class="streamflix-filter-loading"><div class="streamflix-spinner-ring"></div><span>Loading catalog…</span></div>'
                 : (lb.items.length > 0
                     ? '  <div class="streamflix-grid bfx-lib-browser-grid" id="bfx-lb-grid">' + lb.items.map(buildPosterCardHtml).join('') + '</div>'
-                    : buildEmptyStateHtml('film', 'No matching titles', hasFilters ? 'Try adjusting or resetting your active filters above.' : 'This library doesn\'t have any matching items yet.')))
+                    : buildEmptyStateHtml(isBookBrowser ? 'book' : 'film', isBookBrowser ? 'No matching books' : 'No matching titles', hasFilters ? 'Try adjusting or resetting your active filters above.' : 'This library doesn\'t have any matching items yet.')))
             + '  <div id="bfx-lb-footer-wrap">' + buildLibraryBrowserFooterHtml(lb) + '</div>'
             + '</section>';
     }

@@ -267,10 +267,7 @@
         return m;
     }
 
-    function showToast(message, type, timeoutMs) {
-        if (!message || !document.body) {
-            return;
-        }
+    function ensureToastHost() {
         var host = document.getElementById('streamflix-toast-host');
         if (!host) {
             host = document.createElement('div');
@@ -278,6 +275,26 @@
             host.setAttribute('aria-live', 'polite');
             document.body.appendChild(host);
         }
+        return host;
+    }
+
+    function dismissToastEl(toast, animMs) {
+        if (!toast || !toast.parentNode || toast.classList.contains('streamflix-toast-leave')) {
+            return;
+        }
+        toast.classList.add('streamflix-toast-leave');
+        setTimeout(function () {
+            if (toast.parentNode) {
+                toast.parentNode.removeChild(toast);
+            }
+        }, prefersReducedMotion() ? 0 : (animMs || 220));
+    }
+
+    function showToast(message, type, timeoutMs) {
+        if (!message || !document.body) {
+            return;
+        }
+        var host = ensureToastHost();
         var toast = document.createElement('div');
         toast.className = 'streamflix-toast streamflix-toast-' + (type || 'info');
         var toastGlyph = type === 'error' ? '!' : (type === 'success' ? '✓' : 'i');
@@ -298,17 +315,7 @@
         while (host.children.length > 3) {
             host.removeChild(host.firstChild);
         }
-        var removeToast = function () {
-            if (!toast.parentNode || toast.classList.contains('streamflix-toast-leave')) {
-                return;
-            }
-            toast.classList.add('streamflix-toast-leave');
-            setTimeout(function () {
-                if (toast.parentNode) {
-                    toast.parentNode.removeChild(toast);
-                }
-            }, 240);
-        };
+        var removeToast = function () { dismissToastEl(toast, 240); };
         var copyAct = toast.querySelector('[data-toast-act="copy"]');
         if (copyAct) {
             copyAct.addEventListener('click', function (ev) {
@@ -338,13 +345,7 @@
             return null;
         }
         var dur = timeoutMs || 5000;
-        var host = document.getElementById('streamflix-toast-host');
-        if (!host) {
-            host = document.createElement('div');
-            host.id = 'streamflix-toast-host';
-            host.setAttribute('aria-live', 'polite');
-            document.body.appendChild(host);
-        }
+        var host = ensureToastHost();
         var prevUndo = host.querySelectorAll('.streamflix-toast-action');
         for (var i = 0; i < prevUndo.length; i++) {
             if (prevUndo[i].parentNode) {
@@ -370,15 +371,7 @@
                 clearTimeout(timer);
                 timer = null;
             }
-            if (!toast.parentNode || toast.classList.contains('streamflix-toast-leave')) {
-                return;
-            }
-            toast.classList.add('streamflix-toast-leave');
-            setTimeout(function () {
-                if (toast.parentNode) {
-                    toast.parentNode.removeChild(toast);
-                }
-            }, prefersReducedMotion() ? 0 : 220);
+            dismissToastEl(toast, 220);
         };
         var undoBtn = toast.querySelector('.streamflix-toast-undo-btn');
         if (undoBtn) {
@@ -422,12 +415,14 @@
         backdrop.innerHTML = '<div class="streamflix-modal' + (safeModalCls ? ' ' + safeModalCls : '') + '" role="dialog" aria-modal="true">' + innerHtml + '</div>';
         document.body.appendChild(backdrop);
         var closed = false;
+        var closedByKey = false;
         var priorFocus = document.activeElement;
 
         function onKey(ev) {
             if (isRemoteBackEvent(ev) && options.dismissible !== false && isTopModalBackdrop(backdrop)) {
                 ev.preventDefault();
                 ev.stopImmediatePropagation();
+                closedByKey = true;
                 close();
             }
         }
@@ -447,7 +442,7 @@
             if (typeof options.onClose === 'function') {
                 options.onClose(result);
             }
-            if (isTvOrDpadActive() && priorFocus && priorFocus.focus && document.contains(priorFocus)) {
+            if ((closedByKey || isTvOrDpadActive()) && priorFocus && priorFocus.focus && document.contains(priorFocus)) {
                 setTimeout(function () {
                     try { priorFocus.focus({ preventScroll: true }); } catch (e) {}
                 }, 20);

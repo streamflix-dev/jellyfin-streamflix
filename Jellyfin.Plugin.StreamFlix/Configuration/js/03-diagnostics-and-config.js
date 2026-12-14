@@ -319,13 +319,7 @@
 
                 function closeImportPreviewModal() {
                     pendingImportPayload = null;
-                    var m = $('#StreamFlixImportPreviewModal');
-                    if (m) {
-                        m.classList.add('hide');
-                        if (m.parentNode !== page) {
-                            page.appendChild(m);
-                        }
-                    }
+                    closePortalModal('#StreamFlixImportPreviewModal');
                 }
 
                 function openImportPreviewModal(fileName, parsed) {
@@ -353,14 +347,11 @@
                         + '<div style="margin-top:6px;"><strong>Profiles (' + profList.length + '):</strong> ' + profChips + '</div>';
 
                     var modalEl = $('#StreamFlixImportPreviewModal');
+                    if (!modalEl) { return; }
                     Array.prototype.forEach.call(modalEl.querySelectorAll('[data-import-scope]'), function (btn) {
                         btn.classList.toggle('is-selected', btn.getAttribute('data-import-scope') === 'all');
                     });
-                    modalEl.classList.add('bfx-portal-backdrop');
-                    if (modalEl.parentNode !== document.body) {
-                        document.body.appendChild(modalEl);
-                    }
-                    modalEl.classList.remove('hide');
+                    openPortalModal(modalEl);
                 }
 
                 function handleBackupFileSelected(file) {

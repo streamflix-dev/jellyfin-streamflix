@@ -1,12 +1,6 @@
                 function closeSetupWizard(markSkipped) {
                     wizardModalOpen = false;
-                    var m = $('#StreamFlixSetupWizardModal');
-                    if (m) {
-                        m.classList.add('hide');
-                        if (m.parentNode !== page) {
-                            page.appendChild(m);
-                        }
-                    }
+                    closePortalModal('#StreamFlixSetupWizardModal');
                     if (markSkipped) {
                         saveAdminConfigPayload({ setupWizardCompleted: true }, true);
                     }
@@ -195,13 +189,7 @@
                     initWizardStateFromForm();
                     wizardStep = 0;
                     wizardModalOpen = true;
-                    var modal = $('#StreamFlixSetupWizardModal');
-                    if (modal) {
-                        modal.classList.add('bfx-portal-backdrop');
-                        if (modal.parentNode !== document.body) {
-                            document.body.appendChild(modal);
-                        }
-                        modal.classList.remove('hide');
+                    if (openPortalModal('#StreamFlixSetupWizardModal')) {
                         renderSetupWizardStep();
                     }
                 }
@@ -373,19 +361,11 @@
                 }
 
                 function openProxyGenModal() {
-                    var m = $('#StreamFlixProxyGenModal');
-                    if (!m) { return; }
-                    m.classList.add('bfx-portal-backdrop');
-                    if (m.parentNode !== document.body) { document.body.appendChild(m); }
+                    if (!openPortalModal('#StreamFlixProxyGenModal')) { return; }
                     $('#StreamFlixProxyGenCode').textContent = buildProxySnippet(activeProxyKind);
-                    m.classList.remove('hide');
                 }
                 function closeProxyGenModal() {
-                    var m = $('#StreamFlixProxyGenModal');
-                    if (m) {
-                        m.classList.add('hide');
-                        if (m.parentNode !== page) { page.appendChild(m); }
-                    }
+                    closePortalModal('#StreamFlixProxyGenModal');
                 }
                 if ($('#StreamFlixOpenProxyGenBtn')) {
                     $('#StreamFlixOpenProxyGenBtn').addEventListener('click', openProxyGenModal);

@@ -7,7 +7,8 @@
                     if (!host) {
                         return;
                     }
-                    if (!availableLibraries.length) {
+                    var heroLibs = availableLibraries.filter(function (lib) { return lib.rawType !== 'books'; });
+                    if (!heroLibs.length) {
                         host.innerHTML = '<div class="bfx-empty">No media libraries found yet.</div>';
                         return;
                     }
@@ -15,7 +16,7 @@
                     selectedHeroLibIds.forEach(function (id) {
                         selectedMap[normalizeIdKey(id)] = true;
                     });
-                    host.innerHTML = availableLibraries.map(function (lib) {
+                    host.innerHTML = heroLibs.map(function (lib) {
                         var checked = Boolean(selectedMap[normalizeIdKey(lib.id)]);
                         return ''
                             + '<label class="bfx-lib-chip">'
@@ -38,23 +39,6 @@
                         }
                     });
                     return out;
-                }
-
-                function isSmartDuplicateLibraryName(libName) {
-                    var low = String(libName || '').trim().toLowerCase();
-                    var moviesChecked = Boolean(($('input[data-nav-builtin="movies"]') || {}).checked);
-                    var seriesChecked = Boolean(($('input[data-nav-builtin="series"]') || {}).checked);
-                    var colsChecked = Boolean(($('input[data-nav-builtin="collections"]') || {}).checked);
-                    if (moviesChecked && (low === 'movies' || low === 'films')) {
-                        return true;
-                    }
-                    if (seriesChecked && (low === 'shows' || low === 'tv shows' || low === 'tv' || low === 'series')) {
-                        return true;
-                    }
-                    if (colsChecked && (low === 'collections' || low === 'boxsets' || low === 'box sets')) {
-                        return true;
-                    }
-                    return false;
                 }
 
                 function renderNavLibraries() {
@@ -143,12 +127,12 @@
                                 return {
                                     id: String(f.ItemId || f.Id || '').trim(),
                                     name: String(f.Name || 'Library').trim(),
-                                    type: cType === 'tvshows' ? 'TV' : (cType === 'movies' ? 'Movies' : (cType || 'Mixed')),
+                                    type: cType === 'tvshows' ? 'TV' : (cType === 'movies' ? 'Movies' : (cType === 'books' ? 'Books' : (cType || 'Mixed'))),
                                     rawType: cType
                                 };
                             })
                             .filter(function (f) {
-                                return f.id && f.rawType !== 'music' && f.rawType !== 'books' && f.rawType !== 'photos' && f.rawType !== 'playlists' && f.rawType !== 'livetv';
+                                return f.id && f.rawType !== 'music' && f.rawType !== 'photos' && f.rawType !== 'playlists' && f.rawType !== 'livetv';
                             });
                         heroLibrariesLoaded = true;
                         renderHeroLibraries();

@@ -10,7 +10,6 @@
     --streamflix-red-hover: #F40612;
     --streamflix-red-soft: rgba(229, 9, 20, 0.22);
     --streamflix-bg: #141414;
-    --streamflix-surface: #181818;
     --streamflix-card: #1f1f1f;
     --streamflix-text: #ffffff;
     --streamflix-muted: #b3b3b3;
@@ -356,12 +355,6 @@ body.bfx-active .MuiToolbar-root a[href="#/home.html"]:not([href*="tab="]) .MuiB
     box-shadow: 0 24px 64px rgba(0, 0, 0, 0.94), 0 0 0 1px rgba(229, 9, 20, 0.22) !important;
     color: #fff !important;
     overflow: hidden !important;
-    animation: streamflixDropdownFade 0.16s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-@keyframes streamflixDropdownFade {
-    from { opacity: 0; transform: translateY(-8px) scale(0.98); }
-    to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
 .streamflix-dd-active-header {
@@ -1776,7 +1769,6 @@ body.bfx-active[data-bfx-preset="midnight"] #streamflix-account-dropdown {
         line-height: 1.6;
     }
     body.bfx-active:not(.bfx-tv-mode)[data-bfx-ui-size="large"] .bfx-prefs-feature-title,
-    body.bfx-active:not(.bfx-tv-mode)[data-bfx-ui-size="large"] .bfx-prefs-row-title,
     body.bfx-active:not(.bfx-tv-mode)[data-bfx-ui-size="large"] #myPreferencesMenuPage.bfx-prefs-menu-enhanced .listItemBodyText {
         font-size: 16.5px !important;
     }

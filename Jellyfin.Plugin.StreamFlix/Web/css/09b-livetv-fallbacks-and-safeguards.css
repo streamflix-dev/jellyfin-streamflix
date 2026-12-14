@@ -11,10 +11,6 @@ html.bfx-no-flex-gap .streamflix-hero-secondary > * + *,
 html.bfx-no-flex-gap .streamflix-dd-item > * + *,
 html.bfx-no-flex-gap .streamflix-topbar-actions > * + *,
 html.bfx-no-flex-gap .streamflix-modal-actions > * + *,
-html.bfx-no-flex-gap .streamflix-detail-actions > * + *,
-html.bfx-no-flex-gap .streamflix-modal-hero-actions > * + *,
-html.bfx-no-flex-gap .streamflix-detail-meta > * + *,
-html.bfx-no-flex-gap .streamflix-modal-meta > * + *,
 html.bfx-no-flex-gap .bfx-kids-worlds > * + * {
     margin-left: 10px;
 }

@@ -60,7 +60,6 @@
             if (nextBtn) {
                 nextBtn.addEventListener('click', function () { stepHeroSlide(1); });
             }
-            state.heroPaused = false;
             // Touch swipe left/right on phones & tablets to flip hero slides
             var touchStartX = 0;
             var touchStartY = 0;
