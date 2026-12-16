@@ -706,6 +706,19 @@
         var isAdmin = !isGuest && (typeof isActiveProfileAdmin === 'function' ? isActiveProfileAdmin() : Boolean(state.activeProfile && state.activeProfile.isAdmin));
         var canCreateGuestCombo = !isGuest && (typeof canActiveProfileManageGuestPasses === 'function' ? canActiveProfileManageGuestPasses() : (isAdmin && areGuestPassesEnabled()));
         var reconciledGuestRoomId = '';
+        // Server-provided Guest Pass target rules (GET /StreamFlix/GuestPasses); admins may use auto_guest before it loads.
+        var guestProfileRules = { profiles: null, canUseAutoGuest: isAdmin, sig: '' };
+
+        function applyGuestProfileRules(res) {
+            if (!res || !Array.isArray(res.eligibleProfiles)) {
+                return false;
+            }
+            var canAuto = res.canUseAutoGuest === true;
+            var sig = (canAuto ? '1|' : '0|') + res.eligibleProfiles.map(function (p) { return p ? String(p.id) : ''; }).join(',');
+            var changed = sig !== guestProfileRules.sig;
+            guestProfileRules = { profiles: res.eligibleProfiles, canUseAutoGuest: canAuto, sig: sig };
+            return changed;
+        }
 
         // Hydrates (or evicts) this room's combo Guest Pass from the server so reloads, other tabs/devices, and external
         // revokes never show a missing or dead combo QR. Non-blocking and runs once per room while the modal is open.
@@ -717,6 +730,9 @@
             reconciledGuestRoomId = key;
             var cached = watchPartyState.guestInviteByRoomId[roomId] || null;
             apiFetch('/StreamFlix/GuestPasses', { timeoutMs: 8000 }).then(function (res) {
+                if (applyGuestProfileRules(res) && !modalClosed) {
+                    renderModalBody();
+                }
                 // Skip if the modal closed or this tab created/removed a pass while the list was in flight.
                 if (modalClosed || (watchPartyState.guestInviteByRoomId[roomId] || null) !== cached) {
                     return null;
@@ -760,11 +776,18 @@
             }).catch(function () {});
         }
 
+        // Mirrors the server's Guest Pass target rules; falls back to local profiles only for admins until they load.
         function getEligibleGuestProfiles() {
             var activePid = (state.activeProfile && state.activeProfile.id) ? String(state.activeProfile.id) : '';
-            return getProfiles().filter(function (p) {
-                return p && !p.isAdmin && !p.isOwner && !p.isKids && (!activePid || String(p.id) !== activePid);
+            var source = guestProfileRules.profiles || (isAdmin ? getProfiles() : []);
+            var eligible = source.filter(function (p) {
+                return p && !p.isAdmin && !p.isOwner && !p.isKids;
             });
+            var others = eligible.filter(function (p) {
+                return !activePid || String(p.id) !== activePid;
+            });
+            // Library-restricted managers without auto_guest may fall back to their own unlocked profile.
+            return (others.length || guestProfileRules.canUseAutoGuest) ? others : eligible;
         }
 
         function getPersonalResumeSec(itemObj) {
@@ -1085,28 +1108,35 @@
                         var hasExistingGuest = guestProfiles.some(function (gp) {
                             return gp && String(gp.name || '').trim().toLowerCase() === 'guest';
                         });
-                        var extraGuestProfiles = guestProfiles.filter(function (gp) {
+                        var canAutoGuest = guestProfileRules.canUseAutoGuest;
+                        // auto_guest resolves to the existing "Guest" profile, so only list the others beside it.
+                        var pickerProfiles = canAutoGuest ? guestProfiles.filter(function (gp) {
                             return gp && String(gp.name || '').trim().toLowerCase() !== 'guest';
-                        });
-                        var profOpts = '<option value="auto_guest"' + ((!selectedGuestProfileId || selectedGuestProfileId === 'auto_guest') ? ' selected' : '') + '>'
-                            + (hasExistingGuest ? '🎟️ Guest (External)' : '🎟️ Guest (Auto External)')
-                            + '</option>'
-                            + extraGuestProfiles.map(function (gp) {
-                                return '<option value="' + escapeHtml(gp.id) + '"' + (gp.id === selectedGuestProfileId ? ' selected' : '') + '>' + escapeHtml((gp.icon ? gp.icon + ' ' : '') + gp.name) + '</option>';
+                        }) : guestProfiles;
+                        var profOpts = (canAutoGuest
+                            ? '<option value="auto_guest"' + ((!selectedGuestProfileId || selectedGuestProfileId === 'auto_guest') ? ' selected' : '') + '>'
+                                + (hasExistingGuest ? '🎟️ Guest (External)' : '🎟️ Guest (Auto External)')
+                                + '</option>'
+                            : '')
+                            + pickerProfiles.map(function (gp) {
+                                var gpIcon = gp.icon || gp.avatarEmoji;
+                                return '<option value="' + escapeHtml(gp.id) + '"' + (gp.id === selectedGuestProfileId ? ' selected' : '') + '>' + escapeHtml((gpIcon ? gpIcon + ' ' : '') + gp.name) + '</option>';
                             }).join('');
-                        guestAddPromptHtml = ''
-                            + '<div class="bfx-wp-guest-card">'
-                            + '  <div class="bfx-wp-guest-row">'
-                            + '    <div class="bfx-wp-guest-copy">'
-                            + '      <div class="bfx-wp-guest-title">' + icon('ticket') + '<span>Inviting a friend without an account?</span></div>'
-                            + '      <div class="streamflix-field-hint">Creates a Watch Party Guest Pass on your external Guest account (2h idle limit, stays active while the movie plays, cut immediately after).</div>'
-                            + '    </div>'
-                            + '    <div class="bfx-wp-guest-controls">'
-                            + (extraGuestProfiles.length > 0 ? '<select id="bfx-wp-guest-prof-sel" class="streamflix-select bfx-wp-guest-select" aria-label="Guest profile">' + profOpts + '</select>' : '')
-                            + '      <button type="button" class="streamflix-ghost-btn bfx-wp-action-pill" id="bfx-wp-make-guest-btn">' + iconLabel('plus', 'Add Guest Pass') + '</button>'
-                            + '    </div>'
-                            + '  </div>'
-                            + '</div>';
+                        if (canAutoGuest || pickerProfiles.length > 0) {
+                            guestAddPromptHtml = ''
+                                + '<div class="bfx-wp-guest-card">'
+                                + '  <div class="bfx-wp-guest-row">'
+                                + '    <div class="bfx-wp-guest-copy">'
+                                + '      <div class="bfx-wp-guest-title">' + icon('ticket') + '<span>Inviting a friend without an account?</span></div>'
+                                + '      <div class="streamflix-field-hint">Creates a Watch Party Guest Pass on ' + (canAutoGuest ? 'your external Guest account' : 'the selected profile') + ' (2h idle limit, stays active while the movie plays, cut immediately after).</div>'
+                                + '    </div>'
+                                + '    <div class="bfx-wp-guest-controls">'
+                                + (pickerProfiles.length > 0 ? '<select id="bfx-wp-guest-prof-sel" class="streamflix-select bfx-wp-guest-select" aria-label="Guest profile">' + profOpts + '</select>' : '')
+                                + '      <button type="button" class="streamflix-ghost-btn bfx-wp-action-pill" id="bfx-wp-make-guest-btn">' + iconLabel('plus', 'Add Guest Pass') + '</button>'
+                                + '    </div>'
+                                + '  </div>'
+                                + '</div>';
+                        }
                     }
                     inviteBlockHtml = ''
                         + '  <div class="bfx-wp-invite-box">'
@@ -1644,6 +1674,7 @@
                             }
                             return;
                         }
+                        applyGuestProfileRules(created);
                         if (created && created.createdAutoGuestProfile && typeof fetchPublicConfig === 'function') {
                             fetchPublicConfig(true).catch(function () {});
                         }

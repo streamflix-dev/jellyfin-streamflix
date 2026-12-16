@@ -228,9 +228,25 @@ public static class StreamFlixErrorCodes
         ["client_api_origin_denied"] = ClientApiOriginDenied,
     };
 
+    private static readonly IReadOnlyDictionary<string, string> DocsUrlByCanonicalCode = BuildDocsUrlMap();
+
+    private static Dictionary<string, string> BuildDocsUrlMap()
+    {
+        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var field in typeof(StreamFlixErrorCodes).GetFields(BindingFlags.Public | BindingFlags.Static))
+        {
+            if (field.IsLiteral && !field.IsInitOnly && field.GetRawConstantValue() is string val && CanonicalErrorCodeRegex.IsMatch(val))
+            {
+                map[val] = $"{GitHubErrorDocsBaseUrl}#{val.ToLowerInvariant()}";
+            }
+        }
+
+        return map;
+    }
+
     /// <summary>
-    /// Builds the external GitHub reference URL for a given <c>SF-*</c> error code (or symbolic code),
-    /// validating strictly against <c>SF-[A-Z]+-\d{2,3}</c> so untrusted query strings cannot inject URLs.
+    /// Returns the static external GitHub reference URL for a known <c>SF-*</c> error code (or symbolic code),
+    /// resolving strictly from the pre-built constant catalog so untrusted query strings never enter the redirect URL.
     /// </summary>
     public static string GetDocsUrl(string? code = null)
     {
@@ -240,21 +256,14 @@ public static class StreamFlixErrorCodes
         }
 
         var trimmed = code.Trim();
-        if (BySymbolicCode.TryGetValue(trimmed, out var mapped))
+        if (BySymbolicCode.TryGetValue(trimmed, out var mapped) && DocsUrlByCanonicalCode.TryGetValue(mapped, out var mappedUrl))
         {
-            trimmed = mapped;
-        }
-        else
-        {
-            trimmed = trimmed.ToUpperInvariant();
+            return mappedUrl;
         }
 
-        if (CanonicalErrorCodeRegex.IsMatch(trimmed))
-        {
-            return $"{GitHubErrorDocsBaseUrl}#{trimmed.ToLowerInvariant()}";
-        }
-
-        return GitHubErrorDocsBaseUrl;
+        return DocsUrlByCanonicalCode.TryGetValue(trimmed, out var canonicalUrl)
+            ? canonicalUrl
+            : GitHubErrorDocsBaseUrl;
     }
 
     internal static bool HasSymbolicCode(string? symbolicCode)

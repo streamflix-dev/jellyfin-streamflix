@@ -39,9 +39,19 @@ public partial class StreamFlixController
     public ContentResult GetBootGuardScript()
     {
         Response.Headers["Cache-Control"] = "no-cache";
+        Response.Headers["Vary"] = "X-Forwarded-Prefix";
         Response.Headers["X-Content-Type-Options"] = "nosniff";
+        var config = Config;
+        var remoteIp = HttpContext?.Connection?.RemoteIpAddress;
+        var forwardedPrefix = StreamFlixSessionService.IsTrustedReverseProxyConnection(remoteIp, config.TreatTailscaleAsLocalLan)
+            ? Request.Headers["X-Forwarded-Prefix"].ToString()
+            : string.Empty;
+        var subpathPrefix = StreamFlixStartupFilter.ResolveSubpathPrefix(
+            Request.PathBase.Value,
+            Request.Path.Value,
+            forwardedPrefix);
         var ver = Plugin.VersionString;
-        var js = BuildBootGuardJavaScript(ver);
+        var js = BuildBootGuardJavaScript(ver, subpathPrefix);
         return Content(js, "application/javascript; charset=utf-8");
     }
 
@@ -66,7 +76,20 @@ public partial class StreamFlixController
     {
         SetNoStoreSecurityHeaders();
         var config = Config;
-        var lockKey = "admin_recovery|" + StreamFlixSessionService.GetRateLimitClientKey(HttpContext);
+        var isUnconfiguredGate = IsGateUnconfigured(config);
+        var isLocalLan = StreamFlixSessionService.IsLocalLanRequest(HttpContext, config.TreatTailscaleAsLocalLan);
+        if (config.AdminFallbackLanOnly && !isUnconfiguredGate && !isLocalLan)
+        {
+            return StatusCode(403, new
+            {
+                verified = false,
+                code = "lan_only",
+                errorCode = StreamFlixErrorCodes.RemoteAccessDisabled,
+                message = "Admin Recovery Sign-In is restricted to local network (LAN) connections.",
+            });
+        }
+
+        var lockKey = "adm|" + StreamFlixSessionService.GetRateLimitClientKey(HttpContext);
         if (StreamFlixSessionService.IsLoginLockedOut(lockKey, out var retryAfter))
         {
             return BuildLoginLockedResult(retryAfter, secs => $"Too many failed recovery sign-in attempts. Please wait {secs} seconds.");
@@ -95,7 +118,7 @@ public partial class StreamFlixController
             });
         }
 
-        var targetLockKey = "adm_recovery_target|" + username.ToLowerInvariant();
+        var targetLockKey = "adm_target|" + username.ToLowerInvariant();
         if (StreamFlixSessionService.IsLoginLockedOut(targetLockKey, out var targetRetryAfter))
         {
             return BuildLoginLockedResult(targetRetryAfter, secs => $"Too many failed recovery sign-in attempts. Please wait {secs} seconds.");
@@ -109,33 +132,22 @@ public partial class StreamFlixController
             remoteIp,
             _logger).ConfigureAwait(false);
 
-        if (user == null)
+        if (user == null || StreamFlixStartupTask.IsUserDisabledCompat(user) || !StreamFlixStartupTask.IsUserAdminCompat(user))
         {
             StreamFlixSessionService.RegisterLoginFailure(lockKey);
             StreamFlixSessionService.RegisterLoginFailure(targetLockKey);
-            LogFail2BanAuthDenied(username, config);
+            LogFail2BanAuthDenied(user?.Username ?? username, config);
+            if (user != null)
+            {
+                _logger.LogWarning("StreamFlix: denied Emergency Admin Recovery sign-in for non-administrator or disabled user '{Username}'.", StreamFlixSessionService.SanitizeForLog(user.Username));
+            }
+
             return StatusCode(401, new
             {
                 verified = false,
                 code = "invalid_credentials",
                 errorCode = StreamFlixErrorCodes.InvalidCredentials,
-                message = "Invalid Jellyfin username or password.",
-            });
-        }
-
-        // Dead-man's recovery strictly permits Jellyfin Administrator accounts ONLY — never regular household/viewer accounts
-        if (StreamFlixStartupTask.IsUserDisabledCompat(user) || !StreamFlixStartupTask.IsUserAdminCompat(user))
-        {
-            StreamFlixSessionService.RegisterLoginFailure(lockKey);
-            StreamFlixSessionService.RegisterLoginFailure(targetLockKey);
-            LogFail2BanAuthDenied(user.Username ?? username, config);
-            _logger.LogWarning("StreamFlix: denied Emergency Admin Recovery sign-in for non-administrator user '{Username}'.", user.Username);
-            return StatusCode(403, new
-            {
-                verified = false,
-                code = "admin_only",
-                errorCode = StreamFlixErrorCodes.AdminRequired,
-                message = "Emergency Recovery Sign-In is restricted strictly to Jellyfin Administrator accounts.",
+                message = "Invalid Administrator username or password.",
             });
         }
 
@@ -160,7 +172,7 @@ public partial class StreamFlixController
             });
         }
 
-        _logger.LogInformation("StreamFlix: Administrator '{Username}' authenticated via Emergency Recovery Sign-In.", user.Username);
+        _logger.LogInformation("StreamFlix: Administrator '{Username}' authenticated via Emergency Recovery Sign-In.", StreamFlixSessionService.SanitizeForLog(user.Username));
         return Ok(new
         {
             verified = true,
@@ -177,17 +189,18 @@ public partial class StreamFlixController
         });
     }
 
-    private static string BuildBootGuardJavaScript(string version)
+    private static string BuildBootGuardJavaScript(string version, string? subpathPrefix = null)
     {
         var safeVer = (version ?? "1.0.0").Replace("'", string.Empty, StringComparison.Ordinal);
+        var safeBaseJson = JsonSerializer.Serialize(Plugin.NormalizeSubpathPrefix(subpathPrefix));
         return $@"(function(){{
   'use strict';
   var VER = '{safeVer}';
+  var SERVER_BASE = {safeBaseJson};
+  try {{ window.__SF_BASE_PREFIX__ = SERVER_BASE; }} catch(eB){{}}
   function detectBase(){{
     try {{
-      var c = document.getElementById('sf-boot-curtain');
-      var attr = c && c.getAttribute('data-sf-base');
-      if (attr) return attr.replace(/\/+$/, '');
+      if (SERVER_BASE) return SERVER_BASE;
       var p = String((window.location && window.location.pathname) || '');
       var idx = p.toLowerCase().indexOf('/web/');
       if (idx === -1 && /\/web$/i.test(p)) idx = p.length - 4;

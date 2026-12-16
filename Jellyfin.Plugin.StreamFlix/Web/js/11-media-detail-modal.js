@@ -529,6 +529,10 @@
                         ? buildYouTubeRelaySrc(modalTrailerDesc.youtubeId, { autoplay: true, mute: false, controls: true })
                         : (apiBase() + '/StreamFlix/Trailers/Embed/' + encodeURIComponent(modalTrailerDesc.youtubeId) + '?autoplay=1&mute=0&controls=1');
                     modalTrailerMsgHandler = function (ev) {
+                        var expectedOrigin = typeof getYouTubeRelayExpectedOrigin === 'function' ? getYouTubeRelayExpectedOrigin() : '';
+                        if (expectedOrigin && ev.origin !== expectedOrigin) {
+                            return;
+                        }
                         var d = ev && ev.data;
                         if (!d || d.source !== 'streamflix-yt' || ev.source !== ytIfr.contentWindow) {
                             return;

@@ -244,11 +244,14 @@ public static partial class JellyfinCompat
         bool enforceKidsSafeRatings)
     {
         var boxSet = libraryManager.GetItemById(boxSetGuid);
-        if (boxSet == null || !IsItemAccessibleToUser(libraryManager, boxSet, user, profileAllowedLibIds))
+        if (boxSet == null
+            || !IsItemAccessibleToUser(libraryManager, boxSet, user, profileAllowedLibIds)
+            || (enforceKidsSafeRatings && !string.IsNullOrWhiteSpace(boxSet.OfficialRating) && !IsKidsSafeOfficialRating(boxSet.OfficialRating)))
         {
             return null;
         }
 
+        var hasProfileLibFilter = profileAllowedLibIds != null && profileAllowedLibIds.Count > 0;
         var query = new InternalItemsQuery(user)
         {
             ParentId = boxSetGuid,
@@ -264,8 +267,17 @@ public static partial class JellyfinCompat
         };
 
         var children = SafeGetItems(libraryManager, query)
-            .Where(it => it != null && it.Id != Guid.Empty && (!enforceKidsSafeRatings || IsKidsSafeOfficialRating(it.OfficialRating)))
+            .Where(it => it != null
+                && it.Id != Guid.Empty
+                && (!enforceKidsSafeRatings || IsKidsSafeOfficialRating(it.OfficialRating))
+                && (!hasProfileLibFilter || IsItemAccessibleToUser(libraryManager, it, user, profileAllowedLibIds)))
             .ToList();
+
+        // Unrated BoxSets whose children are all filtered out must not leak adult titles/artwork to Kids profiles.
+        if (enforceKidsSafeRatings && children.Count == 0)
+        {
+            return null;
+        }
 
         var watchedCount = 0;
         var totalRuntimeTicks = 0L;

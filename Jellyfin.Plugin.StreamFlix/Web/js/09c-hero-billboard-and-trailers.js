@@ -892,16 +892,29 @@
             + (startSec > 0 ? ('&start=' + startSec) : '');
     }
 
+    function getYouTubeRelayExpectedOrigin() {
+        try {
+            var u = new URL(apiBase(), window.location.origin);
+            if (u && u.origin && u.origin !== 'null') {
+                return u.origin;
+            }
+        } catch (e) {}
+        return (window.location && window.location.origin && window.location.origin !== 'null')
+            ? window.location.origin
+            : '';
+    }
+
     function sendCommandToYouTubeRelay(iframeEl, cmd, args) {
         if (!iframeEl || !iframeEl.contentWindow) {
             return;
         }
         try {
+            var targetOrigin = getYouTubeRelayExpectedOrigin() || '*';
             iframeEl.contentWindow.postMessage({
                 target: 'streamflix-yt',
                 cmd: cmd,
                 args: Array.isArray(args) ? args : []
-            }, '*');
+            }, targetOrigin);
         } catch (ePost) {}
     }
 
@@ -1023,6 +1036,10 @@
         }
         heroYtMessageBound = true;
         window.addEventListener('message', function (ev) {
+            var expectedOrigin = getYouTubeRelayExpectedOrigin();
+            if (expectedOrigin && ev.origin !== expectedOrigin) {
+                return;
+            }
             var d = ev && ev.data;
             if (!d || d.source !== 'streamflix-yt' || !activeHeroYtIframe || ev.source !== activeHeroYtIframe.contentWindow) {
                 return;

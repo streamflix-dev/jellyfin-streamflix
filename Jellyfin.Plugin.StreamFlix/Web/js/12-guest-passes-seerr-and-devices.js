@@ -14,6 +14,7 @@
         var passes = [];
         var eligibleProfiles = [];
         var defaultGuestProfileId = '';
+        var canUseAutoGuest = false;
         var spotlightInfo = null;
         var loading = true;
         var busyAction = false;
@@ -57,9 +58,11 @@
             }
 
             var hasDefaultGuest = Boolean(defaultGuestProfileId && eligibleProfiles.some(function (p) { return p && p.id === defaultGuestProfileId; }));
-            var profileOpts = (!hasDefaultGuest
+            var canSubmitPass = canUseAutoGuest || eligibleProfiles.length > 0;
+            var profileOpts = (canUseAutoGuest && !hasDefaultGuest
                 ? '<option value="auto_guest" selected>🎟️ Guest (External — Auto)</option>'
                 : '')
+                + (!canSubmitPass ? '<option value="" selected>No eligible profiles</option>' : '')
                 + eligibleProfiles.map(function (p) {
                     var tag = p.isKids ? ' (Kids)' : (p.isExternalUser ? ' (External)' : '');
                     var isDef = hasDefaultGuest && p.id === defaultGuestProfileId;
@@ -190,7 +193,7 @@
                 + '    </select>'
                 + '  </div>'
                 + '  <div class="bfx-gp-field bfx-gp-field-btn">'
-                + '    <button type="submit" class="streamflix-btn-primary" id="bfx-gp-create-btn">' + iconLabel('plus', 'Create Pass') + '</button>'
+                + '    <button type="submit" class="streamflix-btn-primary" id="bfx-gp-create-btn"' + (canSubmitPass ? '' : ' disabled') + '>' + iconLabel('plus', 'Create Pass') + '</button>'
                 + '  </div>'
                 + '</form>'
                 + spotlightHtml
@@ -276,7 +279,11 @@
                         return;
                     }
                     var labelVal = (bodyEl.querySelector('#bfx-gp-label').value || '').trim();
-                    var profVal = bodyEl.querySelector('#bfx-gp-profile').value || 'auto_guest';
+                    var profVal = bodyEl.querySelector('#bfx-gp-profile').value || (canUseAutoGuest ? 'auto_guest' : '');
+                    if (!profVal) {
+                        showToast('No eligible profile is available for a Guest Pass.', 'error');
+                        return;
+                    }
                     var hoursVal = parseInt(bodyEl.querySelector('#bfx-gp-hours').value, 10) || 24;
                     var rawMaxVal = parseInt(bodyEl.querySelector('#bfx-gp-max').value, 10);
                     var maxVal = isNaN(rawMaxVal) ? 2 : rawMaxVal;
@@ -301,6 +308,9 @@
                         }
                         if (res && typeof res.defaultGuestProfileId === 'string') {
                             defaultGuestProfileId = res.defaultGuestProfileId;
+                        }
+                        if (res && typeof res.canUseAutoGuest === 'boolean') {
+                            canUseAutoGuest = res.canUseAutoGuest;
                         }
                         if (res && res.createdAutoGuestProfile && typeof fetchPublicConfig === 'function') {
                             fetchPublicConfig(true).catch(function () {});
@@ -383,6 +393,7 @@
                 passes = (res && Array.isArray(res.passes)) ? res.passes : [];
                 eligibleProfiles = (res && Array.isArray(res.eligibleProfiles)) ? res.eligibleProfiles : [];
                 defaultGuestProfileId = (res && typeof res.defaultGuestProfileId === 'string') ? res.defaultGuestProfileId : '';
+                canUseAutoGuest = Boolean(res && res.canUseAutoGuest);
                 renderBody();
             })
             .catch(function (err) {

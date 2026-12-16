@@ -209,13 +209,13 @@ public class StreamFlixStartupFilter : IStartupFilter
 
         var remoteIp = context.Connection?.RemoteIpAddress;
         var allowTailscale = Plugin.Instance?.Configuration?.TreatTailscaleAsLocalLan ?? true;
-        var trustedPrefixHeader = StreamFlixSessionService.IsTrustedReverseProxyConnection(remoteIp, allowTailscale)
+        var forwardedPrefix = StreamFlixSessionService.IsTrustedReverseProxyConnection(remoteIp, allowTailscale)
             ? context.Request.Headers["X-Forwarded-Prefix"].ToString()
             : string.Empty;
         var subpathPrefix = ResolveSubpathPrefix(
             context.Request.PathBase.Value,
             reqPath,
-            trustedPrefixHeader);
+            forwardedPrefix);
         var injectedHtml = InjectBundleIfNeeded(html, subpathPrefix);
         if (!ReferenceEquals(html, injectedHtml) && Interlocked.Exchange(ref _loggedOnce, 1) == 0)
         {
@@ -638,15 +638,16 @@ public class StreamFlixStartupFilter : IStartupFilter
         }
         catch (Exception ex)
         {
-            // Fail closed for Guest Pass devices: an unexpected evaluation error must never grant access.
-            if (info == null || !info.IsAuthenticated || info.IsApiKey || !IsGuestPassDevice(info.DeviceId))
+            // Fail closed for authenticated non-API-key callers on restricted endpoints so neither Guest Passes nor Kids profiles bypass on runtime faults.
+            if (info == null || !info.IsAuthenticated || info.IsApiKey)
             {
                 _logger.LogDebug(ex, "StreamFlix: Restricted endpoint check skipped.");
                 return false;
             }
 
-            _logger.LogWarning(ex, "StreamFlix: Restricted endpoint check failed; denying Guest Pass request.");
-            errorCode = StreamFlixErrorCodes.GuestPassRestricted;
+            var isGuestDev = IsGuestPassDevice(info.DeviceId);
+            _logger.LogWarning(ex, "StreamFlix: Restricted endpoint check failed; denying request.");
+            errorCode = isGuestDev ? StreamFlixErrorCodes.GuestPassRestricted : StreamFlixErrorCodes.ProfileActivationForbidden;
         }
 
         if (errorCode == null || context.Response.HasStarted)
@@ -681,15 +682,20 @@ public class StreamFlixStartupFilter : IStartupFilter
 
         if (!string.IsNullOrEmpty(requestPath))
         {
-            var webIdx = requestPath.IndexOf("/web/", StringComparison.OrdinalIgnoreCase);
-            if (webIdx < 0 && requestPath.EndsWith("/web", StringComparison.OrdinalIgnoreCase))
+            var markerIdx = requestPath.IndexOf("/web/", StringComparison.OrdinalIgnoreCase);
+            if (markerIdx < 0 && requestPath.EndsWith("/web", StringComparison.OrdinalIgnoreCase))
             {
-                webIdx = requestPath.Length - 4;
+                markerIdx = requestPath.Length - 4;
             }
 
-            if (webIdx > 0)
+            if (markerIdx < 0)
             {
-                var extracted = Plugin.NormalizeSubpathPrefix(requestPath.Substring(0, webIdx));
+                markerIdx = requestPath.IndexOf("/StreamFlix/", StringComparison.OrdinalIgnoreCase);
+            }
+
+            if (markerIdx > 0)
+            {
+                var extracted = Plugin.NormalizeSubpathPrefix(requestPath.Substring(0, markerIdx));
                 if (!string.IsNullOrEmpty(extracted))
                 {
                     return extracted;

@@ -85,7 +85,7 @@ public partial class StreamFlixController
             return StatusCode(502, new
             {
                 code = "oidc_begin_failed",
-                message = ex.Message,
+                message = "Could not reach the OpenID Connect provider. Check your OIDC Issuer URL in StreamFlix settings.",
             });
         }
     }
@@ -106,6 +106,12 @@ public partial class StreamFlixController
             return LocalRedirect(BuildOidcReturnUrl(safeWebBase, errorMessage: "OpenID Connect sign-in is not enabled on this server."));
         }
 
+        var rateKey = "oidc_begin|" + StreamFlixSessionService.GetRateLimitClientKey(HttpContext);
+        if (!StreamFlixSessionService.TryConsumeRateWindow(rateKey, 20, TimeSpan.FromMinutes(5), out _))
+        {
+            return LocalRedirect(BuildOidcReturnUrl(safeWebBase, errorMessage: "Too many sign-in attempts. Please wait a few minutes and try again."));
+        }
+
         try
         {
             var (authUrl, _, _) = await PrepareOidcAuthorizationSessionAsync(
@@ -118,7 +124,7 @@ public partial class StreamFlixController
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "StreamFlix: failed to initiate OIDC authorization redirect.");
-            return LocalRedirect(BuildOidcReturnUrl(safeWebBase, errorMessage: ex.Message));
+            return LocalRedirect(BuildOidcReturnUrl(safeWebBase, errorMessage: "Could not start OpenID Connect sign-in. Please try again later."));
         }
     }
 
@@ -318,13 +324,14 @@ public partial class StreamFlixController
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "StreamFlix: OIDC callback verification failed.");
-            StreamFlixOidcService.StoreCompletedFlow(statePayload.StateId, null, ex.Message);
+            const string safeErr = "OpenID Connect sign-in could not be verified. Please try signing in again.";
+            StreamFlixOidcService.StoreCompletedFlow(statePayload.StateId, null, safeErr);
             if (statePayload.DesktopRelay)
             {
-                return Content(BuildDesktopRelayPopupCompleteHtml(config, string.Empty, statePayload.StateId, ex.Message), "text/html; charset=utf-8");
+                return Content(BuildDesktopRelayPopupCompleteHtml(config, string.Empty, statePayload.StateId, safeErr), "text/html; charset=utf-8");
             }
 
-            return LocalRedirect(BuildOidcReturnUrl(safeWebBase, errorMessage: ex.Message, stateId: statePayload.StateId, desktopRelay: statePayload.DesktopRelay));
+            return LocalRedirect(BuildOidcReturnUrl(safeWebBase, errorMessage: safeErr, stateId: statePayload.StateId, desktopRelay: statePayload.DesktopRelay));
         }
     }
 

@@ -93,10 +93,14 @@ public partial class StreamFlixCoreTests
         Assert.Equal(
             StreamFlixErrorCodes.GitHubErrorDocsBaseUrl + "#sf-pin-312",
             StreamFlixErrorCodes.GetDocsUrl("pin_invalid"));
-        // Reject untrusted / injected strings and fall back strictly to canonical GitHub docs base URL
+        // Reject untrusted / injected / unknown synthetic strings and fall back strictly to canonical GitHub docs base URL
         Assert.Equal(
             StreamFlixErrorCodes.GitHubErrorDocsBaseUrl,
             StreamFlixErrorCodes.GetDocsUrl("https://evil.example/#payload"));
+        Assert.Equal(
+            StreamFlixErrorCodes.GitHubErrorDocsBaseUrl,
+            StreamFlixErrorCodes.GetDocsUrl("SF-FAKE-999"));
+        Assert.Equal("/jellyfin", StreamFlixStartupFilter.ResolveSubpathPrefix(null, "/jellyfin/StreamFlix/BootGuard", null));
         Assert.Equal(StreamFlixErrorCodes.BootBundleBlocked, StreamFlixErrorCodes.Resolve("boot_blocked", 500, "/StreamFlix/BootGuard"));
         Assert.Equal(StreamFlixErrorCodes.UiRenderFault, StreamFlixErrorCodes.Resolve("ui_render_fault", 400, "/StreamFlix/ClientScript"));
 

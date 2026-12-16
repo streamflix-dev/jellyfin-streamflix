@@ -75,7 +75,7 @@ public partial class StreamFlixController : ControllerBase
         MaxResponseContentBufferSize = 2L * 1024 * 1024,
     };
 
-    private static readonly SemaphoreSlim SyncLock = new(1, 1);
+    internal static readonly SemaphoreSlim SyncLock = new(1, 1);
 
     private static readonly ConcurrentDictionary<string, ConcurrentBag<string>> ActiveGuestTokens = new(StringComparer.Ordinal);
     private static readonly ConcurrentDictionary<string, (int Count, DateTimeOffset WindowReset)> SeerrRequestRateMap = new(StringComparer.OrdinalIgnoreCase);
@@ -613,6 +613,17 @@ public partial class StreamFlixController : ControllerBase
         return profile.HideFromHouseholdPicker || profile.AutoProvisionedFromJellyfinLogin;
     }
 
+    // Non-admin Jellyfin callers (Jellyfin/Quick Connect session, or a raw X-Emby-Token outside LAN bypass) are scoped to their own linked profile.
+    internal static bool IsOwnProfileScopedJellyfinCaller(PluginConfiguration config, CallerContext caller) =>
+        caller.Session != null
+            ? StreamFlixSessionService.IsNonAdminJellyfinAuthKind(caller.Session.AuthKind)
+            : !(config.BypassLoginGateOnLan && caller.IsLocalLan) && caller.IsJellyfinAuthenticated && caller.JellyfinUser != null;
+
+    internal static Guid ResolveScopedJellyfinUserId(CallerContext caller) =>
+        caller.Session != null && Guid.TryParse(caller.Session.JellyfinUserId, out var sessUid)
+            ? sessUid
+            : caller.JellyfinUser?.Id ?? Guid.Empty;
+
     private static bool HasHouseholdAccess(PluginConfiguration config, CallerContext caller)
     {
         if (caller.IsAdmin)
@@ -875,29 +886,12 @@ public partial class StreamFlixController : ControllerBase
         }
         else if (!caller.IsAdmin)
         {
-            var isLanBypassOnly = caller.Session == null && config.BypassLoginGateOnLan && caller.IsLocalLan;
-            var isNonAdminJfSession = (caller.Session != null && StreamFlixSessionService.IsNonAdminJellyfinAuthKind(caller.Session.AuthKind))
-                || (caller.Session == null && !isLanBypassOnly && caller.IsJellyfinAuthenticated && caller.JellyfinUser != null);
-            if (isNonAdminJfSession)
+            if (IsOwnProfileScopedJellyfinCaller(config, caller))
             {
-                Guid? scopedUid = null;
-                if (caller.Session != null && Guid.TryParse(caller.Session.JellyfinUserId, out var parsedSessUid))
-                {
-                    scopedUid = parsedSessUid;
-                }
-                else if (caller.JellyfinUser != null)
-                {
-                    scopedUid = caller.JellyfinUser.Id;
-                }
-
-                profilesSnapshot = scopedUid.HasValue
-                    ? profilesSnapshot
-                        .Where(p => !IsProfileLinkedToAdmin(p)
-                            && !string.IsNullOrWhiteSpace(p.JellyfinUserId)
-                            && Guid.TryParse(p.JellyfinUserId, out var pUid)
-                            && pUid == scopedUid.Value)
-                        .ToList()
-                    : new List<StreamFlixProfileConfig>();
+                var scopedUid = ResolveScopedJellyfinUserId(caller);
+                profilesSnapshot = profilesSnapshot
+                    .Where(p => IsProfileLinkedToUserId(p, scopedUid) && !IsProfileLinkedToAdmin(p))
+                    .ToList();
             }
             else
             {

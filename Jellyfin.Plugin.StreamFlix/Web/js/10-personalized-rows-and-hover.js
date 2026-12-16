@@ -384,6 +384,10 @@
                     if (!hoverPreview.ytMsgBound) {
                         hoverPreview.ytMsgBound = true;
                         window.addEventListener('message', function (ev) {
+                            var expectedOrigin = typeof getYouTubeRelayExpectedOrigin === 'function' ? getYouTubeRelayExpectedOrigin() : '';
+                            if (expectedOrigin && ev.origin !== expectedOrigin) {
+                                return;
+                            }
                             var d = ev && ev.data;
                             if (!d || d.source !== 'streamflix-yt' || !hoverPreview.ytIframe || ev.source !== hoverPreview.ytIframe.contentWindow) {
                                 return;

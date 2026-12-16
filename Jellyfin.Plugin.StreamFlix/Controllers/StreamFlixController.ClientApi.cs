@@ -462,6 +462,16 @@ public partial class StreamFlixController
             });
         }
 
+        if (profile.IsKids)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new
+            {
+                ok = false,
+                code = "kids_forbidden",
+                message = "Kids profiles cannot modify profile preferences.",
+            });
+        }
+
         await SyncLock.WaitAsync().ConfigureAwait(false);
         try
         {
@@ -469,6 +479,16 @@ public partial class StreamFlixController
             if (fresh == null)
             {
                 return NotFound(new { ok = false, code = "profile_not_found", message = "Profile not found." });
+            }
+
+            if (fresh.IsKids)
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new
+                {
+                    ok = false,
+                    code = "kids_forbidden",
+                    message = "Kids profiles cannot modify profile preferences.",
+                });
             }
 
             if (request.ResetToDefault)
@@ -480,6 +500,9 @@ public partial class StreamFlixController
                 fresh.UiLanguageOverride = string.Empty;
                 fresh.CustomHomeRowOrder = new List<string>();
                 fresh.CustomHomeHiddenRows = new List<string>();
+                fresh.CustomNavHiddenBuiltIns = new List<string>();
+                fresh.CustomNavLibraryIds = new List<string>();
+                fresh.CustomNavLibrariesConfigured = false;
                 fresh.AutoSkipIntroMode = "off";
             }
             else
@@ -577,9 +600,25 @@ public partial class StreamFlixController
         }
 
         var isAdminUser = StreamFlixStartupTask.IsUserAdminCompat(user);
-        var hasHouseholdSession = caller?.Session != null && !IsGuestSession(caller);
+        var hasSharedHouseholdSession = caller != null
+            && !IsGuestSession(caller)
+            && (caller.Session != null
+                ? !StreamFlixSessionService.IsNonAdminJellyfinAuthKind(caller.Session.AuthKind)
+                : config.BypassLoginGateOnLan && caller.IsLocalLan && !IsGateUnconfigured(config));
         var ownsTarget = IsProfileLinkedToUserId(target, user!.Id);
-        if (!isAdminUser && !hasHouseholdSession && !ownsTarget)
+        var callerIsKids = IsJellyfinUserKidsProfile(config, user.Id);
+        if (callerIsKids && !ownsTarget)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new
+            {
+                ok = false,
+                verified = false,
+                code = "kids_forbidden",
+                message = "Kids profiles cannot verify PINs for other profiles.",
+            });
+        }
+
+        if (!isAdminUser && !hasSharedHouseholdSession && !ownsTarget)
         {
             return StatusCode(StatusCodes.Status403Forbidden, new
             {
@@ -588,6 +627,26 @@ public partial class StreamFlixController
                 code = "profile_account_mismatch",
                 message = "Not authorized to verify PIN for another profile without a household session.",
             });
+        }
+
+        if (caller != null && !isAdminUser)
+        {
+            var primaryAdmin = StreamFlixStartupTask.GetPrimaryAdminUserCompat(_userManager);
+            var targetUser = (!string.IsNullOrWhiteSpace(target.JellyfinUserId) && Guid.TryParse(target.JellyfinUserId, out var tUid))
+                ? _userManager.GetUserById(tUid)
+                : null;
+            var targetIsAdmin = (targetUser != null && ((primaryAdmin != null && targetUser.Id == primaryAdmin.Id) || StreamFlixStartupTask.IsUserAdminCompat(targetUser)))
+                || StreamFlixStartupTask.IsOwnerProfile(target);
+            if (!CanCallerActivateProfile(config, target, targetUser, targetIsAdmin, caller, out var activateErr))
+            {
+                return activateErr!;
+            }
+
+            var lockErr = CheckGoogleLock(config, target, caller);
+            if (lockErr != null)
+            {
+                return lockErr;
+            }
         }
 
         var pinErr = CheckPin(target, request?.Pin ?? string.Empty);

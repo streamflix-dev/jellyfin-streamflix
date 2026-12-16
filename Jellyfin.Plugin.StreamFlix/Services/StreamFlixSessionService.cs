@@ -93,10 +93,13 @@ public static class StreamFlixSessionService
         }
 
         var normalized = email.Trim();
-        return (config.ApprovedGoogleAccounts ?? new())
+        var approvedAccounts = config.ApprovedGoogleAccounts ?? new List<string>();
+        var profiles = config.Profiles ?? new List<StreamFlixProfileConfig>();
+        return approvedAccounts
                 .Any(a => string.Equals(a?.Trim(), normalized, StringComparison.OrdinalIgnoreCase))
-            || (config.Profiles ?? new())
-                .Any(p => !string.IsNullOrWhiteSpace(p.GoogleAccountEmail)
+            || profiles
+                .Any(p => p != null
+                    && !string.IsNullOrWhiteSpace(p.GoogleAccountEmail)
                     && (string.IsNullOrWhiteSpace(p.AccountLockKind)
                         || string.Equals(p.AccountLockKind.Trim(), "google", StringComparison.OrdinalIgnoreCase))
                     && string.Equals(p.GoogleAccountEmail.Trim(), normalized, StringComparison.OrdinalIgnoreCase));
@@ -154,11 +157,13 @@ public static class StreamFlixSessionService
             return true;
         }
 
+        var profiles = config.Profiles ?? new List<StreamFlixProfileConfig>();
         if (!string.IsNullOrWhiteSpace(email))
         {
             var normEmail = email.Trim();
-            if ((config.Profiles ?? new())
-                .Any(p => !string.IsNullOrWhiteSpace(p.GoogleAccountEmail)
+            if (profiles
+                .Any(p => p != null
+                    && !string.IsNullOrWhiteSpace(p.GoogleAccountEmail)
                     && (string.IsNullOrWhiteSpace(p.AccountLockKind)
                         || string.Equals(p.AccountLockKind.Trim(), "oidc", StringComparison.OrdinalIgnoreCase))
                     && string.Equals(p.GoogleAccountEmail.Trim(), normEmail, StringComparison.OrdinalIgnoreCase)))
@@ -171,10 +176,11 @@ public static class StreamFlixSessionService
         {
             var normUser = (username ?? string.Empty).Trim();
             var normSub = (subject ?? string.Empty).Trim();
-            if ((config.Profiles ?? new())
+            if (profiles
                 .Any(p =>
                 {
-                    if (string.IsNullOrWhiteSpace(p.GoogleAccountEmail)
+                    if (p == null
+                        || string.IsNullOrWhiteSpace(p.GoogleAccountEmail)
                         || !string.Equals(p.AccountLockKind?.Trim(), "oidc", StringComparison.OrdinalIgnoreCase))
                     {
                         return false;
@@ -357,8 +363,9 @@ public static class StreamFlixSessionService
         }
 
         var passId = code.Substring(0, dashIdx);
-        var pass = (config.GuestPasses ?? new())
-            .FirstOrDefault(g => string.Equals(g.Id, passId, StringComparison.Ordinal));
+        var guestPasses = config.GuestPasses ?? new List<StreamFlixGuestPass>();
+        var pass = guestPasses
+            .FirstOrDefault(g => g != null && string.Equals(g.Id, passId, StringComparison.Ordinal));
         if (pass == null || string.IsNullOrWhiteSpace(pass.SecretNonce) || string.IsNullOrWhiteSpace(pass.ProfileId))
         {
             return false;
@@ -681,8 +688,9 @@ public static class StreamFlixSessionService
                     return null;
                 }
 
-                var pass = (config.GuestPasses ?? new())
-                    .FirstOrDefault(g => string.Equals(g.Id, payload.Gp, StringComparison.Ordinal));
+                var guestPasses = config.GuestPasses ?? new List<StreamFlixGuestPass>();
+                var pass = guestPasses
+                    .FirstOrDefault(g => g != null && string.Equals(g.Id, payload.Gp, StringComparison.Ordinal));
                 var isWatchPartyPass = pass != null && !string.IsNullOrWhiteSpace(pass.WatchPartyRoomId);
                 if (pass == null
                     || pass.Revoked
@@ -694,8 +702,9 @@ public static class StreamFlixSessionService
                     return null;
                 }
 
-                var lockedProfile = (config.Profiles ?? new())
-                    .FirstOrDefault(p => string.Equals(p.Id, payload.Lp, StringComparison.Ordinal));
+                var profiles = config.Profiles ?? new List<StreamFlixProfileConfig>();
+                var lockedProfile = profiles
+                    .FirstOrDefault(p => p != null && string.Equals(p.Id, payload.Lp, StringComparison.Ordinal));
                 if (lockedProfile == null)
                 {
                     return null;

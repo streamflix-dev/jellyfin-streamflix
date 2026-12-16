@@ -318,7 +318,7 @@ export async function runVmHubAndFeatureChecks() {
     assert.match(trailersControllerCs, /IsItemVisibleCompat\(item, caller\.JellyfinUser\)/, 'Trailers/Resolve must enforce Jellyfin user IsVisible parental/library checks');
     assert.match(trailersControllerCs, /IsItemAllowedForCallerProfileLibraries/, 'Trailers/Resolve must enforce per-profile AllowedLibraryIds');
     const watchPartyControllerCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix', 'Controllers', 'StreamFlixController.WatchParty.cs'), 'utf8');
-    assert.match(watchPartyControllerCs, /TryResolveAuthorizedWatchPartyMedia/, 'WatchParty Create & set_media must enforce Jellyfin user IsVisible and per-profile AllowedLibraryIds');
+    assert.match(watchPartyControllerCs, /TryResolveScopedWatchPartyMedia/, 'WatchParty Create & set_media must enforce Jellyfin user IsVisible and per-profile AllowedLibraryIds');
     const profilesControllerCs = readCtrl('Profiles');
     assert.match(profilesControllerCs, /IsUnlinkedProfileCompatibleWithJellyfinLogin/, 'EnsureProfileForJellyfinUserNoLock must not hijack SSO-locked unlinked profiles');
     assert.match(combinedJs, /streamflix-modal-record-btn/, 'Detail modal 1-Click DVR Record button must be wired');

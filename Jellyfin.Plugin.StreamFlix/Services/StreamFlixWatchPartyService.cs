@@ -778,6 +778,21 @@ public static class StreamFlixWatchPartyService
         return true;
     }
 
+    public static RoomSnapshot? GetRoomSnapshot(string? rawRoomId)
+    {
+        var code = SanitizeRoomCode(rawRoomId);
+        if (string.IsNullOrEmpty(code) || !Rooms.TryGetValue(code, out var room))
+        {
+            return null;
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        lock (room.SyncRoot)
+        {
+            return BuildSnapshotNoLock(room, now);
+        }
+    }
+
     public static (bool Deleted, int StatusCode, string? ErrorMessage) DeleteRoom(
         string? rawRoomId,
         ParticipantUpdateInput caller,
@@ -862,6 +877,13 @@ public static class StreamFlixWatchPartyService
         {
             ResolveScopedParticipantIdNoLock(room, actor);
             PruneStaleParticipantsNoLock(room, now);
+            var existingDupId = FindDuplicateParticipantIdNoLock(room, actor);
+            var alreadyPresent = room.Participants.ContainsKey(actor.ParticipantId) || !string.IsNullOrEmpty(existingDupId);
+            if (!alreadyPresent && room.Participants.Count >= MaxParticipantsPerRoom)
+            {
+                return (null, 403, "This Watch Party room is full.");
+            }
+
             UpsertParticipantNoLock(room, actor, now);
             room.EmptySinceUtc = null;
             room.LastActivityUtc = now;

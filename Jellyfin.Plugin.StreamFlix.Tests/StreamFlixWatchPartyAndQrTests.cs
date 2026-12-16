@@ -927,4 +927,67 @@ public partial class StreamFlixCoreTests
             StreamFlixWatchPartyService.LeaveRoom(room!.RoomId, hostPid, closeRoomIfHost: true, isHouseholdAdmin: true, ownerScope: "household:host");
         }
     }
+
+    [Fact]
+    public void WatchParty_GetRoomSnapshot_IsReadOnlyAndApplyCommandEnforcesMaxParticipants()
+    {
+        var hostPid = "wp_cap_host_" + Guid.NewGuid().ToString("N").Substring(0, 8);
+        var host = new StreamFlixWatchPartyService.ParticipantUpdateInput
+        {
+            ParticipantId = hostPid,
+            DisplayName = "Host",
+            ProfileId = "prof_host",
+            OwnerScope = "household:host",
+        };
+        var (room, err) = StreamFlixWatchPartyService.CreateRoom(
+            new StreamFlixWatchPartyService.CreateRoomInput { Name = "Test Room", HostControlOnly = false },
+            host);
+        Assert.Null(err);
+        Assert.NotNull(room);
+
+        try
+        {
+            var snap = StreamFlixWatchPartyService.GetRoomSnapshot(room!.RoomId);
+            Assert.NotNull(snap);
+            Assert.Single(snap!.Participants);
+
+            // Fill remaining 23 participant slots (MaxParticipantsPerRoom == 24)
+            for (var i = 1; i < 24; i++)
+            {
+                var actor = new StreamFlixWatchPartyService.ParticipantUpdateInput
+                {
+                    ParticipantId = $"wp_cap_u{i}_{Guid.NewGuid():N}".Substring(0, 20),
+                    DisplayName = $"Viewer {i}",
+                    ProfileId = $"prof_{i}",
+                    OwnerScope = $"household:u{i}",
+                };
+                var res = StreamFlixWatchPartyService.ApplyCommand(
+                    room.RoomId,
+                    actor,
+                    new StreamFlixWatchPartyService.CommandInput { Action = "heartbeat" },
+                    isHouseholdAdmin: false);
+                Assert.Equal(200, res.StatusCode);
+            }
+
+            // 25th distinct participant must be rejected rather than overflowing the room
+            var overflowActor = new StreamFlixWatchPartyService.ParticipantUpdateInput
+            {
+                ParticipantId = $"wp_cap_over_{Guid.NewGuid():N}".Substring(0, 20),
+                DisplayName = "Overflow",
+                ProfileId = "prof_over",
+                OwnerScope = "household:over",
+            };
+            var denied = StreamFlixWatchPartyService.ApplyCommand(
+                room.RoomId,
+                overflowActor,
+                new StreamFlixWatchPartyService.CommandInput { Action = "heartbeat" },
+                isHouseholdAdmin: false);
+            Assert.Equal(403, denied.StatusCode);
+            Assert.Null(denied.Room);
+        }
+        finally
+        {
+            StreamFlixWatchPartyService.LeaveRoom(room!.RoomId, hostPid, closeRoomIfHost: true, isHouseholdAdmin: true, ownerScope: "household:host");
+        }
+    }
 }

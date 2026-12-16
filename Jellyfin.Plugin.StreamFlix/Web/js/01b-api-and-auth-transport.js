@@ -291,16 +291,35 @@
         return null;
     }
 
+    function normalizeSafeSubpathPrefix(raw) {
+        if (!raw || typeof raw !== 'string') {
+            return '';
+        }
+        var trimmed = raw.trim();
+        if (!trimmed || trimmed === '/' || trimmed.length > 128) {
+            return '';
+        }
+        var parts = trimmed.split('/');
+        var safeSegs = [];
+        for (var i = 0; i < parts.length; i++) {
+            var seg = parts[i];
+            if (!seg) {
+                continue;
+            }
+            if (seg === '.' || seg === '..' || !/^[A-Za-z0-9._~-]+$/.test(seg)) {
+                return '';
+            }
+            safeSegs.push(encodeURIComponent(seg));
+        }
+        return safeSegs.length ? ('/' + safeSegs.join('/')) : '';
+    }
+
     function resolveDetectedSubpathPrefix() {
         try {
-            if (typeof document !== 'undefined') {
-                var curtain = document.getElementById('sf-boot-curtain');
-                var attr = curtain && curtain.getAttribute('data-sf-base');
-                if (attr) {
-                    var cleanAttr = String(attr).trim().replace(/\/+$/, '');
-                    if (cleanAttr && cleanAttr !== '/') {
-                        return cleanAttr.charAt(0) === '/' ? cleanAttr : ('/' + cleanAttr);
-                    }
+            if (typeof window !== 'undefined' && typeof window.__SF_BASE_PREFIX__ === 'string' && window.__SF_BASE_PREFIX__) {
+                var fromServer = normalizeSafeSubpathPrefix(window.__SF_BASE_PREFIX__);
+                if (fromServer) {
+                    return fromServer;
                 }
             }
             if (typeof window !== 'undefined' && window.location && window.location.pathname) {
@@ -311,9 +330,9 @@
                     webIdx = p.length - 4;
                 }
                 if (webIdx > 0) {
-                    var sub = p.slice(0, webIdx).replace(/\/+$/, '');
-                    if (sub && sub !== '/') {
-                        return sub.charAt(0) === '/' ? sub : ('/' + sub);
+                    var sub = normalizeSafeSubpathPrefix(p.slice(0, webIdx));
+                    if (sub) {
+                        return sub;
                     }
                 }
             }

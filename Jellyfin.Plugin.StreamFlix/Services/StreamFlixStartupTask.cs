@@ -91,8 +91,16 @@ public class StreamFlixStartupTask : IScheduledTask
         var config = Plugin.Instance?.Configuration;
         if (config != null)
         {
-            await SyncAllProfilesWithJellyfinUsersAsync(_userManager, config, _logger).ConfigureAwait(false);
-            Plugin.Instance?.SaveConfiguration();
+            await Controllers.StreamFlixController.SyncLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await SyncAllProfilesWithJellyfinUsersAsync(_userManager, config, _logger).ConfigureAwait(false);
+                Plugin.Instance?.SaveConfiguration();
+            }
+            finally
+            {
+                Controllers.StreamFlixController.SyncLock.Release();
+            }
         }
 
         Controllers.StreamFlixController.WarmServerCachesInBackground(_libraryManager, _userManager, _userDataManager);
@@ -908,20 +916,25 @@ public class StreamFlixStartupTask : IScheduledTask
                     ownerDisplayName = ownerDisplayName.Substring(0, 40).TrimEnd();
                 }
 
-                config.Profiles.Insert(0, new StreamFlixProfileConfig
+                var nextProfiles = new List<StreamFlixProfileConfig>(config.Profiles.Count + 1)
                 {
-                    Id = "streamflix_owner",
-                    Name = ownerDisplayName,
-                    AvatarColorHex = "#E50914",
-                    AvatarEmoji = "👑",
-                    IsKids = false,
-                    MaturityRating = "TV-MA / R (All Maturity Levels)",
-                    AutoplayNextEpisode = true,
-                    AutoplayPreviews = true,
-                    JellyfinUserId = primaryAdmin.Id.ToString("N"),
-                    JellyfinUsername = primaryAdmin.Username,
-                    IsPluginCreatedJellyfinUser = false,
-                });
+                    new StreamFlixProfileConfig
+                    {
+                        Id = "streamflix_owner",
+                        Name = ownerDisplayName,
+                        AvatarColorHex = "#E50914",
+                        AvatarEmoji = "👑",
+                        IsKids = false,
+                        MaturityRating = "TV-MA / R (All Maturity Levels)",
+                        AutoplayNextEpisode = true,
+                        AutoplayPreviews = true,
+                        JellyfinUserId = primaryAdmin.Id.ToString("N"),
+                        JellyfinUsername = primaryAdmin.Username,
+                        IsPluginCreatedJellyfinUser = false,
+                    },
+                };
+                nextProfiles.AddRange(config.Profiles);
+                config.Profiles = nextProfiles;
                 config.ProfilesSeeded = true;
                 Plugin.Instance?.SaveConfiguration(config);
             }
@@ -1003,11 +1016,11 @@ public class StreamFlixStartupTask : IScheduledTask
                                 user = await CreatePluginManagedUserAsync(userManager, GetAvailableUsername(userManager, desiredName), logger).ConfigureAwait(false);
                                 profile.IsPluginCreatedJellyfinUser = true;
                                 profile.PermissionsInitialized = true;
-                                logger?.LogInformation("StreamFlix: created Jellyfin Server User '{Username}' with randomized password for profile '{ProfileName}'.", user.Username, profile.Name);
+                                logger?.LogInformation("StreamFlix: created Jellyfin Server User '{Username}' with randomized password for profile '{ProfileName}'.", StreamFlixSessionService.SanitizeForLog(user.Username), StreamFlixSessionService.SanitizeForLog(profile.Name));
                             }
                             catch (Exception ex)
                             {
-                                logger?.LogWarning(ex, "StreamFlix: could not create Jellyfin user '{DesiredName}'.", desiredName);
+                                logger?.LogWarning(ex, "StreamFlix: could not create Jellyfin user '{DesiredName}'.", StreamFlixSessionService.SanitizeForLog(desiredName));
                             }
                         }
                     }

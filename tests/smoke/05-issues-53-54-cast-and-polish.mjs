@@ -430,7 +430,7 @@ export async function runIssuesAndPolishChecks() {
         assert.match(wpJs, /mountSanitizedQrSvg\(/, 'Watch Party QR rendering must sanitize SVG via mountSanitizedQrSvg');
         assert.match(wpCss, /\.bfx-wp-qr-zoom-frame\b/, 'Watch Party enlarged QR CSS must be present');
         assert.match(wpCs, /\/web\/index\.html\?watchparty=/, 'Household invite URL must target /web/index.html so proxies keep ?watchparty=');
-        assert.match(gpCs, /ResolveGuestPassWatchPartyRoom\(cleanWpRoom[\s\S]*?config\.GuestPasses\.Insert\(0, pass\)/, 'GuestPasses/Create must reject ended Watch Party rooms before persisting the pass');
+        assert.match(gpCs, /ResolveGuestPassWatchPartyRoom\(cleanWpRoom[\s\S]*?nextPasses\.Insert\(0, pass\);\s*config\.GuestPasses = nextPasses;/, 'GuestPasses/Create must reject ended Watch Party rooms before persisting the pass');
         assert.match(gpCs, /ActionResult\? ResolveGuestPassWatchPartyRoom\([\s\S]*?room_not_found/, 'Watch Party room validation must return room_not_found for ended rooms');
         assert.match(css01, /body\.streamflix-in-video-player \.streamflix-modal-backdrop:not\(\.is-over-player\),/, 'In-player modal hiding must exempt .is-over-player backdrops');
         assert.match(js14, /\.streamflix-modal-backdrop\.is-over-player:not\(\.streamflix-modal-leave\)/, 'D-pad arrows must work for modals opened over the video player');
@@ -1085,7 +1085,7 @@ export async function runIssuesAndPolishChecks() {
         assert.match(css09Full, /\.bfx-wp-modal\s*\{[^}]*padding:\s*0\s*!important;[^}]*overflow:\s*hidden\s*!important;/, 'Watch Together modal outer shell must clip rounded corners cleanly');
         assert.match(css09Full, /#bfx-wp-modal-root\s*\{[^}]*overflow-y:\s*auto;/, 'Watch Together modal scrolling must live on #bfx-wp-modal-root');
         assert.doesNotMatch(js12cFull, /SYNCED CINEMA/, 'Watch Together idle kicker copy bloat must stay trimmed');
-        assert.match(js12cFull, /function getEligibleGuestProfiles\(\)\s*\{[\s\S]{0,300}String\(p\.id\)\s*!==\s*activePid/, 'Guest Party dropdown must exclude active profile');
+        assert.match(js12cFull, /function getEligibleGuestProfiles\(\)\s*\{[\s\S]{0,700}String\(p\.id\)\s*!==\s*activePid[\s\S]{0,300}guestProfileRules\.canUseAutoGuest\) \? others : eligible;/, 'Guest Party dropdown must exclude the active profile unless it is the only eligible target for a restricted manager');
         assert.match(css06Full, /\.bfx-modal-more-menu\s*\{[\s\S]*?right:\s*0;\s*left:\s*auto;/, 'Detail modal More menu must right-align to avoid right-edge clipping');
         assert.doesNotMatch(css01, /::-webkit-scrollbar-thumb\s*\{[^}]*var\(--streamflix-red\)\s*!important/, 'Global scrollbar thumb must not force bright red !important');
         assert.doesNotMatch(hubJs, /state\.searchRecentTimer\s*=\s*setTimeout/, 'Search input must not auto-save partial mid-typing queries');
@@ -1236,7 +1236,30 @@ export async function runIssuesAndPolishChecks() {
         assert.match(wpCtrlCs, /var resolvedTicks = libItem\.RunTimeTicks is > 0 \? libItem\.RunTimeTicks : \(runTimeTicks is > 0 \? runTimeTicks : null\);/, 'Watch Party runtime must prefer server library metadata over client-supplied ticks');
         assert.match(gpCtrlCs, /movieCompleted\s*\? BadRequest\(new \{ message = "Start the next title before creating a Watch Party Guest Pass\." \}\)/, 'CreateGuestPass must reject movie-completed Watch Party rooms');
         assert.equal((gpCtrlCs.match(/ResolveGuestPassWatchPartyRoom\(cleanWpRoom, out wpItemId, out wpItemName\)/g) || []).length, 2, 'CreateGuestPass must validate the room both before and under SyncLock');
-        assert.equal((gpCtrlCs.match(/config\.Profiles\?\.ToArray\(\) \?\? Array\.Empty<StreamFlixProfileConfig>\(\)/g) || []).length, 2, 'Guest profile helpers must snapshot config.Profiles');
+        assert.ok((gpCtrlCs.match(/config\.Profiles\?\.ToArray\(\) \?\? Array\.Empty<StreamFlixProfileConfig>\(\)/g) || []).length >= 3, 'Guest profile helpers must snapshot config.Profiles');
+
+        // 9b. Auto-guest gating, delegated-manager target rules, copy-on-write profile writers & scoping parity
+        const profilesCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Controllers/StreamFlixController.Profiles.cs'), 'utf8');
+        const avatarsCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Controllers/StreamFlixController.AvatarsAndPrefs.cs'), 'utf8');
+        const clientApiCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Controllers/StreamFlixController.ClientApi.cs'), 'utf8');
+        const mainCtrlCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Controllers/StreamFlixController.cs'), 'utf8');
+        const compatPlaybackCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Services/JellyfinCompat.ClientApiAndPlayback.cs'), 'utf8');
+        assert.match(gpCtrlCs, /if \(IsAutoGuestProfileRequest\(request\.ProfileId\)\)\s*\{[\s\S]{0,200}if \(!CanCallerUseAutoGuest\(config, caller\)\)[\s\S]{0,500}EnsureOrResolveAutoGuestProfileAsync\(config\)/, 'CreateGuestPass must reject unauthorized auto_guest requests before provisioning a Jellyfin user');
+        assert.equal((gpCtrlCs.match(/ResolveGuestPassProfileOptions\(config, caller\)/g) || []).length, 2, 'List and Create Guest Pass responses must share one profile-options resolver');
+        assert.match(gpCtrlCs, /defaultGuestProfileId,\s*canUseAutoGuest,\s*\}\);/, 'GET /StreamFlix/GuestPasses must return canUseAutoGuest');
+        assert.match(gpCtrlCs, /canUseAutoGuest = nextCanUseAutoGuest,/, 'POST /StreamFlix/GuestPasses/Create must return canUseAutoGuest');
+        assert.match(gpCtrlCs, /\|\| !string\.IsNullOrWhiteSpace\(targetProfile\.GoogleAccountEmail\)\)\s*\{\s*return false;\s*\}[\s\S]{0,200}return IsAutoProvisionedGuestProfile\(targetProfile\) \|\| !IsExternalUserProfile\(targetProfile\);/, 'Delegated managers must never bypass PIN/SSO locks on Guest-named profiles');
+        assert.match(gpCtrlCs, /FindGuestPassManagerProfile[\s\S]{0,400}IsProfileLinkedToUserId\(p, uid\) && IsProfileAllowedGuestPassManager\(config, p\)/, 'Guest Pass target checks must resolve only an allowed manager profile');
+        assert.match(gpCtrlCs, /if \(callerProfile == null\s*\|\| targetProfile == null/, 'Delegated target check must fail closed without a manager profile');
+        assert.match(js12Full, /canUseAutoGuest && !hasDefaultGuest/, 'Guest Passes modal must only offer auto_guest when the server permits it');
+        assert.match(js12Full, /canUseAutoGuest = Boolean\(res && res\.canUseAutoGuest\);/, 'Guest Passes modal must hydrate canUseAutoGuest from the list response');
+        assert.match(js12cFull, /var source = guestProfileRules\.profiles \|\| \(isAdmin \? getProfiles\(\) : \[\]\);/, 'Watch Party Guest Pass picker must use server-scoped eligible profiles for non-admins');
+        assert.match(js12cFull, /var profOpts = \(canAutoGuest\s*\?\s*'<option value="auto_guest"/, 'Watch Party Guest Pass picker must only render auto_guest when permitted');
+        assert.doesNotMatch(profilesCs, /(GuestPassManagerProfileIds|GuestPasses|DeletedProfileIds)\??\.(RemoveAll|Remove|Add|Insert|Clear)\(/, 'Profile writers must replace shared config lists copy-on-write');
+        assert.match(mainCtrlCs, /IsOwnProfileScopedJellyfinCaller\(PluginConfiguration config, CallerContext caller\) =>\s*caller\.Session != null[\s\S]{0,200}: !\(config\.BypassLoginGateOnLan && caller\.IsLocalLan\) && caller\.IsJellyfinAuthenticated && caller\.JellyfinUser != null;/, 'Own-profile scoping must cover raw non-admin Jellyfin tokens outside LAN bypass');
+        assert.match(avatarsCs, /IsOwnProfileScopedJellyfinCaller\(config, caller\)\s*&& !IsProfileLinkedToUserId\(profile, ResolveScopedJellyfinUserId\(caller\)\)\)/, 'Profile avatar reads must scope raw non-admin Jellyfin tokens to their own profile');
+        assert.match(compatPlaybackCs, /if \(enforceKidsSafeRatings && children\.Count == 0\)\s*\{\s*return null;/, 'Kids collection showcase must hide BoxSets with no kids-safe children');
+        assert.match(clientApiCs, /var hasSharedHouseholdSession = caller != null[\s\S]{0,300}: config\.BypassLoginGateOnLan && caller\.IsLocalLan && !IsGateUnconfigured\(config\)\);/, 'Client API VerifyPin must honor LAN bypass household parity');
         assert.doesNotMatch(js12cFull, /\/StreamFlix\/Auth\/Logout/, 'Guest teardown must not call a non-existent logout route');
         assert.match(js12SyncFull, /function detachEndedWatchPartyCleanly\(notifyViewer, customMessage, opts\)[\s\S]*?if \(wpGuestScope \|\| options\.forceGuestTeardown\)[\s\S]*?apiBase\(\) \+ '\/Sessions\/Logout'[\s\S]*?keepalive: true[\s\S]*?'X-Emby-Token': guestTok[\s\S]*?if \(options\.skipEndedGate\)/, 'Guest teardown must revoke the Jellyfin token via /Sessions/Logout and support forced/gate-less teardown');
         const applyCfgSrc = js02Full.slice(js02Full.indexOf('    function applyConfigFromServerResponse'), js02Full.indexOf('        if (!resolvedAccess) {\n            clearAdminAuth();'));
@@ -1348,6 +1371,68 @@ export async function runIssuesAndPolishChecks() {
             assert.equal(fmtCtx.formatDurationMinutes(125), '2h 5m');
             assert.equal(fmtCtx.formatDurationMinutes(42), '42m');
         }
+
+        // 11. CodeQL remediation & security/stability hardening
+        {
+            const js01bFull = fs.readFileSync(path.join(jsDir, '01b-api-and-auth-transport.js'), 'utf8');
+            const js04Full = fs.readFileSync(path.join(jsDir, '04-modals-and-signin-gate.js'), 'utf8');
+            const js09cFull = fs.readFileSync(path.join(jsDir, '09c-hero-billboard-and-trailers.js'), 'utf8');
+            const js10Full = fs.readFileSync(path.join(jsDir, '10-personalized-rows-and-hover.js'), 'utf8');
+            const js11Full = fs.readFileSync(path.join(jsDir, '11-media-detail-modal.js'), 'utf8');
+            const js12cSync = fs.readFileSync(path.join(jsDir, '12c-watch-together-sync.js'), 'utf8');
+            const js14aBoot = fs.readFileSync(path.join(jsDir, '14a-bootstrap-and-lifecycle.js'), 'utf8');
+            const cfg04Js = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Configuration/js/04-wizard-proxy-and-save.js'), 'utf8');
+            const authCtrlCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Controllers/StreamFlixController.Auth.cs'), 'utf8');
+            const oidcCtrlCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Controllers/StreamFlixController.OidcAndRelay.cs'), 'utf8');
+            const wpCtrlCs2 = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Controllers/StreamFlixController.WatchParty.cs'), 'utf8');
+            const profCtrlCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Controllers/StreamFlixController.Profiles.cs'), 'utf8');
+            const clientApiCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Controllers/StreamFlixController.ClientApi.cs'), 'utf8');
+            const seerrReqCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Services/StreamFlixSeerrService.Requests.cs'), 'utf8');
+            const seerrTrCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Services/StreamFlixSeerrService.Transport.cs'), 'utf8');
+            const trailersCtrlCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Controllers/StreamFlixController.Trailers.cs'), 'utf8');
+
+            // CodeQL js/xss-through-dom: no DOM attribute read into apiBase / BootGuard; strict subpath normalization
+            assert.doesNotMatch(js01bFull, /getAttribute\(['"]data-sf-base['"]\)/, 'Client JS must not read DOM data-sf-base into apiBase()');
+            assert.doesNotMatch(authCtrlCs, /getAttribute\(['"]data-sf-base['"]\)/, 'BootGuard must not read DOM data-sf-base');
+            assert.match(authCtrlCs, /window\.__SF_BASE_PREFIX__ = SERVER_BASE;/, 'BootGuard must expose server-resolved subpath prefix');
+            const normStart = js01bFull.indexOf('    function normalizeSafeSubpathPrefix(');
+            const normEnd = js01bFull.indexOf('\n    function resolveDetectedSubpathPrefix(', normStart);
+            const normCtx = vm.createContext({});
+            vm.runInContext(js01bFull.slice(normStart, normEnd), normCtx);
+            assert.equal(normCtx.normalizeSafeSubpathPrefix('/jellyfin/'), '/jellyfin');
+            assert.equal(normCtx.normalizeSafeSubpathPrefix('/media/jf'), '/media/jf');
+            assert.equal(normCtx.normalizeSafeSubpathPrefix('/../evil'), '');
+            assert.equal(normCtx.normalizeSafeSubpathPrefix('/a?b=1'), '');
+            assert.equal(normCtx.normalizeSafeSubpathPrefix('/a<script>'), '');
+
+            // CodeQL cs/user-controlled-bypass & Seerr TLS downgrade guard
+            assert.doesNotMatch(seerrReqCs, /\bResolveApiAuthContextAsync\b/, 'Seerr outbound header resolver must not use misleading Auth method name');
+            assert.match(seerrTrCs, /initialWasHttps && !string\.Equals\(nextUri\.Scheme, Uri\.UriSchemeHttps/, 'Seerr redirects must reject HTTPS-to-HTTP TLS downgrade');
+
+            // Security hardening assertions
+            assert.match(authCtrlCs, /AdminRecoveryLogin[\s\S]*?config\.AdminFallbackLanOnly && !isUnconfiguredGate && !isLocalLan[\s\S]*?var lockKey = "adm\|"/, 'AdminRecoveryLogin must honor AdminFallbackLanOnly and share adm| lockout keys');
+            assert.match(oidcCtrlCs, /StartOidcSignIn[\s\S]*?oidc_begin\|[\s\S]*?TryConsumeRateWindow/, 'GET Oidc/Start must enforce rate limiting');
+            assert.match(wpCtrlCs2, /DeleteWatchParty[\s\S]*?ValidateWatchPartyAccess[\s\S]*?GetRoomSnapshot[\s\S]*?IsWatchPartyRoomVisibleToCaller/, 'DeleteWatchParty must enforce ValidateWatchPartyAccess and room visibility before deleting');
+            assert.match(wpCtrlCs2, /GetWatchPartyState[\s\S]*?GetRoomSnapshot\(roomId\)[\s\S]*?IsWatchPartyRoomVisibleToCaller[\s\S]*?WaitForRoomStateAsync/, 'GetWatchPartyState must verify room visibility before inserting participants');
+            assert.match(profCtrlCs, /VerifyPin[\s\S]*?CanCallerActivateProfile\(/, 'Profiles/VerifyPin must enforce CanCallerActivateProfile');
+            assert.match(clientApiCs, /VerifyClientApiProfilePin[\s\S]*?IsNonAdminJellyfinAuthKind[\s\S]*?CanCallerActivateProfile\(/, 'Client API VerifyPin must enforce household scoping and CanCallerActivateProfile');
+            assert.match(clientApiCs, /UpdateClientApiMyPreferences[\s\S]*?if \(profile\.IsKids\)/, 'Client API preferences update must block Kids profiles');
+            assert.match(profCtrlCs, /DeleteProfileAvatarBytes\(deletedProfileId\)/, 'DeleteProfile must remove orphaned avatar bytes from disk');
+
+            // Stability & postMessage origin assertions
+            assert.match(cfg04Js, /streamflixApi\('POST', 'Profiles\/Save'/, 'Setup Wizard must post Kids profile to Profiles/Save');
+            assert.doesNotMatch(cfg04Js, /streamflixApi\('POST', 'Profiles'/, 'Setup Wizard must not call non-existent POST Profiles route');
+            assert.match(js12cSync, /timeoutMs: waitMs \+ 10000/, 'Watch Party long-poll must override default 12s apiFetch timeout');
+            assert.match(js12cSync, /wpSync\.pollTimer = setTimeout\(/, 'Watch Party long-poll must track pollTimer for clean cancellation');
+            assert.match(js12cSync, /wpSync\.loopEpoch !== myEpoch/, 'Watch Party long-poll must guard against duplicate loops via loopEpoch');
+            assert.match(js04Full, /backdrop\.__bfxClose = close;/, 'openModal must expose __bfxClose for leak-free bulk teardown');
+            assert.match(js12cSync, /typeof mEl\.__bfxClose === 'function'/, 'Watch Party detach must invoke __bfxClose to clean keydown listeners');
+            assert.match(js14aBoot, /var isSameActiveProfile = function \(\)[\s\S]*?state\.activeProfile\.accessToken === token/, 'Boot session verification must guard against concurrent profile switches');
+            assert.match(js09cFull, /function getYouTubeRelayExpectedOrigin\(\)/, 'YouTube relay messaging must derive expected origin');
+            assert.match(js10Full, /ev\.origin !== expectedOrigin/, 'Hover preview message handler must check ev.origin');
+            assert.match(js11Full, /ev\.origin !== expectedOrigin/, 'Detail modal trailer message handler must check ev.origin');
+            assert.match(trailersCtrlCs, /ev\.origin !== YT_ORIGIN/, 'YouTube relay embed must verify YouTube message origin');
+        }
     }
-    console.log('[PASS] 1.0 hardening audit (palette, Kids caches, #46 hover order, Admin portals, Error-Codes 1:1, wiki drift, security headers, icons, Seerr cards, co-watching, empty-password remediation, video transparency, #53 avatar & detail card fixes, Add to Collection, Watch Party QR, #54 profile switcher library scoping, remote cast, webOS TV, desktop/mobile UI, Books hub, Remote Subtitles & debloat) verified');
+    console.log('[PASS] 1.0 hardening audit (palette, Kids caches, #46 hover order, Admin portals, Error-Codes 1:1, wiki drift, security headers, icons, Seerr cards, co-watching, empty-password remediation, video transparency, #53 avatar & detail card fixes, Add to Collection, Watch Party QR, #54 profile switcher library scoping, remote cast, webOS TV, desktop/mobile UI, Books hub, Remote Subtitles, CodeQL & stability hardening) verified');
 }

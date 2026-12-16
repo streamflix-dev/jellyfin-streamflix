@@ -371,6 +371,11 @@
         var token = state.activeProfile.accessToken;
         var authHeader = getEmbyAuthHeader(token);
         var fetchFn = nativeFetch || window.fetch;
+        var isSameActiveProfile = function () {
+            return Boolean(state.activeProfile
+                && normalizeGuid(state.activeProfile.jellyfinUserId) === normalizeGuid(uid)
+                && state.activeProfile.accessToken === token);
+        };
         fetchFn(apiBase() + '/Users/' + encodeURIComponent(uid), {
             method: 'GET',
             headers: {
@@ -381,6 +386,9 @@
             },
             cache: 'no-store'
         }).then(function (res) {
+            if (!isSameActiveProfile()) {
+                return null;
+            }
             if (res.status === 401) {
                 clearActiveProfileState(false);
                 scheduleLifecycleTick(0);
@@ -391,7 +399,7 @@
             }
             return res.json();
         }).then(function (userDto) {
-            if (userDto && state.activeProfile) {
+            if (userDto && isSameActiveProfile()) {
                 var pol = userDto.Policy || userDto.policy;
                 if (pol && (pol.IsAdministrator === true || pol.isAdministrator === true) && !isGuestPassSession()) {
                     saveAdminAuth({

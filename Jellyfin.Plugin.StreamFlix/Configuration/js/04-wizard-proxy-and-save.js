@@ -541,29 +541,34 @@
                         $('#EnableSeerr').checked = true;
                     }
                     Dashboard.showLoadingMsg();
-                    var hasExistingKids = profiles.some(function (p) { return Boolean(p && p.isKids); });
-                    var kidsPromise = (wizardState.createKidsProfile && !hasExistingKids)
-                        ? streamflixApi('POST', 'Profiles', {
-                            name: 'Kids',
-                            avatarEmoji: '🦁',
-                            avatarColorHex: '#00ACC1',
-                            isKids: true,
-                            kidsExitPinRequired: true,
-                            maturityRating: 'Older Kids (TV-Y7 / PG)',
-                            autoplayNextEpisode: true,
-                            autoplayPreviews: false
-                        }).catch(function () { return null; })
-                        : Promise.resolve(null);
-
+                    var shouldCreateKids = Boolean(wizardState.createKidsProfile && !profiles.some(function (p) { return Boolean(p && p.isKids); }));
+                    var kidsCreateError = '';
                     saveAdminConfigPayload({ setupWizardCompleted: true, resetVisualOverrides: true }, true)
-                        .then(function () { return kidsPromise; })
+                        .then(function () {
+                            if (!shouldCreateKids) {
+                                return null;
+                            }
+                            return streamflixApi('POST', 'Profiles/Save', {
+                                name: 'Kids',
+                                avatarEmoji: '🦁',
+                                avatarColorHex: '#00ACC1',
+                                isKids: true,
+                                kidsExitPinRequired: true,
+                                maturityRating: 'Older Kids (TV-Y7 / PG)',
+                                autoplayNextEpisode: true,
+                                autoplayPreviews: false
+                            }).catch(function (kErr) {
+                                kidsCreateError = (kErr && kErr.message) || 'Could not create the Kids profile automatically.';
+                                return null;
+                            });
+                        })
                         .then(function () {
                             Dashboard.hideLoadingMsg();
                             closeSetupWizard(false);
                             loadProfiles();
                             setConfigTab('system');
                             runHealthCheckNow();
-                            toast('StreamFlix setup complete!');
+                            toast(kidsCreateError ? ('Setup saved, but Kids profile failed: ' + kidsCreateError) : 'StreamFlix setup complete!');
                         })
                         .catch(function (err) {
                             Dashboard.hideLoadingMsg();

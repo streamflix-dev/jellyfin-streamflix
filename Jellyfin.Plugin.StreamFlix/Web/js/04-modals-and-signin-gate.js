@@ -449,6 +449,7 @@
             }
         }
 
+        backdrop.__bfxClose = close;
         document.addEventListener('keydown', onKey, true);
         backdrop.addEventListener('mousedown', function (ev) {
             if (ev.target === backdrop && options.dismissible !== false) {

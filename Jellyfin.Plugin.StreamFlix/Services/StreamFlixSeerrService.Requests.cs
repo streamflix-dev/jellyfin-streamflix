@@ -9,6 +9,7 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Net.Security;
 using System.Net.Sockets;
+using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
@@ -37,7 +38,7 @@ public static partial class StreamFlixSeerrService
         var baseUrl = NormalizeBaseUrl(config.SeerrUrl);
         var apiKey = config.SeerrApiKey.Trim();
         await ValidateSafeSeerrBaseUrlAsync(baseUrl, cancellationToken).ConfigureAwait(false);
-        var authCtx = await ResolveApiAuthContextAsync(baseUrl, apiKey, cancellationToken).ConfigureAwait(false);
+        var apiCtx = await ResolveSeerrApiUserContextAsync(baseUrl, apiKey, cancellationToken).ConfigureAwait(false);
 
         int? callerSeerrUserId = null;
         if (!callerIsAdmin)
@@ -45,8 +46,8 @@ public static partial class StreamFlixSeerrService
             callerSeerrUserId = await ResolveMatchingSeerrUserIdAsync(
                 baseUrl,
                 apiKey,
-                authCtx?.ApiUserHeader,
-                authCtx?.AdminUserId,
+                apiCtx?.ApiUserHeader,
+                apiCtx?.AdminUserId,
                 callerProfile,
                 callerEmail,
                 callerIsAdmin: false,
@@ -89,7 +90,7 @@ public static partial class StreamFlixSeerrService
                 listUrl,
                 baseUrl,
                 apiKey,
-                authCtx?.ApiUserHeader,
+                apiCtx?.ApiUserHeader,
                 null,
                 listCts.Token).ConfigureAwait(false);
             if (!resp.IsSuccessStatusCode)
@@ -243,7 +244,7 @@ public static partial class StreamFlixSeerrService
                     }
 
                     var metaUrl = $"{baseUrl}/api/v1/{pair.MediaType}/{pair.TmdbId.ToString(CultureInfo.InvariantCulture)}";
-                    using var metaResp = await SendSeerrAsync(HttpMethod.Get, metaUrl, apiKey, authCtx?.ApiUserHeader, null, metaCts.Token).ConfigureAwait(false);
+                    using var metaResp = await SendSeerrAsync(HttpMethod.Get, metaUrl, apiKey, apiCtx?.ApiUserHeader, null, metaCts.Token).ConfigureAwait(false);
                     if (!metaResp.IsSuccessStatusCode)
                     {
                         return;
@@ -384,7 +385,8 @@ public static partial class StreamFlixSeerrService
         StreamFlixProfileConfig? callerProfile,
         string? callerEmail,
         bool callerIsAdmin = false,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool isKidsProfile = false)
     {
         if (tmdbId <= 0)
         {
@@ -405,10 +407,37 @@ public static partial class StreamFlixSeerrService
         var baseUrl = NormalizeBaseUrl(config.SeerrUrl);
         var apiKey = config.SeerrApiKey.Trim();
         await ValidateSafeSeerrBaseUrlAsync(baseUrl, cancellationToken).ConfigureAwait(false);
-        var authCtx = await ResolveApiAuthContextAsync(baseUrl, apiKey, cancellationToken).ConfigureAwait(false);
+        var apiCtx = await ResolveSeerrApiUserContextAsync(baseUrl, apiKey, cancellationToken).ConfigureAwait(false);
+
+        if (isKidsProfile)
+        {
+            var metaKey = $"{cleanType}:{tmdbId.ToString(CultureInfo.InvariantCulture)}";
+            if (MediaMetaCache.TryGetValue(metaKey, out var cachedMeta) && cachedMeta.ExpiresAtUtc > DateTime.UtcNow)
+            {
+                if (cachedMeta.IsAdult || cachedMeta.IsMatureForKids)
+                {
+                    throw new UnauthorizedAccessException("This title is restricted for Kids profiles.");
+                }
+            }
+            else
+            {
+                var detailUrl = $"{baseUrl}/api/v1/{cleanType}/{tmdbId.ToString(CultureInfo.InvariantCulture)}";
+                using var checkResp = await SendSeerrWithCircuitBreakerAsync(HttpMethod.Get, detailUrl, baseUrl, apiKey, apiCtx?.ApiUserHeader, null, cancellationToken).ConfigureAwait(false);
+                if (!checkResp.IsSuccessStatusCode)
+                {
+                    throw new UnauthorizedAccessException("Could not verify Kids age suitability for this title.");
+                }
+
+                using var checkDoc = JsonDocument.Parse(await checkResp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
+                if (JsonBool(checkDoc.RootElement, "adult") || HasMatureDetailGenres(checkDoc.RootElement))
+                {
+                    throw new UnauthorizedAccessException("This title is restricted for Kids profiles.");
+                }
+            }
+        }
 
         // 1. Inspect available Radarr / Sonarr servers in Seerr so un-defaulted or 4K-only setups ALWAYS work!
-        var servers = await GetServiceServersAsync(baseUrl, apiKey, authCtx?.ApiUserHeader, cleanType, cancellationToken).ConfigureAwait(false);
+        var servers = await GetServiceServersAsync(baseUrl, apiKey, apiCtx?.ApiUserHeader, cleanType, cancellationToken).ConfigureAwait(false);
         SeerrServiceServer? chosenServer = null;
         if (callerIsAdmin && requestedServerId.HasValue && requestedServerId.Value >= 0)
         {
@@ -450,8 +479,8 @@ public static partial class StreamFlixSeerrService
         int? targetSeerrUserId = await ResolveMatchingSeerrUserIdAsync(
             baseUrl,
             apiKey,
-            authCtx?.ApiUserHeader,
-            authCtx?.AdminUserId,
+            apiCtx?.ApiUserHeader,
+            apiCtx?.AdminUserId,
             callerProfile,
             callerEmail,
             callerIsAdmin,
@@ -459,12 +488,12 @@ public static partial class StreamFlixSeerrService
 
         if (!callerIsAdmin)
         {
-            if (!targetSeerrUserId.HasValue || (authCtx != null && targetSeerrUserId.Value == authCtx.AdminUserId))
+            if (!targetSeerrUserId.HasValue || (apiCtx != null && targetSeerrUserId.Value == apiCtx.AdminUserId))
             {
                 throw new UnauthorizedAccessException("Your Jellyfin account has not been imported into Seerr yet. Ask an administrator to import users in Seerr → Users.");
             }
         }
-        else if (targetSeerrUserId.HasValue && authCtx != null && targetSeerrUserId.Value == authCtx.AdminUserId)
+        else if (targetSeerrUserId.HasValue && apiCtx != null && targetSeerrUserId.Value == apiCtx.AdminUserId)
         {
             targetSeerrUserId = null;
         }
@@ -474,7 +503,7 @@ public static partial class StreamFlixSeerrService
         int? tvdbId = null;
         if (cleanType == "tv")
         {
-            var partialEnabled = await GetPublicSettingsAsync(baseUrl, apiKey, authCtx?.ApiUserHeader, cancellationToken).ConfigureAwait(false);
+            var partialEnabled = await GetPublicSettingsAsync(baseUrl, apiKey, apiCtx?.ApiUserHeader, cancellationToken).ConfigureAwait(false);
             var seasons = (requestedSeasons ?? new List<int>())
                 .Where(s => s > 0 && s <= 200)
                 .Distinct()
@@ -581,7 +610,7 @@ public static partial class StreamFlixSeerrService
         // Authenticate as the target Seerr user via X-Api-User for non-admin callers so Seerr enforces their REQUEST permission, quotas, and AUTO_APPROVE policy.
         var submitApiUserHeader = !callerIsAdmin && targetSeerrUserId.HasValue
             ? targetSeerrUserId.Value.ToString(CultureInfo.InvariantCulture)
-            : authCtx?.ApiUserHeader;
+            : apiCtx?.ApiUserHeader;
         var payloadJson = BuildRequestBodyJson(callerIsAdmin ? targetSeerrUserId : null);
 
         using var resp = await SendSeerrWithCircuitBreakerAsync(
@@ -684,16 +713,16 @@ public static partial class StreamFlixSeerrService
         var baseUrl = NormalizeBaseUrl(config.SeerrUrl);
         var apiKey = config.SeerrApiKey.Trim();
         await ValidateSafeSeerrBaseUrlAsync(baseUrl, cancellationToken).ConfigureAwait(false);
-        var authCtx = await ResolveApiAuthContextAsync(baseUrl, apiKey, cancellationToken).ConfigureAwait(false);
+        var apiCtx = await ResolveSeerrApiUserContextAsync(baseUrl, apiKey, cancellationToken).ConfigureAwait(false);
 
-        var deleteApiUserHeader = authCtx?.ApiUserHeader;
+        var deleteApiUserHeader = apiCtx?.ApiUserHeader;
         if (!callerIsAdmin)
         {
             var callerSeerrUserId = await ResolveMatchingSeerrUserIdAsync(
                 baseUrl,
                 apiKey,
-                authCtx?.ApiUserHeader,
-                authCtx?.AdminUserId,
+                apiCtx?.ApiUserHeader,
+                apiCtx?.AdminUserId,
                 callerProfile,
                 callerEmail,
                 callerIsAdmin: false,
@@ -708,7 +737,7 @@ public static partial class StreamFlixSeerrService
                 $"{baseUrl}/api/v1/request/{requestId.ToString(CultureInfo.InvariantCulture)}",
                 baseUrl,
                 apiKey,
-                authCtx?.ApiUserHeader,
+                apiCtx?.ApiUserHeader,
                 null,
                 cancellationToken).ConfigureAwait(false))
             {
@@ -776,13 +805,14 @@ public static partial class StreamFlixSeerrService
         return (true, "Request canceled.");
     }
 
-    private static async Task<CachedApiAuthContext?> ResolveApiAuthContextAsync(
+    private static async Task<CachedSeerrApiUserContext?> ResolveSeerrApiUserContextAsync(
         string baseUrl,
         string apiKey,
         CancellationToken cancellationToken)
     {
-        var cacheKey = $"{baseUrl}|{apiKey.GetHashCode(StringComparison.Ordinal)}";
-        if (ApiAuthCache.TryGetValue(cacheKey, out var cached) && cached.ExpiresAtUtc > DateTime.UtcNow)
+        var keyFingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(apiKey))).Substring(0, 16);
+        var cacheKey = $"{baseUrl}|{keyFingerprint}";
+        if (ApiUserContextCache.TryGetValue(cacheKey, out var cached) && cached.ExpiresAtUtc > DateTime.UtcNow)
         {
             return cached.Verified ? cached : null;
         }
@@ -802,9 +832,9 @@ public static partial class StreamFlixSeerrService
                 {
                 }
 
-                var okCtx = new CachedApiAuthContext(null, adminId, DateTime.UtcNow.AddMinutes(15));
-                PruneBoundedSeerrCache(ApiAuthCache, 32, v => v.ExpiresAtUtc);
-                ApiAuthCache[cacheKey] = okCtx;
+                var okCtx = new CachedSeerrApiUserContext(null, adminId, DateTime.UtcNow.AddMinutes(15));
+                PruneBoundedSeerrCache(ApiUserContextCache, 32, v => v.ExpiresAtUtc);
+                ApiUserContextCache[cacheKey] = okCtx;
                 return okCtx;
             }
         }
@@ -827,9 +857,9 @@ public static partial class StreamFlixSeerrService
                         if (uid > 0 && (uPerms & 2) != 0)
                         {
                             var headerVal = uid.ToString(CultureInfo.InvariantCulture);
-                            var recoveredFromList = new CachedApiAuthContext(headerVal, uid, DateTime.UtcNow.AddMinutes(15));
-                            PruneBoundedSeerrCache(ApiAuthCache, 32, v => v.ExpiresAtUtc);
-                            ApiAuthCache[cacheKey] = recoveredFromList;
+                            var recoveredFromList = new CachedSeerrApiUserContext(headerVal, uid, DateTime.UtcNow.AddMinutes(15));
+                            PruneBoundedSeerrCache(ApiUserContextCache, 32, v => v.ExpiresAtUtc);
+                            ApiUserContextCache[cacheKey] = recoveredFromList;
                             return recoveredFromList;
                         }
                     }
@@ -858,9 +888,9 @@ public static partial class StreamFlixSeerrService
                 var perms = JsonInt(doc.RootElement, "permissions", 0);
                 if ((perms & 2) != 0 || candidateId == 2)
                 {
-                    var recovered = new CachedApiAuthContext(headerVal, foundId, DateTime.UtcNow.AddMinutes(15));
-                    PruneBoundedSeerrCache(ApiAuthCache, 32, v => v.ExpiresAtUtc);
-                    ApiAuthCache[cacheKey] = recovered;
+                    var recovered = new CachedSeerrApiUserContext(headerVal, foundId, DateTime.UtcNow.AddMinutes(15));
+                    PruneBoundedSeerrCache(ApiUserContextCache, 32, v => v.ExpiresAtUtc);
+                    ApiUserContextCache[cacheKey] = recovered;
                     return recovered;
                 }
             }
@@ -869,9 +899,9 @@ public static partial class StreamFlixSeerrService
             }
         }
 
-        var unverifiedFallback = new CachedApiAuthContext(null, 1, DateTime.UtcNow.AddMinutes(1), Verified: false);
-        PruneBoundedSeerrCache(ApiAuthCache, 32, v => v.ExpiresAtUtc);
-        ApiAuthCache[cacheKey] = unverifiedFallback;
+        var unverifiedFallback = new CachedSeerrApiUserContext(null, 1, DateTime.UtcNow.AddMinutes(1), Verified: false);
+        PruneBoundedSeerrCache(ApiUserContextCache, 32, v => v.ExpiresAtUtc);
+        ApiUserContextCache[cacheKey] = unverifiedFallback;
         return null;
     }
 
