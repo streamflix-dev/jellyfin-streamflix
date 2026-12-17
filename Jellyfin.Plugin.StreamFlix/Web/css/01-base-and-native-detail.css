@@ -1615,9 +1615,18 @@ body.bfx-active[data-bfx-preset="oled"] #streamflix-cinema-hub:not(.streamflix-h
 }
 body.bfx-active[data-bfx-preset="oled"] .streamflix-detail-modal,
 body.bfx-active[data-bfx-preset="oled"] .streamflix-modal,
-body.bfx-active[data-bfx-preset="oled"] #streamflix-account-dropdown {
+body.bfx-active[data-bfx-preset="oled"] #streamflix-account-dropdown,
+body.bfx-active[data-bfx-preset="oled"] .bfx-cmd-palette,
+body.bfx-active[data-bfx-preset="oled"] #bfx-hover-preview {
     background-color: #070709 !important;
+    background-image: none !important;
     border-color: rgba(255, 255, 255, 0.16) !important;
+}
+body.bfx-active[data-bfx-preset="oled"] .bfx-nav-cust-foot {
+    background: rgba(7, 7, 9, 0.96) !important;
+}
+body.bfx-active[data-bfx-preset="oled"] .bfx-pv-scrim {
+    background: linear-gradient(180deg, rgba(7, 7, 9, 0) 42%, rgba(7, 7, 9, 0.62) 74%, #070709 100%) !important;
 }
 
 body.bfx-active[data-bfx-preset="glass"] {
@@ -1637,11 +1646,20 @@ body.bfx-active[data-bfx-preset="glass"] #streamflix-cinema-hub:not(.streamflix-
 }
 body.bfx-active[data-bfx-preset="glass"] .streamflix-detail-modal,
 body.bfx-active[data-bfx-preset="glass"] .streamflix-modal,
-body.bfx-active[data-bfx-preset="glass"] #streamflix-account-dropdown {
-    background-color: rgba(16, 23, 38, 0.84) !important;
+body.bfx-active[data-bfx-preset="glass"] #streamflix-account-dropdown,
+body.bfx-active[data-bfx-preset="glass"] .bfx-cmd-palette,
+body.bfx-active[data-bfx-preset="glass"] #bfx-hover-preview {
+    background-color: rgba(16, 23, 38, 0.88) !important;
+    background-image: none !important;
     border-color: rgba(148, 163, 184, 0.24) !important;
     backdrop-filter: blur(28px) !important;
     -webkit-backdrop-filter: blur(28px) !important;
+}
+body.bfx-active[data-bfx-preset="glass"] .bfx-nav-cust-foot {
+    background: rgba(12, 18, 32, 0.92) !important;
+}
+body.bfx-active[data-bfx-preset="glass"] .bfx-pv-scrim {
+    background: linear-gradient(180deg, rgba(16, 23, 38, 0) 42%, rgba(16, 23, 38, 0.6) 74%, rgba(16, 23, 38, 0.96) 100%) !important;
 }
 
 body.bfx-active[data-bfx-preset="midnight"] {
@@ -1658,9 +1676,18 @@ body.bfx-active[data-bfx-preset="midnight"] #streamflix-cinema-hub:not(.streamfl
 }
 body.bfx-active[data-bfx-preset="midnight"] .streamflix-detail-modal,
 body.bfx-active[data-bfx-preset="midnight"] .streamflix-modal,
-body.bfx-active[data-bfx-preset="midnight"] #streamflix-account-dropdown {
+body.bfx-active[data-bfx-preset="midnight"] #streamflix-account-dropdown,
+body.bfx-active[data-bfx-preset="midnight"] .bfx-cmd-palette,
+body.bfx-active[data-bfx-preset="midnight"] #bfx-hover-preview {
     background-color: #0f172a !important;
+    background-image: none !important;
     border-color: rgba(148, 163, 184, 0.2) !important;
+}
+body.bfx-active[data-bfx-preset="midnight"] .bfx-nav-cust-foot {
+    background: rgba(15, 23, 42, 0.96) !important;
+}
+body.bfx-active[data-bfx-preset="midnight"] .bfx-pv-scrim {
+    background: linear-gradient(180deg, rgba(15, 23, 42, 0) 42%, rgba(15, 23, 42, 0.62) 74%, #0f172a 100%) !important;
 }
 
 /* Poster & Wide Card Density Modes (Desktop & Tablet; TV / Phone keep dedicated responsive sizing) */

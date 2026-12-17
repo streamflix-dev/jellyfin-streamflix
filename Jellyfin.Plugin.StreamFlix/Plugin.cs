@@ -521,6 +521,7 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
             || !string.Equals((cfg.CustomAccentColor ?? "#E50914").Trim(), "#E50914", StringComparison.OrdinalIgnoreCase)
             || (cfg.NavHiddenBuiltIns != null && cfg.NavHiddenBuiltIns.Count > 0)
             || (cfg.NavLibraryIds != null && cfg.NavLibraryIds.Count > 0)
+            || (cfg.NavOrder != null && cfg.NavOrder.Count > 0)
             || (cfg.HomeRowOrder != null && cfg.HomeRowOrder.Count > 0)
             || (cfg.HomeHiddenRows != null && cfg.HomeHiddenRows.Count > 0);
     }
@@ -805,6 +806,15 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
                     .ToList();
             }
 
+            var navOrderEl = root.Elements().FirstOrDefault(e => string.Equals(e.Name.LocalName, nameof(PluginConfiguration.NavOrder), StringComparison.OrdinalIgnoreCase));
+            if (navOrderEl != null)
+            {
+                cfg.NavOrder = navOrderEl.Elements()
+                    .Select(x => (x.Value ?? string.Empty).Trim())
+                    .Where(x => !string.IsNullOrEmpty(x))
+                    .ToList();
+            }
+
             var homeRowOrderEl = root.Elements().FirstOrDefault(e => string.Equals(e.Name.LocalName, nameof(PluginConfiguration.HomeRowOrder), StringComparison.OrdinalIgnoreCase));
             if (homeRowOrderEl != null)
             {
@@ -901,6 +911,7 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
                         CustomHomeHiddenRows = ReadStrList(pEl, nameof(StreamFlixProfileConfig.CustomHomeHiddenRows)),
                         CustomNavHiddenBuiltIns = ReadStrList(pEl, nameof(StreamFlixProfileConfig.CustomNavHiddenBuiltIns)),
                         CustomNavLibraryIds = ReadStrList(pEl, nameof(StreamFlixProfileConfig.CustomNavLibraryIds)),
+                        CustomNavOrder = ReadStrList(pEl, nameof(StreamFlixProfileConfig.CustomNavOrder)),
                         CustomNavLibrariesConfigured = BoolVal(pEl, nameof(StreamFlixProfileConfig.CustomNavLibrariesConfigured), false),
                     });
                 }

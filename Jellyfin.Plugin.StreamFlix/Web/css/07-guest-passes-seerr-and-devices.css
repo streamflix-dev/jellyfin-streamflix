@@ -37,7 +37,7 @@
     font-weight: 800;
     letter-spacing: 1.2px;
     text-transform: uppercase;
-    color: var(--streamflix-red);
+    color: var(--bfx-accent, var(--streamflix-red, #E50914));
 }
 .bfx-modal-kicker svg {
     width: 14px;
@@ -105,9 +105,32 @@
 .bfx-gp-field .streamflix-login-input,
 .bfx-gp-field .streamflix-select {
     height: 40px;
+    padding: 0 12px;
+    border-radius: 9px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.06);
     font-size: 13px;
     min-width: 0;
     max-width: 100%;
+    box-sizing: border-box;
+}
+.bfx-gp-field .streamflix-login-input:disabled,
+.bfx-gp-field .streamflix-select:disabled {
+    opacity: 0.52;
+    cursor: not-allowed;
+}
+.bfx-gp-form.is-disabled {
+    border-color: rgba(255, 255, 255, 0.07);
+}
+.bfx-gp-disabled-hint {
+    grid-column: 1 / -1;
+    font-size: 12.5px;
+    line-height: 1.45;
+    color: rgba(255, 255, 255, 0.68);
+    padding: 8px 11px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.09);
 }
 .bfx-gp-field-btn .streamflix-btn-primary {
     width: 100%;
@@ -125,8 +148,8 @@
     gap: 20px;
     padding: 18px;
     border-radius: 14px;
-    background: linear-gradient(135deg, rgba(229, 9, 20, 0.14) 0%, rgba(255, 255, 255, 0.04) 100%);
-    border: 1px solid rgba(229, 9, 20, 0.4);
+    background: linear-gradient(135deg, rgba(var(--bfx-accent-rgb, 229, 9, 20), 0.14) 0%, rgba(255, 255, 255, 0.04) 100%);
+    border: 1px solid rgba(var(--bfx-accent-rgb, 229, 9, 20), 0.42);
     margin-bottom: 18px;
     box-sizing: border-box;
     max-width: 100%;
@@ -1356,6 +1379,39 @@ html.layout-desktop .bfx-gp-phone-share-inline {
     .bfx-gp-spot-meta {
         justify-content: center;
     }
+    html.bfx-no-flex-gap .bfx-gp-spotlight > * + * {
+        margin-left: 0;
+        margin-top: 14px;
+    }
+}
+@media (max-width: 480px) {
+    .bfx-gp-form {
+        grid-template-columns: 1fr;
+    }
+}
+html.bfx-no-flex-gap .bfx-modal-top > * + *,
+html.bfx-no-flex-gap .bfx-gp-spotlight > * + *,
+html.bfx-no-flex-gap .bfx-gp-spot-head > * + *,
+html.bfx-no-flex-gap .bfx-gp-copy-row > * + *,
+html.bfx-no-flex-gap .bfx-gp-row > * + *,
+html.bfx-no-flex-gap .bfx-gp-row-top > * + *,
+html.bfx-no-flex-gap .bfx-gp-row-actions > * + * {
+    margin-left: 10px;
+}
+html.bfx-no-flex-gap .bfx-modal-kicker > * + *,
+html.bfx-no-flex-gap .bfx-gp-prof-pill > * + *,
+html.bfx-no-flex-gap .bfx-gp-copy-btn > * + * {
+    margin-left: 6px;
+}
+html.bfx-no-flex-gap .bfx-gp-spot-meta > *,
+html.bfx-no-flex-gap .bfx-gp-row-sub > * {
+    margin-right: 8px;
+}
+html.bfx-no-flex-gap .bfx-gp-field > * + * {
+    margin-top: 6px;
+}
+html.bfx-no-flex-gap .bfx-gp-list > * + * {
+    margin-top: 10px;
 }
 
 @media (max-width: 640px) {

@@ -466,6 +466,7 @@
                         showLibrariesInNav: $('#ShowLibrariesInNav').checked,
                         navHiddenBuiltIns: getUncheckedNavBuiltIns(),
                         navLibraryIds: getConfiguredNavLibraryIdsForSave(),
+                        navOrder: getNavOrderForSave(),
                         enableCustomOidc: $('#EnableCustomOidc').checked,
                         oidcProviderName: $('#OidcProviderName').value.trim().slice(0, 32),
                         oidcIssuerUrl: $('#OidcIssuerUrl').value.trim(),

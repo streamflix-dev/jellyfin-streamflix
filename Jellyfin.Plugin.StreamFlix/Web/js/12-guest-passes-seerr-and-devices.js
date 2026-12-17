@@ -158,19 +158,25 @@
                 }).join('');
             }
 
+            var activePassesCount = passes.filter(function (p) { return p && statusMeta(p.status).cls === 'is-active'; }).length;
+            var passesHeadingLabel = passes.length === activePassesCount
+                ? ('Active Passes (' + activePassesCount + ')')
+                : ('Guest Passes (' + passes.length + ' · ' + activePassesCount + ' active)');
+            var disAttr = canSubmitPass ? '' : ' disabled';
+
             bodyEl.innerHTML = ''
-                + '<form class="bfx-gp-form" id="bfx-gp-create-form">'
+                + '<form class="bfx-gp-form' + (canSubmitPass ? '' : ' is-disabled') + '" id="bfx-gp-create-form">'
                 + '  <div class="bfx-gp-field bfx-gp-field-grow">'
                 + '    <label for="bfx-gp-label">Guest Label</label>'
-                + '    <input type="text" id="bfx-gp-label" class="streamflix-login-input" maxlength="60" placeholder="Weekend Guest, House Sitter…" />'
+                + '    <input type="text" id="bfx-gp-label" class="streamflix-login-input" maxlength="60" placeholder="Weekend Guest, House Sitter…"' + disAttr + ' />'
                 + '  </div>'
                 + '  <div class="bfx-gp-field">'
                 + '    <label for="bfx-gp-profile">Locked Profile</label>'
-                + '    <select id="bfx-gp-profile" class="streamflix-select">' + profileOpts + '</select>'
+                + '    <select id="bfx-gp-profile" class="streamflix-select"' + disAttr + '>' + profileOpts + '</select>'
                 + '  </div>'
                 + '  <div class="bfx-gp-field">'
                 + '    <label for="bfx-gp-hours">Expires In</label>'
-                + '    <select id="bfx-gp-hours" class="streamflix-select">'
+                + '    <select id="bfx-gp-hours" class="streamflix-select"' + disAttr + '>'
                 + '      <option value="4">4 hours</option>'
                 + '      <option value="12">12 hours</option>'
                 + '      <option value="24" selected>24 hours</option>'
@@ -183,7 +189,7 @@
                 + '  </div>'
                 + '  <div class="bfx-gp-field bfx-gp-field-span-sm">'
                 + '    <label for="bfx-gp-max">Max Devices</label>'
-                + '    <select id="bfx-gp-max" class="streamflix-select">'
+                + '    <select id="bfx-gp-max" class="streamflix-select"' + disAttr + '>'
                 + '      <option value="1">1 device</option>'
                 + '      <option value="2" selected>2 devices</option>'
                 + '      <option value="3">3 devices</option>'
@@ -193,12 +199,15 @@
                 + '    </select>'
                 + '  </div>'
                 + '  <div class="bfx-gp-field bfx-gp-field-btn">'
-                + '    <button type="submit" class="streamflix-btn-primary" id="bfx-gp-create-btn"' + (canSubmitPass ? '' : ' disabled') + '>' + iconLabel('plus', 'Create Pass') + '</button>'
+                + '    <button type="submit" class="streamflix-btn-primary" id="bfx-gp-create-btn"' + disAttr + '>' + iconLabel('plus', 'Create Pass') + '</button>'
                 + '  </div>'
+                + (!canSubmitPass
+                    ? '  <div class="bfx-gp-disabled-hint">No unlocked profiles are available within your library permissions. Ask an administrator to create or unlock an eligible profile.</div>'
+                    : '')
                 + '</form>'
                 + spotlightHtml
                 + '<div class="bfx-gp-list-head">'
-                + '  <span>Active Passes (' + passes.length + ')</span>'
+                + '  <span>' + escapeHtml(passesHeadingLabel) + '</span>'
                 + '</div>'
                 + '<div class="bfx-gp-list">' + listHtml + '</div>';
 

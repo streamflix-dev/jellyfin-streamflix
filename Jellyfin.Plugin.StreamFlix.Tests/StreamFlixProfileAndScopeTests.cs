@@ -908,4 +908,59 @@ public partial class StreamFlixCoreTests
         Assert.True(StreamFlixStartupTask.IsUserAdminCompat(user));
         Assert.Null(method.Invoke(null, new object?[] { libraryManager, userDataManager, user, "server", boxSet.Id, null, true }));
     }
+
+    [Fact]
+    public void NormalizeAndFilterNavOrderIds_ValidatesDeduplicatesAndScopesLibraryGuids()
+    {
+        var libA = Guid.NewGuid();
+        var libB = Guid.NewGuid();
+        var normalized = StreamFlixController.NormalizeNavOrderIds(new[]
+        {
+            "all",
+            "BOOKS",
+            "books",
+            "lib:" + libA.ToString("D").ToUpperInvariant(),
+            "lib:" + libA.ToString("N"),
+            "lib:not-a-guid",
+            "lib:" + Guid.Empty.ToString("N"),
+            "movies",
+            "evil_tab",
+            "lib:" + libB.ToString("N"),
+            "mylist",
+        });
+
+        Assert.Equal(
+            new[] { "books", "lib:" + libA.ToString("N"), "movies", "lib:" + libB.ToString("N"), "mylist" },
+            normalized);
+
+        var unauth = StreamFlixController.FilterNavOrderForPublicScope(normalized, allowLibraries: false);
+        Assert.Equal(new[] { "books", "movies", "mylist" }, unauth);
+
+        var auth = StreamFlixController.FilterNavOrderForPublicScope(normalized, allowLibraries: true);
+        Assert.Equal(normalized, auth);
+    }
+
+    [Fact]
+    public void BuildEffectiveClientNavOrder_ScopesLibraryTokensAndStripsKidsOnlyTabs()
+    {
+        var lib = "lib:" + Guid.NewGuid().ToString("N");
+        var config = new PluginConfiguration { NavOrder = new List<string> { "movies", lib, "books", "livetv", "mylist" } };
+
+        Assert.Equal(new[] { "movies", lib, "books", "livetv", "mylist" }, StreamFlixController.BuildEffectiveClientNavOrder(config, null, allowLibraries: true));
+        Assert.Equal(new[] { "movies", "books", "livetv", "mylist" }, StreamFlixController.BuildEffectiveClientNavOrder(config, null, allowLibraries: false));
+
+        var kids = new StreamFlixProfileConfig { IsKids = true };
+        Assert.Equal(new[] { "movies", lib, "mylist" }, StreamFlixController.BuildEffectiveClientNavOrder(config, kids, allowLibraries: true));
+
+        var custom = new StreamFlixProfileConfig
+        {
+            UiPrefsCustomized = true,
+            CustomNavOrder = new List<string> { lib, "series", "livetv" },
+        };
+        Assert.Equal(new[] { lib, "series", "livetv" }, StreamFlixController.BuildEffectiveClientNavOrder(config, custom, allowLibraries: true));
+        Assert.Equal(new[] { "series", "livetv" }, StreamFlixController.BuildEffectiveClientNavOrder(config, custom, allowLibraries: false));
+
+        custom.IsKids = true;
+        Assert.Equal(new[] { "series" }, StreamFlixController.BuildEffectiveClientNavOrder(config, custom, allowLibraries: false));
+    }
 }

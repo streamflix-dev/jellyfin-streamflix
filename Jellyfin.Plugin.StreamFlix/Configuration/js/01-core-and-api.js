@@ -15,6 +15,8 @@
                 var selectedHeroLibIds = [];
                 var selectedNavHiddenBuiltIns = [];
                 var selectedNavLibIds = [];
+                var currentNavOrder = [];
+                var navOrderCustomized = false;
                 var selectedGuestPassManagerIds = [];
                 var guestPassManagersLoaded = false;
                 var navLibsTouched = false;
@@ -646,6 +648,9 @@
                     var liveTvChip = $('#StreamFlixNavLiveTvChip');
                     if (liveTvChip) {
                         liveTvChip.classList.toggle('hide', !$('#EnableLiveTv').checked);
+                    }
+                    if (typeof renderNavOrderPreview === 'function') {
+                        renderNavOrderPreview();
                     }
                 }
 

@@ -211,7 +211,7 @@ export async function runV1HardeningAndTransparencyChecks() {
         assert.doesNotMatch(combinedJs, new RegExp('\\b' + deadFn + '\\b'), 'H2: Command palette must not reference undefined ' + deadFn + '()');
     }
     assert.match(combinedJs, /window\.__STREAMFLIX_SWITCH_PROFILE__\(p\.id\)/, 'H2: Command palette profile actions must switch via __STREAMFLIX_SWITCH_PROFILE__');
-    assert.match(combinedJs, /Fields=OfficialRating,Genres&SearchTerm=[\s\S]{0,200}?remoteItems = filterItemsForKidsMode\(/, 'H2: Command palette remote search must request rating/genre fields and apply the Kids filter');
+    assert.match(combinedJs, /Fields=OfficialRating,Genres,Container&SearchTerm=[\s\S]{0,200}?remoteItems = filterItemsForKidsMode\(/, 'H2: Command palette remote search must request rating/genre/container fields and apply the Kids filter');
     assert.match(combinedJs, /function getPersonalRowsKey\(userId\)[\s\S]*?state\.activeProfile\.id/, 'H3: Personal rows cache must be scoped per StreamFlix profile');
     assert.match(combinedJs, /state\.itemCache = \{\};\s*state\.personalRowsByUser = \{\};/, 'H3: Profile activation must reset cached personal rows');
     assert.doesNotMatch(combinedJs, /HUB_SWR_KEY_PREFIX/, 'H3: Classic hub SWR snapshot must not use an unscoped per-user key');

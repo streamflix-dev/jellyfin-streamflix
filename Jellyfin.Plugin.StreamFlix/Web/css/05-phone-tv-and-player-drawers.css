@@ -656,6 +656,10 @@ body.bfx-tv-mode button:focus,
 body.bfx-dpad-nav button:focus,
 body.bfx-tv-mode select:focus,
 body.bfx-dpad-nav select:focus,
+body.bfx-tv-mode input:focus,
+body.bfx-dpad-nav input:focus,
+body.bfx-tv-mode .bfx-sub-check-pill:focus-within,
+body.bfx-dpad-nav .bfx-sub-check-pill:focus-within,
 body.bfx-tv-mode a:focus,
 body.bfx-dpad-nav a:focus,
 body.bfx-tv-mode [role="button"]:focus,
@@ -1197,7 +1201,8 @@ html.layout-tv body.streamflix-nf-player .videoOsdBottom .buttons .streamflix-os
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    flex-wrap: wrap;
+    gap: 6px 8px;
     margin-bottom: 10px;
 }
 .bfx-tracks-heading-row .bfx-tracks-heading {
@@ -1227,6 +1232,16 @@ html.layout-tv body.streamflix-nf-player .videoOsdBottom .buttons .streamflix-os
     background: rgba(255, 255, 255, 0.18);
     border-color: rgba(255, 255, 255, 0.36);
 }
+.bfx-tracks-sub-search-btn:focus-visible {
+    outline: 2px solid #ffffff;
+    outline-offset: 2px;
+}
+html.bfx-no-flex-gap .bfx-tracks-heading-row > * + * { margin-left: 8px; }
+html.bfx-no-flex-gap .bfx-tracks-sub-search-btn > * + * { margin-left: 5px; }
+html.bfx-no-flex-gap .bfx-tracks-list > * + * { margin-top: 3px; }
+html.bfx-no-flex-gap .bfx-tracks-memory-bar > * + *,
+html.bfx-no-flex-gap .bfx-tracks-mem-toggle > * + *,
+html.bfx-no-flex-gap .bfx-track-opt > * + * { margin-left: 8px; }
 .bfx-tracks-heading {
     font-size: 13px;
     font-weight: 800;
@@ -1534,6 +1549,27 @@ html.layout-tv body.streamflix-nf-player .videoOsdBottom .buttons .streamflix-os
     .bfx-tracks-col + .bfx-tracks-col {
         padding-left: 12px;
     }
+    .bfx-tracks-sub-search-btn {
+        padding: 3px 8px;
+        font-size: 11px;
+    }
+}
+@media (max-width: 440px) {
+    .bfx-tracks-cols {
+        grid-template-columns: 1fr;
+        gap: 14px;
+    }
+    .bfx-tracks-col + .bfx-tracks-col {
+        border-left: 0;
+        border-top: 1px solid rgba(255, 255, 255, 0.09);
+        padding-left: 0;
+        padding-top: 12px;
+    }
+    .bfx-tracks-list {
+        max-height: 170px;
+    }
+}
+@media (max-width: 640px) {
     #streamflix-osd-upnext {
         left: 12px;
         right: 12px;
@@ -1822,7 +1858,7 @@ body.bfx-phone-mode .bfx-miniplayer {
     width: 100%;
     height: 6px;
     margin: 0;
-    accent-color: var(--streamflix-accent, #E50914);
+    accent-color: var(--bfx-accent, var(--streamflix-red, #E50914));
     cursor: pointer;
 }
 .bfx-mp-inner {

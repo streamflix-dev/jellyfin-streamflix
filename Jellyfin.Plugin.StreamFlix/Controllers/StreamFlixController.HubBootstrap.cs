@@ -118,6 +118,7 @@ public partial class StreamFlixController
             customHomeHiddenRows = NormalizeHomeRowIds(p.CustomHomeHiddenRows),
             customNavHiddenBuiltIns = NormalizeNavHiddenBuiltIns(p.CustomNavHiddenBuiltIns),
             customNavLibraryIds = (p.CustomNavLibraryIds ?? new List<string>()).ToList(),
+            customNavOrder = NormalizeNavOrderIds(p.CustomNavOrder),
             customNavLibrariesConfigured = p.CustomNavLibrariesConfigured,
         }).ToList();
 
@@ -163,6 +164,7 @@ public partial class StreamFlixController
             showLibrariesInNav = config.ShowLibrariesInNav,
             navHiddenBuiltIns = (config.NavHiddenBuiltIns ?? new List<string>()).ToList(),
             navLibraryIds = (config.NavLibraryIds ?? new List<string>()).ToList(),
+            navOrder = NormalizeNavOrderIds(config.NavOrder),
             enableCustomOidc = config.EnableCustomOidc,
             oidcProviderName = config.OidcProviderName ?? string.Empty,
             oidcIssuerUrl = config.OidcIssuerUrl ?? string.Empty,
@@ -343,6 +345,11 @@ public partial class StreamFlixController
             if (request.NavLibraryIds != null)
             {
                 config.NavLibraryIds = NormalizeTrimmedList(request.NavLibraryIds);
+            }
+
+            if (request.NavOrder != null)
+            {
+                config.NavOrder = NormalizeNavOrderIds(request.NavOrder);
             }
 
             if (request.EnableHeroTrailerPreview.HasValue)
@@ -697,6 +704,7 @@ public partial class StreamFlixController
                         CustomHomeHiddenRows = src.UiPrefsCustomized ? NormalizeHomeRowIds(src.CustomHomeHiddenRows) : (((request.BackupSchema ?? 1) < 2 && prevProf is { UiPrefsCustomized: true }) ? NormalizeHomeRowIds(prevProf.CustomHomeHiddenRows) : NormalizeHomeRowIds(src.CustomHomeHiddenRows)),
                         CustomNavHiddenBuiltIns = src.UiPrefsCustomized ? NormalizeNavHiddenBuiltIns(src.CustomNavHiddenBuiltIns) : (((request.BackupSchema ?? 1) < 2 && prevProf is { UiPrefsCustomized: true }) ? NormalizeNavHiddenBuiltIns(prevProf.CustomNavHiddenBuiltIns) : NormalizeNavHiddenBuiltIns(src.CustomNavHiddenBuiltIns)),
                         CustomNavLibraryIds = (src.UiPrefsCustomized ? src.CustomNavLibraryIds : (((request.BackupSchema ?? 1) < 2 && prevProf is { UiPrefsCustomized: true }) ? prevProf.CustomNavLibraryIds : src.CustomNavLibraryIds) ?? new List<string>()).Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+                        CustomNavOrder = src.UiPrefsCustomized ? NormalizeNavOrderIds(src.CustomNavOrder) : (((request.BackupSchema ?? 1) < 2 && prevProf is { UiPrefsCustomized: true }) ? NormalizeNavOrderIds(prevProf.CustomNavOrder) : NormalizeNavOrderIds(src.CustomNavOrder)),
                         CustomNavLibrariesConfigured = src.CustomNavLibrariesConfigured || ((request.BackupSchema ?? 1) < 2 && !src.UiPrefsCustomized && prevProf is { UiPrefsCustomized: true, CustomNavLibrariesConfigured: true }),
                     });
                 }

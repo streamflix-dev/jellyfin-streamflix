@@ -37,7 +37,7 @@ body.bfx-admin-route #streamflix-remote-cast-bar {
 }
 .bfx-rcast-progress-fill {
     height: 100%;
-    background: var(--streamflix-accent, #E50914);
+    background: var(--bfx-accent, var(--streamflix-red, #E50914));
     transition: width 0.35s linear;
 }
 
@@ -182,7 +182,7 @@ body.bfx-admin-route #streamflix-remote-cast-bar {
 .bfx-rcast-vol {
     width: 72px;
     height: 4px;
-    accent-color: var(--streamflix-accent, #E50914);
+    accent-color: var(--bfx-accent, var(--streamflix-red, #E50914));
     cursor: pointer;
 }
 

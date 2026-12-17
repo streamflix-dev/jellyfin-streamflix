@@ -1489,6 +1489,13 @@
             return selectedLang.toUpperCase();
         }
 
+        var pendingDeleteTimer = null;
+        function clearPendingDeleteTimer() {
+            if (pendingDeleteTimer) {
+                clearTimeout(pendingDeleteTimer);
+                pendingDeleteTimer = null;
+            }
+        }
         var m = openModal(''
             + '<div class="bfx-sub-header">'
             + '  <div class="bfx-sub-title-wrap">'
@@ -1520,6 +1527,7 @@
             allowInVideoPlayer: Boolean(opts.allowInVideoPlayer),
             onClose: function () {
                 searchSeq++;
+                clearPendingDeleteTimer();
                 if (typeof opts.onClose === 'function') {
                     try { opts.onClose(didMutate, currentItem); } catch (eClose) {}
                 }
@@ -1614,7 +1622,7 @@
             }
             if (lastError) {
                 filterWrap.style.display = 'none';
-                resultsEl.innerHTML = '<div class="bfx-sub-state is-error">' + escapeHtml(lastError) + '</div>';
+                resultsEl.innerHTML = '<div class="bfx-sub-state is-error"><span>' + escapeHtml(lastError) + '</span><button type="button" class="streamflix-ghost-btn bfx-btn-xs" data-sub-retry="1">' + iconLabel('refresh', 'Retry') + '</button></div>';
                 return;
             }
             filterWrap.style.display = results.length > 6 ? '' : 'none';
@@ -1629,7 +1637,9 @@
             if (!visible.length) {
                 var emptyText = results.length
                     ? 'No subtitle results match your filter.'
-                    : ('No subtitles found for ' + getSelectedLangName() + '. Make sure a subtitle provider plugin (such as OpenSubtitles) is installed and configured in Jellyfin Dashboard -> Plugins.');
+                    : (perfectToggle && perfectToggle.checked
+                        ? ('No hash-matched subtitles found for ' + getSelectedLangName() + '. Uncheck "Hash match only" to broaden the search.')
+                        : ('No subtitles found for ' + getSelectedLangName() + '. Make sure a subtitle provider plugin (such as OpenSubtitles) is installed and configured in Jellyfin Dashboard -> Plugins.'));
                 resultsEl.innerHTML = '<div class="bfx-sub-state">' + escapeHtml(emptyText) + '</div>';
                 return;
             }
@@ -1644,7 +1654,7 @@
                     badges.push('<span class="bfx-sub-badge is-hash">Hash Match</span>');
                 }
                 if (r.HearingImpaired) {
-                    badges.push('<span class="bfx-sub-badge">HI</span>');
+                    badges.push('<span class="bfx-sub-badge" title="Hearing Impaired (SDH)">HI</span>');
                 }
                 if (r.Forced) {
                     badges.push('<span class="bfx-sub-badge">Forced</span>');
@@ -1765,11 +1775,9 @@
                 // Slow storage may not expose the new stream yet: retry once (~1.1s total) before giving up.
                 setTimeout(function () {
                     refreshItemStreams(prevMap).then(function (res) {
-                        if (res && !res.newSub && !m.isClosed()) {
+                        if (res && !res.newSub) {
                             setTimeout(function () {
-                                if (!m.isClosed()) {
-                                    refreshItemStreams(prevMap);
-                                }
+                                refreshItemStreams(prevMap);
                             }, 650);
                         }
                     });
@@ -1790,10 +1798,23 @@
                 return;
             }
             if (pendingDeleteIdx !== safeIdx) {
+                clearPendingDeleteTimer();
                 pendingDeleteIdx = safeIdx;
                 renderExistingTracks();
+                var confirmBtn = existingEl && existingEl.querySelector('[data-del-sub-idx="' + safeIdx + '"]');
+                if (confirmBtn) {
+                    try { confirmBtn.focus(); } catch (eFoc) {}
+                }
+                pendingDeleteTimer = setTimeout(function () {
+                    pendingDeleteTimer = null;
+                    if (pendingDeleteIdx === safeIdx) {
+                        pendingDeleteIdx = null;
+                        renderExistingTracks();
+                    }
+                }, 4500);
                 return;
             }
+            clearPendingDeleteTimer();
             pendingDeleteIdx = null;
             apiFetch('/Videos/' + encodeURIComponent(itemId) + '/Subtitles/' + encodeURIComponent(String(safeIdx)), {
                 method: 'DELETE'
@@ -1818,6 +1839,11 @@
             renderResults();
         });
         resultsEl.addEventListener('click', function (ev) {
+            var retryBtn = ev.target && ev.target.closest ? ev.target.closest('[data-sub-retry]') : null;
+            if (retryBtn) {
+                runSearch();
+                return;
+            }
             var btn = ev.target && ev.target.closest ? ev.target.closest('[data-sub-dl-id]') : null;
             if (btn && !btn.disabled) {
                 downloadRemoteSubtitle(btn.getAttribute('data-sub-dl-id'));
@@ -1827,6 +1853,13 @@
             var delBtn = ev.target && ev.target.closest ? ev.target.closest('[data-del-sub-idx]') : null;
             if (delBtn) {
                 deleteExternalSubtitle(delBtn.getAttribute('data-del-sub-idx'));
+            }
+        });
+        m.modal.addEventListener('click', function (ev) {
+            if (pendingDeleteIdx !== null && !(ev.target && ev.target.closest && ev.target.closest('[data-del-sub-idx]'))) {
+                clearPendingDeleteTimer();
+                pendingDeleteIdx = null;
+                renderExistingTracks();
             }
         });
 
@@ -1842,4 +1875,7 @@
             langSel.innerHTML = buildCultureOptionsHtml();
         });
         runSearch();
+        if (typeof isTvOrDpadActive === 'function' && isTvOrDpadActive()) {
+            try { (searchBtn || langSel).focus({ preventScroll: true }); } catch (eInitFoc) {}
+        }
     }

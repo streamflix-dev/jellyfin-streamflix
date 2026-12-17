@@ -120,6 +120,8 @@ public class StreamFlixProfileConfig
 
     public List<string> CustomNavLibraryIds { get; set; } = new();
 
+    public List<string> CustomNavOrder { get; set; } = new();
+
     public bool CustomNavLibrariesConfigured { get; set; }
 
     /// <summary>
@@ -237,6 +239,7 @@ public class PluginConfiguration : BasePluginConfiguration
         ShowLibrariesInNav = true;
         NavHiddenBuiltIns = new List<string>();
         NavLibraryIds = new List<string>();
+        NavOrder = new List<string>();
         EnableCustomOidc = false;
         OidcProviderName = string.Empty;
         OidcIssuerUrl = string.Empty;
@@ -478,6 +481,11 @@ public class PluginConfiguration : BasePluginConfiguration
     /// Gets or sets optional Jellyfin Library/View IDs to display in the top navigation bar when <see cref="ShowLibrariesInNav"/> is enabled. Empty means all accessible video libraries.
     /// </summary>
     public List<string> NavLibraryIds { get; set; }
+
+    /// <summary>
+    /// Gets or sets the server-default ordering of top navigation bar items (built-in tab IDs and <c>lib:&lt;guid&gt;</c> library tokens). Empty uses the built-in default order; <c>Home</c> is always pinned first.
+    /// </summary>
+    public List<string> NavOrder { get; set; }
 
     /// <summary>
     /// Gets or sets a value indicating whether Custom OpenID Connect (OIDC) SSO sign-in is enabled.

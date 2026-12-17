@@ -1996,6 +1996,7 @@ public partial class StreamFlixController
             customNavLibraryIds = exposeLinkScope
                 ? (p.CustomNavLibraryIds ?? new List<string>()).Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList()
                 : new List<string>(),
+            customNavOrder = FilterNavOrderForPublicScope(p.CustomNavOrder, allowLibraries: exposeLinkScope),
             customNavLibrariesConfigured = p.CustomNavLibrariesConfigured,
         };
     }

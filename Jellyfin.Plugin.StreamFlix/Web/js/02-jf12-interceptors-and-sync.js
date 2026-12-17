@@ -1136,6 +1136,7 @@
             customHomeHiddenRows: Array.isArray(p.customHomeHiddenRows) ? p.customHomeHiddenRows.slice() : [],
             customNavHiddenBuiltIns: Array.isArray(p.customNavHiddenBuiltIns) ? p.customNavHiddenBuiltIns.slice() : [],
             customNavLibraryIds: Array.isArray(p.customNavLibraryIds) ? p.customNavLibraryIds.slice() : [],
+            customNavOrder: Array.isArray(p.customNavOrder) ? p.customNavOrder.slice() : [],
             customNavLibrariesConfigured: Boolean(p.customNavLibrariesConfigured)
         };
     }
@@ -1508,11 +1509,15 @@
         var nextNavLibraryIds = Array.isArray(cfg.navLibraryIds)
             ? cfg.navLibraryIds.map(function (x) { return String(x || '').trim(); }).filter(Boolean)
             : [];
+        var nextNavOrder = Array.isArray(cfg.navOrder)
+            ? cfg.navOrder.map(function (x) { return String(x || '').trim().toLowerCase(); }).filter(Boolean)
+            : [];
         var prevNavSig = String(prevCfg.showLibrariesInNav !== false) + '|'
             + String(prevEnableLiveTv) + '|'
             + (Array.isArray(prevCfg.navHiddenBuiltIns) ? prevCfg.navHiddenBuiltIns.join(',') : '') + '|'
-            + (Array.isArray(prevCfg.navLibraryIds) ? prevCfg.navLibraryIds.join(',') : '');
-        var nextNavSig = String(nextShowLibsInNav) + '|' + String(nextEnableLiveTv) + '|' + nextNavHiddenBuiltIns.join(',') + '|' + nextNavLibraryIds.join(',');
+            + (Array.isArray(prevCfg.navLibraryIds) ? prevCfg.navLibraryIds.join(',') : '') + '|'
+            + (Array.isArray(prevCfg.navOrder) ? prevCfg.navOrder.join(',') : '');
+        var nextNavSig = String(nextShowLibsInNav) + '|' + String(nextEnableLiveTv) + '|' + nextNavHiddenBuiltIns.join(',') + '|' + nextNavLibraryIds.join(',') + '|' + nextNavOrder.join(',');
 
         var nextTop10Mode = String(cfg.top10SelectionMode || 'most_played').toLowerCase();
         var nextHeroRot = cfg.heroRotationSeconds !== undefined && cfg.heroRotationSeconds !== null
@@ -1640,6 +1645,7 @@
             showLibrariesInNav: nextShowLibsInNav,
             navHiddenBuiltIns: nextNavHiddenBuiltIns,
             navLibraryIds: nextNavLibraryIds,
+            navOrder: nextNavOrder,
             approvedGoogleAccounts: Array.isArray(cfg.approvedGoogleAccounts) ? cfg.approvedGoogleAccounts : [],
             approvedOidcUsers: Array.isArray(cfg.approvedOidcUsers) ? cfg.approvedOidcUsers : [],
             serverUsers: Array.isArray(cfg.serverUsers) ? cfg.serverUsers : [],

@@ -1136,6 +1136,16 @@
                                 + '    </div>'
                                 + '  </div>'
                                 + '</div>';
+                        } else if (guestProfileRules.profiles !== null) {
+                            guestAddPromptHtml = ''
+                                + '<div class="bfx-wp-guest-card is-unavailable">'
+                                + '  <div class="bfx-wp-guest-row">'
+                                + '    <div class="bfx-wp-guest-copy">'
+                                + '      <div class="bfx-wp-guest-title">' + icon('ticket') + '<span>Watch Party Guest Pass unavailable</span></div>'
+                                + '      <div class="streamflix-field-hint">No unlocked profiles are available within your library permissions. Ask an administrator to create or unlock an eligible profile.</div>'
+                                + '    </div>'
+                                + '  </div>'
+                                + '</div>';
                         }
                     }
                     inviteBlockHtml = ''

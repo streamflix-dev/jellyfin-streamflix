@@ -125,6 +125,7 @@ public partial class StreamFlixController
                 profile.CustomHomeHiddenRows = new List<string>();
                 profile.CustomNavHiddenBuiltIns = new List<string>();
                 profile.CustomNavLibraryIds = new List<string>();
+                profile.CustomNavOrder = new List<string>();
                 profile.CustomNavLibrariesConfigured = false;
             }
             else
@@ -182,6 +183,11 @@ public partial class StreamFlixController
                         .Take(64)
                         .ToList();
                     profile.CustomNavLibrariesConfigured = request.NavLibrariesConfigured ?? true;
+                }
+
+                if (request.NavOrder != null)
+                {
+                    profile.CustomNavOrder = NormalizeNavOrderIds(request.NavOrder);
                 }
 
                 if (request.AutoSkipIntroMode != null)

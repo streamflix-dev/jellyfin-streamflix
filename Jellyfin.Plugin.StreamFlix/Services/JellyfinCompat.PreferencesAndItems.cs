@@ -452,6 +452,10 @@ public static partial class JellyfinCompat
         {
             seriesStatus = ser.Status?.ToString();
         }
+        else if (string.Equals(typeName, "Book", StringComparison.Ordinal))
+        {
+            seriesName = GetBookSeriesNameCompat(item);
+        }
 
         var ud = userDataManager.GetUserData(user, item);
         var posTicks = ud?.PlaybackPositionTicks ?? 0L;
@@ -468,6 +472,13 @@ public static partial class JellyfinCompat
         string? containerFormat = string.Equals(typeName, "Book", StringComparison.Ordinal)
             ? ResolveSafeBookContainer(item.Container, item.Path)
             : null;
+        var bookStudios = string.Equals(typeName, "Book", StringComparison.Ordinal) && item.Studios is { Length: > 0 }
+            ? item.Studios
+                .Where(s => !string.IsNullOrWhiteSpace(s))
+                .Take(4)
+                .Select(s => new { Name = s.Trim() })
+                .ToArray()
+            : null;
 
         return new
         {
@@ -476,6 +487,7 @@ public static partial class JellyfinCompat
             Name = item.Name ?? string.Empty,
             Type = typeName,
             Container = containerFormat,
+            Studios = bookStudios,
             Overview = item.Overview,
             ProductionYear = item.ProductionYear,
             PremiereDate = item.PremiereDate?.ToString("O"),
@@ -534,6 +546,20 @@ public static partial class JellyfinCompat
         }
 
         return cleanExt;
+    }
+
+    private static string? GetBookSeriesNameCompat(BaseItem item)
+    {
+        try
+        {
+            var prop = item.GetType().GetProperty("SeriesName", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
+            var val = prop?.GetValue(item) as string;
+            return string.IsNullOrWhiteSpace(val) ? null : val.Trim();
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     private static List<string> GetBackdropTags(BaseItem item)

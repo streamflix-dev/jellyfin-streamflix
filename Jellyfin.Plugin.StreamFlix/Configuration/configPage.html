@@ -212,7 +212,10 @@
                             <div class="bfx-subbox">
                                 <div class="bfx-subbox-title">Navigation Bar &amp; Home Screen Rows</div>
                                 <div style="margin-bottom:12px;">
-                                    <div class="inputLabel" style="margin-bottom:4px;">Built-in navigation items</div>
+                                    <div class="bfx-row" style="justify-content:space-between; align-items:center; margin-bottom:4px;">
+                                        <div class="inputLabel" style="margin:0;">Built-in navigation items</div>
+                                        <div class="fieldDescription" style="margin:0; font-size:.82em;">Use arrows or drag to change order</div>
+                                    </div>
                                     <div class="bfx-libs-grid" id="StreamFlixNavBuiltInsList">
                                         <label class="bfx-lib-chip" style="opacity:.72;cursor:default;">
                                             <input type="checkbox" checked disabled />
@@ -267,6 +270,18 @@
                                     <div class="bfx-libs-grid" id="StreamFlixNavLibrariesList">
                                         <div class="bfx-empty">Loading libraries…</div>
                                     </div>
+                                </div>
+
+                                <div class="bfx-nav-order-wrap" id="StreamFlixNavOrderPreviewWrap">
+                                    <div class="bfx-nav-order-head">
+                                        <div class="bfx-row" style="gap:8px; align-items:center;">
+                                            <div class="inputLabel" style="margin:0;">Navigation bar order</div>
+                                            <span class="bfx-pill" id="NavOrderCustomPill">Default Order</span>
+                                        </div>
+                                        <button type="button" class="bfx-btn bfx-btn-sm" id="StreamFlixResetNavOrderBtn">Reset Order</button>
+                                    </div>
+                                    <div class="fieldDescription" style="margin:0 0 8px; font-size:.82em;">Drag or nudge tabs to arrange built-in categories and Jellyfin libraries together in the top bar (Home stays pinned first).</div>
+                                    <div class="bfx-nav-order-strip" id="StreamFlixNavOrderBar"></div>
                                 </div>
 
                                 <details class="bfx-details" id="HomeRowsCollapseDetails" style="margin-top:14px;">

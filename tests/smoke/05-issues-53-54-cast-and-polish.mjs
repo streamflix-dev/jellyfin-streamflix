@@ -1345,7 +1345,7 @@ export async function runIssuesAndPolishChecks() {
             assert.match(js09aFull, /IncludeItemTypes=Movie,Series' \+ \(allowBooks \? ',Book' : ''\)/, 'Browse filters must include Books outside Kids Mode');
             assert.match(js09aFull, /state\.browseFilter\.items = filterItemsForKidsMode\(/, 'Browse filter results must pass through the Kids filter');
             assert.match(js10Full, /item\.Type === 'Book'\s*\|\| item\.Type === 'Audio' \|\| item\.Type === 'AudioBook'[^\n]*resolveItemTrailerDescriptor/, 'Hover preview must never resolve trailers for Books or audio');
-            assert.match(js10Full, /isBook \? \(pct \? 'Continue Reading' : 'Read'\)/, 'Hover preview CTA must use reading labels for Books');
+            assert.match(js10Full, /isBook \? \(inProgress \? 'Continue Reading' : 'Read'\)/, 'Hover preview CTA must use reading labels for Books');
             assert.match(js14bFull, /!isKidsProfileActive\(\) && state\.hubData && state\.hubData\.allBooks/, 'Command Palette must search local Books outside Kids Mode');
             assert.match(js14bFull, /it\.Type === 'Book' \? 'Book' : 'Movie'/, 'Command Palette must label Books as Book');
             assert.match(js14bFull, /if \(!m\.isClosed\(\)\) \{ renderList\(\); \}/, 'Command Palette async results must not render into a closed modal');
@@ -1433,6 +1433,97 @@ export async function runIssuesAndPolishChecks() {
             assert.match(js11Full, /ev\.origin !== expectedOrigin/, 'Detail modal trailer message handler must check ev.origin');
             assert.match(trailersCtrlCs, /ev\.origin !== YT_ORIGIN/, 'YouTube relay embed must verify YouTube message origin');
         }
+
+        // 12. Nav Bar Ordering, Books Polish & Focused UI / Preset / Legacy WebView Polish
+        {
+            const cfgHtml = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Configuration/configPage.html'), 'utf8');
+            const cfgJs02 = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Configuration/js/02-profiles-and-devices.js'), 'utf8');
+            const cfgJs04 = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Configuration/js/04-wizard-proxy-and-save.js'), 'utf8');
+            const ctrlMain = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Controllers/StreamFlixController.cs'), 'utf8');
+            const js08a = fs.readFileSync(path.join(jsDir, '08a-playback-and-hub-data.js'), 'utf8');
+            const js08b = fs.readFileSync(path.join(jsDir, '08b-search-and-hub-cards.js'), 'utf8');
+            const js09a = fs.readFileSync(path.join(jsDir, '09a-smart-collections-and-catalog.js'), 'utf8');
+            const js09b = fs.readFileSync(path.join(jsDir, '09b-livetv-and-hub-render.js'), 'utf8');
+            const js10 = fs.readFileSync(path.join(jsDir, '10-personalized-rows-and-hover.js'), 'utf8');
+            const js11 = fs.readFileSync(path.join(jsDir, '11-media-detail-modal.js'), 'utf8');
+            const js11b = fs.readFileSync(path.join(jsDir, '11b-manage-media-tools.js'), 'utf8');
+            const js12 = fs.readFileSync(path.join(jsDir, '12-guest-passes-seerr-and-devices.js'), 'utf8');
+            const js12d = fs.readFileSync(path.join(jsDir, '12d-watch-together-ui.js'), 'utf8');
+            const js14b = fs.readFileSync(path.join(jsDir, '14b-dpad-and-command-palette.js'), 'utf8');
+            const css01 = fs.readFileSync(path.join(cssDir, '01-base-and-native-detail.css'), 'utf8');
+            const css03a = fs.readFileSync(path.join(cssDir, '03a-header-and-account-menu.css'), 'utf8');
+            const css03b = fs.readFileSync(path.join(cssDir, '03b-hub-browser-and-search.css'), 'utf8');
+            const css04 = fs.readFileSync(path.join(cssDir, '04-hover-preview-and-player-osd.css'), 'utf8');
+            const css05 = fs.readFileSync(path.join(cssDir, '05-phone-tv-and-player-drawers.css'), 'utf8');
+            const css06 = fs.readFileSync(path.join(cssDir, '06-login-top10-and-detail-modal.css'), 'utf8');
+            const css09b = fs.readFileSync(path.join(cssDir, '09b-livetv-fallbacks-and-safeguards.css'), 'utf8');
+            const allWebCss = fs.readdirSync(cssDir)
+                .filter((f) => f.endsWith('.css'))
+                .map((f) => fs.readFileSync(path.join(cssDir, f), 'utf8'))
+                .join('\n');
+
+            // 12a. Nav bar item reordering (C#, Admin Console, Per-Profile Modal)
+            assert.match(ctrlMain, /NormalizeNavOrderIds\(/, 'Server must validate and normalize NavOrder tokens');
+            assert.match(ctrlMain, /FilterNavOrderForPublicScope\(config\.NavOrder, allowLibraries: hasAccess\)/, 'PublicConfig navOrder must strip library GUIDs when caller lacks access');
+            assert.match(cfgHtml, /id="StreamFlixNavOrderBar"/, 'Admin Console must render live Navigation bar order strip');
+            assert.match(cfgJs02, /function renderNavOrderPreview\(/, 'Admin Console must wire live NavOrder preview and reordering');
+            assert.match(cfgJs04, /navOrder:\s*getNavOrderForSave\(\)/, 'Admin Console save payload must include navOrder');
+            assert.match(js09a, /id="bfx-prof-nav-order-strip"/, 'Per-profile Appearance modal must expose top-bar nav order strip');
+            assert.match(js09a, /navOrder:\s*nextNavOrder/, 'Per-profile UI preference sync must submit custom navOrder');
+
+            // 12b. P0 Visual Presets, Accent Variables, Mobile Subtitles/Tracks, Library Browser & Continue Reading fixes
+            assert.equal((css01.match(/data-bfx-preset="(?:oled|glass|midnight)"\] \.streamflix-modal,[\s\S]{0,360}?background-image:\s*none !important;/g) || []).length, 3, 'OLED, Glass & Midnight presets must clear .streamflix-modal gradient background-image');
+            assert.doesNotMatch(allWebCss, /--streamflix-accent\b/, 'Undefined --streamflix-accent CSS variable must not exist in Web/css');
+            assert.doesNotMatch(css04, /:hover:not\(:focus-visible\)/, 'Hover preview overlay suppression must not use Chromium-83-incompatible :hover:not(:focus-visible)');
+            assert.match(css06, /@media \(max-width: 640px\)[\s\S]*?\.bfx-sub-lang-wrap\s*\{\s*flex:\s*0 0 auto;/, 'Subtitle Search language picker must reset flex-basis on mobile column layout');
+            assert.match(css05, /\.bfx-tracks-heading-row\s*\{[\s\S]*?flex-wrap:\s*wrap;/, 'Player Audio & Subtitles heading row must wrap cleanly on narrow phones');
+            assert.match(js09a, /var stWrap = document\.getElementById\('bfx-lb-studio-wrap'\);/, 'Library Browser must toggle display on #bfx-lb-studio-wrap');
+            assert.match(js08a, /var listKey = isBookItem \? 'resumeBookItems' : 'resumeItems';/, 'Continue Reading removal and undo must target resumeBookItems for Books');
+
+            // 12c. Books Polish (cards, hub filters, search tab, hover preview, detail cover showcase, command palette)
+            assert.match(js08b, /class="bfx-book-fmt-pill"/, 'Book cards must show corner format badge pill');
+            assert.match(js08b, /id:\s*'book',\s*label:\s*'Books'/, 'Search page must include Books filter tab');
+            assert.match(js08b, /icon\(isBook \? 'book' : 'play'\)/, 'Card quick actions must use book icon and Read label for Books');
+            assert.match(js09b, /data-books-filter="reading"/, 'Books hub must expose reading-status filter pills');
+            assert.match(js10, /is-book-preview/, 'Book hover preview must use ambient blurred cover stage when no widescreen backdrop exists');
+            assert.match(js11, /is-book-detail/, 'Book detail modal must use portrait cover showcase when no widescreen backdrop exists');
+            assert.match(js14b, /closeLibraryBrowser\(true\)/, 'Command Palette category navigation must exit any active Library Browser');
+            assert.match(css03a, /\.bfx-book-fmt-pill\b/, 'Book format badge styles must be defined');
+
+            // 12d. Subtitles, Guest Passes, Watch Party & Home Row polish
+            assert.match(js11b, /data-sub-retry="1"/, 'Remote Subtitle Search error state must provide inline Retry action');
+            assert.match(js11b, /pendingDeleteTimer = setTimeout/, '2-tap external subtitle delete confirm must auto-reset on timeout');
+            assert.match(js12, /class="bfx-gp-disabled-hint"/, 'Guest Pass form must explain why creation is disabled for restricted managers');
+            assert.match(js12d, /bfx-wp-guest-card is-unavailable/, 'Watch Party must show unavailable note when a restricted manager has no eligible guest profiles');
+            assert.doesNotMatch(css09b, /\.bfx-home-rows-cust-list\s*\{[^}]*max-height:\s*260px/, 'Home screen row customizer must not trap scrolling in a nested 260px box');
+            assert.match(css03b, /\.bfx-nav-preview-pill\.is-pinned\b/, 'Per-profile top-bar order preview styles must be present');
+
+            // 12e. Nav order scoping, admin preview parity, modal defaults & Books edge cases
+            const ctrlClientApi = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Controllers/StreamFlixController.ClientApi.cs'), 'utf8');
+            assert.match(ctrlClientApi, /BuildEffectiveClientPreferencesDto\(config, p, allowLibraries: exposeLinkScope\)/, 'Client API profile list must scope navOrder library tokens to callers allowed to see link scope');
+            assert.match(ctrlClientApi, /FilterNavOrderForPublicScope\([\s\S]{0,160}?allowLibraries\)/, 'Client API navOrder must filter lib:<guid> tokens via FilterNavOrderForPublicScope');
+            assert.match(ctrlClientApi, /p\?\.IsKids == true\)\s*\{\s*navOrder\.RemoveAll\(id => id == "books" \|\| id == "livetv"\)/, 'Client API navOrder must strip books/livetv for Kids profiles');
+            assert.match(cfgJs02, /if \(!heroLibrariesLoaded\) \{\s*return navOrderCustomized \? currentNavOrder\.slice\(0, 64\) : \[\];/, 'Admin nav order save must not wipe lib:<guid> order before libraries load');
+            assert.match(cfgJs02, /!heroLibrariesLoaded && currentNavOrder\.some\(function \(tok\) \{ return tok\.indexOf\('lib:'\) === 0; \}\)/, 'Admin nav order default check must treat unloaded lib tokens as customized');
+            assert.doesNotMatch(cfgJs02, /if \(isAdminNavOrderDefault\(\)\) \{\s*return \[\];\s*\}/, 'Duplicate dead isAdminNavOrderDefault save branch must be removed');
+            assert.match(cfgJs02, /=== 'boxsets' \? 'collections' : ''/, 'Admin built-in library matching must mirror Web client boxsets handling');
+            assert.match(cfgJs02, /: !\(nameKind && !hiddenMap\[nameKind\]\)/, 'Admin nav preview default must keep built-ins and hide duplicate-named libraries like the Web client');
+            assert.match(js09a, /function isMoviesBeforeSeriesInHomeOrder\(d, eligibleViews\)/, 'Movies-before-Shows ordering must be shared between nav pills and the customize modal');
+            assert.match(js09a, /var buildDefaultModalNavOrder = function \(\) \{[\s\S]{0,700}?isMoviesBeforeSeriesInHomeOrder\([\s\S]{0,900}?cfg\.navOrder/, 'Customize modal default order must honor orderedViews and server navOrder');
+            assert.match(js09a, /\? profPrefs\.order\s*: defaultModalNavOrder;/, 'Customize modal must seed the draft order from the effective server default');
+            assert.match(js09a, /var nextNavOrder = isDraftNavOrderCustom\(\) \? draftNavOrder\.slice\(0, 64\) : \[\];/, 'Customize modal must save [] when the draft equals the server default');
+            assert.match(js09a, /libraryIds: showLibsInNav \? nextLibs : \(profPrefs && Array\.isArray\(profPrefs\.libraryIds\) \? profPrefs\.libraryIds : undefined\)/, 'Local nav prefs must preserve library IDs when libraries are hidden from nav');
+            assert.match(js09a, /d\.allSeries \|\| \[\], !isKids \? \(d\.allBooks \|\| \[\]\) : \[\]/, 'Surprise Me fallback pool must include Books outside Kids Mode');
+            assert.match(js09a, /cat === 'books' && !isKids &&/, 'Surprise Me Books category must be blocked for Kids profiles');
+            assert.match(js08a, /isBookItem \? \['allBooks', 'recentBooks', 'favoriteItems'\]/, 'Continue Reading removal must sync progress on all Books hub copies');
+            assert.match(js08a, /forEachSiblingCopy\(clearItemProgress\);[\s\S]*?forEachSiblingCopy\(restoreProgress\);/, 'Continue Reading removal and undo must update sibling hub copies');
+            assert.match(js10, /useBookCoverStage \? getItemPosterUrl\(item, 420\) : getItemBackdropUrl\(item, 780\);/, 'Book hover preview must not fall back to a guaranteed-404 backdrop URL');
+            assert.match(js11, /\(isBookItem && !bookHasWidescreenBackdrop\) \? '' : safeCssUrl\(getItemBackdropUrl\(item, 1600\)\)/, 'Book detail modal must not request a backdrop when none exists');
+            assert.match(js11, /heroBanner && betterBg && !useBookCoverHero/, 'Enriched detail must not overwrite the Book cover showcase hero');
+            assert.match(css06, /\.bfx-detail-book-cover-wrap \{[^}]*height: 243px;/, 'Book cover wrap must set an explicit height for Chromium < 88');
+            assert.match(css06, /@media \(max-width: 640px\)[\s\S]*?width: 132px;\s*height: 198px;/, 'Mobile Book cover wrap must set an explicit height for Chromium < 88');
+            assert.match(css06, /html\.bfx-no-flex-gap \.streamflix-detail-hero\.is-book-detail \.bfx-detail-book-cover-wrap \{\s*margin-left: 24px;/, 'Book detail hero must provide a flex-gap margin fallback');
+        }
     }
-    console.log('[PASS] 1.0 hardening audit (palette, Kids caches, #46 hover order, Admin portals, Error-Codes 1:1, wiki drift, security headers, icons, Seerr cards, co-watching, empty-password remediation, video transparency, #53 avatar & detail card fixes, Add to Collection, Watch Party QR, #54 profile switcher library scoping, remote cast, webOS TV, desktop/mobile UI, Books hub, Remote Subtitles, CodeQL & stability hardening) verified');
+    console.log('[PASS] 1.0 hardening audit (palette, Kids caches, #46 hover order, Admin portals, Error-Codes 1:1, wiki drift, security headers, icons, Seerr cards, co-watching, empty-password remediation, video transparency, #53 avatar & detail card fixes, Add to Collection, Watch Party QR, #54 profile switcher library scoping, remote cast, webOS TV, desktop/mobile UI, Books hub, Remote Subtitles, CodeQL, nav reordering & UI polish) verified');
 }

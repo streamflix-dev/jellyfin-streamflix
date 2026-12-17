@@ -253,12 +253,15 @@
         if (!item || !item.Id) {
             return;
         }
+        var isBookItem = item.Type === 'Book';
+        var listKey = isBookItem ? 'resumeBookItems' : 'resumeItems';
+        var rowLabel = isBookItem ? 'Continue Reading' : 'Continue Watching';
         var ud = item.UserData || {};
         var prevTicks = Number(ud.PlaybackPositionTicks) || 0;
         var prevPct = Number(ud.PlayedPercentage) || 0;
         var wasPlayed = Boolean(ud.Played);
         var normId = normalizeGuid(item.Id);
-        var resumeList = (state.hubData && Array.isArray(state.hubData.resumeItems)) ? state.hubData.resumeItems : [];
+        var resumeList = (state.hubData && Array.isArray(state.hubData[listKey])) ? state.hubData[listKey] : [];
         var prevIndex = -1;
         for (var i = 0; i < resumeList.length; i++) {
             if (resumeList[i] && normalizeGuid(resumeList[i].Id) === normId) {
@@ -288,12 +291,27 @@
                 assignUserData(target, { PlaybackPositionTicks: 0, PlayedPercentage: 0 });
             }
         };
+        var siblingListKeys = isBookItem ? ['allBooks', 'recentBooks', 'favoriteItems'] : ['allMovies', 'recentMovies', 'favoriteItems'];
+        // Hub lists hold separate deserialized copies; keep progress badges / filters in sync across all of them.
+        var forEachSiblingCopy = function (fn) {
+            siblingListKeys.forEach(function (key) {
+                var list = state.hubData && state.hubData[key];
+                if (Array.isArray(list)) {
+                    list.forEach(function (x) {
+                        if (x && normalizeGuid(x.Id) === normId) {
+                            fn(x);
+                        }
+                    });
+                }
+            });
+        };
         clearItemProgress(item);
         if (state.itemCache[item.Id]) {
             clearItemProgress(state.itemCache[item.Id]);
         }
-        if (state.hubData && Array.isArray(state.hubData.resumeItems)) {
-            state.hubData.resumeItems = state.hubData.resumeItems.filter(function (x) {
+        forEachSiblingCopy(clearItemProgress);
+        if (state.hubData && Array.isArray(state.hubData[listKey])) {
+            state.hubData[listKey] = state.hubData[listKey].filter(function (x) {
                 if (x && normalizeGuid(x.Id) === normId) {
                     clearItemProgress(x);
                     return false;
@@ -304,35 +322,36 @@
         renderCinemaHubContents();
         syncServerPlaybackPosition(item.Id, 0, !wasPlayed);
 
-        var displayName = item.SeriesName ? (item.SeriesName + (item.Name ? ' · ' + item.Name : '')) : (item.Name || 'Title');
-        showActionToast('Removed “' + displayName + '” from Continue Watching', 'Undo', function () {
+        var displayName = item.SeriesName && !isBookItem ? (item.SeriesName + (item.Name ? ' · ' + item.Name : '')) : (item.Name || 'Title');
+        showActionToast('Removed “' + displayName + '” from ' + rowLabel, 'Undo', function () {
             var restoreProgress = function (target) {
                 if (!target) {
                     return;
                 }
-                var nextTicks = prevTicks || 6000000000;
+                var nextTicks = prevTicks || (isBookItem ? 1 : 6000000000);
                 var nextPct = prevPct > 0
                     ? prevPct
                     : (target.RunTimeTicks > 0 && nextTicks > 0
                         ? Math.min(99, Math.max(2, Math.round(nextTicks / target.RunTimeTicks * 100)))
-                        : 25);
+                        : (isBookItem ? 0 : 25));
                 assignUserData(target, { PlaybackPositionTicks: nextTicks, PlayedPercentage: nextPct });
             };
             restoreProgress(item);
             if (state.itemCache[item.Id]) {
                 restoreProgress(state.itemCache[item.Id]);
             }
+            forEachSiblingCopy(restoreProgress);
             if (state.hubData) {
-                var cur = Array.isArray(state.hubData.resumeItems) ? state.hubData.resumeItems.slice() : [];
+                var cur = Array.isArray(state.hubData[listKey]) ? state.hubData[listKey].slice() : [];
                 var exists = cur.some(function (x) { return x && normalizeGuid(x.Id) === normId; });
                 if (!exists) {
                     var insertAt = prevIndex >= 0 ? Math.min(prevIndex, cur.length) : 0;
                     cur.splice(insertAt, 0, item);
-                    state.hubData.resumeItems = cur;
+                    state.hubData[listKey] = cur;
                 }
             }
             renderCinemaHubContents();
-            syncServerPlaybackPosition(item.Id, prevTicks || 6000000000, false);
+            syncServerPlaybackPosition(item.Id, prevTicks || (isBookItem ? 1 : 6000000000), false);
             showToast('Restored “' + displayName + '”', 'success', 2400);
         }, 5000);
     }

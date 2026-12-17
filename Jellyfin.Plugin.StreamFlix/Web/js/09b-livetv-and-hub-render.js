@@ -919,6 +919,11 @@
             cat = 'all';
             state.activeCategory = 'all';
         }
+        var isKidsHub = typeof isKidsProfileActive === 'function' && isKidsProfileActive();
+        if (cat === 'books' && isKidsHub) {
+            cat = 'all';
+            state.activeCategory = 'all';
+        }
         var pills = getConfiguredNavPills(d);
         if (cat.indexOf('lib:') === 0 && !pills.some(function (p) { return p.id === cat; })) {
             var activeLibView = findLibraryViewById(cat.slice(4));
@@ -935,7 +940,7 @@
             return '<button type="button" class="streamflix-pill' + (isActive ? ' active' : '') + '" data-cat-id="' + escapeHtml(p.id) + '"' + (isActive ? ' aria-current="page"' : '') + '>' + escapeHtml(p.label) + '</button>';
         }).join('');
 
-        var canSurprise = (d.allMovies.length + d.allSeries.length) >= 2;
+        var canSurprise = (d.allMovies.length + d.allSeries.length + (isKidsHub ? 0 : (Array.isArray(d.allBooks) ? d.allBooks.length : 0))) >= 2;
         var searchPlaceholder = isCurrentProfileSeerrAllowed() ? sfT('search_placeholder_req') : sfT('search_placeholder');
         var showClearBtn = Boolean(state.searchQuery || state.mobileSearchOpen);
         var subnavHtml = ''
@@ -996,13 +1001,14 @@
                     ? '  <div class="streamflix-filter-loading"><div class="streamflix-spinner-ring"></div><span>Finding titles…</span></div>'
                     : (bf.items.length > 0
                         ? '  <div class="streamflix-grid">' + bf.items.map(buildPosterCardHtml).join('') + '</div>'
-                        : buildEmptyStateHtml('film', 'No titles found for “' + bf.name + '”', 'Try another genre, cast member, or category.')))
+                        : buildEmptyStateHtml(bf.role === 'Author' ? 'book' : 'film', 'No titles found for “' + bf.name + '”', bf.role === 'Author' ? 'Try another author, genre, or category.' : 'Try another genre, cast member, or category.')))
                 + '</section>';
         } else if (cat.indexOf('lib:') === 0 && activeLibForCat) {
+            var isBookLibView = String(activeLibForCat.CollectionType || '').toLowerCase() === 'books';
             if (!libCatEntry || libCatEntry.loading) {
                 rowsHtml += '<div class="streamflix-filter-loading"><div class="streamflix-spinner-ring"></div><span>Loading ' + escapeHtml(activeLibForCat.Name || 'library') + '…</span></div>';
             } else if (libCatEntry.items.length === 0) {
-                rowsHtml += buildEmptyStateHtml('film', 'Nothing in ' + (activeLibForCat.Name || 'this library') + ' yet', 'Titles added to this Jellyfin library will appear here automatically.');
+                rowsHtml += buildEmptyStateHtml(isBookLibView ? 'book' : 'film', 'Nothing in ' + (activeLibForCat.Name || 'this library') + ' yet', isBookLibView ? 'Books added to this Jellyfin library will appear here automatically.' : 'Titles added to this Jellyfin library will appear here automatically.');
             } else {
                 var libTitle = activeLibForCat.Name || 'Library';
                 var libTotal = Math.max(libCatEntry.totalCount || 0, libCatEntry.recentItems.length);
@@ -1015,7 +1021,7 @@
                 rowsHtml += buildGenreCollectionRowsHtml(libCatEntry.items);
                 var libHdrBtn = buildBrowseCatalogBtnHtml('lib:' + activeLibForCat.Id, libTitle, activeLibForCat.Id, libCatEntry.itemTypes, libTotal, false);
                 var libFooter = libTotal > libCatEntry.recentItems.length
-                    ? ('<div class="bfx-grid-more-banner"><span>Showing the ' + libCatEntry.recentItems.length + ' most recently added of <strong>' + libTotal + '</strong> titles.</span>'
+                    ? ('<div class="bfx-grid-more-banner"><span>Showing the ' + libCatEntry.recentItems.length + ' most recently added of <strong>' + libTotal + '</strong> ' + (isBookLibView ? 'books' : 'titles') + '.</span>'
                         + buildBrowseCatalogBtnHtml('lib:' + activeLibForCat.Id, libTitle, activeLibForCat.Id, libCatEntry.itemTypes, libTotal, true) + '</div>')
                     : '';
                 rowsHtml += buildGridSectionHtml('lib-all-' + activeLibForCat.Id, rowTitle('All ' + libTitle, libTotal), libCatEntry.recentItems, {
@@ -1064,23 +1070,57 @@
             var allBooks = Array.isArray(d.allBooks) ? d.allBooks : [];
             var recentBooks = Array.isArray(d.recentBooks) ? d.recentBooks : [];
             var resumeBooks = Array.isArray(d.resumeBookItems) ? d.resumeBookItems : [];
-            if (resumeBooks.length > 0) {
+            var bkFilter = state.booksTabFilter || 'all';
+            if (resumeBooks.length > 0 && bkFilter === 'all') {
                 rowsHtml += buildRowHtml('books-resume', rowTitle('Continue Reading'), resumeBooks.map(buildPosterCardHtml).join(''));
             }
-            if (recentBooks.length > 0) {
+            if (recentBooks.length > 0 && bkFilter === 'all') {
                 rowsHtml += buildRowHtml('books-recent', rowTitle('Recently Added Books'), recentBooks.map(buildPosterCardHtml).join(''));
             }
-            rowsHtml += buildGenreCollectionRowsHtml(allBooks);
+            if (bkFilter === 'all') {
+                var topRatedBooks = allBooks
+                    .filter(function (b) { return b && Number(b.CommunityRating) >= 7.0; })
+                    .sort(function (a, b) { return (Number(b.CommunityRating) || 0) - (Number(a.CommunityRating) || 0); })
+                    .slice(0, 18);
+                if (topRatedBooks.length >= 4) {
+                    rowsHtml += buildRowHtml('books-top-rated', rowTitle('Top Rated Books'), topRatedBooks.map(buildPosterCardHtml).join(''));
+                }
+                rowsHtml += buildGenreCollectionRowsHtml(allBooks);
+            }
             if (allBooks.length > 0) {
+                var filteredBooks = allBooks.filter(function (b) {
+                    if (!b) { return false; }
+                    var ud = b.UserData || {};
+                    if (bkFilter === 'reading') { return !ud.Played && (Number(ud.PlayedPercentage) > 0 || Number(ud.PlaybackPositionTicks) > 0); }
+                    if (bkFilter === 'unread') { return !ud.Played; }
+                    if (bkFilter === 'read') { return Boolean(ud.Played); }
+                    if (bkFilter === 'favorites') { return Boolean(ud.IsFavorite); }
+                    return true;
+                });
+                var bkToolbarHtml = '<div class="bfx-mylist-tools bfx-books-tools">'
+                    + '<button type="button" class="streamflix-pill bfx-ml-pill' + (bkFilter === 'all' ? ' active' : '') + '" data-books-filter="all">All</button>'
+                    + (resumeBooks.length > 0 ? '<button type="button" class="streamflix-pill bfx-ml-pill' + (bkFilter === 'reading' ? ' active' : '') + '" data-books-filter="reading">Reading</button>' : '')
+                    + '<button type="button" class="streamflix-pill bfx-ml-pill' + (bkFilter === 'unread' ? ' active' : '') + '" data-books-filter="unread">Unread</button>'
+                    + '<button type="button" class="streamflix-pill bfx-ml-pill' + (bkFilter === 'read' ? ' active' : '') + '" data-books-filter="read">Finished</button>'
+                    + '<button type="button" class="streamflix-pill bfx-ml-pill' + (bkFilter === 'favorites' ? ' active' : '') + '" data-books-filter="favorites">Favorites</button>'
+                    + '</div>';
                 var bkHdrBtn = buildBrowseCatalogBtnHtml('books', 'All Books', '', 'Book', totalBooksCount, false);
-                var bkFooter = totalBooksCount > allBooks.length
+                var bkFooter = (bkFilter === 'all' && totalBooksCount > allBooks.length)
                     ? ('<div class="bfx-grid-more-banner"><span>Showing the ' + allBooks.length + ' most recently added of <strong>' + totalBooksCount + '</strong> books.</span>'
                         + buildBrowseCatalogBtnHtml('books', 'All Books', '', 'Book', totalBooksCount, true) + '</div>')
                     : '';
-                rowsHtml += buildGridSectionHtml('books-all', rowTitle('All Books', totalBooksCount), allBooks, {
-                    actionHtml: bkHdrBtn,
-                    footerHtml: bkFooter
-                });
+                var bkHeadingCount = bkFilter === 'all' ? totalBooksCount : filteredBooks.length;
+                if (filteredBooks.length > 0) {
+                    rowsHtml += buildGridSectionHtml('books-all', rowTitle('All Books', bkHeadingCount), filteredBooks, {
+                        actionHtml: bkToolbarHtml + bkHdrBtn,
+                        footerHtml: bkFooter
+                    });
+                } else {
+                    rowsHtml += '<section class="streamflix-row streamflix-row-grid" data-row-id="books-all">'
+                        + '  <div class="streamflix-row-header"><h2 class="streamflix-row-title">' + rowTitle('All Books', 0) + '</h2>' + bkToolbarHtml + bkHdrBtn + '</div>'
+                        + buildEmptyStateHtml('book', 'No books match this filter', 'Choose another reading filter above or browse the full catalog.')
+                        + '</section>';
+                }
             } else if (!resumeBooks.length) {
                 rowsHtml += buildEmptyStateHtml('book', 'No books found yet', 'Add a Books library in Jellyfin to browse and read titles here.');
             }
@@ -1565,6 +1605,14 @@
                 hBtn.__bfxBound = true;
                 hBtn.addEventListener('click', function () {
                     state.hotSubTab = hBtn.getAttribute('data-hot-subtab') || 'all';
+                    renderCinemaHubContents();
+                });
+            });
+            Array.prototype.forEach.call(rowsScope.querySelectorAll('[data-books-filter]'), function (bkBtn) {
+                if (bkBtn.__bfxBound) { return; }
+                bkBtn.__bfxBound = true;
+                bkBtn.addEventListener('click', function () {
+                    state.booksTabFilter = bkBtn.getAttribute('data-books-filter') || 'all';
                     renderCinemaHubContents();
                 });
             });

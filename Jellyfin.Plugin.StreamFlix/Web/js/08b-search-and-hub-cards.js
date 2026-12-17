@@ -286,11 +286,12 @@
         }
         var d = state.hubData || {};
         var liveTvOn = typeof isLiveTvEnabledForCurrentProfile === 'function' && isLiveTvEnabledForCurrentProfile();
+        var isKids = typeof isKidsProfileActive === 'function' && isKidsProfileActive();
         var cachedList = [];
         if (state.itemCache && typeof state.itemCache === 'object') {
             Object.keys(state.itemCache).forEach(function (k) {
                 var cit = state.itemCache[k];
-                if (cit && cit.Id && (cit.Type === 'Movie' || cit.Type === 'Series' || cit.Type === 'BoxSet' || cit.Type === 'Video' || (liveTvOn && cit.Type === 'TvChannel'))) {
+                if (cit && cit.Id && (cit.Type === 'Movie' || cit.Type === 'Series' || cit.Type === 'BoxSet' || cit.Type === 'Video' || (!isKids && cit.Type === 'Book') || (liveTvOn && cit.Type === 'TvChannel'))) {
                     cachedList.push(cit);
                 }
             });
@@ -409,7 +410,7 @@
         }
 
         var uid = encodeURIComponent(auth.userId);
-        var fields = 'Overview,Genres,PrimaryImageAspectRatio';
+        var fields = 'Overview,Genres,PrimaryImageAspectRatio,Container';
         var seerrAllowed = isCurrentProfileSeerrAllowed() && clean.length >= 2;
         state.searchLocalLoading = true;
         state.seerrSearchLoading = seerrAllowed;
@@ -768,7 +769,8 @@
             return [];
         }
         var d = state.hubData || {};
-        var pool = dedupeMediaItems([].concat(d.allMovies || [], d.allSeries || []));
+        var isKids = typeof isKidsProfileActive === 'function' && isKidsProfileActive();
+        var pool = dedupeMediaItems([].concat(d.allMovies || [], d.allSeries || [], isKids ? [] : (d.allBooks || [])));
         var matched = pool.filter(function (it) {
             return it && Array.isArray(it.Genres) && it.Genres.some(function (g) {
                 return String(g || '').trim().toLowerCase() === target;
@@ -792,6 +794,7 @@
             : rawLocal.filter(function (it) { return it && it.Type !== 'TvChannel'; });
         var movies = baseLocal.filter(function (it) { return it && (it.Type === 'Movie' || it.Type === 'Video'); });
         var series = baseLocal.filter(function (it) { return it && it.Type === 'Series'; });
+        var books = baseLocal.filter(function (it) { return it && it.Type === 'Book'; });
         var collections = baseLocal.filter(function (it) { return it && it.Type === 'BoxSet'; });
         var channels = liveTvOn ? baseLocal.filter(function (it) { return it && it.Type === 'TvChannel'; }) : [];
         var seerrFiltered = (seerrOk && hasQuery)
@@ -804,6 +807,7 @@
             baseLocal: baseLocal,
             movies: movies,
             series: series,
+            books: books,
             collections: collections,
             channels: channels,
             seerrFiltered: seerrFiltered
@@ -821,6 +825,7 @@
             { id: 'all', label: 'All', count: totalAll, show: true },
             { id: 'movie', label: 'Movies', count: st.movies.length, show: st.movies.length > 0 || tf === 'movie' },
             { id: 'series', label: 'Shows', count: st.series.length, show: st.series.length > 0 || tf === 'series' },
+            { id: 'book', label: 'Books', count: st.books.length, show: st.books.length > 0 || tf === 'book' },
             { id: 'livetv', label: 'Live TV', count: st.channels.length, show: st.liveTvOn && (st.channels.length > 0 || tf === 'livetv') },
             { id: 'collection', label: 'Collections', count: st.collections.length, show: st.collections.length > 0 || tf === 'collection' },
             { id: 'request', label: 'Request', count: st.seerrFiltered.length, show: st.seerrOk && st.hasQuery && (st.seerrFiltered.length > 0 || state.seerrSearchLoading || tf === 'request') }
@@ -1015,6 +1020,8 @@
             visibleLocal = st.movies;
         } else if (tf === 'series') {
             visibleLocal = st.series;
+        } else if (tf === 'book') {
+            visibleLocal = st.books;
         } else if (tf === 'collection') {
             visibleLocal = st.collections;
         } else if (tf === 'livetv' || tf === 'request') {
@@ -1045,9 +1052,11 @@
                         ? 'Movies'
                         : (tf === 'series'
                             ? 'TV Shows'
-                            : (tf === 'collection'
-                                ? 'Collections'
-                                : (st.seerrOk ? 'In Your Library' : 'Top Results'))));
+                            : (tf === 'book'
+                                ? 'Books'
+                                : (tf === 'collection'
+                                    ? 'Collections'
+                                    : (st.seerrOk ? 'In Your Library' : 'Top Results')))));
                 html += ''
                     + '<section class="streamflix-row streamflix-row-grid bfx-unified-search-section" data-row-id="search">'
                     + '  <div class="streamflix-row-header bfx-unified-search-header">'
@@ -1295,13 +1304,39 @@
     function buildCardQuickButtons(item, withPlayed) {
         var isFav = item.UserData && item.UserData.IsFavorite;
         var isPlayed = item.UserData && item.UserData.Played;
+        var isBook = item.Type === 'Book';
         return ''
             + '<div class="streamflix-card-quick-btns">'
-            + '  <button type="button" class="streamflix-qbtn play" data-action="play" aria-label="Play">' + icon('play') + '</button>'
+            + '  <button type="button" class="streamflix-qbtn play" data-action="play" aria-label="' + (isBook ? 'Read' : 'Play') + '">' + icon(isBook ? 'book' : 'play') + '</button>'
             + '  <button type="button" class="streamflix-qbtn' + (isFav ? ' active' : '') + '" data-action="fav" aria-label="' + (isFav ? 'Remove from My List' : 'Add to My List') + '">' + icon(isFav ? 'check' : 'plus') + '</button>'
-            + (withPlayed ? '  <button type="button" class="streamflix-qbtn' + (isPlayed ? ' active' : '') + '" data-action="played" aria-label="' + (isPlayed ? 'Mark unwatched' : 'Mark watched') + '">' + icon('eye') + '</button>' : '')
+            + (withPlayed ? '  <button type="button" class="streamflix-qbtn' + (isPlayed ? ' active' : '') + '" data-action="played" aria-label="' + (isBook ? (isPlayed ? 'Mark unread' : 'Mark as read') : (isPlayed ? 'Mark unwatched' : 'Mark watched')) + '">' + icon('eye') + '</button>' : '')
             + '  <button type="button" class="streamflix-qbtn streamflix-qbtn-end" data-action="info" aria-label="More Info">' + icon('chevronDown') + '</button>'
             + '</div>';
+    }
+
+    function getBookSubtitleText(item) {
+        if (!item || item.Type !== 'Book') {
+            return '';
+        }
+        if (Array.isArray(item.People) && item.People.length) {
+            for (var pi = 0; pi < item.People.length; pi++) {
+                var p = item.People[pi];
+                if (p && (p.Type === 'Author' || p.Type === 'Writer') && p.Name) {
+                    return String(p.Name).trim();
+                }
+            }
+        }
+        if (item.SeriesName) {
+            return String(item.SeriesName).trim() + (item.IndexNumber ? (' #' + item.IndexNumber) : '');
+        }
+        if (Array.isArray(item.Studios) && item.Studios.length) {
+            var st0 = item.Studios[0];
+            var stName = typeof st0 === 'string' ? st0 : (st0 && st0.Name ? st0.Name : '');
+            if (stName) {
+                return String(stName).trim();
+            }
+        }
+        return '';
     }
 
     function getBookFormatLabel(item) {
@@ -1360,11 +1395,15 @@
                 ? Math.min(100, Math.max(3, Math.round(item.UserData.PlayedPercentage)))
                 : 0;
             var bookInProgress = isBook && !isPlayed && (bookPct > 0 || (item.UserData && Number(item.UserData.PlaybackPositionTicks) > 0));
+            var bookBarPct = bookPct > 0 ? bookPct : (bookInProgress ? 14 : 0);
             var bookFmt = isBook ? getBookFormatLabel(item) : '';
+            var bookSub = isBook ? getBookSubtitleText(item) : '';
             var genres = Array.isArray(item.Genres) ? item.Genres.slice(0, 2).join(' · ') : '';
             var rating = item.CommunityRating ? Number(item.CommunityRating).toFixed(1) : '';
             var topRank = getTop10Rank(item && item.Id);
-            var subLeft = isBook ? ([year, bookFmt].filter(Boolean).join(' · ') || 'Book') : year;
+            var subLeft = isBook
+                ? (bookSub ? [bookSub, year].filter(Boolean).join(' · ') : ([year, bookFmt].filter(Boolean).join(' · ') || 'Book'))
+                : year;
 
             return ''
                 + '<div class="streamflix-poster-card' + (isBook ? ' is-book-card' : '') + '" data-item-id="' + escapeHtml(item.Id) + '" tabindex="0" role="button" aria-label="' + escapeHtml((topRank ? '#' + topRank + ' ' : '') + item.Name) + '">'
@@ -1374,17 +1413,18 @@
                 + (topRank
                     ? '<span class="streamflix-top10-rank-badge" title="Ranked #' + topRank + ' in Top 10">#' + topRank + '</span>'
                     : (bookInProgress
-                        ? '<span class="streamflix-card-flag">Reading</span>'
+                        ? '<span class="streamflix-card-flag">' + (bookPct > 0 ? (bookPct + '% Read') : 'Reading') + '</span>'
                         : (isRecentlyAdded(item) ? '<span class="streamflix-card-flag">New</span>' : '')))
+                + (bookFmt ? '<span class="bfx-book-fmt-pill">' + escapeHtml(bookFmt) + '</span>' : '')
                 + (isPlayed ? '<span class="streamflix-card-watched" title="' + (isBook ? 'Read' : 'Watched') + '">' + icon('check') + '</span>' : '')
-                + (bookPct > 0 ? '<div class="streamflix-progress-track"><div class="streamflix-progress-fill" style="width:' + bookPct + '%;"></div></div>' : '')
+                + (bookBarPct > 0 ? '<div class="streamflix-progress-track"><div class="streamflix-progress-fill" style="width:' + bookBarPct + '%;"></div></div>' : '')
                 + '    <div class="streamflix-card-hover-overlay">'
                 + '      <div class="streamflix-card-info">'
                 + '        <div class="streamflix-card-title">' + escapeHtml(item.Name) + '</div>'
                 + '        <div class="streamflix-card-meta">'
                 + (rating ? '<span class="streamflix-card-rating">' + icon('star') + escapeHtml(rating) + '</span>' : '')
                 + '<span>' + escapeHtml(buildCardMetaText(item)) + '</span></div>'
-                + (genres ? '<div class="streamflix-card-genres">' + escapeHtml(genres) + '</div>' : '')
+                + ((bookSub || genres) ? '<div class="streamflix-card-genres">' + escapeHtml(bookSub || genres) + '</div>' : '')
                 + '      </div>'
                 + buildCardQuickButtons(item, true)
                 + '    </div>'

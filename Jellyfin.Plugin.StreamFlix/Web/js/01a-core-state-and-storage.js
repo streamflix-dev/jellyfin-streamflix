@@ -157,6 +157,7 @@
         showLibrariesInNav: true,
         navHiddenBuiltIns: [],
         navLibraryIds: [],
+        navOrder: [],
         approvedGoogleAccounts: [],
         approvedOidcUsers: [],
         serverUsers: [],

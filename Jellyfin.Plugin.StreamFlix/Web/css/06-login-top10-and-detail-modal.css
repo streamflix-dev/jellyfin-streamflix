@@ -1163,7 +1163,7 @@ body.bfx-dpad-nav .bfx-col-toggle-btn:focus {
     box-sizing: border-box;
 }
 .bfx-sub-check-pill input[type="checkbox"] {
-    accent-color: var(--streamflix-red, #e50914);
+    accent-color: var(--bfx-accent, var(--streamflix-red, #e50914));
     width: 15px;
     height: 15px;
     margin: 0;
@@ -1220,29 +1220,34 @@ body.bfx-dpad-nav .bfx-col-toggle-btn:focus {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-width: 18px;
-    height: 18px;
-    padding: 0 3px;
+    min-width: 24px;
+    height: 24px;
+    padding: 0 5px;
     border-radius: 999px;
     border: 0;
     background: rgba(255, 255, 255, 0.12);
-    color: rgba(255, 255, 255, 0.78);
-    font-size: 10.5px;
+    color: rgba(255, 255, 255, 0.84);
+    font-size: 11px;
     font-weight: 800;
     cursor: pointer;
+    transition: background-color 0.14s ease, color 0.14s ease;
 }
 .bfx-sub-track-del svg {
-    width: 10px;
-    height: 10px;
+    width: 11px;
+    height: 11px;
 }
 .bfx-sub-track-del:hover {
-    background: rgba(229, 9, 20, 0.8);
+    background: rgba(229, 9, 20, 0.85);
     color: #ffffff;
+}
+.bfx-sub-track-del:focus-visible {
+    outline: 2px solid #ffffff;
+    outline-offset: 2px;
 }
 .bfx-sub-track-del.is-confirm {
     background: #e50914;
     color: #ffffff;
-    padding: 0 7px;
+    padding: 0 9px;
 }
 .bfx-sub-filter-wrap {
     margin-top: 10px;
@@ -1272,6 +1277,8 @@ body.bfx-dpad-nav .bfx-col-toggle-btn:focus {
     color: #fca5a5;
     background: rgba(229, 9, 20, 0.1);
     border-color: rgba(229, 9, 20, 0.3);
+    justify-content: space-between;
+    flex-wrap: wrap;
 }
 .bfx-sub-badge {
     display: inline-flex;
@@ -1315,10 +1322,13 @@ body.bfx-dpad-nav .bfx-col-toggle-btn:focus {
     opacity: 0.65;
     cursor: progress;
 }
-@media (max-width: 560px) {
+@media (max-width: 640px) {
     .bfx-sub-controls {
         flex-direction: column;
         align-items: stretch;
+    }
+    .bfx-sub-lang-wrap {
+        flex: 0 0 auto;
     }
     .bfx-sub-row {
         flex-direction: column;
@@ -1327,9 +1337,46 @@ body.bfx-dpad-nav .bfx-col-toggle-btn:focus {
     .bfx-sub-dl-btn {
         justify-content: center !important;
     }
+    .bfx-sub-track-del {
+        min-width: 28px;
+        height: 28px;
+    }
+    html.bfx-no-flex-gap .bfx-sub-row > * + * {
+        margin-left: 0;
+        margin-top: 8px;
+    }
+    html.bfx-no-flex-gap .bfx-sub-controls > * + * {
+        margin-left: 0;
+        margin-top: 8px;
+    }
 }
-html.bfx-no-flex-gap .bfx-col-create-row > * + * {
-    margin-left: 8px;
+body.bfx-tv-mode .bfx-sub-track-del {
+    min-width: 28px;
+    height: 28px;
+}
+html.bfx-no-flex-gap .bfx-col-create-row > * + *,
+html.bfx-no-flex-gap .bfx-sub-header > * + *,
+html.bfx-no-flex-gap .bfx-sub-state > * + * {
+    margin-left: 10px;
+}
+html.bfx-no-flex-gap .bfx-sub-controls > * {
+    margin-right: 10px;
+    margin-bottom: 6px;
+}
+html.bfx-no-flex-gap .bfx-sub-lang-wrap > * + * {
+    margin-top: 5px;
+}
+html.bfx-no-flex-gap .bfx-sub-check-pill > * + *,
+html.bfx-no-flex-gap .bfx-sub-track-chip > * + *,
+html.bfx-no-flex-gap .bfx-sub-dl-btn > * + * {
+    margin-left: 6px;
+}
+html.bfx-no-flex-gap .bfx-sub-existing-list > * {
+    margin-right: 6px;
+    margin-bottom: 6px;
+}
+html.bfx-no-flex-gap .bfx-sub-results > * + * {
+    margin-top: 7px;
 }
 html.bfx-no-flex-gap .bfx-col-row > * + * {
     margin-left: 12px;
@@ -1342,6 +1389,81 @@ html.bfx-no-flex-gap .bfx-col-row-name-wrap > * {
 }
 html.bfx-no-flex-gap .bfx-col-list > * + * {
     margin-top: 7px;
+}
+
+/* Book Detail Modal Cover Showcase (when Book has no widescreen backdrop) */
+.streamflix-detail-hero.is-book-detail {
+    overflow: hidden;
+    background: #121319;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 24px;
+}
+.bfx-detail-book-bg {
+    position: absolute;
+    top: -24px;
+    right: -24px;
+    bottom: -24px;
+    left: -24px;
+    z-index: 0;
+    background-size: cover;
+    background-position: center;
+    filter: blur(28px) saturate(1.15) brightness(0.42);
+    transform: scale(1.08);
+    pointer-events: none;
+}
+.streamflix-detail-hero.is-book-detail .bfx-detail-hero-inner {
+    position: relative;
+    z-index: 2;
+    flex: 1 1 auto;
+    min-width: 0;
+    order: 1;
+}
+.bfx-detail-book-cover-wrap {
+    position: relative;
+    z-index: 2;
+    order: 2;
+    flex: 0 0 auto;
+    width: 162px;
+    height: 243px; /* explicit 2:3 for Chromium < 88 (no aspect-ratio) */
+    aspect-ratio: 2 / 3;
+    border-radius: 10px;
+    overflow: hidden;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.72);
+    background: rgba(15, 16, 22, 0.9);
+    margin-top: 24px;
+}
+.bfx-detail-book-cover {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center top;
+    display: block;
+}
+html.bfx-no-flex-gap .streamflix-detail-hero.is-book-detail .bfx-detail-book-cover-wrap {
+    margin-left: 24px;
+}
+@media (max-width: 640px) {
+    .streamflix-detail-hero.is-book-detail {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 14px;
+    }
+    .bfx-detail-book-cover-wrap {
+        order: 0;
+        align-self: center;
+        width: 132px;
+        height: 198px;
+        margin-top: 28px;
+    }
+    html.bfx-no-flex-gap .streamflix-detail-hero.is-book-detail .bfx-detail-book-cover-wrap {
+        margin-left: 0;
+    }
+    html.bfx-no-flex-gap .streamflix-detail-hero.is-book-detail .bfx-detail-hero-inner {
+        margin-top: 14px;
+    }
 }
 @media (max-width: 520px) {
     .bfx-col-create-row {
@@ -1773,10 +1895,14 @@ html.bfx-no-flex-gap .bfx-quality-badges-wrap > * {
     background: rgba(255, 255, 255, 0.08);
     border-color: rgba(255, 255, 255, 0.24);
 }
+.bfx-preset-tile:focus-visible {
+    outline: 2px solid #ffffff;
+    outline-offset: 2px;
+}
 .bfx-preset-tile.is-active {
-    background: rgba(229, 9, 20, 0.15);
-    border-color: var(--streamflix-accent, #E50914);
-    box-shadow: 0 0 0 1px var(--streamflix-accent, #E50914) inset;
+    background: rgba(var(--bfx-accent-rgb, 229, 9, 20), 0.15);
+    border-color: var(--bfx-accent, var(--streamflix-red, #E50914));
+    box-shadow: 0 0 0 1px var(--bfx-accent, var(--streamflix-red, #E50914)) inset;
 }
 .bfx-preset-tile .bfx-preset-swatch,
 .bfx-preset-swatch {
@@ -1855,10 +1981,17 @@ body.bfx-active .bfx-preset-tile.is-active .bfx-preset-swatch,
     font-weight: 700;
     cursor: pointer;
 }
+.bfx-density-pill:focus-visible {
+    outline: 2px solid #ffffff;
+    outline-offset: 2px;
+}
 .bfx-density-pill.is-active {
-    background: var(--streamflix-accent, #E50914);
+    background: var(--bfx-accent, var(--streamflix-red, #E50914));
     color: #ffffff;
 }
+html.bfx-no-flex-gap .bfx-preset-tile > * + * { margin-left: 10px; }
+html.bfx-no-flex-gap .bfx-density-row > * + * { margin-left: 12px; }
+html.bfx-no-flex-gap .bfx-density-pills > * + * { margin-left: 4px; }
 
 /* ---------- v1.0 Command Palette (Ctrl+K), Shortcut Guide (?) & Franchise Showcase ---------- */
 .bfx-cmd-backdrop {

@@ -549,41 +549,54 @@
     }
 
     function buildPreviewHtml(item, placeholder) {
-        var title = item.SeriesName || item.Name || '';
+        var isBook = item.Type === 'Book';
+        var title = (!isBook && item.SeriesName) ? item.SeriesName : (item.Name || '');
         var logo = getItemLogoUrl(item, 420);
         var rating = item.CommunityRating ? Number(item.CommunityRating).toFixed(1) : '';
         var year = item.ProductionYear ? String(item.ProductionYear) : '';
-        var isBook = item.Type === 'Book';
         var runtime = item.Type === 'Series' ? 'Series'
             : (item.Type === 'BoxSet' ? 'Collection'
                 : (isBook ? (getBookFormatLabel(item) || 'Book')
                     : (isPhotoMediaItem(item) ? 'Photos' : formatRuntimeTicks(item.RunTimeTicks).trim())));
         var isFav = item.UserData && item.UserData.IsFavorite;
         var isPlayed = item.UserData && item.UserData.Played;
-        var pct = item.UserData && item.UserData.PlayedPercentage ? Math.min(100, Math.max(2, Math.round(item.UserData.PlayedPercentage))) : 0;
+        var pct = (!isPlayed && item.UserData && item.UserData.PlayedPercentage) ? Math.min(100, Math.max(2, Math.round(item.UserData.PlayedPercentage))) : 0;
+        var hasPos = !isPlayed && Boolean(item.UserData && Number(item.UserData.PlaybackPositionTicks) > 0);
+        var inProgress = pct > 0 || hasPos;
+        var barPct = pct > 0 ? pct : (inProgress && isBook ? 14 : 0);
         var genres = Array.isArray(item.Genres) ? item.Genres.slice(0, 3) : [];
-        var sub = item.Type === 'Episode' ? ('S' + (item.ParentIndexNumber || 1) + ':E' + (item.IndexNumber || 1) + ' · ' + item.Name) : '';
-        var left = pct && !isBook ? formatTimeLeft(item) : '';
-        var ctaLabel = item.Type === 'BoxSet' ? 'Explore' : (isBook ? (pct ? 'Continue Reading' : 'Read') : (pct ? sfT('resume') : sfT('play')));
+        var sub = item.Type === 'Episode'
+            ? ('S' + (item.ParentIndexNumber || 1) + ':E' + (item.IndexNumber || 1) + ' · ' + item.Name)
+            : (isBook && typeof getBookSubtitleText === 'function' ? getBookSubtitleText(item) : '');
+        var left = isBook
+            ? (pct > 0 ? (pct + '% read') : (inProgress ? 'Reading' : ''))
+            : (pct ? formatTimeLeft(item) : '');
+        var ctaLabel = item.Type === 'BoxSet' ? 'Explore' : (isBook ? (inProgress ? 'Continue Reading' : 'Read') : (inProgress ? sfT('resume') : sfT('play')));
         var playedTip = isBook ? (isPlayed ? 'Mark unread' : 'Mark as read') : (isPlayed ? 'Mark unwatched' : 'Mark watched');
+        var removeResumeTip = isBook ? 'Remove from Continue Reading' : 'Remove from Continue Watching';
         var safePlaceholder = placeholder ? safeCssUrl(placeholder) : '';
+        var bookHasBackdrop = Boolean(item.BackdropImageTags && item.BackdropImageTags.length > 0);
+        var useBookCoverStage = isBook && !bookHasBackdrop;
+        var mediaImgUrl = useBookCoverStage ? getItemPosterUrl(item, 420) : getItemBackdropUrl(item, 780);
+        var safeBookBg = useBookCoverStage ? safeCssUrl(mediaImgUrl) : '';
         return ''
-            + '<div class="bfx-pv-media" data-pv="info">'
-            + (safePlaceholder ? '<div class="bfx-pv-ph" style="background-image:url(&quot;' + escapeHtml(safePlaceholder) + '&quot;)"></div>' : '')
-            + '  <img class="bfx-pv-img" src="' + escapeHtml(getItemBackdropUrl(item, 780)) + '" alt="" data-bfx-img="pv" />'
+            + '<div class="bfx-pv-media' + (useBookCoverStage ? ' is-book-preview' : '') + '" data-pv="info">'
+            + (safeBookBg ? '<div class="bfx-pv-book-bg" style="background-image:url(&quot;' + escapeHtml(safeBookBg) + '&quot;)"></div>' : '')
+            + (safePlaceholder && !useBookCoverStage ? '<div class="bfx-pv-ph" style="background-image:url(&quot;' + escapeHtml(safePlaceholder) + '&quot;)"></div>' : '')
+            + (mediaImgUrl ? '  <img class="bfx-pv-img' + (useBookCoverStage ? ' is-book-cover' : '') + '" src="' + escapeHtml(mediaImgUrl) + '" alt="" data-bfx-img="pv" />' : '')
             + '  <div class="bfx-pv-scrim"></div>'
             + '  <button type="button" class="bfx-pv-mute-btn is-hidden" data-pv="pv-mute" title="Unmute preview" aria-label="Unmute preview">' + icon('volumeOff') + '</button>'
             + (logo
                 ? '<img class="bfx-pv-logo" src="' + escapeHtml(logo) + '" alt="' + escapeHtml(title) + '" data-bfx-logo-fallback="pv" />'
                 : '<div class="bfx-pv-title">' + escapeHtml(title) + '</div>')
-            + (pct ? '<div class="bfx-pv-bar"><span style="width:' + pct + '%;"></span></div>' : '')
+            + (barPct ? '<div class="bfx-pv-bar"><span style="width:' + barPct + '%;"></span></div>' : '')
             + '</div>'
             + '<div class="bfx-pv-body" data-pv="info">'
             + '  <div class="bfx-pv-actions">'
             + '    <button type="button" class="bfx-pv-play" data-pv="' + (item.Type === 'BoxSet' ? 'info' : 'play') + '" aria-label="' + escapeHtml(ctaLabel) + '">' + icon(isBook ? 'book' : 'play') + '<span>' + escapeHtml(ctaLabel) + '</span></button>'
             + '    <button type="button" class="bfx-pv-btn' + (isFav ? ' active' : '') + '" data-pv="fav" title="' + (isFav ? 'Remove from My List' : 'Add to My List') + '" aria-label="My List">' + icon(isFav ? 'check' : 'plus') + '</button>'
             + (item.Type !== 'BoxSet' ? '    <button type="button" class="bfx-pv-btn' + (isPlayed ? ' active' : '') + '" data-pv="played" title="' + playedTip + '" aria-label="' + (isBook ? 'Read' : 'Watched') + '">' + icon('eye') + '</button>' : '')
-            + (pct > 0 ? '    <button type="button" class="bfx-pv-btn bfx-pv-remove" data-pv="remove-resume" title="Remove from Continue Watching" aria-label="Remove from Continue Watching">' + icon('close') + '</button>' : '')
+            + (inProgress ? '    <button type="button" class="bfx-pv-btn bfx-pv-remove" data-pv="remove-resume" title="' + removeResumeTip + '" aria-label="' + removeResumeTip + '">' + icon('close') + '</button>' : '')
             + '    <button type="button" class="bfx-pv-btn bfx-pv-more" data-pv="info" title="More info" aria-label="More info">' + icon('chevronDown') + '</button>'
             + '  </div>'
             + '  <div class="bfx-pv-meta">'
@@ -591,6 +604,7 @@
             + (year ? '<span>' + escapeHtml(year) + '</span>' : '')
             + (item.OfficialRating ? '<span class="streamflix-maturity-pill">' + escapeHtml(item.OfficialRating) + '</span>' : '')
             + (left ? '<span class="bfx-pv-left">' + escapeHtml(left) + '</span>' : (runtime ? '<span>' + escapeHtml(runtime) + '</span>' : ''))
+            + (isBook && left && runtime ? '<span>' + escapeHtml(runtime) + '</span>' : '')
             + '  </div>'
             + (sub ? '<div class="bfx-pv-sub">' + escapeHtml(sub) + '</div>' : '')
             + (genres.length ? '<div class="bfx-pv-genres">' + genres.map(escapeHtml).join('<i></i>') + '</div>' : '')

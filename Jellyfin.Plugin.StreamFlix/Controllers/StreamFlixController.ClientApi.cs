@@ -502,6 +502,7 @@ public partial class StreamFlixController
                 fresh.CustomHomeHiddenRows = new List<string>();
                 fresh.CustomNavHiddenBuiltIns = new List<string>();
                 fresh.CustomNavLibraryIds = new List<string>();
+                fresh.CustomNavOrder = new List<string>();
                 fresh.CustomNavLibrariesConfigured = false;
                 fresh.AutoSkipIntroMode = "off";
             }
@@ -536,6 +537,11 @@ public partial class StreamFlixController
                 if (request.HomeHiddenRows != null)
                 {
                     fresh.CustomHomeHiddenRows = NormalizeHomeRowIds(request.HomeHiddenRows);
+                }
+
+                if (request.NavOrder != null)
+                {
+                    fresh.CustomNavOrder = NormalizeNavOrderIds(request.NavOrder);
                 }
 
                 if (request.AutoSkipIntroMode != null)
@@ -1373,11 +1379,24 @@ public partial class StreamFlixController
             bedtimeEnd = NormalizeTimeString(p.BedtimeEnd),
             showInHouseholdPicker = !IsExternalUserProfile(p),
             jellyfinUserId = exposeLinkScope ? p.JellyfinUserId : null,
-            preferences = BuildEffectiveClientPreferencesDto(config, p),
+            preferences = BuildEffectiveClientPreferencesDto(config, p, allowLibraries: exposeLinkScope),
         };
     }
 
-    private static object BuildEffectiveClientPreferencesDto(PluginConfiguration config, StreamFlixProfileConfig? p)
+    internal static List<string> BuildEffectiveClientNavOrder(PluginConfiguration config, StreamFlixProfileConfig? p, bool allowLibraries)
+    {
+        var navOrder = FilterNavOrderForPublicScope(
+            p is { UiPrefsCustomized: true, CustomNavOrder.Count: > 0 } ? p.CustomNavOrder : config.NavOrder,
+            allowLibraries);
+        if (p?.IsKids == true)
+        {
+            navOrder.RemoveAll(id => id == "books" || id == "livetv");
+        }
+
+        return navOrder;
+    }
+
+    private static object BuildEffectiveClientPreferencesDto(PluginConfiguration config, StreamFlixProfileConfig? p, bool allowLibraries = true)
     {
         var preset = p is { UiPrefsCustomized: true } && !string.IsNullOrWhiteSpace(p.VisualPresetOverride)
             ? NormalizeVisualPreset(p.VisualPresetOverride)
@@ -1397,6 +1416,7 @@ public partial class StreamFlixController
         var hiddenRows = p is { UiPrefsCustomized: true }
             ? NormalizeHomeRowIds(p.CustomHomeHiddenRows)
             : NormalizeHomeRowIds(config.HomeHiddenRows);
+        var navOrder = BuildEffectiveClientNavOrder(config, p, allowLibraries);
         var autoSkip = config.AllowAutoSkipSegments && p != null
             ? NormalizeAutoSkipIntroMode(p.AutoSkipIntroMode)
             : "off";
@@ -1412,6 +1432,7 @@ public partial class StreamFlixController
             autoSkipIntroMode = autoSkip,
             homeRowOrder = rowOrder,
             homeHiddenRows = hiddenRows,
+            navOrder,
         };
     }
 }

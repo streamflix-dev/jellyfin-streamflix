@@ -28,27 +28,40 @@
             stopHeroVideoPreview(false);
         }
 
-        var backdropUrl = safeCssUrl(getItemBackdropUrl(item, 1600));
+        var isLiveTvItem = item.Type === 'TvChannel' || item.Type === 'Program';
+        var isBookItem = item.Type === 'Book';
+        var bookHasWidescreenBackdrop = isBookItem && Boolean(item.BackdropImageTags && item.BackdropImageTags.length > 0);
+        var bookCoverUrl = isBookItem ? safeCssUrl(getItemPosterUrl(item, 480)) : '';
+        var useBookCoverHero = isBookItem && !bookHasWidescreenBackdrop && Boolean(bookCoverUrl);
+        var backdropUrl = (isBookItem && !bookHasWidescreenBackdrop) ? '' : safeCssUrl(getItemBackdropUrl(item, 1600));
         var year = item.ProductionYear ? String(item.ProductionYear) : '';
         var rating = item.OfficialRating ? String(item.OfficialRating) : '';
-        var runtime = isPhotoMediaItem(item) ? '' : formatRuntimeTicks(item.RunTimeTicks);
+        var runtime = (isPhotoMediaItem(item) || isBookItem) ? '' : formatRuntimeTicks(item.RunTimeTicks);
         var genres = Array.isArray(item.Genres) && item.Genres.length ? item.Genres.slice(0, 4) : [];
         var community = item.CommunityRating ? Number(item.CommunityRating).toFixed(1) : '';
         var isFav = item.UserData && item.UserData.IsFavorite;
         var isPlayed = item.UserData && item.UserData.Played;
         var canManageMedia = typeof canManageMediaItems === 'function' && canManageMediaItems();
         var showModalDownload = typeof canUserDownloadItem === 'function' && canUserDownloadItem(item);
-        var hasResume = item.UserData && item.UserData.PlaybackPositionTicks && item.UserData.PlaybackPositionTicks > 0;
-        var resumePct = hasResume && item.RunTimeTicks
-            ? Math.min(100, Math.max(2, Math.round(item.UserData.PlaybackPositionTicks / item.RunTimeTicks * 100)))
+        var bookPlayedPct = (isBookItem && !isPlayed && item.UserData && item.UserData.PlayedPercentage)
+            ? Math.min(100, Math.max(2, Math.round(item.UserData.PlayedPercentage)))
             : 0;
-        var resumeLeftText = resumePct ? formatTimeLeft(item) : '';
+        var hasResume = !isPlayed && Boolean(
+            (item.UserData && item.UserData.PlaybackPositionTicks && item.UserData.PlaybackPositionTicks > 0)
+            || bookPlayedPct > 0
+        );
+        var resumePct = isBookItem
+            ? (bookPlayedPct > 0 ? bookPlayedPct : (hasResume ? 14 : 0))
+            : (hasResume && item.RunTimeTicks
+                ? Math.min(100, Math.max(2, Math.round(item.UserData.PlaybackPositionTicks / item.RunTimeTicks * 100)))
+                : 0);
+        var resumeLeftText = isBookItem
+            ? (bookPlayedPct > 0 ? (bookPlayedPct + '% read') : (hasResume ? 'In progress' : ''))
+            : (resumePct ? formatTimeLeft(item) : '');
         var brandInitial = getBrandLogoText().charAt(0) || 'S';
         var modalTopRank = getTop10Rank(item && item.Id);
         var modalLogoUrl = getItemLogoUrl(item, 720);
 
-        var isLiveTvItem = item.Type === 'TvChannel' || item.Type === 'Program';
-        var isBookItem = item.Type === 'Book';
         var canSearchSubtitles = typeof canManageSubtitlesForItem === 'function' && canManageSubtitlesForItem(item, function () {
             if (!modalClosed && modalBackdrop.parentNode) {
                 var subMoreBtn = qModal('#streamflix-modal-subtitles-btn');
@@ -172,7 +185,7 @@
         // Also update underlying #itemBackdrop so it is never black, unless an active #itemDetailPage owns it for a different item
         var underlyingBackdrop = document.getElementById('itemBackdrop');
         var backdropOwnerId = underlyingBackdrop && document.querySelector('#itemDetailPage:not(.hide)') ? underlyingBackdrop.getAttribute('data-streamflix-item-id') : '';
-        if (underlyingBackdrop && backdropUrl && (!backdropOwnerId || backdropOwnerId === item.Id)) {
+        if (underlyingBackdrop && backdropUrl && (!isBookItem || bookHasWidescreenBackdrop) && (!backdropOwnerId || backdropOwnerId === item.Id)) {
             underlyingBackdrop.style.backgroundImage = 'url("' + backdropUrl + '")';
             underlyingBackdrop.classList.remove('noBackdrop');
         }
@@ -186,10 +199,12 @@
         var modalBackdrop = document.createElement('div');
         modalBackdrop.className = 'streamflix-modal-backdrop';
         modalBackdrop.innerHTML = ''
-            + '<div class="streamflix-detail-modal">'
+            + '<div class="streamflix-detail-modal' + (useBookCoverHero ? ' is-book-detail-modal' : '') + '">'
             + '  <div class="streamflix-detail-scroll">'
-            + '    <div class="streamflix-detail-hero" id="streamflix-modal-hero-banner"' + (backdropUrl ? ' style="background-image:url(\'' + escapeHtml(backdropUrl) + '\');"' : '') + '>'
+            + '    <div class="streamflix-detail-hero' + (useBookCoverHero ? ' is-book-detail' : '') + '" id="streamflix-modal-hero-banner"' + (backdropUrl ? ' style="background-image:url(\'' + escapeHtml(backdropUrl) + '\');"' : '') + '>'
+            + (useBookCoverHero ? '      <div class="bfx-detail-book-bg" style="background-image:url(\'' + escapeHtml(bookCoverUrl) + '\');" aria-hidden="true"></div>' : '')
             + '      <button type="button" class="streamflix-detail-close" id="streamflix-detail-close-btn" aria-label="Close">' + icon('close') + '</button>'
+            + (useBookCoverHero ? '      <div class="bfx-detail-book-cover-wrap"><img class="bfx-detail-book-cover" src="' + escapeHtml(bookCoverUrl) + '" alt="" data-bfx-img="fade" /></div>' : '')
             + '      <div class="bfx-detail-hero-inner">'
             + '        <div class="streamflix-hero-brand-row">'
             + '          <span class="streamflix-n-badge">' + escapeHtml(brandInitial) + '</span>'
@@ -620,6 +635,14 @@
                 var nextPlayed = !(item.UserData && item.UserData.Played);
                 watchedBtn.classList.toggle('active', nextPlayed);
                 watchedBtn.setAttribute('data-bfx-tip', isBookItem ? (nextPlayed ? 'Mark unread' : 'Mark as read') : (nextPlayed ? 'Mark unwatched' : 'Mark watched'));
+                var resumeRowEl = qModal('#streamflix-modal-resume-row');
+                if (resumeRowEl && nextPlayed) {
+                    resumeRowEl.style.display = 'none';
+                }
+                var mPlayBtn = qModal('#streamflix-modal-play-btn');
+                if (mPlayBtn && nextPlayed && (isBookItem || (!isLiveTvItem && item.Type !== 'BoxSet'))) {
+                    mPlayBtn.innerHTML = isBookItem ? iconLabel('book', 'Read') : iconLabel('play', 'Play');
+                }
                 togglePlayedItem(item, null, function (appliedPlayed) {
                     if (typeof syncSeriesModalEpisodesHook === 'function') {
                         syncSeriesModalEpisodesHook(appliedPlayed);
@@ -781,7 +804,7 @@
                             var updCommunity = updatedItem.CommunityRating ? Number(updatedItem.CommunityRating).toFixed(1) : '';
                             var updYear = updatedItem.ProductionYear ? String(updatedItem.ProductionYear) : '';
                             var updRating = updatedItem.OfficialRating ? String(updatedItem.OfficialRating) : '';
-                            var updRuntime = isPhotoMediaItem(updatedItem) ? '' : formatRuntimeTicks(updatedItem.RunTimeTicks);
+                            var updRuntime = (isPhotoMediaItem(updatedItem) || updatedItem.Type === 'Book') ? '' : formatRuntimeTicks(updatedItem.RunTimeTicks);
                             editedMetaRow.innerHTML = ''
                                 + (updCommunity ? '<span class="streamflix-hero-rating">' + icon('star') + escapeHtml(updCommunity) + '</span>' : '')
                                 + (updYear ? '<span>' + escapeHtml(updYear) + '</span>' : '')
@@ -837,11 +860,11 @@
                 subMoreBtnNow.style.display = canSubNow ? '' : 'none';
             }
             var fullHasBackdrop = (fullItem.BackdropImageTags && fullItem.BackdropImageTags.length > 0)
-                || (fullItem.Type !== 'TvChannel')
+                || (fullItem.Type !== 'TvChannel' && fullItem.Type !== 'Book')
                 || (fullItem.CurrentProgram && ((fullItem.CurrentProgram.BackdropImageTags && fullItem.CurrentProgram.BackdropImageTags.length > 0) || (fullItem.CurrentProgram.ImageTags && (fullItem.CurrentProgram.ImageTags.Thumb || fullItem.CurrentProgram.ImageTags.Primary))));
             var betterBg = fullHasBackdrop ? safeCssUrl(getItemBackdropUrl(fullItem, 1600)) : '';
             var heroBanner = qModal('#streamflix-modal-hero-banner');
-            if (heroBanner && betterBg) {
+            if (heroBanner && betterBg && !useBookCoverHero) {
                 heroBanner.style.backgroundImage = 'url("' + betterBg + '")';
             }
             if (!modalLogoUrl) {
@@ -882,15 +905,25 @@
                 selectedSubtitleStreamIndex = null;
             }
 
-            // Render clean monochrome technical spec tags when EnableRichDetailBadges is active
+            // Render clean monochrome technical spec tags when EnableRichDetailBadges is active (Book format & pages always show)
             var richBadgesOn = !(state.config && state.config.enableRichDetailBadges === false);
             var qBadgesEl = qModal('#streamflix-modal-quality-badges');
             if (qBadgesEl) {
-                if (!richBadgesOn) {
-                    qBadgesEl.innerHTML = '';
-                } else {
-                    var qList = [];
-                    if (fullItem.CriticRating != null && Number(fullItem.CriticRating) > 0) {
+                var qList = [];
+                if (fullItem.Type === 'Book') {
+                    if (typeof getBookFormatLabel === 'function') {
+                        var bkFmtBadge = getBookFormatLabel(fullItem);
+                        if (bkFmtBadge) {
+                            qList.push({ cls: 'is-codec', text: bkFmtBadge });
+                        }
+                    }
+                    var pageCnt = Number(fullItem.PageCount || fullItem.ChildCount || 0);
+                    if (pageCnt > 0) {
+                        qList.push({ cls: 'is-ch', text: pageCnt + (pageCnt === 1 ? ' page' : ' pages') });
+                    }
+                }
+                if (richBadgesOn) {
+                    if (fullItem.Type !== 'Book' && fullItem.CriticRating != null && Number(fullItem.CriticRating) > 0) {
                         var cScore = Math.round(Number(fullItem.CriticRating));
                         qList.push({ cls: 'is-critic', text: (cScore >= 60 ? '🍅 ' : '🍿 ') + cScore + '%' });
                     }
@@ -944,19 +977,13 @@
                             qList.push({ cls: 'is-ch', text: '5.1' });
                         }
                     }
-                    if (fullItem.Type === 'Book' && typeof getBookFormatLabel === 'function') {
-                        var bkFmtBadge = getBookFormatLabel(fullItem);
-                        if (bkFmtBadge) {
-                            qList.push({ cls: 'is-codec', text: bkFmtBadge });
-                        }
-                    }
                     if (subStreams.length > 0) {
                         qList.push({ cls: 'is-cc', text: 'CC' });
                     }
-                    qBadgesEl.innerHTML = qList.slice(0, 6).map(function (b) {
-                        return '<span class="bfx-qbadge ' + b.cls + '">' + escapeHtml(b.text) + '</span>';
-                    }).join('');
                 }
+                qBadgesEl.innerHTML = qList.slice(0, 6).map(function (b) {
+                    return '<span class="bfx-qbadge ' + b.cls + '">' + escapeHtml(b.text) + '</span>';
+                }).join('');
             }
 
             // Render compact Audio & Subtitles selector bar (plus 1-click Find Subtitles for authorized video items)
@@ -1037,7 +1064,11 @@
 
                 var sideLines = [];
                 if (authors.length) {
-                    sideLines.push('<div class="bfx-side-meta-line"><span class="bfx-side-meta-label">Author:</span> ' + renderInlinePeople(authors, 'Author') + '</div>');
+                    sideLines.push('<div class="bfx-side-meta-line"><span class="bfx-side-meta-label">' + (authors.length > 1 ? 'Authors:' : 'Author:') + '</span> ' + renderInlinePeople(authors, 'Author') + '</div>');
+                }
+                if (fullItem.Type === 'Book' && fullItem.SeriesName) {
+                    var seriesLabel = String(fullItem.SeriesName).trim() + (fullItem.IndexNumber ? (' · Book #' + fullItem.IndexNumber) : '');
+                    sideLines.push('<div class="bfx-side-meta-line"><span class="bfx-side-meta-label">Series:</span> <span class="bfx-studio-chip">' + escapeHtml(seriesLabel) + '</span></div>');
                 }
                 if (cast.length) {
                     sideLines.push('<div class="bfx-side-meta-line"><span class="bfx-side-meta-label">Cast:</span> ' + renderInlinePeople(cast, 'Actor') + '</div>');
@@ -1048,7 +1079,7 @@
                 if (directors.length) {
                     sideLines.push('<div class="bfx-side-meta-line"><span class="bfx-side-meta-label">Director:</span> ' + renderInlinePeople(directors, 'Director') + '</div>');
                 }
-                if (richBadgesOn && Array.isArray(fullItem.Studios) && fullItem.Studios.length) {
+                if ((richBadgesOn || fullItem.Type === 'Book') && Array.isArray(fullItem.Studios) && fullItem.Studios.length) {
                     var studioNames = fullItem.Studios
                         .map(function (s) { return typeof s === 'string' ? s : (s && s.Name ? s.Name : ''); })
                         .filter(Boolean)
@@ -1684,7 +1715,7 @@
             var simTargetId = (item.Type === 'Episode' && item.SeriesId) ? item.SeriesId : item.Id;
             var simContainer = qModal('#streamflix-detail-similar-section');
             if (simContainer) {
-                apiFetch('/Items/' + encodeURIComponent(simTargetId) + '/Similar?userId=' + encodeURIComponent(auth.userId) + '&Limit=8&Fields=Overview,Genres', { epochScope: 'modal' })
+                apiFetch('/Items/' + encodeURIComponent(simTargetId) + '/Similar?userId=' + encodeURIComponent(auth.userId) + '&Limit=8&Fields=Overview,Genres,Container', { epochScope: 'modal' })
                     .then(function (res) {
                         var sims = (res && res.Items) || [];
                         if (!sims.length || !modalBackdrop.parentNode || modalClosed) {

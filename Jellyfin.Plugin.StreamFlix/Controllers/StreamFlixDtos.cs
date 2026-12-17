@@ -242,6 +242,8 @@ public class SaveProfileUiPreferencesRequest
 
     public List<string>? NavLibraryIds { get; set; }
 
+    public List<string>? NavOrder { get; set; }
+
     public bool? NavLibrariesConfigured { get; set; }
 
     public string? AutoSkipIntroMode { get; set; }
@@ -331,6 +333,8 @@ public class SaveAdminConfigRequest
     public List<string>? NavHiddenBuiltIns { get; set; }
 
     public List<string>? NavLibraryIds { get; set; }
+
+    public List<string>? NavOrder { get; set; }
 
     public bool EnableHeroTrailerPreview { get; set; } = true;
 
@@ -480,6 +484,8 @@ public class ImportConfigBackupRequest
     public List<string>? NavHiddenBuiltIns { get; set; }
 
     public List<string>? NavLibraryIds { get; set; }
+
+    public List<string>? NavOrder { get; set; }
 
     public bool? EnableHeroTrailerPreview { get; set; }
 

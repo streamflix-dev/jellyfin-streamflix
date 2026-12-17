@@ -1079,12 +1079,17 @@ img.is-broken { visibility: hidden; }
     color: var(--bfx-text-3);
     font-size: 12px;
     line-height: 1.35;
-    min-height: 17px;
     justify-content: flex-start;
     gap: 10px;
+    min-height: 17px;
     min-width: 0;
     white-space: nowrap;
     overflow: hidden;
+}
+.streamflix-poster-sub > span:first-child {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 .streamflix-card-rating {
     display: inline-flex;
@@ -1127,6 +1132,35 @@ img.is-broken { visibility: hidden; }
     box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.15);
 }
 .streamflix-card-watched .bfx-icon { width: 13px; height: 13px; stroke-width: 3; }
+
+/* Books card polish: preserve top cover typography, subtle format pill, and crisp progress track */
+.streamflix-poster-card.is-book-card .streamflix-poster-img {
+    object-position: center top;
+}
+.streamflix-poster-card.is-book-card .streamflix-progress-track {
+    z-index: 3;
+}
+.bfx-book-fmt-pill {
+    position: absolute;
+    bottom: 8px;
+    right: 8px;
+    z-index: 3;
+    padding: 2px 6px;
+    border-radius: 5px;
+    background: rgba(10, 11, 16, 0.78);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    color: rgba(255, 255, 255, 0.9);
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    pointer-events: none;
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45);
+}
+.streamflix-poster-card.is-book-card .streamflix-progress-track ~ .bfx-book-fmt-pill,
+.streamflix-poster-card.is-book-card .bfx-book-fmt-pill {
+    bottom: 10px;
+}
 
 .streamflix-card-hover-overlay {
     z-index: 4;

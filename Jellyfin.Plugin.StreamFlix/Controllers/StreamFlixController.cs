@@ -330,6 +330,11 @@ public partial class StreamFlixController : ControllerBase
                 config.NavLibraryIds = NormalizeTrimmedList(request.NavLibraryIds);
             }
 
+            if (request.NavOrder != null)
+            {
+                config.NavOrder = NormalizeNavOrderIds(request.NavOrder);
+            }
+
             config.EnableHeroTrailerPreview = request.EnableHeroTrailerPreview;
             if (request.HeroTrailerPreviewSeconds.HasValue)
             {
@@ -488,6 +493,7 @@ public partial class StreamFlixController : ControllerBase
                         || (p.CustomHomeRowOrder != null && p.CustomHomeRowOrder.Count > 0)
                         || (p.CustomHomeHiddenRows != null && p.CustomHomeHiddenRows.Count > 0)
                         || (p.CustomNavHiddenBuiltIns != null && p.CustomNavHiddenBuiltIns.Count > 0)
+                        || (p.CustomNavOrder != null && p.CustomNavOrder.Count > 0)
                         || p.CustomNavLibrariesConfigured;
                     if (!hasAnyRemainingCustom)
                     {
@@ -1037,6 +1043,7 @@ public partial class StreamFlixController : ControllerBase
             showLibrariesInNav = config.ShowLibrariesInNav,
             navHiddenBuiltIns = navHiddenBuiltInsSnapshot,
             navLibraryIds = hasAccess ? navLibraryIdsSnapshot : new List<string>(),
+            navOrder = FilterNavOrderForPublicScope(config.NavOrder, allowLibraries: hasAccess),
             approvedGoogleAccounts = hasAccess && effectiveAdmin ? approvedSnapshot : new List<string>(),
             approvedOidcUsers = hasAccess && effectiveAdmin ? approvedOidcSnapshot : new List<string>(),
             serverUsers,
@@ -1153,6 +1160,78 @@ public partial class StreamFlixController : ControllerBase
             .Select(id => id!.Trim().ToLowerInvariant())
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
+    }
+
+    internal static List<string> NormalizeNavOrderIds(IEnumerable<string?>? raw)
+    {
+        if (raw == null)
+        {
+            return new List<string>();
+        }
+
+        var allowedBuiltIns = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "series",
+            "movies",
+            "books",
+            "hot",
+            "livetv",
+            "collections",
+            "top10",
+            "mylist",
+        };
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var result = new List<string>();
+        foreach (var entry in raw)
+        {
+            if (result.Count >= 64)
+            {
+                break;
+            }
+
+            var clean = (entry ?? string.Empty).Trim();
+            if (clean.Length == 0)
+            {
+                continue;
+            }
+
+            if (allowedBuiltIns.Contains(clean))
+            {
+                var lower = clean.ToLowerInvariant();
+                if (seen.Add(lower))
+                {
+                    result.Add(lower);
+                }
+
+                continue;
+            }
+
+            if (clean.StartsWith("lib:", StringComparison.OrdinalIgnoreCase))
+            {
+                var rawGuid = clean.Substring(4).Trim();
+                if (Guid.TryParse(rawGuid, out var parsed) && parsed != Guid.Empty)
+                {
+                    var token = "lib:" + parsed.ToString("N");
+                    if (seen.Add(token))
+                    {
+                        result.Add(token);
+                    }
+                }
+            }
+        }
+
+        return result;
+    }
+
+    internal static List<string> FilterNavOrderForPublicScope(IEnumerable<string?>? raw, bool allowLibraries)
+    {
+        var normalized = NormalizeNavOrderIds(raw);
+        if (allowLibraries)
+        {
+            return normalized;
+        }
+
+        return normalized.Where(id => !id.StartsWith("lib:", StringComparison.OrdinalIgnoreCase)).ToList();
     }
 
     private static List<string> NormalizeTrimmedList(IEnumerable<string?> items)
@@ -1408,6 +1487,7 @@ public partial class StreamFlixController : ControllerBase
             showLibrariesInNav = config.ShowLibrariesInNav,
             navHiddenBuiltIns = (config.NavHiddenBuiltIns ?? new List<string>()).ToList(),
             navLibraryIds = (config.NavLibraryIds ?? new List<string>()).ToList(),
+            navOrder = NormalizeNavOrderIds(config.NavOrder),
             enableCustomOidc = config.EnableCustomOidc,
             oidcProviderName = config.OidcProviderName ?? string.Empty,
             oidcIssuerUrl = config.OidcIssuerUrl ?? string.Empty,

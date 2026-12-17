@@ -493,22 +493,24 @@
                     if (wrap) {
                         wrap.classList.toggle('hide', !$('#ShowLibrariesInNav').checked);
                     }
+                    renderNavOrderPreview();
                 });
                 $('#EnableLiveTv').addEventListener('change', function () {
                     if ($('#EnableLiveTv').checked) {
-                        var ltvBuiltIn = page.querySelector('input[data-nav-builtin="livetv"]');
-                        if (ltvBuiltIn) {
-                            ltvBuiltIn.checked = true;
-                        }
+                        selectedNavHiddenBuiltIns = selectedNavHiddenBuiltIns.filter(function (id) { return id !== 'livetv'; });
                     }
+                    renderNavBuiltIns();
+                    renderNavOrderPreview();
                 });
-                Array.prototype.forEach.call(page.querySelectorAll('input[data-nav-builtin]'), function (cb) {
-                    cb.addEventListener('change', function () {
-                        if (!navLibsTouched && selectedNavLibIds.length === 0) {
-                            renderNavLibraries();
-                        }
+                if ($('#StreamFlixResetNavOrderBtn')) {
+                    $('#StreamFlixResetNavOrderBtn').addEventListener('click', function () {
+                        navOrderCustomized = false;
+                        normalizeAdminNavOrder([]);
+                        renderNavBuiltIns();
+                        renderNavLibraries();
+                        renderNavOrderPreview();
                     });
-                });
+                }
 
                 var CANONICAL_HOME_ROWS = [
                     { id: 'resume', label: 'Continue Watching' },
@@ -749,10 +751,9 @@
                         : [];
                     selectedNavLibIds = Array.isArray(cfg.navLibraryIds) ? cfg.navLibraryIds.slice() : [];
                     navLibsTouched = false;
-                    Array.prototype.forEach.call(page.querySelectorAll('input[data-nav-builtin]'), function (cb) {
-                        var bid = String(cb.getAttribute('data-nav-builtin') || '').toLowerCase();
-                        cb.checked = selectedNavHiddenBuiltIns.indexOf(bid) === -1;
-                    });
+                    navOrderCustomized = Array.isArray(cfg.navOrder) && cfg.navOrder.length > 0;
+                    normalizeAdminNavOrder(cfg.navOrder);
+                    renderNavBuiltIns();
                     renderNavLibraries();
 
                     var gClientId = cfg.googleClientId || '';

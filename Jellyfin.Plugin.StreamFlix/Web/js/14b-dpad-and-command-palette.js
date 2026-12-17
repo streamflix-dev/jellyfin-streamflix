@@ -954,6 +954,11 @@
             if (!isOnHomeRoute()) {
                 window.location.hash = '#/home';
             }
+            if (typeof closeLibraryBrowser === 'function') {
+                closeLibraryBrowser(true);
+            } else {
+                state.libraryBrowser = null;
+            }
             state.activeCategory = catId;
             state.searchQuery = '';
             state.browseFilter = null;
@@ -995,11 +1000,12 @@
                 return a.title.toLowerCase().indexOf(qLower) !== -1 || a.sub.toLowerCase().indexOf(qLower) !== -1;
             });
             var mediaHits = collectLocalMatchingItems(qLower).map(function (it) {
+                var bkFmt = it.Type === 'Book' && typeof getBookFormatLabel === 'function' ? getBookFormatLabel(it) : '';
                 return {
                     kind: 'media',
                     item: it,
                     title: it.Name || 'Untitled',
-                    sub: [it.Type === 'Series' ? 'Series' : (it.Type === 'BoxSet' ? 'Collection' : (it.Type === 'Book' ? 'Book' : 'Movie')), it.ProductionYear || ''].filter(Boolean).join(' · '),
+                    sub: [it.Type === 'Series' ? 'Series' : (it.Type === 'BoxSet' ? 'Collection' : (it.Type === 'Book' ? 'Book' : 'Movie')), bkFmt, it.ProductionYear || ''].filter(Boolean).join(' · '),
                     run: function (playDirect) {
                         if (playDirect) {
                             navigateOrPlayItem(it);
@@ -1018,8 +1024,11 @@
                 return;
             }
             listEl.innerHTML = currentEntries.map(function (ent, idx) {
+                var posterSrc = ent.kind === 'media' ? getItemPosterUrl(ent.item, 120) : '';
                 var badgeHtml = ent.kind === 'media'
-                    ? '<img class="bfx-cmd-thumb" src="' + escapeHtml(getItemPosterUrl(ent.item, 120)) + '" alt="" />'
+                    ? (posterSrc
+                        ? '<img class="bfx-cmd-thumb" src="' + escapeHtml(posterSrc) + '" alt="" />'
+                        : '<span class="bfx-cmd-act-ico">' + icon(ent.item && ent.item.Type === 'Book' ? 'book' : 'film') + '</span>')
                     : (ent.kind === 'profile'
                         ? '<span class="bfx-cmd-av" style="background:' + escapeHtml(ent.color) + ';">' + escapeHtml(ent.emoji) + '</span>'
                         : '<span class="bfx-cmd-act-ico">' + icon(ent.iconName || 'chevronRight') + '</span>');
@@ -1082,7 +1091,7 @@
             if (q.length >= 2 && auth && auth.userId) {
                 var cmdTypes = hasBooksLibrary() ? 'Movie,Series,BoxSet,Book' : 'Movie,Series,BoxSet';
                 searchTimer = setTimeout(function () {
-                    apiFetch('/Items?userId=' + encodeURIComponent(auth.userId) + '&Recursive=true&IncludeItemTypes=' + cmdTypes + '&Fields=OfficialRating,Genres&SearchTerm=' + encodeURIComponent(q) + '&Limit=8')
+                    apiFetch('/Items?userId=' + encodeURIComponent(auth.userId) + '&Recursive=true&IncludeItemTypes=' + cmdTypes + '&Fields=OfficialRating,Genres,Container&SearchTerm=' + encodeURIComponent(q) + '&Limit=8')
                         .then(function (res) {
                             remoteItems = filterItemsForKidsMode((res && Array.isArray(res.Items)) ? res.Items : []);
                             if (!m.isClosed()) { renderList(); }
