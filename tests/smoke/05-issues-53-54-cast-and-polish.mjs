@@ -6,6 +6,7 @@ import {
     rootDir,
     jsDir,
     cssDir,
+    cssFiles,
     ctrlDir,
     combinedJs,
     configJs,
@@ -1523,7 +1524,232 @@ export async function runIssuesAndPolishChecks() {
             assert.match(css06, /\.bfx-detail-book-cover-wrap \{[^}]*height: 243px;/, 'Book cover wrap must set an explicit height for Chromium < 88');
             assert.match(css06, /@media \(max-width: 640px\)[\s\S]*?width: 132px;\s*height: 198px;/, 'Mobile Book cover wrap must set an explicit height for Chromium < 88');
             assert.match(css06, /html\.bfx-no-flex-gap \.streamflix-detail-hero\.is-book-detail \.bfx-detail-book-cover-wrap \{\s*margin-left: 24px;/, 'Book detail hero must provide a flex-gap margin fallback');
+
+            // 12f. Native Jellyfin Admin Dashboard Redesign, Kill-Switch & Third-Party Plugin Isolation
+            const css08cPath = path.join(cssDir, '08c-admin-dashboard-theme.css');
+            assert.ok(fs.existsSync(css08cPath), 'Dedicated 08c-admin-dashboard-theme.css stylesheet must exist');
+            const css08c = fs.readFileSync(css08cPath, 'utf8');
+            const idx08c = cssFiles.indexOf('08c-admin-dashboard-theme.css');
+            const idx09b = cssFiles.indexOf('09b-livetv-fallbacks-and-safeguards.css');
+            assert.ok(idx08c >= 0 && idx08c < idx09b, '08c-admin-dashboard-theme.css must load before 09b video transparency safeguards');
+            assert.doesNotMatch(css08c, /:hover,\s*[^{]*:focus-visible|:focus-visible,\s*[^{]*:hover/, '08c must never combine :hover and :focus-visible in one selector list');
+            assert.doesNotMatch(css08c, /:hover:not\(:focus-visible\)|:has\(|--streamflix-accent\b/, '08c must stay Chromium-83/JMP safe and use --bfx-accent');
+            assert.match(css08c, /html:not\(\.bfx-in-video\):not\(\.transparentDocument\):not\(\.backgroundContainer-transparent\):not\(\.bfx-native-exo-playing\) body\.bfx-active\.bfx-dashboard-theme:not\(\.streamflix-in-video-player\):not\(\.bfx-native-exo-playing\)/, '08c canvas background must include full video playback transparency exclusions');
+            assert.match(css08c, /html\.bfx-no-flex-gap body\.bfx-active\.bfx-dashboard-theme:not\(\.bfx-dashboard-plugin-page\) \.bfx-dash-qb-actions/, '08c Quick Bar must include Chromium 83 flex-gap fallback');
+            for (const preset of ['oled', 'glass', 'midnight']) {
+                assert.match(css08c, new RegExp(`body\\.bfx-active\\.bfx-dashboard-theme\\[data-bfx-dash-preset="${preset}"\\]`), `08c must define tokens for data-bfx-dash-preset="${preset}"`);
+            }
+            for (const sel of css08c.replace(/\/\*[\s\S]*?\*\//g, '').match(/[^{}]+(?=\{)/g) || []) {
+                const trimmed = sel.trim();
+                if (trimmed.startsWith('@')) continue;
+                for (const part of splitTopLevel(trimmed)) {
+                    assert.match(part, /body\.bfx-active\.bfx-dashboard-theme\b/, `Every selector in 08c must be scoped under body.bfx-active.bfx-dashboard-theme (found: ${part})`);
+                }
+            }
+            for (const innerToken of ['.paperList', '.MuiOutlinedInput-root', '.MuiTableContainer-root', '.MuiDialog-paper', '.MuiSwitch-switchBase', 'form > .verticalSection:not(.hide)', '.bfx-dash-quickbar']) {
+                assert.ok(css08c.includes(`:not(.bfx-dashboard-plugin-page) ${innerToken}`) || css08c.includes(`:not(.bfx-dashboard-plugin-page) .MuiDialog-root ${innerToken}`),
+                    `Inner admin rule ${innerToken} must exclude .bfx-dashboard-plugin-page so third-party plugins stay untouched`);
+            }
+            const pluginCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Plugin.cs'), 'utf8');
+            const cfgCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Configuration/PluginConfiguration.cs'), 'utf8');
+            const dtosCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Controllers/StreamFlixDtos.cs'), 'utf8');
+            const hubCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Controllers/StreamFlixController.HubBootstrap.cs'), 'utf8');
+            const cfgJs03 = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Configuration/js/03-diagnostics-and-config.js'), 'utf8');
+            const js01b = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Web/js/01b-api-and-auth-transport.js'), 'utf8');
+            const js06a = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Web/js/06a-header-brand-and-account-menu.js'), 'utf8');
+            assert.match(cfgCs, /EnableDashboardTheme = true;/, 'PluginConfiguration must default EnableDashboardTheme = true');
+            assert.match(pluginCs, /EnableDashboardTheme = BoolVal\(root, nameof\(PluginConfiguration\.EnableDashboardTheme\), true\)/, 'Plugin XML fallback must parse EnableDashboardTheme');
+            assert.match(dtosCs, /public bool\? EnableDashboardTheme \{ get; set; \}/, 'DTOs must expose nullable EnableDashboardTheme so omitted payloads never disable it');
+            assert.match(ctrlMain, /enableDashboardTheme = config\.EnableDashboardTheme,/, 'Controller must expose enableDashboardTheme in PublicConfig and AdminConfig');
+            assert.match(hubCs, /if \(request\.EnableDashboardTheme\.HasValue\)/, 'Backup import must restore EnableDashboardTheme');
+            assert.match(cfgHtml, /id="EnableDashboardTheme"[^>]*type="checkbox"/, 'Admin Console must expose #EnableDashboardTheme kill-switch checkbox');
+            assert.match(cfgJs03, /'#EnableDashboardTheme'/, 'Admin Console JS must bind #EnableDashboardTheme');
+            assert.match(cfgJs04, /enableDashboardTheme:/, 'Admin Console save payload must include enableDashboardTheme');
+
+            // VM verification of route classification, third-party plugin isolation, kill-switch, video guard & non-destructive Quick Bar
+            const adminRouteFnSrc = (js01b.match(/function isAdminRouteHash\(includeEmbedded, hashStr\) \{[\s\S]*?\n    \}/) || [])[0];
+            const dashSyncFnSrc = (js06a.match(/function isAdminConfigRoute\(\) \{[\s\S]*?function syncDashboardThemeClasses\(overridePreset\) \{[\s\S]*?\n    \}/) || [])[0];
+            assert.ok(adminRouteFnSrc && dashSyncFnSrc, 'Dashboard route and theme-class helpers must be present in 01b and 06a');
+            const makeDashCtx = ({ hash = '#/home', enableDashboardTheme = true, embeddedAdminModalOpen = false, videoActive = false, pluginDisabled = false, hasPluginDom = false, hasDashboardDoc = false, preset = 'oled', mainHost = false } = {}) => {
+                const classes = new Set(hasDashboardDoc ? ['dashboardDocument'] : []);
+                const attrs = {};
+                const hostChildren = [];
+                const spacer = { classList: { contains: (c) => c === 'MuiToolbar-root' } };
+                if (mainHost) hostChildren.push(spacer);
+                const hostEl = {
+                    tagName: mainHost ? 'MAIN' : 'DIV',
+                    get firstChild() { return hostChildren[0] || null; },
+                    get firstElementChild() { return hostChildren[0] || null; },
+                    insertBefore: (n, ref) => {
+                        const idx = ref ? hostChildren.indexOf(ref) : -1;
+                        hostChildren.splice(idx >= 0 ? idx : hostChildren.length, 0, n);
+                        n.parentNode = hostEl;
+                    },
+                    removeChild: (n) => { const idx = hostChildren.indexOf(n); if (idx >= 0) hostChildren.splice(idx, 1); n.parentNode = null; },
+                };
+                spacer.parentNode = hostEl;
+                Object.defineProperty(spacer, 'nextSibling', { get: () => hostChildren[hostChildren.indexOf(spacer) + 1] || null });
+                const nodesById = {};
+                const ctx = vm.createContext({
+                    state: { pluginDisabled, embeddedAdminModalOpen, config: { enableDashboardTheme } },
+                    isVideoPlayerActive: () => videoActive,
+                    getBrandLogoText: () => 'STREAMFLIX',
+                    getEffectiveVisualPrefs: () => ({ preset }),
+                    escapeHtml: (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'),
+                    window: { location: { hash } },
+                    document: {
+                        body: {
+                            classList: {
+                                contains: (c) => classes.has(c),
+                                toggle: (c, force) => { if (force) classes.add(c); else classes.delete(c); return classes.has(c); },
+                            },
+                            getAttribute: (k) => (k in attrs ? attrs[k] : null),
+                            setAttribute: (k, v) => { attrs[k] = String(v); },
+                            removeAttribute: (k) => { delete attrs[k]; },
+                        },
+                        getElementById: (id) => nodesById[id] || null,
+                        createElement: () => {
+                            const elAttrs = {};
+                            return {
+                                set id(v) { this._id = v; nodesById[v] = this; },
+                                get id() { return this._id; },
+                                setAttribute: (k, v) => { elAttrs[k] = String(v); },
+                                getAttribute: (k) => elAttrs[k] || null,
+                                addEventListener: () => {},
+                            };
+                        },
+                        querySelector: (sel) => {
+                            if (sel.includes('pluginConfigurationPage')) return hasPluginDom ? {} : null;
+                            if (mainHost) return sel === 'main' ? hostEl : null;
+                            if (sel.includes('#dashboardPage') || sel.includes('main')) return hostEl;
+                            return null;
+                        },
+                        querySelectorAll: () => [
+                            { getAttribute: () => '#/dashboard/users', click: () => {} },
+                            { getAttribute: () => '#/dashboard/libraries', click: () => {} },
+                        ],
+                    },
+                });
+                vm.runInContext(`${adminRouteFnSrc}\n${dashSyncFnSrc}`, ctx);
+                const sync = (nextHash, overridePreset) => {
+                    if (nextHash) ctx.window.location.hash = nextHash;
+                    const res = vm.runInContext('({ isHash: isAdminRouteHash(), isCfg: isAdminConfigRoute(), isPlugin: isPluginConfigurationRoute() })', ctx);
+                    res.themeOn = ctx.syncDashboardThemeClasses(overridePreset);
+                    const bar = nodesById['bfx-dash-quickbar'];
+                    return { ...res, classes: [...classes], dashPreset: attrs['data-bfx-dash-preset'] || null, quickBarMounted: Boolean(bar && hostChildren.includes(bar)), barHtml: (bar && bar.innerHTML) || '', hostChildren, spacer };
+                };
+                return { ctx, sync };
+            };
+            const probeDash = (opts = {}) => makeDashCtx(opts).sync();
+            const overviewRes = probeDash({ hash: '#/dashboard' });
+            assert.equal(overviewRes.themeOn, true, '#/dashboard must enable bfx-dashboard-theme');
+            assert.equal(overviewRes.quickBarMounted, true, '#/dashboard overview must mount non-destructive Quick Bar');
+            for (const h of ['#/dashboard/users', '#/dashboard/libraries', '#/encodingsettings', '#/scheduledtasks', '#/installedplugins', '#/library', '#/serveractivity.html', '#/device.html?id=1', '#/dlnasettings.html', '#/dlnaprofiles.html', '#/dlnaprofile.html?id=1', '#/cinemamodeconfiguration.html', '#/metadata']) {
+                const r = probeDash({ hash: h });
+                assert.equal(r.isHash, true, `${h} must be recognized by isAdminRouteHash() so admin auth applies`);
+                assert.equal(r.themeOn, true, `${h} must enable bfx-dashboard-theme`);
+                assert.equal(r.classes.includes('bfx-dashboard-plugin-page'), false, `${h} must not be marked as a plugin config page`);
+                assert.equal(r.quickBarMounted, false, `Subpage ${h} must not mount Overview Quick Bar`);
+            }
+            for (const h of ['#/configurationpage?name=StreamFlix', '#/configurationpage?name=IntroSkipper']) {
+                const r = probeDash({ hash: h });
+                assert.equal(r.themeOn, true, `${h} must enable outer shell theme`);
+                assert.equal(r.classes.includes('bfx-dashboard-plugin-page'), true, `${h} must mark bfx-dashboard-plugin-page to protect plugin forms`);
+                assert.equal(r.quickBarMounted, false, `Plugin page ${h} must never mount Overview Quick Bar`);
+            }
+            for (const h of ['#/home', '#/livetv?tab=0', '#/userprofile', '#/movies', '#/details?id=1', '#/logout']) {
+                const r = probeDash({ hash: h });
+                assert.equal(r.themeOn, false, `User route ${h} must never enable bfx-dashboard-theme`);
+                assert.equal(r.dashPreset, null, `User route ${h} must not carry data-bfx-dash-preset`);
+            }
+            assert.equal(probeDash({ hash: '#/dashboard', enableDashboardTheme: false }).themeOn, false, 'Kill-switch enableDashboardTheme=false must immediately disable bfx-dashboard-theme');
+            assert.equal(probeDash({ hash: '#/dashboard', enableDashboardTheme: false }).quickBarMounted, false, 'Kill-switch enableDashboardTheme=false must remove Quick Bar');
+            assert.equal(probeDash({ hash: '#/dashboard', videoActive: true }).themeOn, false, 'Active video playback must immediately disable bfx-dashboard-theme');
+            const emb = probeDash({ hash: '#/home', embeddedAdminModalOpen: true });
+            assert.equal(emb.isHash, true, 'Embedded admin modal must keep isAdminRouteHash() true for admin auth');
+            assert.equal(emb.isCfg, false, 'Embedded admin modal over #/home must not mark #/home as isAdminConfigRoute()');
+            assert.equal(emb.themeOn, false, 'Embedded admin modal over #/home must not turn on bfx-dashboard-theme');
+            // Real #/home -> #/dashboard navigation sets data-bfx-dash-preset before the Quick Bar renders its preset label
+            const nav = makeDashCtx({ hash: '#/home', preset: 'midnight' });
+            assert.equal(nav.sync().dashPreset, null, '#/home must not set data-bfx-dash-preset');
+            const navDash = nav.sync('#/dashboard');
+            assert.equal(navDash.dashPreset, 'midnight', '#/home -> #/dashboard must set data-bfx-dash-preset from the effective preset');
+            assert.match(navDash.barHtml, /Midnight Slate/, 'Quick Bar must render the active preset label on first render after navigation');
+            const navOverride = nav.sync(null, 'glass');
+            assert.equal(navOverride.dashPreset, 'glass', 'overridePreset must update data-bfx-dash-preset');
+            assert.match(navOverride.barHtml, /Cinema Glass/, 'Quick Bar label must follow overridePreset');
+            assert.equal(nav.sync('#/home').dashPreset, null, '#/dashboard -> #/home must remove data-bfx-dash-preset');
+            // React <main> fallback host mounts the Quick Bar after the leading .MuiToolbar-root AppBar spacer
+            const mainRes = makeDashCtx({ hash: '#/dashboard', mainHost: true }).sync();
+            assert.equal(mainRes.quickBarMounted, true, 'Quick Bar must mount on a React <main> host');
+            assert.equal(mainRes.hostChildren[0], mainRes.spacer, 'Quick Bar must never be inserted above the .MuiToolbar-root spacer');
+            assert.equal(mainRes.hostChildren[1] && mainRes.hostChildren[1].id, 'bfx-dash-quickbar', 'Quick Bar must be inserted directly after the .MuiToolbar-root spacer');
+            assert.match(js06a, /var node = ev\.target && ev\.target\.nodeType === 3 \? ev\.target\.parentNode : ev\.target;/, 'Quick Bar click handler must normalize Text-node targets before .closest()');
+
+            // Kids Mode route guard & exit-PIN lock cover every admin hash recognized by isAdminRouteHash()
+            const js12b = fs.readFileSync(path.join(jsDir, '12b-kids-mode.js'), 'utf8');
+            const kidsBlockSrc = (js12b.match(/function isBlockedRouteInKidsMode\(hashStr\) \{[\s\S]*?\n    \}/) || [])[0];
+            assert.ok(kidsBlockSrc, 'isBlockedRouteInKidsMode must be present in 12b');
+            const kidsCtx = vm.createContext({ state: { embeddedAdminModalOpen: false }, window: { location: { hash: '#/home' } }, getValidKidsExitSession: () => null });
+            vm.runInContext(`${adminRouteFnSrc}\n${kidsBlockSrc}`, kidsCtx);
+            for (const h of ['#/dashboard', '#/configurationpage?name=StreamFlix', '#/general', '#/library', '#/installedplugins', '#/apikeys', '#/devices', '#/metadata', '#/serveractivity.html', '#/dlnaprofiles.html', '#/cinemamodeconfiguration.html', '#!/useredit.html?userId=1', '#/mypreferencesmenu', '#/userprofile', '#/quickconnect', '#/livetv', '#/selectserver']) {
+                assert.equal(kidsCtx.isBlockedRouteInKidsMode(h), true, `Kids Mode must block ${h}`);
+            }
+            for (const h of ['#/home', '#/movies', '#/details?id=1', '#/video', '']) {
+                assert.equal(kidsCtx.isBlockedRouteInKidsMode(h), false, `Kids Mode must not block ${h || '(empty)'}`);
+            }
+            assert.equal(kidsCtx.isAdminRouteHash(false, '#/general'), true, 'isAdminRouteHash must accept an explicit hash string');
+            assert.equal(kidsCtx.isAdminRouteHash(false, '#/home'), false, 'Explicit non-admin hash must not fall back to window.location.hash');
+            assert.match(js14b, /window\.__STREAMFLIX_OPEN_PROFILE_PICKER__ = function \(manage\) \{[\s\S]*?if \(typeof isKidsExitLockRequired === 'function' && isKidsExitLockRequired\(\)\) \{\s*return requestExitKidsVerification\(null\)/, 'Profile picker must always require Kids exit verification, including on admin routes');
+            assert.doesNotMatch(js14b, /!isAdminConfigRoute\(\) && typeof isKidsExitLockRequired/, 'Admin routes must never skip Kids exit verification');
+
+            // Toolbar items hidden on StreamFlix views are restored on #/home -> #/dashboard
+            const toolbarSrc = (js06a.match(/function hideRedundantJellyfinAvatarIcon\(\) \{[\s\S]*?\n    \}\n\n    function hideRedundantHeaderNodes\(selector, nonAdminOnly\) \{[\s\S]*?\n    \}\n/) || [])[0];
+            assert.ok(toolbarSrc, 'hideRedundantJellyfinAvatarIcon and hideRedundantHeaderNodes must be present in 06a');
+            const mkToolbarEl = (cls) => {
+                const elAttrs = {};
+                const style = {};
+                return {
+                    id: '',
+                    classList: { contains: (c) => cls.includes(c) },
+                    style: { setProperty: (k, v) => { style[k] = v; }, removeProperty: (k) => { delete style[k]; } },
+                    display: () => style.display || '',
+                    getAttribute: (k) => (k in elAttrs ? elAttrs[k] : null),
+                    setAttribute: (k, v) => { elAttrs[k] = String(v); },
+                    removeAttribute: (k) => { delete elAttrs[k]; },
+                    closest: () => null,
+                };
+            };
+            const tabsEl = mkToolbarEl(['headerTabs']);
+            const stackEl = mkToolbarEl(['MuiIconButton-root']);
+            const avatarEl = mkToolbarEl(['MuiAvatar-root']);
+            const toolbarEls = [tabsEl, stackEl, avatarEl];
+            const toolbarCtx = vm.createContext({
+                state: { cinemaHubEnabled: true },
+                adminRoute: false,
+                document: {
+                    body: { classList: { toggle: () => {} } },
+                    querySelectorAll: (sel) => {
+                        if (sel === '[data-bfx-nonadmin-hidden="1"]') return toolbarEls.filter((el) => el.getAttribute('data-bfx-nonadmin-hidden') === '1');
+                        if (sel.includes('.skinHeader .headerTabs')) return [tabsEl, stackEl];
+                        if (sel.includes('.MuiToolbar-root .MuiAvatar-root')) return [avatarEl];
+                        return [];
+                    },
+                },
+            });
+            vm.runInContext(`function isAdminConfigRoute() { return adminRoute; }\n${toolbarSrc}`, toolbarCtx);
+            toolbarCtx.hideRedundantJellyfinAvatarIcon();
+            for (const el of [tabsEl, stackEl, avatarEl]) assert.equal(el.display(), 'none', '#/home must hide redundant native toolbar items');
+            assert.equal(tabsEl.getAttribute('data-bfx-nonadmin-hidden'), '1', 'Non-admin-only hidden headerTabs must be tagged');
+            assert.equal(stackEl.getAttribute('data-bfx-nonadmin-hidden'), '1', 'Non-admin-only hidden MuiStack items must be tagged');
+            assert.equal(avatarEl.getAttribute('data-bfx-nonadmin-hidden'), null, 'Always-hidden toolbar items must not be tagged');
+            toolbarCtx.adminRoute = true;
+            toolbarCtx.hideRedundantJellyfinAvatarIcon();
+            assert.equal(tabsEl.display(), '', '#/home -> #/dashboard must restore headerTabs');
+            assert.equal(stackEl.display(), '', '#/home -> #/dashboard must restore MuiStack toolbar items');
+            assert.equal(stackEl.getAttribute('data-bfx-nonadmin-hidden'), null, 'Restored toolbar items must drop the non-admin tag');
+            assert.equal(avatarEl.display(), 'none', 'Redundant avatar must stay hidden on admin routes');
         }
     }
-    console.log('[PASS] 1.0 hardening audit (palette, Kids caches, #46 hover order, Admin portals, Error-Codes 1:1, wiki drift, security headers, icons, Seerr cards, co-watching, empty-password remediation, video transparency, #53 avatar & detail card fixes, Add to Collection, Watch Party QR, #54 profile switcher library scoping, remote cast, webOS TV, desktop/mobile UI, Books hub, Remote Subtitles, CodeQL, nav reordering & UI polish) verified');
+    console.log('[PASS] 1.0 hardening audit (palette, Kids caches, #46 hover order, Admin portals, Error-Codes 1:1, wiki drift, security headers, icons, Seerr cards, co-watching, empty-password remediation, video transparency, #53 avatar & detail card fixes, Add to Collection, Watch Party QR, #54 profile switcher library scoping, remote cast, webOS TV, desktop/mobile UI, Books hub, Remote Subtitles, CodeQL, nav reordering, UI polish & Admin Dashboard theming) verified');
 }

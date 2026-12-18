@@ -445,4 +445,32 @@ public partial class StreamFlixCoreTests
         Assert.Contains(".replace(/&/g, '&amp;')", html, StringComparison.Ordinal);
         Assert.Contains("<script type=\"text/javascript\">", html, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void DashboardTheme_DefaultsEnabledOrdersBeforeVideoSafeguardAndRoundTripsXml()
+    {
+        var defaults = new PluginConfiguration();
+        Assert.True(defaults.EnableDashboardTheme);
+        Assert.False(Plugin.HasMeaningfulUserConfig(defaults));
+        Assert.True(Plugin.HasMeaningfulUserConfig(new PluginConfiguration { EnableDashboardTheme = false }));
+
+        // Omitted DTO properties stay null so older/partial clients cannot inadvertently disable dashboard theming
+        Assert.Null(new SaveAdminConfigRequest().EnableDashboardTheme);
+        Assert.Null(new ImportConfigBackupRequest().EnableDashboardTheme);
+
+        // Embedded stylesheet includes 08c strictly before the 09b end-of-bundle video transparency safeguard
+        var css = Plugin.GetEmbeddedStylesheetContent();
+        var dashIdx = css.IndexOf("body.bfx-active.bfx-dashboard-theme", StringComparison.Ordinal);
+        var safeguardIdx = css.IndexOf("Authoritative End-of-Bundle Video Player Transparency Safeguard", StringComparison.Ordinal);
+        Assert.True(dashIdx >= 0 && safeguardIdx > dashIdx, "08c Admin Dashboard styles must precede 09b video transparency safeguards.");
+        Assert.Contains("id=\"EnableDashboardTheme\"", Plugin.GetEmbeddedConfigPageBundle().Text, StringComparison.Ordinal);
+
+        // XmlSerializer round-trip preserves explicit false kill-switch state
+        var ser = new System.Xml.Serialization.XmlSerializer(typeof(PluginConfiguration));
+        using var sw = new System.IO.StringWriter();
+        ser.Serialize(sw, new PluginConfiguration { EnableDashboardTheme = false });
+        using var sr = new System.IO.StringReader(sw.ToString());
+        var roundTripped = Assert.IsType<PluginConfiguration>(ser.Deserialize(sr));
+        Assert.False(roundTripped.EnableDashboardTheme);
+    }
 }

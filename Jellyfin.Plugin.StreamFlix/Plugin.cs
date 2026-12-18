@@ -517,6 +517,7 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
             || !string.Equals(Controllers.StreamFlixController.NormalizeUiScale(cfg.UiScale), "standard", StringComparison.Ordinal)
             || !string.Equals(Controllers.StreamFlixController.NormalizeUiLanguage(cfg.UiLanguage), "auto", StringComparison.Ordinal)
             || !cfg.EnableStreamFlixUi
+            || !cfg.EnableDashboardTheme
             || !cfg.ShowLibrariesInNav
             || !string.Equals((cfg.CustomAccentColor ?? "#E50914").Trim(), "#E50914", StringComparison.OrdinalIgnoreCase)
             || (cfg.NavHiddenBuiltIns != null && cfg.NavHiddenBuiltIns.Count > 0)
@@ -683,6 +684,7 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
             var cfg = new PluginConfiguration
             {
                 EnableStreamFlixUi = BoolVal(root, nameof(PluginConfiguration.EnableStreamFlixUi), true),
+                EnableDashboardTheme = BoolVal(root, nameof(PluginConfiguration.EnableDashboardTheme), true),
                 CustomBrandName = Val(root, nameof(PluginConfiguration.CustomBrandName)) ?? string.Empty,
                 CustomAccentColor = Val(root, nameof(PluginConfiguration.CustomAccentColor)) ?? "#E50914",
                 RequireGoogleAuth = true,

@@ -593,7 +593,8 @@
         }
         closeAccountDropdown();
         var wantManage = Boolean(manage);
-        if (!isAdminConfigRoute() && typeof isKidsExitLockRequired === 'function' && isKidsExitLockRequired()) {
+        // Kids exit lock applies on every route (including admin hashes) so a Kids profile can never skip PIN verification.
+        if (typeof isKidsExitLockRequired === 'function' && isKidsExitLockRequired()) {
             return requestExitKidsVerification(null).then(function (res) {
                 if (!res || !res.verified) {
                     return null;

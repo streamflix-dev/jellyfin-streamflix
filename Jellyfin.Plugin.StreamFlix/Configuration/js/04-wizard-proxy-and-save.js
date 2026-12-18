@@ -410,6 +410,7 @@
                     var seerrKeyTyped = $('#SeerrApiKey').value.trim();
                     var base = {
                         enableStreamFlixUi: $('#EnableStreamFlixUi').checked,
+                        enableDashboardTheme: $('#EnableDashboardTheme') ? $('#EnableDashboardTheme').checked : true,
                         customBrandName: $('#CustomBrandName').value.trim().slice(0, 32),
                         customAccentColor: safeHexColor($('#CustomAccentColor').value),
                         requireGoogleAuth: true,

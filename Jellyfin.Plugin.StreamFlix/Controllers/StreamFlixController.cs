@@ -265,6 +265,11 @@ public partial class StreamFlixController : ControllerBase
         try
         {
             config.EnableStreamFlixUi = request.EnableStreamFlixUi;
+            if (request.EnableDashboardTheme.HasValue)
+            {
+                config.EnableDashboardTheme = request.EnableDashboardTheme.Value;
+            }
+
             var brand = (request.CustomBrandName ?? string.Empty).Trim();
             config.CustomBrandName = brand.Length > 32 ? brand.Substring(0, 32).Trim() : brand;
             if (!string.IsNullOrWhiteSpace(request.CustomAccentColor))
@@ -962,6 +967,7 @@ public partial class StreamFlixController : ControllerBase
             customBrandName = (config.CustomBrandName ?? string.Empty).Trim(),
             customAccentColor = SanitizeHexColor(config.CustomAccentColor),
             enableStreamFlixUi = config.EnableStreamFlixUi,
+            enableDashboardTheme = config.EnableDashboardTheme,
             requireGoogleAuth = true,
             enableGoogleSignIn = config.EnableGoogleSignIn,
             enableCustomOidc = config.EnableCustomOidc,
@@ -1449,6 +1455,7 @@ public partial class StreamFlixController : ControllerBase
         {
             version = Plugin.VersionString,
             enableStreamFlixUi = config.EnableStreamFlixUi,
+            enableDashboardTheme = config.EnableDashboardTheme,
             customBrandName = config.CustomBrandName ?? string.Empty,
             customAccentColor = SanitizeHexColor(config.CustomAccentColor),
             requireGoogleAuth = true,

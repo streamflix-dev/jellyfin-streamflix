@@ -3,17 +3,154 @@
        5. Merged Top-Right Profile & Account Dropdown Menu + STREAMFLIX Brand
        ---------------------------------------------------------------------- */
     function isAdminConfigRoute() {
-        // Keep in sync with isAdminRouteHash() so native admin pages
-        // (Dashboard, plugin config, Metadata Manager, and classic dashboard subpages) render untouched without StreamFlix chrome.
+        return isAdminRouteHash(false)
+            || Boolean(document.body && document.body.classList && document.body.classList.contains('dashboardDocument'));
+    }
+
+    function isPluginConfigurationRoute() {
         var h = (window.location.hash || '').toLowerCase();
-        if (h.indexOf('configurationpage') !== -1
-            || h.indexOf('dashboard') !== -1
-            || h.indexOf('#/metadata') === 0
-            || h.indexOf('#!/metadata') === 0
-            || /^#!?\/(useredit|userprofiles|usernew|userlibraryaccess|userparentalcontrol|userpassword|librarydisplay|encodingsettings|playbackconfiguration|streaming|devices|apikeys|log|networking|scheduledtasks|notificationsettings|dlna)\b/.test(h)) {
+        if (h.indexOf('configurationpage') !== -1) {
             return true;
         }
-        return Boolean(document.body && document.body.classList && document.body.classList.contains('dashboardDocument'));
+        return Boolean(document.querySelector('.pluginConfigurationPage:not(.hide), #StreamFlixConfigPage:not(.hide)'));
+    }
+
+    var DASH_QUICK_SHORTCUTS = [
+        { key: 'users', label: 'Users', match: /(?:dashboard\/users|userprofiles|\/users\b)/i },
+        { key: 'libraries', label: 'Libraries', match: /(?:dashboard\/libraries|\/library(?:\.html)?(?:$|[?#])|\/libraries\b)/i },
+        { key: 'activity', label: 'Activity', match: /(?:dashboard\/activity|serveractivity)/i },
+        { key: 'playback', label: 'Playback', match: /(?:dashboard\/playback|encodingsettings|playbackconfiguration)/i },
+        { key: 'plugins', label: 'Plugins', match: /(?:dashboard\/plugins|installedplugins)/i },
+        { key: 'tasks', label: 'Tasks', match: /(?:dashboard\/tasks|scheduledtasks)/i },
+        { key: 'logs', label: 'Logs', match: /(?:dashboard\/logs|\/log(?:\.html)?(?:$|[?#]))/i }
+    ];
+
+    function isDashboardOverviewHash() {
+        var h = String(window.location.hash || '').split('?')[0].toLowerCase().replace(/\/+$/, '');
+        return h === '#/dashboard' || h === '#!/dashboard' || h === '#/dashboard.html' || h === '#!/dashboard.html';
+    }
+
+    function findNativeDashboardDrawerLink(pattern) {
+        var links = document.querySelectorAll('.mainDrawer a[href], .MuiDrawer-paper a[href]');
+        for (var i = 0; i < links.length; i++) {
+            var href = String(links[i].getAttribute('href') || '');
+            if (pattern.test(href)) {
+                return links[i];
+            }
+        }
+        return null;
+    }
+
+    function removeDashboardQuickBar() {
+        var existing = document.getElementById('bfx-dash-quickbar');
+        if (existing && existing.parentNode) {
+            existing.parentNode.removeChild(existing);
+        }
+    }
+
+    function syncDashboardQuickBar(themeEnabled) {
+        if (!themeEnabled || !isDashboardOverviewHash() || isPluginConfigurationRoute()) {
+            removeDashboardQuickBar();
+            return;
+        }
+        var host = document.querySelector('#dashboardPage:not(.hide) .content-primary')
+            || document.querySelector('#dashboardPage:not(.hide) .readOnlyContent')
+            || document.querySelector('main .MuiContainer-root')
+            || document.querySelector('main');
+        if (!host) {
+            return;
+        }
+        var brand = typeof getBrandLogoText === 'function' ? getBrandLogoText() : 'STREAMFLIX';
+        var presetRaw = (document.body && document.body.getAttribute('data-bfx-dash-preset')) || 'netflix';
+        var presetLabels = { netflix: 'Netflix Classic', oled: 'OLED Black', glass: 'Cinema Glass', midnight: 'Midnight Slate' };
+        var presetName = presetLabels[presetRaw] || 'Netflix Classic';
+
+        var activeKeys = [];
+        for (var i = 0; i < DASH_QUICK_SHORTCUTS.length; i++) {
+            if (findNativeDashboardDrawerLink(DASH_QUICK_SHORTCUTS[i].match)) {
+                activeKeys.push(DASH_QUICK_SHORTCUTS[i].key);
+            }
+        }
+        var sig = brand + '|' + presetName + '|' + activeKeys.join(',');
+        var bar = document.getElementById('bfx-dash-quickbar');
+        if (bar && bar.parentNode === host && bar.getAttribute('data-bfx-sig') === sig) {
+            return;
+        }
+        if (!bar) {
+            bar = document.createElement('div');
+            bar.id = 'bfx-dash-quickbar';
+            bar.className = 'bfx-dash-quickbar';
+            bar.setAttribute('role', 'region');
+            bar.setAttribute('aria-label', 'Server Dashboard quick navigation');
+            bar.addEventListener('click', function (ev) {
+                var node = ev.target && ev.target.nodeType === 3 ? ev.target.parentNode : ev.target;
+                var target = node && node.closest ? node.closest('[data-bfx-dash-jump]') : null;
+                if (!target) {
+                    return;
+                }
+                var key = target.getAttribute('data-bfx-dash-jump');
+                for (var s = 0; s < DASH_QUICK_SHORTCUTS.length; s++) {
+                    if (DASH_QUICK_SHORTCUTS[s].key === key) {
+                        var nativeLink = findNativeDashboardDrawerLink(DASH_QUICK_SHORTCUTS[s].match);
+                        if (nativeLink) {
+                            ev.preventDefault();
+                            nativeLink.click();
+                        }
+                        break;
+                    }
+                }
+            });
+        }
+        var pillsHtml = '<a class="bfx-dash-qb-pill is-accent" href="#/configurationpage?name=StreamFlix">StreamFlix Console</a>';
+        for (var k = 0; k < DASH_QUICK_SHORTCUTS.length; k++) {
+            if (activeKeys.indexOf(DASH_QUICK_SHORTCUTS[k].key) !== -1) {
+                pillsHtml += '<button type="button" class="bfx-dash-qb-pill" data-bfx-dash-jump="' + DASH_QUICK_SHORTCUTS[k].key + '">'
+                    + escapeHtml(DASH_QUICK_SHORTCUTS[k].label) + '</button>';
+            }
+        }
+        pillsHtml += '<a class="bfx-dash-qb-pill" href="#/home">Back to Home</a>';
+        bar.setAttribute('data-bfx-sig', sig);
+        bar.innerHTML = '<div class="bfx-dash-qb-head">'
+            + '<div class="bfx-dash-qb-brand">'
+            + '<span class="bfx-dash-qb-kicker">' + escapeHtml(brand) + '</span>'
+            + '<span class="bfx-dash-qb-title">Server Dashboard</span>'
+            + '<a class="bfx-dash-qb-preset" href="#/configurationpage?name=StreamFlix" title="Change theme preset or disable Dashboard styling">' + escapeHtml(presetName) + '</a>'
+            + '</div>'
+            + '<div class="bfx-dash-qb-actions">' + pillsHtml + '</div>'
+            + '</div>';
+        if (bar.parentNode !== host) {
+            // React <main> starts with a .MuiToolbar-root spacer under the fixed AppBar; mount after it.
+            var lead = host.firstElementChild;
+            var anchor = host.tagName === 'MAIN' && lead && lead.classList.contains('MuiToolbar-root') ? lead.nextSibling : host.firstChild;
+            host.insertBefore(bar, anchor);
+        }
+    }
+
+    function syncDashboardThemeClasses(overridePreset) {
+        if (!document.body || !document.body.classList) {
+            return false;
+        }
+        var adminRoute = isAdminConfigRoute();
+        var themeEnabled = Boolean(
+            adminRoute
+            && !state.pluginDisabled
+            && !state.embeddedAdminModalOpen
+            && !(state.config && state.config.enableDashboardTheme === false)
+            && !(typeof isVideoPlayerActive === 'function' && isVideoPlayerActive())
+        );
+        var pluginPage = Boolean(themeEnabled && isPluginConfigurationRoute());
+        document.body.classList.toggle('bfx-dashboard-theme', themeEnabled);
+        document.body.classList.toggle('bfx-dashboard-plugin-page', pluginPage);
+        if (themeEnabled) {
+            var dashPreset = overridePreset || getEffectiveVisualPrefs().preset;
+            if (document.body.getAttribute('data-bfx-dash-preset') !== dashPreset) {
+                document.body.setAttribute('data-bfx-dash-preset', dashPreset);
+            }
+        } else {
+            document.body.removeAttribute('data-bfx-dash-preset');
+        }
+        syncDashboardQuickBar(themeEnabled);
+        return themeEnabled;
     }
 
     function setCinemaHubEnabled(nextEnabled, silent) {
@@ -75,13 +212,18 @@
                 }
             }
 
-            var redundant = document.querySelectorAll(
-                '.MuiToolbar-root .MuiAvatar-root, '
+            // Restore toolbar items hidden only on StreamFlix views so native admin header controls reappear.
+            if (adminRoute) {
+                var nonAdminHidden = document.querySelectorAll('[data-bfx-nonadmin-hidden="1"]');
+                for (var t = 0; t < nonAdminHidden.length; t++) {
+                    nonAdminHidden[t].style.removeProperty('display');
+                    nonAdminHidden[t].removeAttribute('data-bfx-nonadmin-hidden');
+                }
+            }
+            hideRedundantHeaderNodes('.MuiToolbar-root .MuiAvatar-root, '
                 + '.skinHeader .headerUserButton, '
                 + '.skinHeader .headerSearchButton, '
                 + '.skinHeader:not(.osdHeader) .headerClock, '
-                + '.skinHeader .headerTabs, '
-                + '.skinHeader .sectionTabs, '
                 + '.MuiToolbar-root a[href*="mypreferencesmenu"], '
                 + '.skinHeader a[href*="mypreferencesmenu"], '
                 + '.MuiToolbar-root a[href*="search"], '
@@ -96,24 +238,32 @@
                 + '.MuiToolbar-root a[href*="#/tv"], '
                 + '.MuiToolbar-root a[href*="#/list"], '
                 + '.MuiToolbar-root a[href*="#/boxsets"], '
-                + '.MuiToolbar-root button[aria-controls="user-views-menu"], '
-                + '.MuiToolbar-root .MuiStack-root > :not(:first-child):not([data-streamflix-corner-brand="true"])'
-            );
-            for (var i = 0; i < redundant.length; i++) {
-                var el = redundant[i];
-                if (el.getAttribute && el.getAttribute('data-streamflix-corner-brand') === 'true') {
-                    continue;
-                }
-                if (el.classList && (el.classList.contains('headerTabs') || el.classList.contains('sectionTabs'))) {
-                    el.style.setProperty('display', 'none', 'important');
-                    continue;
-                }
-                var btn = el.closest ? (el.closest('button') || el.closest('a') || el) : el;
-                if (btn && btn.id !== 'streamflix-header-profile-btn' && btn.getAttribute('data-streamflix-corner-brand') !== 'true') {
-                    btn.style.setProperty('display', 'none', 'important');
-                }
+                + '.MuiToolbar-root button[aria-controls="user-views-menu"]', false);
+            if (!adminRoute) {
+                hideRedundantHeaderNodes('.skinHeader .headerTabs, '
+                    + '.skinHeader .sectionTabs, '
+                    + '.MuiToolbar-root .MuiStack-root > :not(:first-child):not([data-streamflix-corner-brand="true"])', true);
             }
         } catch (e) {}
+    }
+
+    function hideRedundantHeaderNodes(selector, nonAdminOnly) {
+        var nodes = document.querySelectorAll(selector);
+        for (var i = 0; i < nodes.length; i++) {
+            var el = nodes[i];
+            if (el.getAttribute('data-streamflix-corner-brand') === 'true') {
+                continue;
+            }
+            var isTabs = el.classList.contains('headerTabs') || el.classList.contains('sectionTabs');
+            var node = isTabs || !el.closest ? el : (el.closest('button') || el.closest('a') || el);
+            if (node.id === 'streamflix-header-profile-btn' || node.getAttribute('data-streamflix-corner-brand') === 'true') {
+                continue;
+            }
+            node.style.setProperty('display', 'none', 'important');
+            if (nonAdminOnly) {
+                node.setAttribute('data-bfx-nonadmin-hidden', '1');
+            }
+        }
     }
 
     function isVideoPlayerActive() {

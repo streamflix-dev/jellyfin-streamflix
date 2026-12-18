@@ -713,58 +713,6 @@ body.bfx-active #streamflix-surprise-btn {
     border-radius: 12px !important;
 }
 
-/* Admin pages: primary Save buttons & centered 16.5px legacy checkboxes (#37) */
-body.bfx-admin-route .button-submit:not(.hide),
-body.bfx-admin-route button.raised.button-submit:not(.hide),
-body.bfx-admin-route .MuiButton-containedPrimary:not(.Mui-disabled) {
-    background: linear-gradient(135deg, var(--streamflix-red, #e50914) 0%, #b80710 100%) !important;
-    border: 1px solid rgba(255, 255, 255, 0.14) !important;
-    border-radius: 11px !important;
-    color: #ffffff !important;
-    font-weight: 800 !important;
-    letter-spacing: 0.2px !important;
-    text-transform: none !important;
-    box-shadow: 0 10px 26px rgba(229, 9, 20, 0.34) !important;
-    transition: transform 0.16s ease, filter 0.16s ease !important;
-}
-body.bfx-admin-route .button-submit:not(.hide):hover,
-body.bfx-admin-route .MuiButton-containedPrimary:not(.Mui-disabled):hover {
-    filter: brightness(1.08) !important;
-    transform: translateY(-1px) !important;
-}
-body.bfx-admin-route .button-submit:not(.hide) {
-    min-height: 46px !important;
-    font-size: 15px !important;
-}
-body.bfx-admin-route .emby-checkbox-label:not(.hide) > .checkboxOutline {
-    width: 16.5px !important;
-    height: 16.5px !important;
-    border: 2px solid rgba(255, 255, 255, 0.5) !important;
-    border-radius: 2px !important;
-    background: transparent !important;
-    box-sizing: border-box !important;
-    display: flex !important;
-    align-items: center !important;
-    justify-content: center !important;
-    top: 50% !important;
-    transform: translateY(-50%) !important;
-}
-body.bfx-admin-route .emby-checkbox-label:not(.hide) > .checkboxOutline > .checkboxIcon {
-    font-size: 14px !important;
-    font-weight: 700 !important;
-    width: auto !important;
-    height: auto !important;
-    background: transparent !important;
-    line-height: 1 !important;
-}
-body.bfx-admin-route .emby-checkbox-label:not(.hide) > .emby-checkbox:checked + span + .checkboxOutline {
-    background: var(--streamflix-red, #e50914) !important;
-    border-color: var(--streamflix-red, #e50914) !important;
-}
-body.bfx-admin-route .emby-checkbox-label:not(.hide) > .emby-checkbox:checked + span + .checkboxOutline > .checkboxIcon-checked {
-    color: #1c1c1f !important;
-}
-
 /* ---------- Touch Bottom-Sheet Select Picker (#31) ---------- */
 .bfx-touch-select-backdrop {
     position: fixed;

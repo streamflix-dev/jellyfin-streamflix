@@ -115,8 +115,9 @@ export async function runV1HardeningAndTransparencyChecks() {
     assert.match(css03, /\.streamflix-pill\s*\{[\s\S]*?border-radius:\s*8px;/, 'Top-bar .streamflix-pill tabs must use nested 8px corners (#36)');
     assert.match(css06, /body:not\(\.bfx-tv-mode\)\s+#streamflix-surprise-btn\s*\{[\s\S]*?border-radius:\s*12px;/, 'Top-bar #streamflix-surprise-btn must use 12px corners (#36)');
     // #37: Admin pages Save button & centered 16.5px legacy checkboxes
-    assert.match(css08, /body\.bfx-admin-route\s+\.MuiButton-containedPrimary:not\(\.Mui-disabled\)/, 'Admin routes must style primary MUI and .button-submit buttons in StreamFlix red (#37)');
-    assert.match(css08, /body\.bfx-admin-route\s+\.emby-checkbox-label:not\(\.hide\)\s*>\s*\.checkboxOutline/, 'Admin routes must style legacy .emby-checkbox controls as centered 16.5px StreamFlix checkboxes (#37)');
+    assert.match(css08, /body\.bfx-active\.bfx-dashboard-theme:not\(\.bfx-dashboard-plugin-page\)\s+\.MuiButton-containedPrimary:not\(\.Mui-disabled\)/, 'Themed admin routes must style primary MUI and .button-submit buttons with the StreamFlix accent (#37)');
+    assert.match(css08, /body\.bfx-active\.bfx-dashboard-theme:not\(\.bfx-dashboard-plugin-page\)\s+\.emby-checkbox-label:not\(\.hide\)\s*>\s*\.checkboxOutline\s*\{[^}]*top:\s*50%/, 'Themed admin routes must vertically center legacy .emby-checkbox controls (#37)');
+    assert.doesNotMatch(css08, /body\.bfx-admin-route\s+\.(?:button-submit|MuiButton-containedPrimary|emby-checkbox-label)/, 'Admin button/checkbox overrides must stay gated behind bfx-dashboard-theme so the kill-switch and third-party plugin pages remain native (#37)');
     // #38: Restrict "Who's watching?" picker & quick-switcher to Household Profiles while allowing admin Household/External control
     assert.match(combinedJs, /var householdProfiles = profiles\.filter\(function \(p\) \{ return !p\.isExternalUser; \}\);/, 'Profile Picker must filter out external user profiles when not in Manage mode (#38)');
     assert.match(combinedJs, /id="streamflix-prof-household"/, 'Profile Editor must expose admin Household Profile visibility toggle (#38)');

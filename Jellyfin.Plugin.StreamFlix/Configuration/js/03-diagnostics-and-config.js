@@ -466,6 +466,7 @@
                 });
                 [
                     '#EnableStreamFlixUi',
+                    '#EnableDashboardTheme',
                     '#EnableGoogleSignIn',
                     '#EnableCustomOidc',
                     '#OidcRequireAllowlist',
@@ -660,6 +661,9 @@
 
                 function applyAdminConfig(cfg) {
                     $('#EnableStreamFlixUi').checked = cfg.enableStreamFlixUi !== false;
+                    if ($('#EnableDashboardTheme')) {
+                        $('#EnableDashboardTheme').checked = cfg.enableDashboardTheme !== false;
+                    }
                     $('#CustomBrandName').value = cfg.customBrandName || '';
                     $('#StreamFlixConfigLogo').textContent = ((cfg.customBrandName || '').trim() || 'STREAMFLIX').toUpperCase();
                     syncAccentUi(cfg.customAccentColor || '#E50914');

@@ -89,7 +89,8 @@
         if (!h) {
             return false;
         }
-        return /^#!?\/(dashboard|configurationpage|mypreferences|userprofile|quickconnect|livetv)/.test(h)
+        return isAdminRouteHash(false, h)
+            || /^#!?\/(mypreferences|userprofile|quickconnect|livetv)/.test(h)
             || (/^#!?\/(selectserver|addserver)/.test(h) && !getValidKidsExitSession());
     }
 

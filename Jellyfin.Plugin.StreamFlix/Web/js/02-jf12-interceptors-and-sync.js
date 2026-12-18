@@ -1577,6 +1577,7 @@
             customBrandName: typeof cfg.customBrandName === 'string' ? cfg.customBrandName.trim() : '',
             customAccentColor: sanitizeHexColor(cfg.customAccentColor, '#E50914'),
             enableStreamFlixUi: cfg.enableStreamFlixUi !== false,
+            enableDashboardTheme: cfg.enableDashboardTheme !== false,
             requireGoogleAuth: requireGoogle,
             enableGoogleSignIn: cfg.enableGoogleSignIn !== false,
             enableCustomOidc: Boolean(cfg.enableCustomOidc),

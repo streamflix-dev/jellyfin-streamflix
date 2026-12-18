@@ -92,6 +92,7 @@
         customBrandName: '',
         customAccentColor: '#E50914',
         enableStreamFlixUi: true,
+        enableDashboardTheme: true,
         requireGoogleAuth: true,
         enableGoogleSignIn: true,
         enableCustomOidc: false,

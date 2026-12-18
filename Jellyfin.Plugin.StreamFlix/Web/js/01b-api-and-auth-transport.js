@@ -433,15 +433,14 @@
         return header;
     }
 
-    function isAdminRouteHash() {
-        if (state.embeddedAdminModalOpen) {
+    function isAdminRouteHash(includeEmbedded, hashStr) {
+        if (includeEmbedded !== false && state.embeddedAdminModalOpen) {
             return true;
         }
-        var h = (window.location.hash || '').toLowerCase();
+        var h = String(typeof hashStr === 'string' ? hashStr : (window.location.hash || '')).toLowerCase();
         return h.indexOf('configurationpage') !== -1
             || h.indexOf('dashboard') !== -1
-            || h.indexOf('#/metadata') === 0
-            || h.indexOf('#!/metadata') === 0;
+            || /^#!?\/(?:metadata|(?:useredit|userprofiles|usernew|userlibraryaccess|userparentalcontrol|userpassword|librarydisplay|library|libraries|encodingsettings|playbackconfiguration|streaming|transcoding|trickplay|devices?|apikeys|log|networking|scheduledtasks?|serveractivity|notificationsettings|dlna|dlnasettings|dlnaprofiles?|cinemamodeconfiguration|installedplugins|availableplugins|addplugin|repositories|livetvstatus|livetvtuner|livetvguideprovider|livetvsettings|edititemmetadata|branding|general)(?:\.html)?(?=$|[/?#]))/.test(h);
     }
 
     function saveAdminAuth(authObj) {

@@ -130,6 +130,7 @@ public partial class StreamFlixController
             pluginVersion = Plugin.VersionString,
             setupWizardCompleted = config.SetupWizardCompleted,
             enableStreamFlixUi = config.EnableStreamFlixUi,
+            enableDashboardTheme = config.EnableDashboardTheme,
             customBrandName = config.CustomBrandName ?? string.Empty,
             customAccentColor = SanitizeHexColor(config.CustomAccentColor),
             enableGoogleSignIn = config.EnableGoogleSignIn,
@@ -232,6 +233,11 @@ public partial class StreamFlixController
             if (!isLayoutOnly && request.EnableStreamFlixUi.HasValue)
             {
                 config.EnableStreamFlixUi = request.EnableStreamFlixUi.Value;
+            }
+
+            if (request.EnableDashboardTheme.HasValue)
+            {
+                config.EnableDashboardTheme = request.EnableDashboardTheme.Value;
             }
 
             if (request.CustomBrandName != null)

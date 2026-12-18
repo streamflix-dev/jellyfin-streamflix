@@ -284,6 +284,8 @@ public class SaveAdminConfigRequest
 {
     public bool EnableStreamFlixUi { get; set; } = true;
 
+    public bool? EnableDashboardTheme { get; set; }
+
     public string? CustomBrandName { get; set; }
 
     public string? CustomAccentColor { get; set; }
@@ -446,6 +448,8 @@ public class ImportConfigBackupRequest
     public string? CustomAccentColor { get; set; }
 
     public bool? EnableStreamFlixUi { get; set; }
+
+    public bool? EnableDashboardTheme { get; set; }
 
     public bool? EnableGoogleSignIn { get; set; }
 

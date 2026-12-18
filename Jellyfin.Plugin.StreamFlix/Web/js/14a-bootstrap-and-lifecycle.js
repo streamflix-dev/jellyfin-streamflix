@@ -67,6 +67,8 @@
                     'streamflix-on-details-page',
                     'streamflix-scrolled',
                     'bfx-admin-route',
+                    'bfx-dashboard-theme',
+                    'bfx-dashboard-plugin-page',
                     'bfx-classic-home',
                     'bfx-settings-route',
                     'bfx-settings-subpage',
@@ -92,6 +94,7 @@
             state.embeddedAdminModalOpen = false;
             if (document.body) {
                 document.body.removeAttribute('data-bfx-preset');
+                document.body.removeAttribute('data-bfx-dash-preset');
                 document.body.removeAttribute('data-bfx-density');
                 document.body.removeAttribute('data-bfx-ui-size');
                 document.body.removeAttribute('data-bfx-lang');
@@ -108,6 +111,7 @@
                 '#bfx-kids-brand-pill',
                 '#bfx-bedtime-lock-overlay',
                 '#bfx-embedded-admin-modal',
+                '#bfx-dash-quickbar',
                 '#bfx-fixed-corner-brand',
                 '#streamflix-mobile-dock',
                 '#streamflix-playback-loader',

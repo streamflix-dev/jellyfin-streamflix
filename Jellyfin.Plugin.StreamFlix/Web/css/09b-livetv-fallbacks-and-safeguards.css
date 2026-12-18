@@ -1314,11 +1314,12 @@ body.bfx-native-exo-playing .backdropContainer {
     opacity: 0 !important;
 }
 /* Isolated :has() frame-0 safeguard so older engines without :has() still apply the rules above.
-   Preset selectors mirror the video guard in 01 so they out-rank its opaque preset rules. */
+   Preset and Dashboard selectors mirror the video guards in 01 and 08c so they out-rank their opaque canvas rules. */
 html:has(.backgroundContainer.backgroundContainer-transparent),
 html:has(body.streamflix-in-video-player),
 html body.bfx-active:has(.backgroundContainer.backgroundContainer-transparent),
 html:not(.bfx-in-video):not(.transparentDocument):not(.backgroundContainer-transparent):not(.bfx-native-exo-playing) body.bfx-active[data-bfx-preset]:not(.streamflix-in-video-player):not(.bfx-native-exo-playing):has(.backgroundContainer.backgroundContainer-transparent),
+html:not(.bfx-in-video):not(.transparentDocument):not(.backgroundContainer-transparent):not(.bfx-native-exo-playing) body.bfx-active.bfx-dashboard-theme:not(.streamflix-in-video-player):not(.bfx-native-exo-playing):has(.backgroundContainer.backgroundContainer-transparent),
 html:not(.bfx-in-video):not(.transparentDocument):not(.backgroundContainer-transparent):not(.bfx-native-exo-playing) body.bfx-active[data-bfx-preset]:not(.streamflix-in-video-player):not(.bfx-native-exo-playing):has(.backgroundContainer.backgroundContainer-transparent) #indexPage {
     background: transparent !important;
     background-color: transparent !important;

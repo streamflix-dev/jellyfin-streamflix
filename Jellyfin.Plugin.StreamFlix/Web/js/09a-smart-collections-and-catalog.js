@@ -1278,7 +1278,8 @@
         if (!document.body) {
             return;
         }
-        if (typeof isAdminConfigRoute === 'function' && isAdminConfigRoute()) {
+        syncDashboardThemeClasses(overridePreset);
+        if (isAdminConfigRoute()) {
             document.body.removeAttribute('data-bfx-preset');
             document.body.removeAttribute('data-bfx-density');
             document.body.removeAttribute('data-bfx-ui-size');

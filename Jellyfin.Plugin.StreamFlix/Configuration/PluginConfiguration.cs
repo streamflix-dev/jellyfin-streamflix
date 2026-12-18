@@ -197,6 +197,7 @@ public class PluginConfiguration : BasePluginConfiguration
     public PluginConfiguration()
     {
         EnableStreamFlixUi = true;
+        EnableDashboardTheme = true;
         CustomBrandName = string.Empty;
         CustomAccentColor = "#E50914";
         RequireGoogleAuth = true;
@@ -282,6 +283,13 @@ public class PluginConfiguration : BasePluginConfiguration
     public bool SetupWizardCompleted { get; set; }
 
     public bool EnableStreamFlixUi { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether StreamFlix styles the native Jellyfin Admin Dashboard
+    /// (<c>#/dashboard</c> and core server administration pages) to match the active Visual Preset and brand accent.
+    /// Disable to immediately revert to the default unstyled Jellyfin Dashboard if a third-party plugin conflicts.
+    /// </summary>
+    public bool EnableDashboardTheme { get; set; }
 
     /// <summary>
     /// Gets or sets optional custom logo/brand text shown in the upper-left corner and across the StreamFlix UI.

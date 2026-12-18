@@ -132,6 +132,14 @@
                             </div>
 
                             <div id="StreamFlixUiBrandingBox">
+                                <div class="checkboxContainer checkboxContainer-withDescription" style="margin:0 0 14px;">
+                                    <label class="emby-checkbox-label">
+                                        <input id="EnableDashboardTheme" name="EnableDashboardTheme" type="checkbox" is="emby-checkbox" />
+                                        <span>Style the native Jellyfin Admin Dashboard (<code>#/dashboard</code>)</span>
+                                    </label>
+                                    <div class="fieldDescription checkboxFieldDescription">Applies your active Visual Preset and brand accent to Jellyfin's server administration pages while leaving third-party plugin configuration pages untouched. Uncheck to immediately revert to Jellyfin's default Dashboard styling.</div>
+                                </div>
+
                                 <div class="bfx-grid-2" style="margin-bottom:12px;">
                                     <div class="inputContainer" style="margin:0;">
                                         <label class="inputLabel inputLabelUnfocused" for="CustomBrandName">Custom brand name (optional)</label>
