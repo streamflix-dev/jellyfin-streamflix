@@ -18,66 +18,74 @@
         return { userId: userId, token: token };
     }
 
+    // Appending the image tag busts Jellyfin's long-lived image cache whenever artwork changes.
+    function buildItemImageUrl(id, imagePath, w, tag) {
+        return apiBase() + '/Items/' + encodeURIComponent(id) + '/Images/' + imagePath + '?maxWidth=' + w + '&quality=85'
+            + (tag ? '&tag=' + encodeURIComponent(tag) : '');
+    }
+
     function getItemBackdropUrl(item, maxWidth) {
         if (!item) {
             return '';
         }
         var w = maxWidth || 1280;
+        var tags = item.ImageTags || {};
         if (item.BackdropImageTags && item.BackdropImageTags.length > 0) {
-            return apiBase() + '/Items/' + encodeURIComponent(item.Id) + '/Images/Backdrop/0?maxWidth=' + w + '&quality=85';
+            return buildItemImageUrl(item.Id, 'Backdrop/0', w, item.BackdropImageTags[0]);
         }
         if (item.Type === 'TvChannel' && item.CurrentProgram && item.CurrentProgram.Id) {
             var cp = item.CurrentProgram;
+            var cpTags = cp.ImageTags || {};
             if (cp.BackdropImageTags && cp.BackdropImageTags.length > 0) {
-                return apiBase() + '/Items/' + encodeURIComponent(cp.Id) + '/Images/Backdrop/0?maxWidth=' + w + '&quality=85';
+                return buildItemImageUrl(cp.Id, 'Backdrop/0', w, cp.BackdropImageTags[0]);
             }
-            if (cp.ImageTags && cp.ImageTags.Thumb) {
-                return apiBase() + '/Items/' + encodeURIComponent(cp.Id) + '/Images/Thumb?maxWidth=' + w + '&quality=85';
+            if (cpTags.Thumb) {
+                return buildItemImageUrl(cp.Id, 'Thumb', w, cpTags.Thumb);
             }
-            if (cp.ImageTags && cp.ImageTags.Primary) {
-                return apiBase() + '/Items/' + encodeURIComponent(cp.Id) + '/Images/Primary?maxWidth=' + w + '&quality=85';
+            if (cpTags.Primary) {
+                return buildItemImageUrl(cp.Id, 'Primary', w, cpTags.Primary);
             }
         }
         if (item.ParentBackdropItemId && (!item.ParentBackdropImageTags || item.ParentBackdropImageTags.length > 0)) {
-            return apiBase() + '/Items/' + encodeURIComponent(item.ParentBackdropItemId) + '/Images/Backdrop/0?maxWidth=' + w + '&quality=85';
+            return buildItemImageUrl(item.ParentBackdropItemId, 'Backdrop/0', w, item.ParentBackdropImageTags && item.ParentBackdropImageTags[0]);
         }
-        if ((item.Type === 'Episode' || item.Type === 'Program') && item.ImageTags && item.ImageTags.Primary) {
-            return apiBase() + '/Items/' + encodeURIComponent(item.Id) + '/Images/Primary?maxWidth=' + w + '&quality=85';
+        if ((item.Type === 'Episode' || item.Type === 'Program') && tags.Primary) {
+            return buildItemImageUrl(item.Id, 'Primary', w, tags.Primary);
         }
-        if (item.ImageTags && item.ImageTags.Thumb) {
-            return apiBase() + '/Items/' + encodeURIComponent(item.Id) + '/Images/Thumb?maxWidth=' + w + '&quality=85';
+        if (tags.Thumb) {
+            return buildItemImageUrl(item.Id, 'Thumb', w, tags.Thumb);
         }
         if (item.SeriesId) {
-            return apiBase() + '/Items/' + encodeURIComponent(item.SeriesId) + '/Images/Backdrop/0?maxWidth=' + w + '&quality=85';
+            return buildItemImageUrl(item.SeriesId, 'Backdrop/0', w);
         }
         if (item.Type === 'Program' && item.ChannelId) {
-            return apiBase() + '/Items/' + encodeURIComponent(item.ChannelId) + '/Images/Primary?maxWidth=' + w + '&quality=85';
+            return buildItemImageUrl(item.ChannelId, 'Primary', w);
         }
-        return apiBase() + '/Items/' + encodeURIComponent(item.Id) + '/Images/Primary?maxWidth=' + w + '&quality=85';
+        return buildItemImageUrl(item.Id, 'Primary', w, tags.Primary);
     }
 
     function getItemPosterUrl(item, maxWidth) {
         if (!item || !item.Id) {
             return '';
         }
-        if (item.ImageTags && typeof item.ImageTags === 'object') {
-            var isEp = item.Type === 'Episode' && Boolean(item.SeriesId);
-            var hasTag = isEp
-                ? Boolean(item.SeriesPrimaryImageTag || item.ImageTags.Primary || item.ImageTags.Thumb)
-                : Boolean(item.ImageTags.Primary || item.ImageTags.Thumb || (Array.isArray(item.BackdropImageTags) && item.BackdropImageTags.length > 0));
-            if (!hasTag) {
+        var w = maxWidth || 420;
+        var isEp = item.Type === 'Episode' && Boolean(item.SeriesId);
+        var tags = item.ImageTags;
+        if (tags && typeof tags === 'object') {
+            var hasBackdrop = Array.isArray(item.BackdropImageTags) && item.BackdropImageTags.length > 0;
+            if (!(isEp ? (item.SeriesPrimaryImageTag || tags.Primary || tags.Thumb) : (tags.Primary || tags.Thumb || hasBackdrop))) {
                 return '';
             }
-            if (!isEp && !item.ImageTags.Primary && item.ImageTags.Thumb) {
-                return apiBase() + '/Items/' + encodeURIComponent(item.Id) + '/Images/Thumb?maxWidth=' + (maxWidth || 420) + '&quality=85';
+            if (!isEp && !tags.Primary && tags.Thumb) {
+                return buildItemImageUrl(item.Id, 'Thumb', w, tags.Thumb);
             }
-            if (!isEp && !item.ImageTags.Primary && Array.isArray(item.BackdropImageTags) && item.BackdropImageTags.length > 0) {
-                return apiBase() + '/Items/' + encodeURIComponent(item.Id) + '/Images/Backdrop/0?maxWidth=' + (maxWidth || 420) + '&quality=85';
+            if (!isEp && !tags.Primary && hasBackdrop) {
+                return buildItemImageUrl(item.Id, 'Backdrop/0', w, item.BackdropImageTags[0]);
             }
         }
-        var w = maxWidth || 420;
-        var targetId = (item.Type === 'Episode' && item.SeriesId) ? item.SeriesId : item.Id;
-        return apiBase() + '/Items/' + encodeURIComponent(targetId) + '/Images/Primary?maxWidth=' + w + '&quality=85';
+        return isEp
+            ? buildItemImageUrl(item.SeriesId, 'Primary', w, item.SeriesPrimaryImageTag)
+            : buildItemImageUrl(item.Id, 'Primary', w, tags && tags.Primary);
     }
 
     function isPhotoMediaItem(item) {

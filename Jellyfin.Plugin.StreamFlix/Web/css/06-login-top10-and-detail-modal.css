@@ -2158,3 +2158,172 @@ html.bfx-no-flex-gap .bfx-density-pills > * + * { margin-left: 4px; }
     font-weight: 800;
     letter-spacing: 0.05em;
 }
+
+/* ---------- Manage Media Artwork Editor Modal ---------- */
+.bfx-art-modal {
+    max-width: 780px !important;
+    width: min(94vw, 780px) !important;
+}
+.bfx-art-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 12px;
+}
+.bfx-art-tabs {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+html.bfx-no-flex-gap .bfx-art-tabs > * + * {
+    margin-left: 6px;
+}
+.bfx-art-tab {
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.05);
+    color: rgba(255, 255, 255, 0.8);
+    padding: 6px 13px;
+    border-radius: 999px;
+    font: 700 12.5px/1.2 inherit;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.bfx-art-tab:hover {
+    background: rgba(255, 255, 255, 0.12);
+    color: #ffffff;
+}
+.bfx-art-tab:focus-visible {
+    outline: 2px solid var(--bfx-accent, #e50914);
+    outline-offset: 2px;
+}
+.bfx-art-tab.is-active {
+    background: var(--bfx-accent, #e50914);
+    border-color: var(--bfx-accent, #e50914);
+    color: var(--bfx-accent-ink, #ffffff);
+}
+.bfx-art-section-label {
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: rgba(255, 255, 255, 0.56);
+    margin-bottom: 8px;
+}
+.bfx-art-current {
+    display: flex;
+    align-items: stretch;
+    gap: 10px;
+    overflow-x: auto;
+    padding-bottom: 4px;
+}
+html.bfx-no-flex-gap .bfx-art-current > * + * {
+    margin-left: 10px;
+}
+.bfx-art-cur-card {
+    flex: 0 0 180px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 10px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+}
+.bfx-art-cur-card.is-poster {
+    flex: 0 0 112px;
+}
+.bfx-art-cur-thumb {
+    aspect-ratio: 16 / 9;
+    background: rgba(0, 0, 0, 0.45);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+}
+.bfx-art-cur-card.is-poster .bfx-art-cur-thumb {
+    aspect-ratio: 2 / 3;
+}
+.bfx-art-cur-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    display: block;
+}
+.bfx-art-cur-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 6px 8px;
+    font-size: 11px;
+    color: rgba(255, 255, 255, 0.72);
+}
+.bfx-art-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+    gap: 10px;
+    max-height: min(44vh, 420px);
+    overflow-y: auto;
+    padding-right: 4px;
+}
+.bfx-art-grid.is-poster-grid {
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+}
+.bfx-art-card {
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 11px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+}
+.bfx-art-thumb {
+    aspect-ratio: 16 / 9;
+    background: rgba(0, 0, 0, 0.5);
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.bfx-art-grid.is-poster-grid .bfx-art-thumb {
+    aspect-ratio: 2 / 3;
+}
+.bfx-art-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    display: block;
+}
+.bfx-art-card-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 9px;
+}
+.bfx-art-card-meta {
+    flex: 1 1 0%;
+    min-width: 0;
+    font-size: 11px;
+    color: rgba(255, 255, 255, 0.72);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+html.bfx-no-flex-gap .bfx-art-toolbar > * + * {
+    margin-left: 10px;
+}
+html.bfx-no-flex-gap .bfx-art-cur-foot > * + * {
+    margin-left: 6px;
+}
+html.bfx-no-flex-gap .bfx-art-card-foot > * + * {
+    margin-left: 8px;
+}
+@supports not (aspect-ratio: 1 / 1) {
+    .bfx-art-cur-thumb { height: 101px; }
+    .bfx-art-cur-card.is-poster .bfx-art-cur-thumb { height: 168px; }
+    .bfx-art-thumb { height: 118px; }
+    .bfx-art-grid.is-poster-grid .bfx-art-thumb { height: 210px; }
+}

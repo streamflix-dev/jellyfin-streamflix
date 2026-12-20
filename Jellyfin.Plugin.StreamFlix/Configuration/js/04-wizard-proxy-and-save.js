@@ -408,6 +408,7 @@
                     var googleSecretTyped = $('#GoogleClientSecret').value.trim();
                     var oidcSecretTyped = $('#OidcClientSecret').value.trim();
                     var seerrKeyTyped = $('#SeerrApiKey').value.trim();
+                    var webhookTokTyped = $('#WebhookSecretToken') ? $('#WebhookSecretToken').value.trim() : '';
                     var base = {
                         enableStreamFlixUi: $('#EnableStreamFlixUi').checked,
                         enableDashboardTheme: $('#EnableDashboardTheme') ? $('#EnableDashboardTheme').checked : true,
@@ -483,6 +484,17 @@
                         seerrAllowKids: $('#SeerrAllowKids').checked,
                         seerrAllowGuests: $('#SeerrAllowGuests').checked,
                         allowSelfSignedSeerrCerts: $('#AllowSelfSignedSeerrCerts').checked,
+                        enableWebhookNotifications: Boolean($('#EnableWebhookNotifications') && $('#EnableWebhookNotifications').checked),
+                        webhookProvider: $('#WebhookProvider') ? ($('#WebhookProvider').value || 'discord') : 'discord',
+                        webhookUrl: $('#WebhookUrl') ? $('#WebhookUrl').value.trim() : '',
+                        webhookSecretToken: webhookTokTyped || '__KEEP__',
+                        clearWebhookSecretToken: Boolean(secretState.webhookClear && !webhookTokTyped),
+                        webhookSecondaryKey: $('#WebhookSecondaryKey') ? $('#WebhookSecondaryKey').value.trim() : '',
+                        webhookAllowSelfSignedCerts: Boolean($('#WebhookAllowSelfSignedCerts') && $('#WebhookAllowSelfSignedCerts').checked),
+                        webhookOnSeerrRequest: Boolean(!$('#WebhookOnSeerrRequest') || $('#WebhookOnSeerrRequest').checked),
+                        webhookOnGuestPassRedeemed: Boolean(!$('#WebhookOnGuestPassRedeemed') || $('#WebhookOnGuestPassRedeemed').checked),
+                        webhookOnWatchPartyCreated: Boolean(!$('#WebhookOnWatchPartyCreated') || $('#WebhookOnWatchPartyCreated').checked),
+                        webhookOnNewDeviceLogin: Boolean($('#WebhookOnNewDeviceLogin') && $('#WebhookOnNewDeviceLogin').checked),
                         setupWizardCompleted: true
                     };
                     if (overrides) {
@@ -607,6 +619,7 @@
 
                 page.addEventListener('viewshow', loadPageData);
                 page.addEventListener('viewhide', function () {
+                    stopDevicesAutoRefresh();
                     if (docKeydownBound) {
                         document.removeEventListener('keydown', onDocumentKeydown);
                         docKeydownBound = false;

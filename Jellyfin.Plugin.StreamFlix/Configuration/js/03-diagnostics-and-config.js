@@ -98,6 +98,36 @@
                     });
                 });
 
+                if ($('#StreamFlixTestWebhookBtn')) {
+                    $('#StreamFlixTestWebhookBtn').addEventListener('click', function () {
+                        var btn = $('#StreamFlixTestWebhookBtn');
+                        var outBox = $('#StreamFlixWebhookTestResult');
+                        btn.disabled = true;
+                        btn.textContent = 'Sending…';
+                        outBox.classList.remove('hide');
+                        outBox.innerHTML = '<div class="bfx-oauth-summary">Sending test notification…</div>';
+
+                        var typedTok = $('#WebhookSecretToken') ? $('#WebhookSecretToken').value.trim() : '';
+                        var sendTok = typedTok || (isWebhookSecretBound() ? '__KEEP__' : '');
+
+                        streamflixApi('POST', 'Admin/Webhooks/Test', {
+                            webhookProvider: currentWebhookProvider(),
+                            webhookUrl: $('#WebhookUrl') ? $('#WebhookUrl').value.trim() : '',
+                            webhookSecretToken: sendTok,
+                            webhookSecondaryKey: $('#WebhookSecondaryKey') ? $('#WebhookSecondaryKey').value.trim() : '',
+                            webhookAllowSelfSignedCerts: Boolean($('#WebhookAllowSelfSignedCerts') && $('#WebhookAllowSelfSignedCerts').checked)
+                        }).then(function (res) {
+                            btn.disabled = false;
+                            btn.textContent = '✓ Send Test Notification';
+                            renderDiagnosticOutput(outBox, res, 'Webhook test complete.');
+                        }).catch(function (err) {
+                            btn.disabled = false;
+                            btn.textContent = '✓ Send Test Notification';
+                            outBox.innerHTML = '<div class="bfx-oauth-summary"><span class="bfx-dot bad"></span><span>' + esc((err && err.message) || 'Webhook test failed.') + '</span></div>';
+                        });
+                    });
+                }
+
                 Array.prototype.forEach.call(page.querySelectorAll('[data-copy]'), function (btn) {
                     btn.addEventListener('click', function () {
                         var targetEl = $('#' + btn.getAttribute('data-copy'));
@@ -130,9 +160,17 @@
                     }
                 }
 
-                ['#GoogleClientId', '#ApprovedGoogleEmails', '#OidcProviderName', '#OidcIssuerUrl', '#OidcClientId', '#ApprovedOidcUsers', '#SeerrUrl', '#SeerrApiKey'].forEach(function (sel) {
-                    $(sel).addEventListener('input', onAuthOrStatusChange);
+                ['#GoogleClientId', '#ApprovedGoogleEmails', '#OidcProviderName', '#OidcIssuerUrl', '#OidcClientId', '#ApprovedOidcUsers', '#SeerrUrl', '#SeerrApiKey', '#WebhookUrl', '#WebhookSecretToken', '#WebhookSecondaryKey'].forEach(function (sel) {
+                    if ($(sel)) {
+                        $(sel).addEventListener('input', onAuthOrStatusChange);
+                    }
                 });
+                if ($('#EnableWebhookNotifications')) {
+                    $('#EnableWebhookNotifications').addEventListener('change', onAuthOrStatusChange);
+                }
+                if ($('#WebhookProvider')) {
+                    $('#WebhookProvider').addEventListener('change', onAuthOrStatusChange);
+                }
                 function syncAccentUi(hex) {
                     var clean = safeHexColor(hex);
                     var full = (clean.length === 4
@@ -796,6 +834,41 @@
                     $('#SeerrAllowKids').checked = Boolean(cfg.seerrAllowKids);
                     $('#SeerrAllowGuests').checked = Boolean(cfg.seerrAllowGuests);
                     $('#AllowSelfSignedSeerrCerts').checked = Boolean(cfg.allowSelfSignedSeerrCerts);
+
+                    if ($('#EnableWebhookNotifications')) {
+                        $('#EnableWebhookNotifications').checked = Boolean(cfg.enableWebhookNotifications);
+                    }
+                    if ($('#WebhookProvider')) {
+                        $('#WebhookProvider').value = cfg.webhookProvider || 'discord';
+                    }
+                    if ($('#WebhookUrl')) {
+                        $('#WebhookUrl').value = cfg.webhookUrl || '';
+                    }
+                    if ($('#WebhookSecretToken')) {
+                        $('#WebhookSecretToken').value = '';
+                    }
+                    secretState.webhookSaved = Boolean(cfg.hasWebhookSecretToken);
+                    secretState.webhookClear = false;
+                    secretState.webhookSavedProvider = String(cfg.webhookProvider || 'discord').toLowerCase();
+                    secretState.webhookSavedOrigin = webhookSecretOrigin(secretState.webhookSavedProvider, cfg.webhookUrl);
+                    if ($('#WebhookSecondaryKey')) {
+                        $('#WebhookSecondaryKey').value = cfg.webhookSecondaryKey || '';
+                    }
+                    if ($('#WebhookAllowSelfSignedCerts')) {
+                        $('#WebhookAllowSelfSignedCerts').checked = Boolean(cfg.webhookAllowSelfSignedCerts);
+                    }
+                    if ($('#WebhookOnSeerrRequest')) {
+                        $('#WebhookOnSeerrRequest').checked = cfg.webhookOnSeerrRequest !== false;
+                    }
+                    if ($('#WebhookOnGuestPassRedeemed')) {
+                        $('#WebhookOnGuestPassRedeemed').checked = cfg.webhookOnGuestPassRedeemed !== false;
+                    }
+                    if ($('#WebhookOnWatchPartyCreated')) {
+                        $('#WebhookOnWatchPartyCreated').checked = cfg.webhookOnWatchPartyCreated !== false;
+                    }
+                    if ($('#WebhookOnNewDeviceLogin')) {
+                        $('#WebhookOnNewDeviceLogin').checked = Boolean(cfg.webhookOnNewDeviceLogin);
+                    }
 
                     syncEmptyPasswordRemediationUi(cfg.emptyPasswordProfiles);
                     syncSecretUi();

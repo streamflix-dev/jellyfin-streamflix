@@ -378,6 +378,18 @@ public partial class StreamFlixController
                 RecordProfileSeerrRequest(resolvedProfile.Id);
             }
 
+            if (res.Ok)
+            {
+                var who = StreamFlixWebhookService.SafeActorLabel(resolvedProfile?.Name ?? caller.JellyfinUser?.Username, "Household Member");
+                var kindLabel = string.Equals(request.MediaType, "tv", StringComparison.OrdinalIgnoreCase) ? "TV Series" : "Movie";
+                StreamFlixWebhookService.DispatchEventBackground(
+                    config,
+                    StreamFlixWebhookService.EventSeerrRequest,
+                    "New Media Request",
+                    $"{who} requested a {kindLabel} (TMDB #{request.TmdbId}) — status: {res.StatusLabel ?? "Pending"}.",
+                    _logger);
+            }
+
             return Ok(new
             {
                 ok = res.Ok,

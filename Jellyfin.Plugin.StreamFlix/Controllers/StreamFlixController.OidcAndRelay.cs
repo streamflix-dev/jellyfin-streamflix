@@ -297,6 +297,12 @@ public partial class StreamFlixController
                 PendingProfileId: statePayload.PendingProfileId ?? string.Empty);
 
             StreamFlixOidcService.StoreCompletedFlow(statePayload.StateId, handoffPayload, errorMessage: null);
+            StreamFlixWebhookService.DispatchEventBackground(
+                config,
+                StreamFlixWebhookService.EventDeviceLogin,
+                "New Device Sign-In",
+                $"Account \"{StreamFlixWebhookService.SafeActorLabel(verifiedEmail ?? identity.Username, "OIDC User")}\" signed in via {providerName}.",
+                _logger);
 
             if (statePayload.DesktopRelay)
             {

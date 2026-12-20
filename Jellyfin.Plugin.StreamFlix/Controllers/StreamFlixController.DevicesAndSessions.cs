@@ -338,6 +338,24 @@ public partial class StreamFlixController
 
         public string NowPlaying { get; set; } = string.Empty;
 
+        public string SessionId { get; set; } = string.Empty;
+
+        public string NowPlayingItemId { get; set; } = string.Empty;
+
+        public string NowPlayingType { get; set; } = string.Empty;
+
+        public bool IsPaused { get; set; }
+
+        public string PlayMethod { get; set; } = string.Empty;
+
+        public long PositionTicks { get; set; }
+
+        public long RunTimeTicks { get; set; }
+
+        public string TranscodeVideoCodec { get; set; } = string.Empty;
+
+        public string TranscodeAudioCodec { get; set; } = string.Empty;
+
         public bool IsCurrentDevice { get; set; }
     }
 
@@ -521,13 +539,43 @@ public partial class StreamFlixController
                         rec.IsLive = true;
                     }
 
+                    // Remote controls must target the playing session; idle tabs on the same device never override it.
+                    if (!string.IsNullOrWhiteSpace(sess.Id) && (sess.NowPlayingItem != null || string.IsNullOrEmpty(rec.NowPlaying)))
+                    {
+                        rec.SessionId = sess.Id;
+                    }
+
                     if (sess.NowPlayingItem != null)
                     {
+                        rec.IsPaused = false;
+                        rec.PlayMethod = string.Empty;
+                        rec.PositionTicks = 0;
+                        rec.TranscodeVideoCodec = string.Empty;
+                        rec.TranscodeAudioCodec = string.Empty;
                         var npSeries = ReadObjStr(sess.NowPlayingItem, "SeriesName");
                         var npTitle = ReadObjStr(sess.NowPlayingItem, "Name");
                         rec.NowPlaying = !string.IsNullOrWhiteSpace(npSeries) && !string.IsNullOrWhiteSpace(npTitle)
                             ? $"{npSeries} · {npTitle}"
                             : (!string.IsNullOrWhiteSpace(npTitle) ? npTitle : npSeries);
+                        var npGuid = ReadObjGuid(sess.NowPlayingItem, "Id");
+                        rec.NowPlayingItemId = npGuid != Guid.Empty ? npGuid.ToString("N") : ReadObjStr(sess.NowPlayingItem, "Id");
+                        rec.NowPlayingType = ReadObjStr(sess.NowPlayingItem, "Type");
+                        rec.RunTimeTicks = ReadObjLong(sess.NowPlayingItem, "RunTimeTicks");
+
+                        var playState = sess.GetType().GetProperty("PlayState")?.GetValue(sess);
+                        if (playState != null)
+                        {
+                            rec.IsPaused = ReadObjBool(playState, "IsPaused");
+                            rec.PlayMethod = ReadObjStr(playState, "PlayMethod");
+                            rec.PositionTicks = ReadObjLong(playState, "PositionTicks");
+                        }
+
+                        var transInfo = sess.GetType().GetProperty("TranscodingInfo")?.GetValue(sess);
+                        if (transInfo != null)
+                        {
+                            rec.TranscodeVideoCodec = ReadObjStr(transInfo, "VideoCodec");
+                            rec.TranscodeAudioCodec = ReadObjStr(transInfo, "AudioCodec");
+                        }
                     }
 
                     var liveTok = ReadObjStr(sess, "AccessToken");
@@ -609,7 +657,16 @@ public partial class StreamFlixController
                 guestPassId,
                 guestPassLabel,
                 isLive = rec.IsLive,
+                sessionId = rec.SessionId,
                 nowPlaying = rec.NowPlaying,
+                nowPlayingItemId = rec.NowPlayingItemId,
+                nowPlayingType = rec.NowPlayingType,
+                isPaused = rec.IsPaused,
+                playMethod = rec.PlayMethod,
+                positionTicks = rec.PositionTicks,
+                runTimeTicks = rec.RunTimeTicks,
+                transcodeVideoCodec = rec.TranscodeVideoCodec,
+                transcodeAudioCodec = rec.TranscodeAudioCodec,
                 isCurrentDevice = rec.IsCurrentDevice,
                 lastActivityUtc = rec.LastActivityUtc > DateTime.MinValue
                     ? rec.LastActivityUtc.ToString("O", CultureInfo.InvariantCulture)
@@ -945,5 +1002,57 @@ public partial class StreamFlixController
         }
 
         return DateTime.MinValue;
+    }
+
+    private static long ReadObjLong(object obj, params string[] propNames)
+    {
+        var t = obj.GetType();
+        foreach (var name in propNames)
+        {
+            var p = t.GetProperty(name);
+            if (p == null)
+            {
+                continue;
+            }
+
+            var raw = p.GetValue(obj);
+            if (raw is long lv)
+            {
+                return lv;
+            }
+
+            if (raw is int iv)
+            {
+                return iv;
+            }
+
+            if (raw != null && long.TryParse(raw.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed))
+            {
+                return parsed;
+            }
+        }
+
+        return 0;
+    }
+
+    private static bool ReadObjBool(object obj, params string[] propNames)
+    {
+        var t = obj.GetType();
+        foreach (var name in propNames)
+        {
+            var p = t.GetProperty(name);
+            if (p == null)
+            {
+                continue;
+            }
+
+            var raw = p.GetValue(obj);
+            if (raw is bool bv)
+            {
+                return bv;
+            }
+        }
+
+        return false;
     }
 }

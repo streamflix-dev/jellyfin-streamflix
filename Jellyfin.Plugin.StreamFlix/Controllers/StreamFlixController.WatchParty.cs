@@ -105,6 +105,14 @@ public partial class StreamFlixController
             return BadRequest(new { message = errorMessage ?? "Could not create Watch Party room." });
         }
 
+        var wpTitle = !string.IsNullOrWhiteSpace(room.ItemName) ? $" watching \"{room.ItemName}\"" : string.Empty;
+        StreamFlixWebhookService.DispatchEventBackground(
+            config,
+            StreamFlixWebhookService.EventWatchParty,
+            "Watch Together Started",
+            $"{StreamFlixWebhookService.SafeActorLabel(participant.DisplayName, "A household member")} opened room \"{room.Name}\" ({room.RoomId}){wpTitle}.",
+            _logger);
+
         return Ok(new
         {
             active = true,

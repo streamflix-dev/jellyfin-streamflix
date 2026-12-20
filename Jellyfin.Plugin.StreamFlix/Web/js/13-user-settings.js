@@ -200,6 +200,19 @@
             + '        <span class="bfx-switch' + (hubOn ? ' on' : '') + '"><i></i></span>'
             + '      </button>'
             + '    </div>'
+            + (canViewWatchStats() ? (''
+                + '    <div class="bfx-prefs-feature-card" data-bfx-watch-stats-card="1" role="button" tabindex="0">'
+                + '      <div class="bfx-prefs-feature-ico">' + icon('barChart') + '</div>'
+                + '      <div class="bfx-prefs-feature-copy">'
+                + '        <div class="bfx-prefs-feature-title-row">'
+                + '          <span class="bfx-prefs-feature-title">Watch Stats &amp; Year in Review</span>'
+                + '        </div>'
+                + '        <div class="bfx-prefs-feature-desc">Watch time, favorite genres, top shows &amp; yearly recap for this profile</div>'
+                + '      </div>'
+                + '      <div class="bfx-prefs-row-trail">'
+                + '        <span class="bfx-prefs-row-chev" aria-hidden="true">' + icon('chevronRight') + '</span>'
+                + '      </div>'
+                + '    </div>') : '')
             + '    <div class="bfx-prefs-feature-card" data-bfx-err-guide-card="1" role="button" tabindex="0">'
             + '      <div class="bfx-prefs-feature-ico">' + icon('shield') + '</div>'
             + '      <div class="bfx-prefs-feature-copy">'
@@ -230,6 +243,24 @@
                 }
             });
         };
+
+        Array.prototype.forEach.call(container.querySelectorAll('[data-bfx-watch-stats-card="1"]'), function (statsCard) {
+            if (statsCard.getAttribute('data-bfx-bound') === '1') {
+                return;
+            }
+            statsCard.setAttribute('data-bfx-bound', '1');
+            var openStats = function (ev) {
+                ev.preventDefault();
+                ev.stopPropagation();
+                openWatchStatsModal();
+            };
+            statsCard.addEventListener('click', openStats);
+            statsCard.addEventListener('keydown', function (ev) {
+                if (ev.key === 'Enter' || ev.key === ' ') {
+                    openStats(ev);
+                }
+            });
+        });
 
         Array.prototype.forEach.call(container.querySelectorAll('[data-bfx-err-guide-card="1"]'), function (errCard) {
             if (errCard.getAttribute('data-bfx-bound') === '1') {
@@ -1991,4 +2022,324 @@
         }
 
         renderSmartModal();
+    }
+
+    // Guest Passes authenticate as the host's Jellyfin user, so watch history is never exposed to them or Kids profiles.
+    function canViewWatchStats() {
+        return !isGuestPassSession() && !isKidsProfileActive();
+    }
+
+    function openWatchStatsModal() {
+        if (!canViewWatchStats()) {
+            showToast('Watch Stats are unavailable on Guest Passes and Kids profiles.', 'info');
+            return;
+        }
+        var uid = getActiveUserId();
+        if (!uid) {
+            showToast('Sign in to view your Watch Stats.', 'info');
+            return;
+        }
+        var active = state.activeProfile || {};
+        var profName = active.name || active.jellyfinUsername || 'Your Profile';
+        var curYear = new Date().getFullYear();
+        var prevYear = curYear - 1;
+        var periods = [
+            { id: 'all', label: 'All Time' },
+            { id: String(curYear), label: String(curYear) + ' Year in Review' },
+            { id: String(prevYear), label: String(prevYear) },
+            { id: '30d', label: 'Last 30 Days' }
+        ];
+        var activePeriod = 'all';
+        var playedItems = [];
+        var loading = true;
+        var errMsg = '';
+        var lastStats = null;
+
+        var m = openModal(''
+            + '<div class="bfx-sub-header">'
+            + '  <div class="bfx-sub-title-wrap">'
+            + '    <h2>Watch Stats &amp; Year in Review</h2>'
+            + '    <p class="streamflix-modal-text bfx-sub-item-label">' + escapeHtml(profName) + ' · Scoped to your watched library history</p>'
+            + '  </div>'
+            + '  <button type="button" class="streamflix-detail-close bfx-modal-close-inline" data-act="close" aria-label="Close">' + icon('close') + '</button>'
+            + '</div>'
+            + '<div class="bfx-stats-periods" id="bfx-stats-periods" role="tablist">'
+            + periods.map(function (p) {
+                return '<button type="button" role="tab" class="bfx-art-tab' + (p.id === activePeriod ? ' is-active' : '') + '" data-stats-period="' + p.id + '" aria-selected="' + (p.id === activePeriod ? 'true' : 'false') + '">' + escapeHtml(p.label) + '</button>';
+            }).join('')
+            + '</div>'
+            + '<div class="bfx-stats-body" id="bfx-stats-body" aria-live="polite"></div>'
+            + '<div class="streamflix-modal-actions streamflix-modal-actions-end">'
+            + '  <button type="button" class="streamflix-ghost-btn" id="bfx-stats-copy-btn" disabled>' + iconLabel('copy', 'Copy Recap') + '</button>'
+            + '  <button type="button" class="streamflix-btn-primary" data-act="done">Done</button>'
+            + '</div>', { className: 'bfx-stats-modal' });
+
+        var bodyEl = m.modal.querySelector('#bfx-stats-body');
+        var periodsEl = m.modal.querySelector('#bfx-stats-periods');
+        var copyBtn = m.modal.querySelector('#bfx-stats-copy-btn');
+        m.modal.querySelector('[data-act="close"]').addEventListener('click', function () { m.close(); });
+        m.modal.querySelector('[data-act="done"]').addEventListener('click', function () { m.close(); });
+
+        function computeWatchStats(items, periodId) {
+            var nowMs = Date.now();
+            var cutoff30d = nowMs - (30 * 86400000);
+            var filtered = items.filter(function (it) {
+                if (!it) { return false; }
+                if (periodId === 'all') { return true; }
+                var rawDate = it.UserData && it.UserData.LastPlayedDate;
+                if (!rawDate) { return false; }
+                var ms = Date.parse(rawDate);
+                if (isNaN(ms)) { return false; }
+                if (periodId === '30d') {
+                    return ms >= cutoff30d;
+                }
+                return new Date(ms).getFullYear() === parseInt(periodId, 10);
+            });
+
+            var totalTicks = 0;
+            var movies = 0;
+            var episodes = 0;
+            var genreCounts = Object.create(null);
+            var decadeCounts = Object.create(null);
+            var seriesCounts = Object.create(null);
+            var peopleCounts = Object.create(null);
+            var peopleIds = Object.create(null);
+            var uniqueSeries = Object.create(null);
+
+            filtered.forEach(function (it) {
+                var playCount = Math.max(1, Number(it.UserData && it.UserData.PlayCount) || 1);
+                var mult = periodId === 'all' ? Math.min(playCount, 20) : 1;
+                var ticks = Number(it.RunTimeTicks) || 0;
+                if (ticks > 0) {
+                    totalTicks += ticks * mult;
+                }
+                if (it.Type === 'Movie') {
+                    movies++;
+                } else if (it.Type === 'Episode') {
+                    episodes++;
+                    if (it.SeriesId || it.SeriesName) {
+                        uniqueSeries[it.SeriesId || it.SeriesName] = true;
+                    }
+                    if (it.SeriesName) {
+                        seriesCounts[it.SeriesName] = (seriesCounts[it.SeriesName] || 0) + 1;
+                    }
+                }
+                if (Array.isArray(it.Genres)) {
+                    it.Genres.forEach(function (g) {
+                        var gn = String(g || '').trim();
+                        if (gn) {
+                            genreCounts[gn] = (genreCounts[gn] || 0) + 1;
+                        }
+                    });
+                }
+                var yr = parseInt(it.ProductionYear, 10);
+                if (yr >= 1900 && yr <= 2100) {
+                    var dec = Math.floor(yr / 10) * 10 + 's';
+                    decadeCounts[dec] = (decadeCounts[dec] || 0) + 1;
+                }
+                if (Array.isArray(it.People)) {
+                    it.People.slice(0, 6).forEach(function (p) {
+                        if (p && p.Name && (p.Type === 'Actor' || p.Type === 'Director')) {
+                            var pk = String(p.Name).trim();
+                            if (pk) {
+                                peopleCounts[pk] = (peopleCounts[pk] || 0) + 1;
+                                peopleIds[pk] = peopleIds[pk] || p.Id || '';
+                            }
+                        }
+                    });
+                }
+            });
+
+            function topList(map, limit) {
+                return Object.keys(map)
+                    .map(function (k) { return { name: k, count: map[k] }; })
+                    .sort(function (a, b) { return b.count - a.count; })
+                    .slice(0, limit);
+            }
+
+            var totalMins = Math.round(totalTicks / 600000000);
+            var hrs = Math.floor(totalMins / 60);
+            var remMins = totalMins % 60;
+            var days = (totalMins / 1440);
+            return {
+                count: filtered.length,
+                totalMins: totalMins,
+                timeLabel: hrs >= 1 ? (hrs + 'h ' + remMins + 'm') : (totalMins + 'm'),
+                daysHint: days >= 1 ? (days.toFixed(1) + ' days watched') : (filtered.length + ' completed'),
+                movies: movies,
+                episodes: episodes,
+                uniqueSeriesCount: Object.keys(uniqueSeries).length,
+                topGenres: topList(genreCounts, 6),
+                topDecades: topList(decadeCounts, 5),
+                topSeries: topList(seriesCounts, 5),
+                topPeople: topList(peopleCounts, 8).map(function (p) { p.id = peopleIds[p.name]; return p; }),
+                recent: filtered.slice(0, 8)
+            };
+        }
+
+        function renderStats() {
+            if (m.isClosed() || !bodyEl) {
+                return;
+            }
+            if (loading) {
+                bodyEl.innerHTML = '<div class="bfx-sub-state"><span class="streamflix-inline-spinner"></span><span>Calculating watch statistics…</span></div>';
+                copyBtn.disabled = true;
+                return;
+            }
+            if (errMsg) {
+                bodyEl.innerHTML = '<div class="bfx-sub-state is-error"><span>' + escapeHtml(errMsg) + '</span></div>';
+                copyBtn.disabled = true;
+                return;
+            }
+            var st = computeWatchStats(playedItems, activePeriod);
+            lastStats = st;
+            copyBtn.disabled = st.count === 0;
+            if (!st.count) {
+                bodyEl.innerHTML = '<div class="bfx-sub-state">No completed movies or episodes recorded for this period yet.</div>';
+                return;
+            }
+            var maxGenre = st.topGenres.length ? st.topGenres[0].count : 1;
+            var genresHtml = st.topGenres.length
+                ? st.topGenres.map(function (g) {
+                    var pct = Math.max(8, Math.round((g.count / maxGenre) * 100));
+                    return '<div class="bfx-stats-bar-row">'
+                        + '<span class="bfx-stats-bar-name">' + escapeHtml(g.name) + '</span>'
+                        + '<span class="bfx-stats-bar-track"><span class="bfx-stats-bar-fill" style="width:' + pct + '%;"></span></span>'
+                        + '<span class="bfx-stats-bar-val">' + g.count + '</span>'
+                        + '</div>';
+                }).join('')
+                : '<div class="bfx-sub-existing-empty">No genre tags found.</div>';
+
+            var seriesHtml = st.topSeries.length
+                ? ('<div class="bfx-stats-card">'
+                    + '  <div class="bfx-stats-card-title">Most-Watched Shows</div>'
+                    + '  <div class="bfx-stats-list">'
+                    + st.topSeries.map(function (s, idx) {
+                        return '<div class="bfx-stats-list-row"><span><strong>#' + (idx + 1) + '</strong> ' + escapeHtml(s.name) + '</span><span class="bfx-stats-pill">' + s.count + ' ep' + (s.count === 1 ? '' : 's') + '</span></div>';
+                    }).join('')
+                    + '  </div>'
+                    + '</div>')
+                : '';
+
+            var decadesHtml = st.topDecades.length
+                ? ('<div class="bfx-stats-card">'
+                    + '  <div class="bfx-stats-card-title">Favorite Eras</div>'
+                    + '  <div class="bfx-stats-chips">'
+                    + st.topDecades.map(function (d) {
+                        return '<span class="bfx-stats-chip">' + escapeHtml(d.name) + ' <strong>' + d.count + '</strong></span>';
+                    }).join('')
+                    + '  </div>'
+                    + '</div>')
+                : '';
+
+            var peopleHtml = st.topPeople.length
+                ? ('<div class="bfx-stats-card">'
+                    + '  <div class="bfx-stats-card-title">Top Cast &amp; Directors</div>'
+                    + '  <div class="bfx-stats-chips">'
+                    + st.topPeople.map(function (p) {
+                        return '<button type="button" class="bfx-stats-chip is-btn" data-stats-person="' + escapeHtml(p.name) + '" data-stats-person-id="' + escapeHtml(p.id) + '">' + escapeHtml(p.name) + ' <strong>' + p.count + '</strong></button>';
+                    }).join('')
+                    + '  </div>'
+                    + '</div>')
+                : '';
+
+            var recentHtml = st.recent.length
+                ? ('<div class="bfx-stats-card">'
+                    + '  <div class="bfx-stats-card-title">Recently Completed</div>'
+                    + '  <div class="bfx-stats-recent">'
+                    + st.recent.map(function (it) {
+                        var title = (it.Type === 'Episode' && it.SeriesName) ? (it.SeriesName + ' · ' + (it.Name || '')) : (it.Name || '');
+                        var targetId = it.Type === 'Episode' && it.SeriesId ? it.SeriesId : it.Id;
+                        var poster = getItemPosterUrl(it, 240);
+                        return '<button type="button" class="bfx-stats-recent-item" data-stats-item-id="' + escapeHtml(targetId) + '">'
+                            + (poster ? '<img src="' + escapeHtml(poster) + '" alt="" loading="lazy" />' : '')
+                            + '<span>' + escapeHtml(title) + '</span>'
+                            + '</button>';
+                    }).join('')
+                    + '  </div>'
+                    + '</div>')
+                : '';
+
+            bodyEl.innerHTML = ''
+                + '<div class="bfx-stats-kpis">'
+                + '  <div class="bfx-stats-kpi"><div class="bfx-stats-kpi-val">' + escapeHtml(st.timeLabel) + '</div><div class="bfx-stats-kpi-lbl">Watch Time</div><div class="bfx-stats-kpi-sub">' + escapeHtml(st.daysHint) + '</div></div>'
+                + '  <div class="bfx-stats-kpi"><div class="bfx-stats-kpi-val">' + st.movies + '</div><div class="bfx-stats-kpi-lbl">Movies</div><div class="bfx-stats-kpi-sub">Completed films</div></div>'
+                + '  <div class="bfx-stats-kpi"><div class="bfx-stats-kpi-val">' + st.episodes + '</div><div class="bfx-stats-kpi-lbl">Episodes</div><div class="bfx-stats-kpi-sub">' + st.uniqueSeriesCount + ' unique show' + (st.uniqueSeriesCount === 1 ? '' : 's') + '</div></div>'
+                + '  <div class="bfx-stats-kpi"><div class="bfx-stats-kpi-val">' + escapeHtml(st.topGenres.length ? st.topGenres[0].name : '—') + '</div><div class="bfx-stats-kpi-lbl">Top Genre</div><div class="bfx-stats-kpi-sub">' + (st.topGenres.length ? (st.topGenres[0].count + ' titles') : 'No data') + '</div></div>'
+                + '</div>'
+                + '<div class="bfx-stats-card">'
+                + '  <div class="bfx-stats-card-title">Top Genres</div>'
+                + '  <div class="bfx-stats-bars">' + genresHtml + '</div>'
+                + '</div>'
+                + '<div class="bfx-stats-two-col">' + seriesHtml + decadesHtml + '</div>'
+                + peopleHtml
+                + recentHtml;
+        }
+
+        periodsEl.addEventListener('click', function (ev) {
+            var btn = ev.target && ev.target.closest ? ev.target.closest('[data-stats-period]') : null;
+            if (!btn) {
+                return;
+            }
+            activePeriod = btn.getAttribute('data-stats-period') || 'all';
+            Array.prototype.forEach.call(periodsEl.querySelectorAll('[data-stats-period]'), function (b) {
+                var act = b.getAttribute('data-stats-period') === activePeriod;
+                b.classList.toggle('is-active', act);
+                b.setAttribute('aria-selected', act ? 'true' : 'false');
+            });
+            renderStats();
+        });
+
+        bodyEl.addEventListener('click', function (ev) {
+            var t = ev.target && ev.target.closest ? ev.target : null;
+            var itemBtn = t && t.closest('[data-stats-item-id]');
+            var personBtn = t && t.closest('[data-stats-person]');
+            var tid = itemBtn ? itemBtn.getAttribute('data-stats-item-id') : '';
+            var pName = personBtn ? personBtn.getAttribute('data-stats-person') : '';
+            if (tid) {
+                m.close();
+                openHeroDetailModalById(tid);
+            } else if (pName) {
+                m.close();
+                applyBrowseFilter({ kind: 'person', name: pName, id: personBtn.getAttribute('data-stats-person-id') || '' });
+            }
+        });
+
+        copyBtn.addEventListener('click', function () {
+            if (!lastStats || !lastStats.count) {
+                return;
+            }
+            var periodLabel = (periods.filter(function (p) { return p.id === activePeriod; })[0] || periods[0]).label;
+            var lines = [
+                getBrandName() + ' — ' + periodLabel + ' (' + profName + ')',
+                'Watch Time: ' + lastStats.timeLabel + ' (' + lastStats.daysHint + ')',
+                'Movies: ' + lastStats.movies + ' | Episodes: ' + lastStats.episodes + ' (' + lastStats.uniqueSeriesCount + ' shows)'
+            ];
+            if (lastStats.topGenres.length) {
+                lines.push('Top Genres: ' + lastStats.topGenres.slice(0, 4).map(function (g) { return g.name + ' (' + g.count + ')'; }).join(', '));
+            }
+            if (lastStats.topSeries.length) {
+                lines.push('Most-Watched Show: ' + lastStats.topSeries[0].name + ' (' + lastStats.topSeries[0].count + ' eps)');
+            }
+            copyTextToClipboard(lines.join('\n'), 'Watch Stats recap copied to clipboard.');
+        });
+
+        renderStats();
+        fetchUserItems(encodeURIComponent(uid), 'Filters=IsPlayed&Recursive=true&IncludeItemTypes=Movie,Episode&Fields=Genres,People,PrimaryImageAspectRatio&Limit=1000&SortBy=DatePlayed&SortOrder=Descending')
+            .then(function (res) {
+                if (m.isClosed()) { return; }
+                if (normalizeGuid(getActiveUserId()) !== normalizeGuid(uid) || !canViewWatchStats()) {
+                    m.close();
+                    return;
+                }
+                loading = false;
+                playedItems = filterItemsForKidsMode((res && Array.isArray(res.Items)) ? res.Items : []);
+                renderStats();
+            })
+            .catch(function (err) {
+                if (m.isClosed()) { return; }
+                loading = false;
+                errMsg = (err && err.message) || 'Could not load watch statistics.';
+                renderStats();
+            });
     }

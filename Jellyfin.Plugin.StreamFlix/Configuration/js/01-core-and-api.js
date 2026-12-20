@@ -8,6 +8,9 @@
                 var eligibleGuestProfiles = [];
                 var activeDevices = [];
                 var activeDeviceFilter = 'all';
+                var devicesAutoRefreshOn = false;
+                var devicesAutoRefreshTimer = null;
+                var serverActivityEntries = [];
                 var activeConfigTab = 'profiles';
                 var lastQrSharePayload = null;
                 var lastPublic = null;
@@ -36,7 +39,11 @@
                     oidcSaved: false,
                     oidcClear: false,
                     seerrSaved: false,
-                    seerrClear: false
+                    seerrClear: false,
+                    webhookSaved: false,
+                    webhookClear: false,
+                    webhookSavedProvider: '',
+                    webhookSavedOrigin: ''
                 };
 
                 function $(sel) {
@@ -228,8 +235,11 @@
                         saveBar.classList.toggle('bfx-tab-hidden', next === 'devices' || next === 'system' || next === 'errors');
                     }
 
-                    if (next === 'devices') {
+                    if (next === 'devices' || next === 'all') {
                         loadActiveDevices();
+                        loadServerActivity();
+                    } else {
+                        stopDevicesAutoRefresh();
                     }
                     if (tabName === 'guests') {
                         var gpBox = $('#StreamFlixGuestPassesSection');
@@ -378,15 +388,22 @@
                     openPortalModal('#StreamFlixQrModal');
                 }
 
-                function confirmAction(text, title, confirmLabel) {
+                function confirmAction(text, title, confirmLabel, inputPlaceholder) {
                     if (activeConfirmResolver) {
                         var stale = activeConfirmResolver;
                         activeConfirmResolver = null;
                         stale(false);
                     }
                     var modal = $('#StreamFlixConfirmModal');
+                    var wantsInput = typeof inputPlaceholder === 'string';
                     if (!modal) {
                         return Promise.resolve(window.confirm(text));
+                    }
+                    var input = $('#StreamFlixConfirmInput');
+                    if (input) {
+                        input.value = '';
+                        input.placeholder = inputPlaceholder || '';
+                        input.classList.toggle('hide', !wantsInput);
                     }
                     $('#StreamFlixConfirmTitle').textContent = title || 'Are you sure?';
                     $('#StreamFlixConfirmBody').textContent = text || '';
@@ -394,13 +411,24 @@
                     confirmOpenedAt = Date.now();
                     openPortalModal(modal);
                     setTimeout(function () {
-                        var cancelBtn = $('#StreamFlixConfirmCancelBtn');
-                        if (cancelBtn) {
-                            try { cancelBtn.focus({ preventScroll: true }); } catch (e) { cancelBtn.focus(); }
+                        var focusEl = wantsInput && input ? input : $('#StreamFlixConfirmCancelBtn');
+                        if (focusEl) {
+                            try { focusEl.focus({ preventScroll: true }); } catch (e) { focusEl.focus(); }
                         }
                     }, 30);
                     return new Promise(function (resolve) {
                         activeConfirmResolver = resolve;
+                    });
+                }
+
+                // In-page text prompt (window.prompt is unavailable in embedded QtWebEngine / WebView hosts).
+                function promptText(text, title, confirmLabel, placeholder) {
+                    var input = $('#StreamFlixConfirmInput');
+                    if (!input) {
+                        return Promise.resolve(String(window.prompt(text, '') || '').trim());
+                    }
+                    return confirmAction(text, title, confirmLabel, placeholder || '').then(function (ok) {
+                        return ok ? input.value.trim() : '';
                     });
                 }
 
@@ -428,6 +456,14 @@
                     }
                     closeConfirmModal(true);
                 });
+                if ($('#StreamFlixConfirmInput')) {
+                    $('#StreamFlixConfirmInput').addEventListener('keydown', function (e) {
+                        if (e.key === 'Enter') {
+                            e.preventDefault();
+                            closeConfirmModal(true);
+                        }
+                    });
+                }
                 $('#StreamFlixConfirmModal').addEventListener('click', function (e) {
                     if (e.target === $('#StreamFlixConfirmModal') && Date.now() - confirmOpenedAt >= 220) {
                         closeConfirmModal(false);
@@ -581,6 +617,26 @@
                     $('#ClearSeerrApiKeyBtn').classList.toggle('hide', !(secretState.seerrSaved && !secretState.seerrClear));
                 }
 
+                function webhookSecretOrigin(prov, url) {
+                    if (prov === 'pushover') {
+                        return 'pushover';
+                    }
+                    var m = /^(https?:\/\/[^\/?#]+)/i.exec(String(url || '').trim());
+                    return m ? m[1].toLowerCase() : '';
+                }
+
+                function currentWebhookProvider() {
+                    return $('#WebhookProvider') ? String($('#WebhookProvider').value || 'discord').toLowerCase() : 'discord';
+                }
+
+                // Mirrors the server: a stored webhook token only survives when provider and target origin are unchanged.
+                function isWebhookSecretBound() {
+                    var prov = currentWebhookProvider();
+                    return Boolean(secretState.webhookSaved && !secretState.webhookClear
+                        && prov === secretState.webhookSavedProvider
+                        && webhookSecretOrigin(prov, $('#WebhookUrl') ? $('#WebhookUrl').value : '') === secretState.webhookSavedOrigin);
+                }
+
                 $('#ClearGoogleClientSecretBtn').addEventListener('click', function () {
                     secretState.googleClear = true;
                     $('#GoogleClientSecret').value = '';
@@ -597,6 +653,78 @@
                     syncSecretUi();
                     onAuthOrStatusChange();
                 });
+                if ($('#ClearWebhookSecretBtn')) {
+                    $('#ClearWebhookSecretBtn').addEventListener('click', function () {
+                        secretState.webhookClear = true;
+                        $('#WebhookSecretToken').value = '';
+                        syncSecretUi();
+                        onAuthOrStatusChange();
+                    });
+                }
+
+                function syncWebhookProviderUi() {
+                    var provEl = $('#WebhookProvider');
+                    if (!provEl) {
+                        return;
+                    }
+                    var prov = String(provEl.value || 'discord').toLowerCase();
+                    var urlRow = $('#WebhookUrlRow');
+                    var urlLbl = $('#WebhookUrlLabel');
+                    var urlInput = $('#WebhookUrl');
+                    var urlHint = $('#WebhookUrlHint');
+                    var secRow = $('#WebhookSecretRow');
+                    var secLbl = $('#WebhookSecretLabel');
+                    var secInput = $('#WebhookSecretToken');
+                    var subLbl = $('#WebhookSecondaryLabel');
+                    var subInput = $('#WebhookSecondaryKey');
+                    var subHint = $('#WebhookSecondaryHint');
+                    var tlsRow = $('#WebhookSelfSignedRow');
+
+                    if (prov === 'pushover') {
+                        if (urlRow) { urlRow.classList.add('hide'); }
+                        if (secRow) { secRow.classList.remove('hide'); }
+                        if (secLbl) { secLbl.textContent = 'Pushover Application API Token'; }
+                        if (secInput) { secInput.placeholder = 'Paste Pushover app token'; }
+                        if (subLbl) { subLbl.textContent = 'Pushover User / Group Key'; }
+                        if (subInput) { subInput.placeholder = 'Paste Pushover user key'; }
+                        if (subHint) { subHint.textContent = 'Delivered directly over HTTPS to api.pushover.net.'; }
+                        if (tlsRow) { tlsRow.classList.add('hide'); }
+                    } else if (prov === 'gotify') {
+                        if (urlRow) { urlRow.classList.remove('hide'); }
+                        if (urlLbl) { urlLbl.textContent = 'Gotify Server URL'; }
+                        if (urlInput) { urlInput.placeholder = 'http://gotify.lan:8080'; }
+                        if (urlHint) { urlHint.innerHTML = 'Base Gotify server URL (StreamFlix posts to <code>/message</code> using <code>X-Gotify-Key</code>).'; }
+                        if (secRow) { secRow.classList.remove('hide'); }
+                        if (secLbl) { secLbl.textContent = 'Gotify Application Token'; }
+                        if (secInput) { secInput.placeholder = 'Paste Gotify app token'; }
+                        if (subLbl) { subLbl.textContent = 'Optional Note (unused for Gotify)'; }
+                        if (subInput) { subInput.placeholder = 'Leave blank'; }
+                        if (subHint) { subHint.textContent = 'Not required for Gotify.'; }
+                        if (tlsRow) { tlsRow.classList.remove('hide'); }
+                    } else if (prov === 'ntfy') {
+                        if (urlRow) { urlRow.classList.remove('hide'); }
+                        if (urlLbl) { urlLbl.textContent = 'Ntfy Server or Topic URL'; }
+                        if (urlInput) { urlInput.placeholder = 'https://ntfy.sh/my-streamflix-alerts'; }
+                        if (urlHint) { urlHint.innerHTML = 'Full topic URL (e.g. <code>https://ntfy.sh/my-topic</code>) or base server URL with Topic Name below.'; }
+                        if (secRow) { secRow.classList.remove('hide'); }
+                        if (secLbl) { secLbl.textContent = 'Ntfy Bearer Access Token (optional)'; }
+                        if (secInput) { secInput.placeholder = 'Optional tk_... token for protected topics'; }
+                        if (subLbl) { subLbl.textContent = 'Ntfy Topic Name (optional)'; }
+                        if (subInput) { subInput.placeholder = 'Appended if URL has no topic path'; }
+                        if (subHint) { subHint.textContent = 'Leave blank when the topic is already part of the URL.'; }
+                        if (tlsRow) { tlsRow.classList.remove('hide'); }
+                    } else {
+                        if (urlRow) { urlRow.classList.remove('hide'); }
+                        if (urlLbl) { urlLbl.textContent = 'Discord Webhook URL'; }
+                        if (urlInput) { urlInput.placeholder = 'https://discord.com/api/webhooks/...'; }
+                        if (urlHint) { urlHint.innerHTML = 'Official <code>https://discord.com/api/webhooks/...</code> URL. A saved webhook token is shown as <code>***</code>; paste a new URL to replace it.'; }
+                        if (secRow) { secRow.classList.add('hide'); }
+                        if (subLbl) { subLbl.textContent = 'Discord Bot Username (optional)'; }
+                        if (subInput) { subInput.placeholder = 'Defaults to your StreamFlix brand name'; }
+                        if (subHint) { subHint.textContent = 'Optional custom display name shown on Discord webhook messages.'; }
+                        if (tlsRow) { tlsRow.classList.add('hide'); }
+                    }
+                }
 
                 function syncVisibility() {
                     var uiEnabled = $('#EnableStreamFlixUi').checked;
@@ -649,6 +777,15 @@
                     $('#SeerrConfigBody').classList.toggle('hide', !enableSeerr);
                     $('#StreamFlixTestSeerrBtn').classList.toggle('hide', !enableSeerr);
                     $('#SeerrAllowGuestsRow').classList.toggle('hide', !enableGuestPasses);
+
+                    var enableWebhooks = Boolean($('#EnableWebhookNotifications') && $('#EnableWebhookNotifications').checked);
+                    if ($('#WebhooksConfigBody')) {
+                        $('#WebhooksConfigBody').classList.toggle('hide', !enableWebhooks);
+                    }
+                    if ($('#StreamFlixTestWebhookBtn')) {
+                        $('#StreamFlixTestWebhookBtn').classList.toggle('hide', !enableWebhooks);
+                    }
+                    syncWebhookProviderUi();
 
                     var liveTvChip = $('#StreamFlixNavLiveTvChip');
                     if (liveTvChip) {
@@ -762,6 +899,32 @@
                         setStatus('StreamFlixStatusSeerrDot', 'StreamFlixStatusSeerr', 'warn', 'Needs URL & API key');
                     }
 
+                    var enableWebhooks = Boolean($('#EnableWebhookNotifications') && $('#EnableWebhookNotifications').checked);
+                    var whProv = currentWebhookProvider();
+                    var whUrl = $('#WebhookUrl') ? $('#WebhookUrl').value.trim() : '';
+                    var whBound = isWebhookSecretBound();
+                    var whTok = Boolean($('#WebhookSecretToken') && $('#WebhookSecretToken').value.trim()) || whBound;
+                    var whSec = $('#WebhookSecondaryKey') ? $('#WebhookSecondaryKey').value.trim() : '';
+                    var whHasHost = /^https?:\/\/[^\/?#]+/i.test(whUrl);
+                    // Same rules as StreamFlixWebhookService.ResolveAndValidateTargetUri
+                    var whReady = whProv === 'pushover' ? (whTok && Boolean(whSec))
+                        : whProv === 'gotify' ? (whHasHost && whTok)
+                        : whProv === 'ntfy' ? (/^https?:\/\/[^\/?#]+\/[^\/?#]/i.test(whUrl) || (whHasHost && /[A-Za-z0-9_-]/.test(whSec)))
+                        : /^https:\/\/(discordapp\.com|((ptb|canary)\.)?discord\.com)\/api\/webhooks\//i.test(whUrl);
+                    if ($('#WebhookSecretSavedHint')) {
+                        $('#WebhookSecretSavedHint').classList.toggle('hide', !whBound);
+                    }
+                    if ($('#ClearWebhookSecretBtn')) {
+                        $('#ClearWebhookSecretBtn').classList.toggle('hide', !whBound);
+                    }
+                    if (!enableWebhooks) {
+                        setPill('WebhooksSectionPill', '', 'Off');
+                    } else if (whReady) {
+                        setPill('WebhooksSectionPill', 'ok', whProv.toUpperCase());
+                    } else {
+                        setPill('WebhooksSectionPill', 'warn', 'Needs Setup');
+                    }
+
                     if (!enableGoogle && !enableOidc) {
                         setStatus('StreamFlixStatusGoogleDot', 'StreamFlixStatusGoogle', '', 'Disabled');
                     } else if (googleReady && oidcReady) {
@@ -793,11 +956,14 @@
                     $('#StreamFlixStatusProfiles').textContent = String(profiles.length);
 
                     var onlineDevices = activeDevices.filter(function (d) { return Boolean(d.isLive || d.nowPlaying); }).length;
+                    var watchingNow = activeDevices.filter(function (d) { return Boolean(d.nowPlaying); }).length;
                     setStatus(
                         'StreamFlixStatusDevicesDot',
                         'StreamFlixStatusDevices',
                         activeDevices.length > 0 ? 'ok' : '',
-                        activeDevices.length + ' signed in' + (onlineDevices > 0 ? (' (' + onlineDevices + ' live)') : '')
+                        watchingNow > 0
+                            ? (watchingNow + ' watching · ' + activeDevices.length + ' signed in')
+                            : (activeDevices.length + ' signed in' + (onlineDevices > 0 ? (' (' + onlineDevices + ' live)') : ''))
                     );
                     var tabDevBadge = $('#StreamFlixTabDevicesBadge');
                     if (tabDevBadge) {

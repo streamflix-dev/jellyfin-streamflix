@@ -1144,12 +1144,191 @@
                     return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="11.5" rx="1.8"/><path d="M2 19h20"/></svg>';
                 }
 
+                function formatTicksClock(ticks) {
+                    var secs = Math.floor((Number(ticks) || 0) / 10000000);
+                    if (!(secs > 0)) {
+                        return '0:00';
+                    }
+                    var h = Math.floor(secs / 3600);
+                    var m = Math.floor((secs % 3600) / 60);
+                    var s = secs % 60;
+                    var ss = (s < 10 ? '0' : '') + s;
+                    return h > 0 ? (h + ':' + (m < 10 ? '0' : '') + m + ':' + ss) : (m + ':' + ss);
+                }
+
+                function jellyfinAdminAjax(method, relPath, bodyObj) {
+                    if (window.ApiClient && typeof window.ApiClient.ajax === 'function') {
+                        var opts = {
+                            type: method,
+                            url: ApiClient.getUrl(relPath)
+                        };
+                        if (bodyObj !== undefined) {
+                            opts.data = JSON.stringify(bodyObj);
+                            opts.contentType = 'application/json';
+                        }
+                        if (method === 'GET') {
+                            opts.dataType = 'json';
+                        }
+                        return ApiClient.ajax(opts);
+                    }
+                    return Promise.reject(new Error('Jellyfin ApiClient is unavailable.'));
+                }
+
+                function renderNowPlayingPanel() {
+                    var box = $('#StreamFlixNowPlayingBox');
+                    var host = $('#StreamFlixNowPlayingList');
+                    var pill = $('#StreamFlixStreamsCountPill');
+                    if (!box || !host) {
+                        return;
+                    }
+                    var streams = activeDevices.filter(function (d) { return Boolean(d && d.nowPlaying); });
+                    if (pill) {
+                        pill.classList.toggle('hide', streams.length === 0);
+                        pill.textContent = streams.length + ' watching';
+                    }
+                    if (!streams.length) {
+                        box.classList.add('hide');
+                        host.innerHTML = '';
+                        return;
+                    }
+                    box.classList.remove('hide');
+                    setPill('StreamFlixNowPlayingLivePill', 'ok', streams.length + (streams.length === 1 ? ' Active Stream' : ' Active Streams'));
+                    host.innerHTML = streams.map(function (d) {
+                        var pos = Number(d.positionTicks) || 0;
+                        var dur = Number(d.runTimeTicks) || 0;
+                        var pct = dur > 0 ? Math.max(0, Math.min(100, Math.round((pos / dur) * 100))) : 0;
+                        var pm = String(d.playMethod || '').trim();
+                        var pmClass = pm.toLowerCase() === 'transcode' ? 'amber' : 'green';
+                        var pmLabel = pm === 'DirectPlay' ? 'Direct Play' : (pm === 'DirectStream' ? 'Direct Stream' : (pm || 'Playing'));
+                        var codecPart = (d.transcodeVideoCodec || d.transcodeAudioCodec)
+                            ? (' · ' + [d.transcodeVideoCodec, d.transcodeAudioCodec].filter(Boolean).join('/').toUpperCase())
+                            : '';
+                        var who = d.profileName
+                            ? ((d.profileEmoji ? d.profileEmoji + ' ' : '') + d.profileName)
+                            : (d.jellyfinUsername || 'User');
+                        var sidAttr = d.sessionId ? esc(d.sessionId) : '';
+                        var controlsHtml = sidAttr
+                            ? ('<div class="bfx-row" style="gap:5px;">'
+                                + '<button type="button" class="bfx-btn bfx-btn-sm" data-np-cmd="PlayPause" data-np-sid="' + sidAttr + '">' + (d.isPaused ? 'Resume' : 'Pause') + '</button>'
+                                + '<button type="button" class="bfx-btn bfx-btn-sm" data-np-cmd="Message" data-np-sid="' + sidAttr + '">Message</button>'
+                                + '<button type="button" class="bfx-btn bfx-btn-sm bfx-btn-danger" data-np-cmd="Stop" data-np-sid="' + sidAttr + '">Stop</button>'
+                                + '</div>')
+                            : '';
+                        return ''
+                            + '<div class="bfx-np-card">'
+                            + '  <div class="bfx-np-title">' + esc(d.nowPlaying) + '</div>'
+                            + '  <div class="bfx-np-meta">'
+                            + '    <span><strong>' + esc(who) + '</strong></span>'
+                            + '    <span>· ' + esc(d.deviceName || 'Device') + ' (' + esc(d.appName || 'Client') + ')</span>'
+                            + '    <span class="bfx-badge ' + pmClass + '">' + esc(pmLabel + codecPart) + '</span>'
+                            + (d.isPaused ? '<span class="bfx-badge muted">PAUSED</span>' : '')
+                            + '  </div>'
+                            + (dur > 0
+                                ? ('<div class="bfx-np-bar-track"><div class="bfx-np-bar-fill" style="width:' + pct + '%;"></div></div>')
+                                : '')
+                            + '  <div class="bfx-np-foot">'
+                            + '    <span class="bfx-np-time">' + (dur > 0 ? (esc(formatTicksClock(pos)) + ' / ' + esc(formatTicksClock(dur)) + ' (' + pct + '%)') : 'Live stream') + '</span>'
+                            + controlsHtml
+                            + '  </div>'
+                            + '</div>';
+                    }).join('');
+                }
+
+                function renderServerActivityList() {
+                    var host = $('#StreamFlixActivityList');
+                    if (!host) {
+                        return;
+                    }
+                    if (!serverActivityEntries.length) {
+                        host.innerHTML = '<div class="bfx-empty">No recent server activity entries reported.</div>';
+                        return;
+                    }
+                    host.innerHTML = serverActivityEntries.slice(0, 20).map(function (entry) {
+                        var sev = String(entry.Severity || entry.severity || 'Information').toLowerCase();
+                        var badgeCls = sev.indexOf('err') !== -1 || sev.indexOf('crit') !== -1 ? 'red'
+                            : (sev.indexOf('warn') !== -1 ? 'amber' : 'muted');
+                        var badgeTxt = badgeCls === 'red' ? 'ERROR' : (badgeCls === 'amber' ? 'WARN' : 'INFO');
+                        var title = String(entry.Name || entry.name || entry.Type || entry.type || 'Server event');
+                        var detail = String(entry.ShortOverview || entry.Overview || entry.shortOverview || entry.overview || '');
+                        var rawDate = entry.Date || entry.date || '';
+                        var when = rawDate ? new Date(rawDate).toLocaleString() : '';
+                        return ''
+                            + '<div class="bfx-activity-row">'
+                            + '  <span class="bfx-badge ' + badgeCls + '">' + badgeTxt + '</span>'
+                            + '  <div class="bfx-activity-main">'
+                            + '    <div><strong>' + esc(title) + '</strong></div>'
+                            + (detail ? ('<div class="bfx-activity-sub">' + esc(detail) + '</div>') : '')
+                            + '  </div>'
+                            + (when ? ('<div class="bfx-activity-time">' + esc(when) + '</div>') : '')
+                            + '</div>';
+                    }).join('');
+                }
+
+                function loadServerActivity() {
+                    var host = $('#StreamFlixActivityList');
+                    if (host && !serverActivityEntries.length) {
+                        host.innerHTML = '<div class="bfx-empty">Loading recent server activity…</div>';
+                    }
+                    return jellyfinAdminAjax('GET', 'System/ActivityLog/Entries?startIndex=0&limit=20')
+                        .then(function (res) {
+                            serverActivityEntries = (res && Array.isArray(res.Items)) ? res.Items : [];
+                            renderServerActivityList();
+                        })
+                        .catch(function () {
+                            if (host) {
+                                host.innerHTML = '<div class="bfx-empty">Server activity log unavailable right now. Use Full Activity Log above to view it in Jellyfin Dashboard.</div>';
+                            }
+                        });
+                }
+
+                function stopDevicesAutoRefresh() {
+                    devicesAutoRefreshOn = false;
+                    if (devicesAutoRefreshTimer) {
+                        clearInterval(devicesAutoRefreshTimer);
+                        devicesAutoRefreshTimer = null;
+                    }
+                    var btn = $('#StreamFlixAutoRefreshDevicesBtn');
+                    if (btn) {
+                        btn.textContent = 'Auto-Refresh: Off';
+                        btn.setAttribute('aria-pressed', 'false');
+                        btn.classList.remove('bfx-btn-red');
+                    }
+                }
+
+                function toggleDevicesAutoRefresh() {
+                    if (devicesAutoRefreshOn) {
+                        stopDevicesAutoRefresh();
+                        return;
+                    }
+                    devicesAutoRefreshOn = true;
+                    var btn = $('#StreamFlixAutoRefreshDevicesBtn');
+                    if (btn) {
+                        btn.textContent = 'Auto-Refresh: 10s';
+                        btn.setAttribute('aria-pressed', 'true');
+                        btn.classList.add('bfx-btn-red');
+                    }
+                    loadActiveDevices();
+                    loadServerActivity();
+                    devicesAutoRefreshTimer = setInterval(function () {
+                        if (!page.isConnected || (activeConfigTab !== 'devices' && activeConfigTab !== 'all')) {
+                            stopDevicesAutoRefresh();
+                            return;
+                        }
+                        if (document.hidden) {
+                            return;
+                        }
+                        loadActiveDevices();
+                        loadServerActivity();
+                    }, 10000);
+                }
+
                 function renderActiveDevicesList() {
                     var host = $('#StreamFlixActiveDevicesList');
                     if (!host) {
                         return;
                     }
                     setPill('StreamFlixDevicesCountPill', activeDevices.length > 0 ? 'ok' : '', activeDevices.length + ' signed in');
+                    renderNowPlayingPanel();
                     renderStatus();
 
                     Array.prototype.forEach.call(page.querySelectorAll('[data-dev-filter]'), function (fBtn) {
@@ -1226,7 +1405,79 @@
                 });
                 $('#StreamFlixRefreshDevicesBtn').addEventListener('click', function () {
                     loadActiveDevices();
+                    loadServerActivity();
                 });
+                if ($('#StreamFlixRefreshActivityBtn')) {
+                    $('#StreamFlixRefreshActivityBtn').addEventListener('click', function () {
+                        loadServerActivity();
+                    });
+                }
+                if ($('#StreamFlixAutoRefreshDevicesBtn')) {
+                    $('#StreamFlixAutoRefreshDevicesBtn').addEventListener('click', toggleDevicesAutoRefresh);
+                }
+                if ($('#StreamFlixScanAllLibrariesBtn')) {
+                    $('#StreamFlixScanAllLibrariesBtn').addEventListener('click', function () {
+                        var btn = $('#StreamFlixScanAllLibrariesBtn');
+                        btn.disabled = true;
+                        jellyfinAdminAjax('POST', 'Library/Refresh')
+                            .then(function () {
+                                btn.disabled = false;
+                                toast('Library scan queued on Jellyfin server.');
+                                setTimeout(loadServerActivity, 1200);
+                            })
+                            .catch(function (err) {
+                                btn.disabled = false;
+                                toast((err && err.message) || 'Could not queue library scan.');
+                            });
+                    });
+                }
+                if ($('#StreamFlixNowPlayingList')) {
+                    $('#StreamFlixNowPlayingList').addEventListener('click', function (e) {
+                        var cmdBtn = e.target.closest('button[data-np-cmd]');
+                        if (!cmdBtn) {
+                            return;
+                        }
+                        var cmd = cmdBtn.getAttribute('data-np-cmd');
+                        var sid = cmdBtn.getAttribute('data-np-sid');
+                        if (!cmd || !sid) {
+                            return;
+                        }
+                        if (cmd === 'Message') {
+                            promptText('Send an on-screen message to this active player.', 'Message Player', 'Send', 'Message text').then(function (text) {
+                                if (!text) {
+                                    return;
+                                }
+                                cmdBtn.disabled = true;
+                                jellyfinAdminAjax('POST', 'Sessions/' + encodeURIComponent(sid) + '/Message', {
+                                    Header: ($('#CustomBrandName').value || '').trim() || 'StreamFlix',
+                                    Text: text.slice(0, 300),
+                                    TimeoutMs: 8000
+                                }).then(function () {
+                                    cmdBtn.disabled = false;
+                                    toast('Message sent to player.');
+                                }).catch(function (err) {
+                                    cmdBtn.disabled = false;
+                                    toast((err && err.message) || 'Could not send message to player.');
+                                });
+                            });
+                            return;
+                        }
+                        if (cmd !== 'PlayPause' && cmd !== 'Stop') {
+                            return;
+                        }
+                        cmdBtn.disabled = true;
+                        jellyfinAdminAjax('POST', 'Sessions/' + encodeURIComponent(sid) + '/Playing/' + encodeURIComponent(cmd))
+                            .then(function () {
+                                cmdBtn.disabled = false;
+                                toast(cmd === 'Stop' ? 'Playback stopped on remote client.' : 'Toggled pause/resume on remote client.');
+                                setTimeout(loadActiveDevices, 650);
+                            })
+                            .catch(function (err) {
+                                cmdBtn.disabled = false;
+                                toast((err && err.message) || 'Could not control remote session.');
+                            });
+                    });
+                }
                 $('#StreamFlixActiveDevicesList').addEventListener('click', function (e) {
                     var btn = e.target.closest('button[data-dev-revoke]');
                     if (!btn) {

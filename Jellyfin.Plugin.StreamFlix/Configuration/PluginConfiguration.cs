@@ -276,6 +276,16 @@ public class PluginConfiguration : BasePluginConfiguration
         ClientApiAllowWatchParty = true;
         ClientApiAllowSeerr = true;
         CustomClientAllowedOrigins = new List<string>();
+        EnableWebhookNotifications = false;
+        WebhookProvider = "discord";
+        WebhookUrl = string.Empty;
+        WebhookSecretToken = string.Empty;
+        WebhookSecondaryKey = string.Empty;
+        WebhookAllowSelfSignedCerts = false;
+        WebhookOnSeerrRequest = true;
+        WebhookOnGuestPassRedeemed = true;
+        WebhookOnWatchPartyCreated = true;
+        WebhookOnNewDeviceLogin = false;
         SetupWizardCompleted = false;
         MigratedV7 = false;
     }
@@ -674,6 +684,44 @@ public class PluginConfiguration : BasePluginConfiguration
     /// Empty by default (native apps do not send browser Origin headers and never require CORS).
     /// </summary>
     public List<string> CustomClientAllowedOrigins { get; set; } = new();
+
+    /// <summary>
+    /// Gets or sets a value indicating whether outbound server webhook notifications are enabled.
+    /// </summary>
+    public bool EnableWebhookNotifications { get; set; }
+
+    /// <summary>
+    /// Gets or sets the outbound webhook provider: <c>discord</c>, <c>ntfy</c>, <c>gotify</c>, or <c>pushover</c>.
+    /// </summary>
+    public string WebhookProvider { get; set; } = "discord";
+
+    /// <summary>
+    /// Gets or sets the webhook endpoint URL (Discord webhook URL, Ntfy server/topic URL, or Gotify server URL).
+    /// </summary>
+    public string WebhookUrl { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the write-only webhook secret token (Gotify app token, Pushover API token, or Ntfy Bearer token).
+    /// </summary>
+    public string WebhookSecretToken { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the secondary webhook routing key (Pushover User Key, Ntfy topic name, or optional Discord bot username).
+    /// </summary>
+    public string WebhookSecondaryKey { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether self-signed TLS certificates are permitted for private LAN/Docker webhook targets (Ntfy/Gotify).
+    /// </summary>
+    public bool WebhookAllowSelfSignedCerts { get; set; }
+
+    public bool WebhookOnSeerrRequest { get; set; } = true;
+
+    public bool WebhookOnGuestPassRedeemed { get; set; } = true;
+
+    public bool WebhookOnWatchPartyCreated { get; set; } = true;
+
+    public bool WebhookOnNewDeviceLogin { get; set; }
 
     /// <summary>
     /// Gets or sets a value indicating whether the one-time v7 configuration migration has run.

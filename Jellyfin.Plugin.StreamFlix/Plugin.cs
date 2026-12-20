@@ -425,6 +425,11 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
                         incoming.SeerrApiKey = existing.SeerrApiKey;
                     }
 
+                    if (string.Equals(incoming.WebhookSecretToken, "__KEEP__", StringComparison.Ordinal))
+                    {
+                        incoming.WebhookSecretToken = existing.WebhookSecretToken;
+                    }
+
                     if (incoming.SessionVersion <= 1 && existing.SessionVersion > 1)
                     {
                         incoming.SessionVersion = existing.SessionVersion;
@@ -504,6 +509,9 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
             || cfg.AllowSelfSignedSeerrCerts
             || !string.IsNullOrWhiteSpace(cfg.SeerrUrl)
             || !string.IsNullOrWhiteSpace(cfg.SeerrApiKey)
+            || cfg.EnableWebhookNotifications
+            || !string.IsNullOrWhiteSpace(cfg.WebhookUrl)
+            || !string.IsNullOrWhiteSpace(cfg.WebhookSecretToken)
             || !string.IsNullOrWhiteSpace(cfg.CustomBrandName)
             || !string.IsNullOrWhiteSpace(cfg.SessionSigningKey)
             || cfg.AllowStandardJellyfinLogin
@@ -759,6 +767,16 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
                 ClientApiAllowProfileSync = BoolVal(root, nameof(PluginConfiguration.ClientApiAllowProfileSync), true),
                 ClientApiAllowWatchParty = BoolVal(root, nameof(PluginConfiguration.ClientApiAllowWatchParty), true),
                 ClientApiAllowSeerr = BoolVal(root, nameof(PluginConfiguration.ClientApiAllowSeerr), true),
+                EnableWebhookNotifications = BoolVal(root, nameof(PluginConfiguration.EnableWebhookNotifications), false),
+                WebhookProvider = Services.StreamFlixWebhookService.NormalizeProvider(Val(root, nameof(PluginConfiguration.WebhookProvider))),
+                WebhookUrl = Val(root, nameof(PluginConfiguration.WebhookUrl)) ?? string.Empty,
+                WebhookSecretToken = Val(root, nameof(PluginConfiguration.WebhookSecretToken)) ?? string.Empty,
+                WebhookSecondaryKey = Val(root, nameof(PluginConfiguration.WebhookSecondaryKey)) ?? string.Empty,
+                WebhookAllowSelfSignedCerts = BoolVal(root, nameof(PluginConfiguration.WebhookAllowSelfSignedCerts), false),
+                WebhookOnSeerrRequest = BoolVal(root, nameof(PluginConfiguration.WebhookOnSeerrRequest), true),
+                WebhookOnGuestPassRedeemed = BoolVal(root, nameof(PluginConfiguration.WebhookOnGuestPassRedeemed), true),
+                WebhookOnWatchPartyCreated = BoolVal(root, nameof(PluginConfiguration.WebhookOnWatchPartyCreated), true),
+                WebhookOnNewDeviceLogin = BoolVal(root, nameof(PluginConfiguration.WebhookOnNewDeviceLogin), false),
                 SetupWizardCompleted = BoolVal(root, nameof(PluginConfiguration.SetupWizardCompleted), false),
                 MigratedV7 = BoolVal(root, nameof(PluginConfiguration.MigratedV7), true),
             };

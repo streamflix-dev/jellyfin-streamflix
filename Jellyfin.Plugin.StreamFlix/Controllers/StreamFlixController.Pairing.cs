@@ -318,6 +318,12 @@ public partial class StreamFlixController
         }
 
         StreamFlixSessionService.ResetLoginFailures(lockKey);
+        StreamFlixWebhookService.DispatchEventBackground(
+            config,
+            StreamFlixWebhookService.EventDeviceLogin,
+            "New TV Paired",
+            $"A Smart TV session was paired via QR code ({minted.AuthKind}).",
+            _logger);
         return Ok(new
         {
             ok = true,

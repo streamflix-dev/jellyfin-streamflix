@@ -308,7 +308,7 @@ export async function runIssuesAndPolishChecks() {
             'applyConfigFromServerResponse must resync the #itemDetailPage kicker on live brand changes');
         assert.match(js11, /backdropOwnerId === item\.Id/, 'Hero modal must not overwrite #itemBackdrop owned by a different active #itemDetailPage item');
         const detailSrc = js06.slice(js06.indexOf('    var DETAIL_KICKER_TYPES'), js06.indexOf('    /* Jellyfin Quick Connect'));
-        const backdropUrlSrc = (js08.match(/function getItemBackdropUrl\([\s\S]*?\n {4}\}\n/) || [])[0];
+        const backdropUrlSrc = (js08.match(/function buildItemImageUrl\([\s\S]*?function getItemBackdropUrl\([\s\S]*?\n {4}\}\n/) || [])[0];
         assert.ok(detailSrc.includes('function enhanceItemDetailPage()') && backdropUrlSrc);
 
         const parseSimple = (s) => {
@@ -2278,6 +2278,110 @@ export async function runIssuesAndPolishChecks() {
             assert.equal(aCtx.applyConfigFromServerResponse(fullCfg), 'applied');
             aCtx.state.googleUser = { token: 'T' };
             assert.equal(aCtx.applyConfigFromServerResponse(fullCfg, 'T'), 'applied');
+
+            // 12i. Admin & Curation Power Tools (Now Playing/Activity, Artwork Editor, Watch Stats, Outbound Webhooks)
+            const ctrlMainP3 = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Controllers/StreamFlixController.cs'), 'utf8');
+            const webhookSvcCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Services/StreamFlixWebhookService.cs'), 'utf8');
+            const devicesCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Controllers/StreamFlixController.DevicesAndSessions.cs'), 'utf8');
+            const cfgHtmlP3 = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Configuration/configPage.html'), 'utf8');
+            const cfgJs01P3 = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Configuration/js/01-core-and-api.js'), 'utf8');
+            const cfgJs02P3 = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Configuration/js/02-profiles-and-devices.js'), 'utf8');
+            const js06aP3 = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Web/js/06a-header-brand-and-account-menu.js'), 'utf8');
+            const js11bP3 = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Web/js/11b-manage-media-tools.js'), 'utf8');
+            const js13P3 = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Web/js/13-user-settings.js'), 'utf8');
+            const css06P3 = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Web/css/06-login-top10-and-detail-modal.css'), 'utf8');
+            const css08aP3 = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Web/css/08a-user-settings-and-theme.css'), 'utf8');
+            assert.match(webhookSvcCs, /AllowAutoRedirect = false/, 'Webhook HttpClient must disable redirects');
+            assert.match(webhookSvcCs, /ConnectSafeExternalSocketAsync/, 'Webhook socket transport must route through SSRF-safe socket guard');
+            assert.match(webhookSvcCs, /X-Gotify-Key/, 'Gotify must send app token via X-Gotify-Key header, never query string');
+            assert.match(ctrlMainP3, /\[HttpPost\("Admin\/Webhooks\/Test"\)\][\s\S]{0,600}?IsEffectiveActiveAdmin\(caller\)/, 'Webhook test endpoint must enforce admin authorization');
+            assert.match(ctrlMainP3, /hasWebhookSecretToken = !string\.IsNullOrWhiteSpace\(config\.WebhookSecretToken\)/, 'AdminConfig must mask WebhookSecretToken as boolean');
+            assert.doesNotMatch(ctrlMainP3, /webhookSecretToken\s*=\s*config\.WebhookSecretToken/, 'AdminConfig/PublicConfig must never echo raw WebhookSecretToken');
+            assert.match(devicesCs, /playMethod = rec\.PlayMethod/, 'Active Devices must expose live playback telemetry via reflection');
+            assert.match(cfgHtmlP3, /id="StreamFlixNowPlayingBox"[\s\S]*?id="StreamFlixActivityBox"/, 'Admin Console must render Now Playing and Recent Server Activity panels');
+            assert.match(cfgHtmlP3, /id="StreamFlixWebhooksSection"[\s\S]*?id="StreamFlixTestWebhookBtn"/, 'Admin Console must expose Outbound Webhook Notifications settings and test button');
+            assert.match(cfgJs01P3, /syncWebhookProviderUi/, 'Admin Console JS must adapt fields per webhook provider');
+            assert.match(cfgJs02P3, /renderNowPlayingPanel\(\);[\s\S]*?loadServerActivity/, 'Admin Console must load Now Playing controls and Server Activity feed');
+            assert.match(js11bP3, /act:\s*'artwork'[\s\S]*?act:\s*'scan_library'/, 'Manage Media must offer Edit artwork and Scan libraries actions');
+            assert.match(js11bP3, /\/Images\/Remote\?imageUrl=/, 'Artwork editor must proxy remote provider previews through Jellyfin');
+            assert.match(js11bP3, /\/RemoteImages\/Download\?type=/, 'Artwork editor must apply artwork via Jellyfin RemoteImages/Download API');
+            assert.match(js06aP3, /id="streamflix-dd-watch-stats"|'streamflix-dd-watch-stats'/, 'Account menu must expose Watch Stats & Year in Review');
+            assert.match(js13P3, /function openWatchStatsModal\(\)/, 'User Settings must provide Watch Stats & Year in Review modal');
+            assert.doesNotMatch(css06P3, /:hover,\s*[^{]*:focus-visible|:focus-visible,\s*[^{]*:hover/, '06 CSS must never combine :hover and :focus-visible');
+            assert.doesNotMatch(css08aP3, /:hover,\s*[^{]*:focus-visible|:focus-visible,\s*[^{]*:hover/, '08a CSS must never combine :hover and :focus-visible');
+
+            // Watch Stats: valid ItemFields, JF12 /Items routing, working click-throughs, Guest/Kids isolation, prototype-safe maps
+            const statsSrcP3 = js13P3.slice(js13P3.indexOf('function canViewWatchStats()'));
+            const js14bP3 = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Web/js/14b-dpad-and-command-palette.js'), 'utf8');
+            assert.match(statsSrcP3, /return !isGuestPassSession\(\) && !isKidsProfileActive\(\);/, 'Watch Stats must be blocked for every Guest Pass and Kids profile');
+            assert.match(statsSrcP3, /function openWatchStatsModal\(\) \{\s*if \(!canViewWatchStats\(\)\)/, 'openWatchStatsModal must fail closed for Guest/Kids sessions');
+            assert.match(js13P3, /canViewWatchStats\(\) \? \(''\s*\+ '\s*<div class="bfx-prefs-feature-card" data-bfx-watch-stats-card="1"/, 'Settings Watch Stats card must be hidden for Guest/Kids sessions');
+            assert.match(js14bP3, /if \(canViewWatchStats\(\)\) \{\s*acts\.push\(\{ kind: 'action', title: 'Watch Stats/, 'Command palette must hide Watch Stats for Guest/Kids sessions');
+            assert.match(statsSrcP3, /fetchUserItems\(encodeURIComponent\(uid\), 'Filters=IsPlayed&[^']*&Fields=Genres,People,PrimaryImageAspectRatio&/, 'Watch Stats must use fetchUserItems with valid ItemFields only');
+            assert.doesNotMatch(statsSrcP3, /apiFetch\('\/Users\/|Fields=[^'&]*(RunTimeTicks|UserData|SeriesName)/, 'Watch Stats must not hit removed JF12 routes or invalid ItemFields');
+            assert.match(statsSrcP3, /normalizeGuid\(getActiveUserId\(\)\) !== normalizeGuid\(uid\)/, 'Watch Stats must drop responses after a profile switch');
+            assert.match(statsSrcP3, /playedItems = filterItemsForKidsMode\(/, 'Watch Stats must pass played items through the Kids filter');
+            assert.match(statsSrcP3, /openHeroDetailModalById\(tid\)/, 'Recently Completed must open the detail modal');
+            assert.match(statsSrcP3, /applyBrowseFilter\(\{ kind: 'person', name: pName, id: personBtn\.getAttribute\('data-stats-person-id'\)/, 'Top Cast chips must browse by person id');
+            assert.doesNotMatch(statsSrcP3, /openTitleDetailModal|openBrowseFilterView/, 'Watch Stats must not reference nonexistent navigation helpers');
+            assert.equal((statsSrcP3.match(/Object\.create\(null\)/g) || []).length, 6, 'Watch Stats count maps must be prototype-free');
+            assert.match(statsSrcP3, /uniqueSeries\[it\.SeriesId \|\| it\.SeriesName\] = true;[\s\S]*?seriesCounts\[it\.SeriesName\]/, 'Unique shows must key by SeriesId while Most-Watched lists human-readable names');
+
+            // Artwork editor / Manage Media guards
+            assert.match(js11bP3, /function fetchCurrentImages\(\) \{\s*if \(m\.isClosed\(\)\) \{\s*return;/, 'Delayed fetchCurrentImages must no-op after the artwork editor closes');
+            assert.match(js11bP3, /includeAllLangs = Boolean\(allLangsCb\.checked\);\s*setPendingDel\(''\);/, 'Language toggle must disarm pending artwork delete');
+            assert.match(js11bP3, /applyBusyUrl = String\(chosen\.Url\);\s*setPendingDel\(''\);/, 'Applying artwork must disarm pending artwork delete');
+            assert.match(js11bP3, /pendingDelTimer = setTimeout\(function \(\) \{\s*setPendingDel\(''\);/, 'Armed artwork delete must auto-expire');
+            assert.match(js11bP3, /function manageRefreshMetadata\(item\) \{\s*if \(!item \|\| !item\.Id \|\| !canManageMediaItems\(\)\) \{/, 'Refresh metadata must check item and admin capability upfront');
+            assert.match(js11bP3, /function manageScanLibrary\(\) \{\s*if \(!canManageMediaItems\(\)\) \{/, 'Library scan must check admin capability upfront');
+            assert.match(js11bP3, /var imgMode = \(mode === 'scan' && !repImgs\) \? 'Default' : 'FullRefresh';/, 'ReplaceAllImages must use FullRefresh image mode');
+            const js11P3 = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Web/js/11-media-detail-modal.js'), 'utf8');
+            assert.match(js11P3, /safeCssUrl\(getItemBackdropUrl\(updatedItem, 1600\)\)[\s\S]{0,600}?getItemLogoUrl\(updatedItem, 720\)/, 'onItemEdited must refresh the open detail modal backdrop and logo');
+
+            // Tagged image URLs bust Jellyfin's long-lived image cache after artwork edits
+            const js08aP3 = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Web/js/08a-playback-and-hub-data.js'), 'utf8').replace(/\r\n/g, '\n');
+            const imgUrlSrcP3 = (js08aP3.match(/function buildItemImageUrl\([\s\S]*?function getItemPosterUrl\([\s\S]*?\n {4}\}\n/) || [])[0];
+            assert.ok(imgUrlSrcP3, 'Image URL builders must be extractable');
+            const imgCtxP3 = vm.createContext({ apiBase: () => '' });
+            vm.runInContext(imgUrlSrcP3, imgCtxP3);
+            assert.equal(imgCtxP3.getItemPosterUrl({ Id: 'a1', Type: 'Movie', ImageTags: { Primary: 't 1' } }, 300), '/Items/a1/Images/Primary?maxWidth=300&quality=85&tag=t%201');
+            assert.equal(imgCtxP3.getItemPosterUrl({ Id: 'e1', Type: 'Episode', SeriesId: 's1', SeriesPrimaryImageTag: 'sp', ImageTags: {} }), '/Items/s1/Images/Primary?maxWidth=420&quality=85&tag=sp');
+            assert.equal(imgCtxP3.getItemPosterUrl({ Id: 'a2', Type: 'Movie', ImageTags: {} }), '', 'Untagged items must not request a guaranteed-404 poster');
+            assert.equal(imgCtxP3.getItemBackdropUrl({ Id: 'a1', BackdropImageTags: ['b0'] }), '/Items/a1/Images/Backdrop/0?maxWidth=1280&quality=85&tag=b0');
+            assert.equal(imgCtxP3.getItemBackdropUrl({ Id: 'e1', Type: 'Episode', SeriesId: 's1' }), '/Items/s1/Images/Backdrop/0?maxWidth=1280&quality=85');
+
+            // Chromium 83 / QtWebEngine 5.15 fallbacks
+            assert.match(css06P3, /html\.bfx-no-flex-gap \.bfx-art-card-foot > \* \+ \*/, 'Artwork cards need flex-gap fallbacks');
+            assert.match(css06P3, /@supports not \(aspect-ratio: 1 \/ 1\) \{\s*\.bfx-art-cur-thumb \{ height:/, 'Artwork thumbs need aspect-ratio fallbacks');
+            assert.match(css08aP3, /html\.bfx-no-flex-gap \.bfx-stats-body > \* \+ \*/, 'Watch Stats layout needs flex-gap fallbacks');
+            assert.match(css08aP3, /@supports not \(aspect-ratio: 1 \/ 1\) \{\s*\.bfx-stats-recent-item img \{ height:/, 'Watch Stats posters need aspect-ratio fallbacks');
+
+            // Webhook secret hygiene, TLS policy pools, header safety, and session-merge correctness
+            const hubCsP3 = readCtrl('HubBootstrap');
+            const cfgJs03P3 = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Configuration/js/03-diagnostics-and-config.js'), 'utf8');
+            assert.match(hubCsP3, /webhookUrl = includeSecrets \? [^\n]* : null,[\s\S]{0,200}webhookSecondaryKey = includeSecrets \? [^\n]* : null,/, 'Sanitized backups must redact webhook URL and routing key');
+            assert.match(hubCsP3, /else if \(whProviderChanged\)\s*\{\s*config\.WebhookUrl = string\.Empty;/, 'Sanitized imports that switch provider must drop the previous webhook URL');
+            assert.match(ctrlMainP3, /webhookUrl = StreamFlixWebhookService\.MaskWebhookUrlForDisplay\(config\.WebhookUrl\)/, 'AdminConfig must mask Discord webhook tokens');
+            assert.match(ctrlMainP3, /clear \|\| \(providerChanged && !hasExplicitNewToken\)/, 'Provider changes must drop the stored webhook token unless a new one is supplied');
+            assert.match(ctrlMainP3, /request\?\.WebhookAllowSelfSignedCerts \?\? config\.WebhookAllowSelfSignedCerts/, 'Webhook test must honor the unsaved self-signed checkbox');
+            assert.match(webhookSvcCs, /StrictTlsHttpClient = CreateWebhookHttpClient\(allowSelfSignedCerts: false\)[\s\S]*?LanSelfSignedHttpClient = CreateWebhookHttpClient\(allowSelfSignedCerts: true\)/, 'Webhook TLS policies must use separate connection pools');
+            assert.doesNotMatch(webhookSvcCs, /Plugin\.Instance\?\.Configuration\?\.WebhookAllowSelfSignedCerts/, 'Certificate validation must not read live config mid-request');
+            assert.match(webhookSvcCs, /catch \(HttpRequestException ex\) when \(ex\.InnerException is InvalidOperationException blocked\)/, 'SSRF socket rejections must surface as 400');
+            assert.match(webhookSvcCs, /=\?UTF-8\?B\?/, 'Non-ASCII Ntfy titles must be RFC 2047 encoded');
+            assert.match(cfgJs03P3, /webhookAllowSelfSignedCerts: Boolean\(\$\('#WebhookAllowSelfSignedCerts'\)/, 'Admin Console must send the self-signed checkbox with webhook tests');
+            assert.match(devicesCs, /sess\.NowPlayingItem != null \|\| string\.IsNullOrEmpty\(rec\.NowPlaying\)/, 'Idle sessions must never replace the playing session id');
+            assert.match(devicesCs, /rec\.IsPaused = false;\s*rec\.PlayMethod = string\.Empty;\s*rec\.PositionTicks = 0;\s*rec\.TranscodeVideoCodec = string\.Empty;\s*rec\.TranscodeAudioCodec = string\.Empty;/, 'Playback telemetry must reset per playing session');
+            for (const part of ['Auth', 'OidcAndRelay', 'SeerrAndShowcase', 'WatchParty', 'GuestPasses']) {
+                assert.match(readCtrl(part), /SafeActorLabel\(/, part + ' webhook payloads must mask email-like actor labels');
+            }
+            assert.equal((fs.readFileSync(path.join(ctrlDir, 'StreamFlixController.Auth.cs'), 'utf8').match(/EventDeviceLogin/g) || []).length, 5, 'Every password, Google, recovery, and Quick Connect sign-in must emit device-login webhooks');
+
+            // Admin Console: Show All loads activity, timer stops on unmount, no window.prompt, validation-aligned readiness
+            assert.match(cfgJs01P3, /if \(next === 'devices' \|\| next === 'all'\) \{\s*loadActiveDevices\(\);\s*loadServerActivity\(\);/, 'Show All must load devices and server activity');
+            assert.match(cfgJs02P3, /if \(!page\.isConnected \|\| \(activeConfigTab !== 'devices' && activeConfigTab !== 'all'\)\)[\s\S]{0,300}if \(document\.hidden\)/, 'Auto-refresh must stop on unmount and pause while hidden');
+            assert.doesNotMatch(configJs, /window\.prompt\('Send an on-screen/, 'Now Playing messages must use the in-page prompt');
+            assert.match(cfgHtmlP3, /id="StreamFlixConfirmInput"/, 'Confirm modal must provide an inline text input');
+            assert.match(cfgJs01P3, /function isWebhookSecretBound\(\)[\s\S]{0,400}webhookSavedProvider[\s\S]{0,200}webhookSavedOrigin/, 'Saved-token hint must follow provider and origin changes');
         }
     }
     console.log('[PASS] 1.0 hardening audit (palette, Kids caches, #46 hover order, Admin portals, Error-Codes 1:1, wiki drift, security headers, icons, Seerr cards, co-watching, empty-password remediation, video transparency, #53 avatar & detail card fixes, Add to Collection, Watch Party QR, #54 profile switcher library scoping, remote cast, webOS TV #59, desktop/mobile UI, Books hub, Remote Subtitles, CodeQL, nav reordering, UI polish, Admin Dashboard theming & Cinema Player completeness) verified');

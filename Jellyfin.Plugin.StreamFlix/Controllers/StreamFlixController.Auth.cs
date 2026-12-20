@@ -173,6 +173,12 @@ public partial class StreamFlixController
         }
 
         _logger.LogInformation("StreamFlix: Administrator '{Username}' authenticated via Emergency Recovery Sign-In.", StreamFlixSessionService.SanitizeForLog(user.Username));
+        StreamFlixWebhookService.DispatchEventBackground(
+            config,
+            StreamFlixWebhookService.EventDeviceLogin,
+            "Administrator Recovery Sign-In",
+            $"Administrator \"{StreamFlixWebhookService.SafeActorLabel(user.Username, "Administrator")}\" signed in via Emergency Recovery.",
+            _logger);
         return Ok(new
         {
             verified = true,
@@ -598,6 +604,13 @@ public partial class StreamFlixController
                 StreamFlixOidcService.StoreCompletedFlow(request.DesktopRelayStateId, relayHandoff, errorMessage: null);
             }
 
+            StreamFlixWebhookService.DispatchEventBackground(
+                config,
+                StreamFlixWebhookService.EventDeviceLogin,
+                "New Device Sign-In",
+                $"Account \"{StreamFlixWebhookService.SafeActorLabel(email, "Google Account")}\" signed in via Google.",
+                _logger);
+
             return Ok(new
             {
                 verified = true,
@@ -711,6 +724,13 @@ public partial class StreamFlixController
         {
             adminAuth = await TryMintAdminJellyfinAuthAsync(user, request, remoteIp).ConfigureAwait(false);
         }
+
+        StreamFlixWebhookService.DispatchEventBackground(
+            config,
+            StreamFlixWebhookService.EventDeviceLogin,
+            "New Device Sign-In",
+            $"Account \"{StreamFlixWebhookService.SafeActorLabel(user.Username, "User")}\" signed in via Jellyfin password.",
+            _logger);
 
         return Ok(new
         {
@@ -928,6 +948,13 @@ public partial class StreamFlixController
 
             mintedToken = null;
 
+            StreamFlixWebhookService.DispatchEventBackground(
+                config,
+                StreamFlixWebhookService.EventDeviceLogin,
+                "New TV Sign-In",
+                $"Account \"{StreamFlixWebhookService.SafeActorLabel(user.Username, "User")}\" signed in a TV via Quick Connect.",
+                _logger);
+
             return Ok(new
             {
                 status = "approved",
@@ -1048,6 +1075,13 @@ public partial class StreamFlixController
             out var sessionToken);
 
         var adminAuth = await TryMintAdminJellyfinAuthAsync(user, request, remoteIp).ConfigureAwait(false);
+
+        StreamFlixWebhookService.DispatchEventBackground(
+            config,
+            StreamFlixWebhookService.EventDeviceLogin,
+            "Administrator Sign-In",
+            $"Administrator \"{StreamFlixWebhookService.SafeActorLabel(user.Username, "Administrator")}\" signed in on a device.",
+            _logger);
 
         return Ok(new
         {

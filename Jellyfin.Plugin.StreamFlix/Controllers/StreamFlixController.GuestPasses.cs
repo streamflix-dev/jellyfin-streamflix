@@ -1634,6 +1634,18 @@ public partial class StreamFlixController
             }
         }
 
+        var wpNote = !string.IsNullOrWhiteSpace(pass.WatchPartyRoomId)
+            ? $" (Watch Party {pass.WatchPartyRoomId})"
+            : string.Empty;
+        var profileLabel = StreamFlixWebhookService.SafeActorLabel(profile.Name, "Guest");
+        var passTitle = StreamFlixWebhookService.SafeActorLabel(pass.Label, profileLabel);
+        StreamFlixWebhookService.DispatchEventBackground(
+            config,
+            StreamFlixWebhookService.EventGuestPass,
+            "Guest Pass Redeemed",
+            $"Guest Pass \"{passTitle}\" was redeemed on profile \"{profileLabel}\"{wpNote}.",
+            _logger);
+
         return Ok(new
         {
             verified = true,

@@ -812,6 +812,31 @@
                                 + (updRuntime ? '<span>' + escapeHtml(updRuntime.trim()) + '</span>' : '')
                                 + '<span id="streamflix-modal-quality-badges" class="bfx-quality-badges-wrap"></span>';
                         }
+                        // Refresh artwork in place; tagged image URLs bypass the stale browser cache.
+                        var editedHero = qModal('#streamflix-modal-hero-banner');
+                        var editedBg = (editedHero && !useBookCoverHero) ? safeCssUrl(getItemBackdropUrl(updatedItem, 1600)) : '';
+                        if (editedBg) {
+                            editedHero.style.backgroundImage = 'url("' + editedBg + '")';
+                        }
+                        var editedTitleWrap = qModal('#streamflix-modal-title-wrap');
+                        var editedLogoEl = editedTitleWrap && editedTitleWrap.querySelector('.streamflix-detail-logo');
+                        var editedLogoUrl = getItemLogoUrl(updatedItem, 720);
+                        if (editedLogoUrl && editedTitleWrap) {
+                            if (!editedLogoEl) {
+                                editedLogoEl = document.createElement('img');
+                                editedLogoEl.className = 'streamflix-detail-logo';
+                                editedLogoEl.alt = '';
+                                editedLogoEl.setAttribute('data-bfx-logo-fallback', 'detail');
+                                editedTitleWrap.insertBefore(editedLogoEl, editedTitleWrap.firstChild);
+                            }
+                            editedLogoEl.src = editedLogoUrl;
+                            editedTitleWrap.classList.add('has-logo');
+                            modalLogoUrl = editedLogoUrl;
+                        } else if (editedLogoEl && /\/Images\/Logo\b/.test(editedLogoEl.getAttribute('src') || '')) {
+                            editedLogoEl.parentNode.removeChild(editedLogoEl);
+                            editedTitleWrap.classList.remove('has-logo');
+                            modalLogoUrl = '';
+                        }
                         renderEnrichedDetails(updatedItem);
                     },
                     onItemDeleted: function () {

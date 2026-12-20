@@ -932,6 +932,96 @@
                             </div>
                         </div>
 
+                        <div class="bfx-subbox" id="StreamFlixWebhooksSection">
+                            <div class="bfx-row" style="justify-content:space-between; align-items:center; margin-bottom:6px;">
+                                <div class="bfx-row" style="gap:8px;">
+                                    <div class="bfx-subbox-title" style="margin:0;">Outbound Webhook Notifications</div>
+                                    <span class="bfx-pill" id="WebhooksSectionPill">Off</span>
+                                </div>
+                                <button type="button" class="bfx-btn bfx-btn-sm hide" id="StreamFlixTestWebhookBtn">✓ Send Test Notification</button>
+                            </div>
+
+                            <div class="checkboxContainer checkboxContainer-withDescription" style="margin:6px 0 0;">
+                                <label class="emby-checkbox-label">
+                                    <input id="EnableWebhookNotifications" name="EnableWebhookNotifications" type="checkbox" is="emby-checkbox" />
+                                    <span>Send server notifications to Discord, Ntfy, Gotify, or Pushover</span>
+                                </label>
+                                <div class="fieldDescription checkboxFieldDescription">Dispatches sanitized household activity alerts (media requests, Guest Pass redemptions, Watch Together starts, and new device sign-ins) without leaking emails, IP addresses, or tokens.</div>
+                            </div>
+
+                            <div class="bfx-collapse-body hide" id="WebhooksConfigBody">
+                                <div class="bfx-oauth-results hide" id="StreamFlixWebhookTestResult" role="status" aria-live="polite" style="margin:0 0 14px;"></div>
+
+                                <div class="bfx-grid-2" style="margin-bottom:12px;">
+                                    <div class="selectContainer" style="margin:0;">
+                                        <label class="selectLabel" for="WebhookProvider">Notification Provider</label>
+                                        <select is="emby-select" id="WebhookProvider" class="emby-select-withcolor emby-select">
+                                            <option value="discord">Discord Webhook</option>
+                                            <option value="ntfy">Ntfy (Cloud or Self-Hosted)</option>
+                                            <option value="gotify">Gotify (Self-Hosted)</option>
+                                            <option value="pushover">Pushover</option>
+                                        </select>
+                                    </div>
+                                    <div class="inputContainer" id="WebhookUrlRow" style="margin:0;">
+                                        <label class="inputLabel inputLabelUnfocused" id="WebhookUrlLabel" for="WebhookUrl">Webhook URL</label>
+                                        <input id="WebhookUrl" name="WebhookUrl" type="text" is="emby-input" autocomplete="off" placeholder="https://discord.com/api/webhooks/..." />
+                                        <div class="fieldDescription" id="WebhookUrlHint">Official <code>https://discord.com/api/webhooks/...</code> URL.</div>
+                                    </div>
+                                </div>
+
+                                <div class="bfx-grid-2" style="margin-bottom:12px;">
+                                    <div class="inputContainer" id="WebhookSecretRow" style="margin:0;">
+                                        <label class="inputLabel inputLabelUnfocused" id="WebhookSecretLabel" for="WebhookSecretToken">API / Access Token (optional)</label>
+                                        <div class="bfx-secret-row">
+                                            <input id="WebhookSecretToken" name="WebhookSecretToken" type="password" is="emby-input" autocomplete="new-password" placeholder="Paste provider token" />
+                                            <button type="button" class="bfx-btn bfx-btn-sm hide" id="ClearWebhookSecretBtn">Clear</button>
+                                        </div>
+                                        <div class="bfx-secret-status hide" id="WebhookSecretSavedHint">✓ Token stored securely on server (leave blank to keep current token)</div>
+                                    </div>
+                                    <div class="inputContainer" style="margin:0;">
+                                        <label class="inputLabel inputLabelUnfocused" id="WebhookSecondaryLabel" for="WebhookSecondaryKey">Display Name / Topic / User Key</label>
+                                        <input id="WebhookSecondaryKey" name="WebhookSecondaryKey" type="text" maxlength="128" is="emby-input" autocomplete="off" placeholder="Optional custom bot username" />
+                                        <div class="fieldDescription" id="WebhookSecondaryHint">Optional username override for Discord embeds.</div>
+                                    </div>
+                                </div>
+
+                                <div class="bfx-grid-2" style="margin-bottom:10px;">
+                                    <div class="checkboxContainer" style="margin:0;">
+                                        <label class="emby-checkbox-label">
+                                            <input id="WebhookOnSeerrRequest" type="checkbox" is="emby-checkbox" checked />
+                                            <span>New Seerr / Jellyseerr media requests</span>
+                                        </label>
+                                    </div>
+                                    <div class="checkboxContainer" style="margin:0;">
+                                        <label class="emby-checkbox-label">
+                                            <input id="WebhookOnGuestPassRedeemed" type="checkbox" is="emby-checkbox" checked />
+                                            <span>Guest Pass redeemed</span>
+                                        </label>
+                                    </div>
+                                    <div class="checkboxContainer" style="margin:0;">
+                                        <label class="emby-checkbox-label">
+                                            <input id="WebhookOnWatchPartyCreated" type="checkbox" is="emby-checkbox" checked />
+                                            <span>Watch Together room started</span>
+                                        </label>
+                                    </div>
+                                    <div class="checkboxContainer" style="margin:0;">
+                                        <label class="emby-checkbox-label">
+                                            <input id="WebhookOnNewDeviceLogin" type="checkbox" is="emby-checkbox" />
+                                            <span>New device sign-in or TV QR pairing</span>
+                                        </label>
+                                    </div>
+                                </div>
+
+                                <div class="checkboxContainer checkboxContainer-withDescription" id="WebhookSelfSignedRow" style="margin-bottom:0;">
+                                    <label class="emby-checkbox-label">
+                                        <input id="WebhookAllowSelfSignedCerts" name="WebhookAllowSelfSignedCerts" type="checkbox" is="emby-checkbox" />
+                                        <span>Allow self-signed HTTPS certificates for private LAN / Docker Ntfy or Gotify</span>
+                                    </label>
+                                    <div class="fieldDescription checkboxFieldDescription">Off by default (strict TLS verification). Applies only to private LAN/local hosts.</div>
+                                </div>
+                            </div>
+                        </div>
+
                         <div class="bfx-subbox" id="StreamFlixClientApiSection">
                             <div class="bfx-row" style="justify-content:space-between; align-items:center; margin-bottom:6px;">
                                 <div class="bfx-row" style="gap:8px;">
@@ -1020,13 +1110,25 @@
                         </div>
                     </div>
 
-                    <!-- 5. Active Devices & Sessions -->
+                    <!-- 5. Active Devices, Now Playing & Server Activity -->
                     <div class="bfx-section bfx-tab-hidden" id="StreamFlixDevicesSection" data-cfg-section="devices">
                         <div class="bfx-section-head" style="margin-bottom:6px;">
                             <div>
-                                <h3>Active Devices &amp; Sessions <span class="bfx-pill" id="StreamFlixDevicesCountPill">0 signed in</span></h3>
-                                <div class="fieldDescription">Signed-in TVs, phones, browsers, and Guest Passes across your server. Sign out any individual device without logging out the rest of your household.</div>
+                                <h3>Live Streams, Devices &amp; Activity <span class="bfx-pill" id="StreamFlixDevicesCountPill">0 signed in</span> <span class="bfx-pill ok hide" id="StreamFlixStreamsCountPill">0 watching</span></h3>
+                                <div class="fieldDescription">Monitor live playback streams, send remote pause/stop/message actions, inspect server activity, or sign out individual devices.</div>
                             </div>
+                            <div class="bfx-row">
+                                <button type="button" class="bfx-btn bfx-btn-sm" id="StreamFlixScanAllLibrariesBtn">↻ Scan All Libraries</button>
+                                <a class="bfx-btn bfx-btn-sm" href="#/dashboard/activity" id="StreamFlixOpenNativeActivityBtn">Full Activity Log →</a>
+                            </div>
+                        </div>
+
+                        <div class="bfx-subbox hide" id="StreamFlixNowPlayingBox">
+                            <div class="bfx-row" style="justify-content:space-between; align-items:center; margin-bottom:10px;">
+                                <div class="bfx-subbox-title" style="margin:0;">Now Playing</div>
+                                <span class="bfx-pill ok" id="StreamFlixNowPlayingLivePill">Live</span>
+                            </div>
+                            <div class="bfx-np-grid" id="StreamFlixNowPlayingList"></div>
                         </div>
 
                         <div class="bfx-devices-toolbar">
@@ -1036,6 +1138,7 @@
                                 <button type="button" class="bfx-dev-filter" data-dev-filter="guest">Guest Passes</button>
                             </div>
                             <div class="bfx-row">
+                                <button type="button" class="bfx-btn bfx-btn-sm" id="StreamFlixAutoRefreshDevicesBtn" aria-pressed="false">Auto-Refresh: Off</button>
                                 <button type="button" class="bfx-btn bfx-btn-sm" id="StreamFlixRefreshDevicesBtn">↻ Refresh</button>
                                 <button type="button" class="bfx-btn bfx-btn-sm bfx-btn-danger" id="StreamFlixDevicesRevokeAllBtn">Sign Out All Devices</button>
                             </div>
@@ -1043,6 +1146,16 @@
 
                         <div class="bfx-devices-list" id="StreamFlixActiveDevicesList">
                             <div class="bfx-empty">Loading signed-in devices…</div>
+                        </div>
+
+                        <div class="bfx-subbox" id="StreamFlixActivityBox" style="margin-top:16px;">
+                            <div class="bfx-row" style="justify-content:space-between; align-items:center; margin-bottom:10px;">
+                                <div class="bfx-subbox-title" style="margin:0;">Recent Server Activity</div>
+                                <button type="button" class="bfx-btn bfx-btn-sm" id="StreamFlixRefreshActivityBtn">↻ Refresh Activity</button>
+                            </div>
+                            <div class="bfx-activity-list" id="StreamFlixActivityList">
+                                <div class="bfx-empty">Loading recent server activity…</div>
+                            </div>
                         </div>
                     </div>
 
@@ -1145,6 +1258,7 @@
             <div class="bfx-confirm-dialog">
                 <h4 id="StreamFlixConfirmTitle">Are you sure?</h4>
                 <p id="StreamFlixConfirmBody"></p>
+                <input type="text" id="StreamFlixConfirmInput" class="bfx-confirm-input hide" maxlength="300" autocomplete="off" aria-labelledby="StreamFlixConfirmBody" />
                 <div class="bfx-confirm-actions">
                     <button type="button" class="bfx-btn" id="StreamFlixConfirmCancelBtn">Cancel</button>
                     <button type="button" class="bfx-btn bfx-btn-red" id="StreamFlixConfirmAcceptBtn">Confirm</button>

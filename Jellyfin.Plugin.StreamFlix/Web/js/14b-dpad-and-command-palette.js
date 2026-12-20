@@ -931,6 +931,9 @@
                 { kind: 'action', title: 'Appearance & Home Layout', sub: 'Visual presets, UI size, language & rows', iconName: 'sliders', run: function () { openNavCustomizeModal(); } },
                 { kind: 'action', title: 'Keyboard Shortcuts (?)', sub: 'View player & navigation hotkeys', iconName: 'info', run: function () { openShortcutsGuideModal(); } }
             );
+            if (canViewWatchStats()) {
+                acts.push({ kind: 'action', title: 'Watch Stats & Year in Review', sub: 'Watch time, top genres & favorite shows', iconName: 'barChart', run: openWatchStatsModal });
+            }
             if (state.config && state.config.enableWatchTogether !== false && !kidsActive) {
                 acts.push({ kind: 'action', title: 'Watch Together', sub: 'Host or join a synced watch party', iconName: 'users', run: function () { openWatchTogetherModal({}); } });
             }

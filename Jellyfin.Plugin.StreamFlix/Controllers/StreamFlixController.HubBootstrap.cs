@@ -199,6 +199,16 @@ public partial class StreamFlixController
             clientApiAllowWatchParty = config.ClientApiAllowWatchParty,
             clientApiAllowSeerr = config.ClientApiAllowSeerr,
             customClientAllowedOrigins = NormalizeClientAllowedOrigins(config.CustomClientAllowedOrigins),
+            enableWebhookNotifications = config.EnableWebhookNotifications,
+            webhookProvider = StreamFlixWebhookService.NormalizeProvider(config.WebhookProvider),
+            webhookUrl = includeSecrets ? (config.WebhookUrl ?? string.Empty) : null,
+            webhookSecretToken = includeSecrets ? (config.WebhookSecretToken ?? string.Empty) : null,
+            webhookSecondaryKey = includeSecrets ? (config.WebhookSecondaryKey ?? string.Empty) : null,
+            webhookAllowSelfSignedCerts = config.WebhookAllowSelfSignedCerts,
+            webhookOnSeerrRequest = config.WebhookOnSeerrRequest,
+            webhookOnGuestPassRedeemed = config.WebhookOnGuestPassRedeemed,
+            webhookOnWatchPartyCreated = config.WebhookOnWatchPartyCreated,
+            webhookOnNewDeviceLogin = config.WebhookOnNewDeviceLogin,
             profiles = exportedProfiles,
         });
     }
@@ -501,6 +511,8 @@ public partial class StreamFlixController
             {
             var prevOidcIssuer = config.OidcIssuerUrl;
             var prevSeerrUrl = config.SeerrUrl;
+            var prevWebhookProvider = StreamFlixWebhookService.NormalizeProvider(config.WebhookProvider);
+            var prevWebhookUrl = config.WebhookUrl;
             if (request.EnableCustomOidc.HasValue)
             {
                 config.EnableCustomOidc = request.EnableCustomOidc.Value;
@@ -573,6 +585,62 @@ public partial class StreamFlixController
                 config.AllowSelfSignedSeerrCerts = request.AllowSelfSignedSeerrCerts.Value;
             }
 
+            if (request.EnableWebhookNotifications.HasValue)
+            {
+                config.EnableWebhookNotifications = request.EnableWebhookNotifications.Value;
+            }
+
+            if (request.WebhookProvider != null)
+            {
+                config.WebhookProvider = StreamFlixWebhookService.NormalizeProvider(request.WebhookProvider);
+            }
+
+            // Sanitized backups omit the URL and routing key; never pair the previous provider's values with a new provider.
+            var whProviderChanged = !string.Equals(prevWebhookProvider, StreamFlixWebhookService.NormalizeProvider(config.WebhookProvider), StringComparison.Ordinal);
+            if (request.WebhookUrl != null)
+            {
+                config.WebhookUrl = StreamFlixWebhookService.NormalizeWebhookUrl(request.WebhookUrl);
+            }
+            else if (whProviderChanged)
+            {
+                config.WebhookUrl = string.Empty;
+            }
+
+            if (request.WebhookSecondaryKey != null)
+            {
+                var secKey = request.WebhookSecondaryKey.Trim();
+                config.WebhookSecondaryKey = secKey.Length > 128 ? secKey.Substring(0, 128).Trim() : secKey;
+            }
+            else if (whProviderChanged)
+            {
+                config.WebhookSecondaryKey = string.Empty;
+            }
+
+            if (request.WebhookAllowSelfSignedCerts.HasValue)
+            {
+                config.WebhookAllowSelfSignedCerts = request.WebhookAllowSelfSignedCerts.Value;
+            }
+
+            if (request.WebhookOnSeerrRequest.HasValue)
+            {
+                config.WebhookOnSeerrRequest = request.WebhookOnSeerrRequest.Value;
+            }
+
+            if (request.WebhookOnGuestPassRedeemed.HasValue)
+            {
+                config.WebhookOnGuestPassRedeemed = request.WebhookOnGuestPassRedeemed.Value;
+            }
+
+            if (request.WebhookOnWatchPartyCreated.HasValue)
+            {
+                config.WebhookOnWatchPartyCreated = request.WebhookOnWatchPartyCreated.Value;
+            }
+
+            if (request.WebhookOnNewDeviceLogin.HasValue)
+            {
+                config.WebhookOnNewDeviceLogin = request.WebhookOnNewDeviceLogin.Value;
+            }
+
             if (request.SetupWizardCompleted.HasValue)
             {
                 config.SetupWizardCompleted = request.SetupWizardCompleted.Value;
@@ -592,9 +660,10 @@ public partial class StreamFlixController
                 config.GoogleClientSecret = request.GoogleClientSecret.Trim();
             }
 
-            // SEC-04: a restored backup must never carry the stored OIDC secret / Seerr key to a different origin
+            // SEC-04: a restored backup must never carry the stored OIDC secret / Seerr key / webhook token to a different origin
             config.OidcClientSecret = ResolveUrlBoundSecret(config.OidcClientSecret, request.OidcClientSecret, clear: false, prevOidcIssuer, config.OidcIssuerUrl);
             config.SeerrApiKey = ResolveUrlBoundSecret(config.SeerrApiKey, request.SeerrApiKey, clear: false, prevSeerrUrl, config.SeerrUrl);
+            config.WebhookSecretToken = ResolveWebhookSecret(config.WebhookSecretToken, request.WebhookSecretToken, clear: false, prevWebhookProvider, prevWebhookUrl, config.WebhookProvider, config.WebhookUrl);
 
             if (request.Profiles is { Count: > 0 })
             {

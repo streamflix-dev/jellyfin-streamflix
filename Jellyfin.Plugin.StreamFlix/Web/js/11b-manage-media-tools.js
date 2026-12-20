@@ -521,13 +521,15 @@
 
         var rows = [
             { act: 'edit', icon: 'edit', label: 'Edit metadata', hint: 'Title, overview, year, ratings, genres & tags' },
+            { act: 'artwork', icon: 'image', label: 'Edit artwork', hint: 'Browse TMDB & Fanart posters, backdrops & logos' },
             canSubSearch ? { act: 'subtitles', icon: 'subtitles', label: 'Search subtitles', hint: 'Find and download subtitles from configured providers' } : null,
             collectionTarget ? { act: 'collection', icon: 'collection', label: collectionTarget === item ? 'Add to collection' : 'Add series to collection', hint: 'Add or remove this title from Jellyfin collections' } : null,
             canIdentify ? { act: 'identify', icon: 'search', label: 'Identify', hint: 'Match against metadata providers' } : null,
-            { act: 'refresh', icon: 'refresh', label: 'Refresh metadata', hint: 'Search providers for updated metadata & missing images' },
+            { act: 'refresh', icon: 'refresh', label: 'Refresh metadata', hint: 'Scan for updates, missing metadata, or replace images' },
+            { act: 'scan_library', icon: 'server', label: 'Scan libraries', hint: 'Trigger a Jellyfin library scan for new or moved files' },
             hasMediaInfo ? { act: 'info', icon: 'info', label: 'Media info', hint: 'Container, video, audio & subtitle streams' } : null,
             (hasMediaInfo && supportsNativePhoneDownload()) ? { act: 'download', icon: 'download', label: 'Download', hint: 'Save to the Jellyfin mobile app Downloads tab' } : null,
-            { act: 'advanced', icon: 'sliders', label: 'Advanced editor', hint: 'Open Jellyfin\u2019s full Metadata Manager (images & more)' },
+            { act: 'advanced', icon: 'sliders', label: 'Advanced editor', hint: 'Open Jellyfin\u2019s full Metadata Manager' },
             { act: 'delete', icon: 'trash', label: 'Delete media', hint: 'Permanently remove the files from disk', danger: true }
         ].filter(Boolean);
 
@@ -554,6 +556,8 @@
                 m.close();
                 if (act === 'edit') {
                     manageEditMetadata(item, opts);
+                } else if (act === 'artwork') {
+                    manageEditArtwork(item, opts);
                 } else if (act === 'subtitles') {
                     openRemoteSubtitleSearchModal(item, {
                         onSubtitleDownloaded: opts.onItemEdited
@@ -564,6 +568,8 @@
                     openIdentifyDialog(item, opts);
                 } else if (act === 'refresh') {
                     manageRefreshMetadata(item);
+                } else if (act === 'scan_library') {
+                    manageScanLibrary();
                 } else if (act === 'info') {
                     openMediaInfoDialog(item);
                 } else if (act === 'download') {
@@ -851,25 +857,404 @@
         });
     }
 
-    function manageRefreshMetadata(item) {
-        confirmDialog({
-            title: 'Refresh metadata?',
-            message: 'Search metadata providers for updated information and missing images for "' + (item.Name || '') + '"'
-                + (item.Type === 'Series' || item.Type === 'BoxSet' ? ' and everything it contains' : '') + '?',
-            confirmText: 'Refresh'
-        }).then(function (ok) {
-            if (!ok) {
+    function manageEditArtwork(item, opts) {
+        if (!item || !item.Id || !canManageMediaItems()) {
+            return;
+        }
+        runWithManageAuth(function (adminAuth) {
+            openArtworkEditorModal(adminAuth, item, opts);
+            return Promise.resolve();
+        }).catch(function (err) {
+            manageMediaErrorToast(err, 'Could not open the artwork editor.');
+        });
+    }
+
+    function openArtworkEditorModal(adminAuth, item, opts) {
+        opts = opts || {};
+        var itemId = String(item.Id || '');
+        var displayName = (item.Name || 'this title') + (item.ProductionYear ? ' (' + item.ProductionYear + ')' : '');
+        var imageTypes = [
+            { id: 'Primary', label: 'Poster' },
+            { id: 'Backdrop', label: 'Backdrop' },
+            { id: 'Logo', label: 'Logo' },
+            { id: 'Thumb', label: 'Thumb' }
+        ];
+        var activeType = 'Primary';
+        var includeAllLangs = false;
+        var remoteImages = [];
+        var currentImages = [];
+        var loadingRemote = false;
+        var remoteErr = '';
+        var applyBusyUrl = '';
+        var pendingDelKey = '';
+        var pendingDelTimer = 0;
+        var loadSeq = 0;
+        var didMutate = false;
+
+        var m = openModal(''
+            + '<div class="bfx-sub-header">'
+            + '  <div class="bfx-sub-title-wrap">'
+            + '    <h2>Edit Artwork</h2>'
+            + '    <p class="streamflix-modal-text bfx-sub-item-label">' + escapeHtml(displayName) + '</p>'
+            + '  </div>'
+            + '  <button type="button" class="streamflix-detail-close bfx-modal-close-inline" data-act="close" aria-label="Close">' + icon('close') + '</button>'
+            + '</div>'
+            + '<div class="bfx-art-toolbar">'
+            + '  <div class="bfx-art-tabs" id="bfx-art-tabs" role="tablist">'
+            + imageTypes.map(function (t) {
+                return '<button type="button" role="tab" class="bfx-art-tab' + (t.id === activeType ? ' is-active' : '') + '" data-art-type="' + t.id + '" aria-selected="' + (t.id === activeType ? 'true' : 'false') + '">' + escapeHtml(t.label) + '</button>';
+            }).join('')
+            + '  </div>'
+            + '  <label class="bfx-sub-check-pill">'
+            + '    <input type="checkbox" id="bfx-art-all-langs" />'
+            + '    <span>All languages</span>'
+            + '  </label>'
+            + '</div>'
+            + '<div class="bfx-art-section-label">Current Artwork</div>'
+            + '<div class="bfx-art-current" id="bfx-art-current"></div>'
+            + '<div class="bfx-art-section-label" style="margin-top:12px;">Available from Providers (TMDB / Fanart)</div>'
+            + '<div class="bfx-art-grid" id="bfx-art-grid" aria-live="polite"></div>'
+            + '<div class="streamflix-modal-actions streamflix-modal-actions-end">'
+            + '  <button type="button" class="streamflix-ghost-btn" data-act="done">Done</button>'
+            + '</div>', {
+            className: 'bfx-art-modal',
+            onClose: function () {
+                loadSeq++;
+                clearTimeout(pendingDelTimer);
+                if (didMutate) {
+                    if (state.itemCache && itemId) {
+                        delete state.itemCache[itemId];
+                        delete state.itemCache[normalizeGuid(itemId)];
+                    }
+                    if (state.hubData && state.hubData.loaded && typeof loadCinemaHubData === 'function') {
+                        loadCinemaHubData(true);
+                    }
+                    if (typeof opts.onItemEdited === 'function') {
+                        fetchFullItemDetails(itemId).then(function (fresh) {
+                            try { opts.onItemEdited(fresh || item); } catch (eCb) {}
+                        }).catch(function () {
+                            try { opts.onItemEdited(item); } catch (eCb2) {}
+                        });
+                    }
+                }
+            }
+        });
+
+        function q(sel) {
+            return m.modal.querySelector(sel);
+        }
+
+        var tabsEl = q('#bfx-art-tabs');
+        var allLangsCb = q('#bfx-art-all-langs');
+        var curEl = q('#bfx-art-current');
+        var gridEl = q('#bfx-art-grid');
+
+        q('[data-act="close"]').addEventListener('click', function () { m.close(didMutate); });
+        q('[data-act="done"]').addEventListener('click', function () { m.close(didMutate); });
+
+        // Two-click delete arming auto-expires and is cleared by any other artwork action.
+        function setPendingDel(key) {
+            clearTimeout(pendingDelTimer);
+            pendingDelKey = key;
+            if (key) {
+                pendingDelTimer = setTimeout(function () {
+                    setPendingDel('');
+                    renderCurrentStrip();
+                }, 4000);
+            }
+        }
+
+        function buildRemoteProxyThumbUrl(rawUrl) {
+            var s = String(rawUrl || '').trim();
+            if (!/^https?:\/\//i.test(s) || /[\u0000-\u001F\u007F]/.test(s)) {
+                return '';
+            }
+            var base = apiBase();
+            var tok = sanitizeHeaderField((state.adminAuth && state.adminAuth.accessToken) || adminAuth.accessToken || getActiveToken() || '');
+            return base + '/Images/Remote?imageUrl=' + encodeURIComponent(s) + (tok ? ('&api_key=' + encodeURIComponent(tok)) : '');
+        }
+
+        function buildCurrentImgUrl(imgInfo) {
+            var imgType = String((imgInfo && imgInfo.ImageType) || activeType);
+            var idxPart = (imgType === 'Backdrop' && typeof imgInfo.ImageIndex === 'number') ? ('/' + imgInfo.ImageIndex) : '';
+            var tag = imgInfo && imgInfo.ImageTag ? ('&tag=' + encodeURIComponent(imgInfo.ImageTag)) : ('&cb=' + Date.now());
+            return apiBase() + '/Items/' + encodeURIComponent(itemId) + '/Images/' + encodeURIComponent(imgType) + idxPart + '?maxWidth=360' + tag;
+        }
+
+        function renderCurrentStrip() {
+            if (m.isClosed() || !curEl) {
+                return;
+            }
+            var matching = currentImages.filter(function (img) {
+                return img && String(img.ImageType || '').toLowerCase() === activeType.toLowerCase();
+            });
+            if (!matching.length) {
+                curEl.innerHTML = '<div class="bfx-sub-existing-empty">No ' + escapeHtml(activeType.toLowerCase()) + ' artwork currently set.</div>';
+                return;
+            }
+            curEl.innerHTML = matching.map(function (img) {
+                var idx = typeof img.ImageIndex === 'number' ? img.ImageIndex : 0;
+                var delKey = img.ImageType + ':' + idx;
+                var isConf = pendingDelKey === delKey;
+                var dims = (img.Width && img.Height) ? (img.Width + '×' + img.Height) : '';
+                return ''
+                    + '<div class="bfx-art-cur-card' + (activeType === 'Primary' ? ' is-poster' : '') + '">'
+                    + '  <div class="bfx-art-cur-thumb"><img src="' + escapeHtml(buildCurrentImgUrl(img)) + '" alt="" loading="lazy" /></div>'
+                    + '  <div class="bfx-art-cur-foot">'
+                    + '    <span>' + escapeHtml(dims || img.ImageType) + '</span>'
+                    + '    <button type="button" class="bfx-sub-track-del' + (isConf ? ' is-confirm' : '') + '" data-art-del-type="' + escapeHtml(img.ImageType) + '" data-art-del-idx="' + idx + '" title="' + (isConf ? 'Click again to remove artwork' : 'Remove artwork') + '">'
+                    + (isConf ? 'Remove?' : icon('trash'))
+                    + '    </button>'
+                    + '  </div>'
+                    + '</div>';
+            }).join('');
+        }
+
+        function renderRemoteGrid() {
+            if (m.isClosed() || !gridEl) {
+                return;
+            }
+            gridEl.className = 'bfx-art-grid' + (activeType === 'Primary' ? ' is-poster-grid' : '');
+            if (loadingRemote) {
+                gridEl.innerHTML = '<div class="bfx-sub-state"><span class="streamflix-inline-spinner"></span><span>Loading ' + escapeHtml(activeType.toLowerCase()) + ' artwork from providers…</span></div>';
+                return;
+            }
+            if (remoteErr) {
+                gridEl.innerHTML = '<div class="bfx-sub-state is-error"><span>' + escapeHtml(remoteErr) + '</span><button type="button" class="streamflix-ghost-btn bfx-btn-xs" data-art-retry="1">' + iconLabel('refresh', 'Retry') + '</button></div>';
+                return;
+            }
+            if (!remoteImages.length) {
+                gridEl.innerHTML = '<div class="bfx-sub-state">No remote ' + escapeHtml(activeType.toLowerCase()) + ' images found from enabled metadata providers.</div>';
+                return;
+            }
+            gridEl.innerHTML = remoteImages.map(function (img, idx) {
+                var rawUrl = String(img.Url || '');
+                var thumbSrc = buildRemoteProxyThumbUrl(img.ThumbnailUrl || rawUrl);
+                var dims = (img.Width && img.Height) ? (img.Width + '×' + img.Height) : '';
+                var meta = [img.ProviderName || '', dims, img.Language ? String(img.Language).toUpperCase() : ''].filter(Boolean).join(' · ');
+                var isBusy = Boolean(applyBusyUrl && applyBusyUrl === rawUrl);
+                return ''
+                    + '<div class="bfx-art-card">'
+                    + '  <div class="bfx-art-thumb">'
+                    + (thumbSrc ? ('<img src="' + escapeHtml(thumbSrc) + '" alt="" loading="lazy" />') : '')
+                    + '  </div>'
+                    + '  <div class="bfx-art-card-foot">'
+                    + '    <div class="bfx-art-card-meta" title="' + escapeHtml(meta) + '">' + escapeHtml(meta || 'Provider image') + '</div>'
+                    + '    <button type="button" class="streamflix-btn-primary bfx-btn-xs" data-art-apply-idx="' + idx + '"' + (applyBusyUrl ? ' disabled' : '') + '>' + (isBusy ? 'Applying…' : 'Apply') + '</button>'
+                    + '  </div>'
+                    + '</div>';
+            }).join('');
+        }
+
+        function fetchCurrentImages() {
+            if (m.isClosed()) {
                 return;
             }
             runWithManageAuth(function (auth) {
+                return adminApiFetch(auth, '/Items/' + encodeURIComponent(itemId) + '/Images');
+            }).then(function (list) {
+                currentImages = Array.isArray(list) ? list : [];
+                renderCurrentStrip();
+            }).catch(function () {
+                currentImages = [];
+                renderCurrentStrip();
+            });
+        }
+
+        function fetchRemoteImages() {
+            var seq = ++loadSeq;
+            loadingRemote = true;
+            remoteErr = '';
+            remoteImages = [];
+            renderCurrentStrip();
+            renderRemoteGrid();
+            var qs = '?type=' + encodeURIComponent(activeType)
+                + '&includeAllLanguages=' + (includeAllLangs ? 'true' : 'false')
+                + '&limit=24';
+            runWithManageAuth(function (auth) {
+                return adminApiFetch(auth, '/Items/' + encodeURIComponent(itemId) + '/RemoteImages' + qs);
+            }).then(function (res) {
+                if (m.isClosed() || seq !== loadSeq) {
+                    return;
+                }
+                loadingRemote = false;
+                var list = (res && Array.isArray(res.Images)) ? res.Images : [];
+                remoteImages = list.filter(function (x) {
+                    return x && typeof x.Url === 'string' && /^https?:\/\//i.test(x.Url.trim());
+                });
+                renderRemoteGrid();
+            }).catch(function (err) {
+                if (m.isClosed() || seq !== loadSeq) {
+                    return;
+                }
+                loadingRemote = false;
+                remoteErr = (err && err.message) || 'Could not load remote artwork from providers.';
+                renderRemoteGrid();
+            });
+        }
+
+        tabsEl.addEventListener('click', function (ev) {
+            var tBtn = ev.target && ev.target.closest ? ev.target.closest('[data-art-type]') : null;
+            if (!tBtn) {
+                return;
+            }
+            var nextType = tBtn.getAttribute('data-art-type');
+            if (!nextType || nextType === activeType) {
+                return;
+            }
+            activeType = nextType;
+            setPendingDel('');
+            Array.prototype.forEach.call(tabsEl.querySelectorAll('[data-art-type]'), function (b) {
+                var isAct = b.getAttribute('data-art-type') === activeType;
+                b.classList.toggle('is-active', isAct);
+                b.setAttribute('aria-selected', isAct ? 'true' : 'false');
+            });
+            fetchRemoteImages();
+        });
+
+        allLangsCb.addEventListener('change', function () {
+            includeAllLangs = Boolean(allLangsCb.checked);
+            setPendingDel('');
+            fetchRemoteImages();
+        });
+
+        curEl.addEventListener('click', function (ev) {
+            var delBtn = ev.target && ev.target.closest ? ev.target.closest('[data-art-del-type]') : null;
+            if (!delBtn) {
+                return;
+            }
+            var delType = delBtn.getAttribute('data-art-del-type') || activeType;
+            var delIdx = parseInt(delBtn.getAttribute('data-art-del-idx'), 10) || 0;
+            var key = delType + ':' + delIdx;
+            if (pendingDelKey !== key) {
+                setPendingDel(key);
+                renderCurrentStrip();
+                return;
+            }
+            setPendingDel('');
+            var delPath = '/Items/' + encodeURIComponent(itemId) + '/Images/' + encodeURIComponent(delType)
+                + (delType === 'Backdrop' ? ('/' + encodeURIComponent(String(delIdx))) : '');
+            runWithManageAuth(function (auth) {
+                return adminApiFetch(auth, delPath, { method: 'DELETE' });
+            }).then(function () {
+                didMutate = true;
+                showToast(delType + ' artwork removed.', 'info');
+                fetchCurrentImages();
+            }).catch(function (err) {
+                manageMediaErrorToast(err, 'Could not remove artwork.');
+            });
+        });
+
+        gridEl.addEventListener('click', function (ev) {
+            var retryBtn = ev.target && ev.target.closest ? ev.target.closest('[data-art-retry]') : null;
+            if (retryBtn) {
+                fetchRemoteImages();
+                return;
+            }
+            var applyBtn = ev.target && ev.target.closest ? ev.target.closest('[data-art-apply-idx]') : null;
+            if (!applyBtn || applyBusyUrl) {
+                return;
+            }
+            var idx = parseInt(applyBtn.getAttribute('data-art-apply-idx'), 10);
+            var chosen = remoteImages[idx];
+            if (!chosen || !chosen.Url || !/^https?:\/\//i.test(String(chosen.Url).trim())) {
+                return;
+            }
+            applyBusyUrl = String(chosen.Url);
+            setPendingDel('');
+            renderCurrentStrip();
+            renderRemoteGrid();
+            runWithManageAuth(function (auth) {
+                return adminApiFetch(auth, '/Items/' + encodeURIComponent(itemId)
+                    + '/RemoteImages/Download?type=' + encodeURIComponent(activeType)
+                    + '&imageUrl=' + encodeURIComponent(applyBusyUrl), {
+                    method: 'POST'
+                });
+            }).then(function () {
+                applyBusyUrl = '';
+                didMutate = true;
+                showToast(activeType + ' artwork updated.', 'success');
+                renderRemoteGrid();
+                setTimeout(fetchCurrentImages, 450);
+            }).catch(function (err) {
+                applyBusyUrl = '';
+                renderRemoteGrid();
+                manageMediaErrorToast(err, 'Could not download and apply selected artwork.');
+            });
+        });
+
+        fetchCurrentImages();
+        fetchRemoteImages();
+    }
+
+    function manageRefreshMetadata(item) {
+        if (!item || !item.Id || !canManageMediaItems()) {
+            return;
+        }
+        var displayName = item.Name || 'this title';
+        var m = openModal(''
+            + '<h2>Refresh Metadata</h2>'
+            + '<p class="streamflix-modal-text">Choose how Jellyfin should refresh <strong>' + escapeHtml(displayName) + '</strong>'
+            + (item.Type === 'Series' || item.Type === 'BoxSet' ? ' and its child items' : '') + '.</p>'
+            + '<div class="streamflix-field">'
+            + '  <label for="bfx-refresh-mode">Refresh mode</label>'
+            + '  <select id="bfx-refresh-mode" class="streamflix-input">'
+            + '    <option value="missing">Search for missing metadata (Recommended)</option>'
+            + '    <option value="scan">Scan for new and updated files</option>'
+            + '    <option value="replace">Replace all metadata</option>'
+            + '  </select>'
+            + '</div>'
+            + '<label class="streamflix-check" style="margin-top:6px;">'
+            + '  <input type="checkbox" id="bfx-refresh-replace-images" />'
+            + '  <span>Replace existing posters, backdrops &amp; logos</span>'
+            + '</label>'
+            + '<div class="streamflix-modal-actions streamflix-modal-actions-end">'
+            + '  <button type="button" class="streamflix-ghost-btn" data-act="cancel">Cancel</button>'
+            + '  <button type="button" class="streamflix-btn-primary" data-act="go">' + iconLabel('refresh', 'Refresh') + '</button>'
+            + '</div>', { className: 'streamflix-modal-sm' });
+
+        m.modal.querySelector('[data-act="cancel"]').addEventListener('click', function () { m.close(false); });
+        m.modal.querySelector('[data-act="go"]').addEventListener('click', function () {
+            var mode = (m.modal.querySelector('#bfx-refresh-mode') || {}).value || 'missing';
+            var repImgs = Boolean((m.modal.querySelector('#bfx-refresh-replace-images') || {}).checked);
+            var metaMode = mode === 'scan' ? 'Default' : 'FullRefresh';
+            var imgMode = (mode === 'scan' && !repImgs) ? 'Default' : 'FullRefresh';
+            var repMeta = mode === 'replace';
+            m.close(true);
+            runWithManageAuth(function (auth) {
                 return adminApiFetch(auth, '/Items/' + encodeURIComponent(item.Id)
-                    + '/Refresh?Recursive=true&MetadataRefreshMode=FullRefresh&ImageRefreshMode=FullRefresh&ReplaceAllMetadata=false&ReplaceAllImages=false', {
+                    + '/Refresh?Recursive=true&MetadataRefreshMode=' + metaMode
+                    + '&ImageRefreshMode=' + imgMode
+                    + '&ReplaceAllMetadata=' + (repMeta ? 'true' : 'false')
+                    + '&ReplaceAllImages=' + (repImgs ? 'true' : 'false'), {
                     method: 'POST'
                 });
             }).then(function () {
                 showToast('Metadata refresh queued.', 'success');
             }).catch(function (err) {
                 manageMediaErrorToast(err, 'Could not queue the metadata refresh.');
+            });
+        });
+    }
+
+    function manageScanLibrary() {
+        if (!canManageMediaItems()) {
+            return;
+        }
+        confirmDialog({
+            title: 'Scan all libraries?',
+            message: 'Start a background Jellyfin library scan to detect newly added, renamed, or removed media files?',
+            confirmText: 'Scan Now'
+        }).then(function (ok) {
+            if (!ok) {
+                return;
+            }
+            runWithManageAuth(function (auth) {
+                return adminApiFetch(auth, '/Library/Refresh', { method: 'POST' });
+            }).then(function () {
+                showToast('Library scan started in the background.', 'success');
+            }).catch(function (err) {
+                manageMediaErrorToast(err, 'Could not start library scan.');
             });
         });
     }

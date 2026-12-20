@@ -1,6 +1,7 @@
 using System.Linq;
 using Jellyfin.Plugin.StreamFlix.Configuration;
 using Jellyfin.Plugin.StreamFlix.Controllers;
+using Jellyfin.Plugin.StreamFlix.Services;
 using Xunit;
 
 namespace Jellyfin.Plugin.StreamFlix.Tests;
@@ -181,6 +182,136 @@ public class StreamFlixControllerHardeningTests
         var scoped = Assert.Single(httpCookies, c => HasAttribute(c, "path=/jellyfin/StreamFlix/Oidc"));
         Assert.StartsWith("sf_oidc_handoff=v;", scoped, StringComparison.Ordinal);
         Assert.False(HasAttribute(scoped, "secure"));
+    }
+
+    [Fact]
+    public void WebhookService_ValidatesProviderUrlsAndRejectsUnsafeSchemes()
+    {
+        Assert.Equal("discord", StreamFlixWebhookService.NormalizeProvider("UNKNOWN"));
+        Assert.Equal("ntfy", StreamFlixWebhookService.NormalizeProvider("NTFY"));
+        Assert.Equal("gotify", StreamFlixWebhookService.NormalizeProvider("Gotify"));
+        Assert.Equal("pushover", StreamFlixWebhookService.NormalizeProvider("pushover"));
+
+        // Discord enforces official https://discord.com/api/webhooks/... hosts only
+        var discordUri = StreamFlixWebhookService.ResolveAndValidateTargetUri(
+            "discord", "https://discord.com/api/webhooks/12345/abcdef", null);
+        Assert.Equal("https://discord.com/api/webhooks/12345/abcdef", discordUri.ToString());
+        Assert.Throws<InvalidOperationException>(() =>
+            StreamFlixWebhookService.ResolveAndValidateTargetUri("discord", "http://discord.com/api/webhooks/1/a", null));
+        Assert.Throws<InvalidOperationException>(() =>
+            StreamFlixWebhookService.ResolveAndValidateTargetUri("discord", "https://evil.example.com/api/webhooks/1/a", null));
+
+        // Gotify appends /message without leaking token in query string
+        var gotifyUri = StreamFlixWebhookService.ResolveAndValidateTargetUri("gotify", "http://gotify.lan:8080/", null);
+        Assert.Equal("http://gotify.lan:8080/message", gotifyUri.ToString());
+        Assert.Empty(gotifyUri.Query);
+
+        // Ntfy appends sanitized secondary topic when base URL has root path and rejects empty topic
+        var ntfyUri = StreamFlixWebhookService.ResolveAndValidateTargetUri("ntfy", "https://ntfy.sh", "my-alerts");
+        Assert.Equal("https://ntfy.sh/my-alerts", ntfyUri.ToString());
+        Assert.Throws<InvalidOperationException>(() =>
+            StreamFlixWebhookService.ResolveAndValidateTargetUri("ntfy", "https://ntfy.sh", ""));
+
+        // Pushover always resolves to official API endpoint regardless of supplied URL
+        var poUri = StreamFlixWebhookService.ResolveAndValidateTargetUri("pushover", "http://169.254.169.254/latest", "userkey");
+        Assert.Equal("https://api.pushover.net/1/messages.json", poUri.ToString());
+
+        // Rejects embedded credentials and non-http schemes
+        Assert.Equal(string.Empty, StreamFlixWebhookService.NormalizeWebhookUrl("https://user:pass@ntfy.sh/topic"));
+        Assert.Equal(string.Empty, StreamFlixWebhookService.NormalizeWebhookUrl("file:///etc/passwd"));
+    }
+
+    [Fact]
+    public void WebhookService_IsConfiguredAndEventRoutingEnforcesToggle()
+    {
+        var cfg = new PluginConfiguration
+        {
+            EnableWebhookNotifications = false,
+            WebhookProvider = "discord",
+            WebhookUrl = "https://discord.com/api/webhooks/1/tok",
+        };
+        Assert.False(StreamFlixWebhookService.IsConfigured(cfg));
+
+        cfg.EnableWebhookNotifications = true;
+        Assert.True(StreamFlixWebhookService.IsConfigured(cfg));
+        Assert.True(StreamFlixWebhookService.IsEventEnabled(cfg, StreamFlixWebhookService.EventSeerrRequest));
+        Assert.True(StreamFlixWebhookService.IsEventEnabled(cfg, StreamFlixWebhookService.EventGuestPass));
+        Assert.True(StreamFlixWebhookService.IsEventEnabled(cfg, StreamFlixWebhookService.EventWatchParty));
+        Assert.False(StreamFlixWebhookService.IsEventEnabled(cfg, StreamFlixWebhookService.EventDeviceLogin));
+        Assert.True(Plugin.HasMeaningfulUserConfig(cfg));
+
+        cfg.WebhookProvider = "pushover";
+        cfg.WebhookSecretToken = "";
+        cfg.WebhookSecondaryKey = "u";
+        Assert.False(StreamFlixWebhookService.IsConfigured(cfg));
+        cfg.WebhookSecretToken = "app-tok";
+        Assert.True(StreamFlixWebhookService.IsConfigured(cfg));
+
+        // IsConfigured mirrors ResolveAndValidateTargetUri: Ntfy needs a topic, Discord needs an official URL
+        cfg.WebhookProvider = "ntfy";
+        cfg.WebhookUrl = "https://ntfy.sh";
+        cfg.WebhookSecondaryKey = string.Empty;
+        Assert.False(StreamFlixWebhookService.IsConfigured(cfg));
+        cfg.WebhookProvider = "discord";
+        cfg.WebhookUrl = "http://hooks.example.com/notify";
+        Assert.False(StreamFlixWebhookService.IsConfigured(cfg));
+    }
+
+    [Theory]
+    [InlineData("discord", "https://discord.com/x", "", false, "discord", "https://discord.com/y", "stored")]
+    [InlineData("ntfy", "https://notify.lan", "", false, "gotify", "https://notify.lan", "")]
+    [InlineData("ntfy", "https://notify.lan", "__KEEP__", false, "gotify", "https://notify.lan", "")]
+    [InlineData("ntfy", "https://notify.lan", null, false, "gotify", "https://notify.lan", "")]
+    [InlineData("ntfy", "https://notify.lan", "new-tok", false, "gotify", "https://notify.lan", "new-tok")]
+    [InlineData("gotify", "https://notify.lan", "__KEEP__", false, "gotify", "https://notify.lan/sub", "stored")]
+    [InlineData("gotify", "https://notify.lan", "__KEEP__", false, "gotify", "https://other.lan", "")]
+    [InlineData("gotify", "https://notify.lan", "__KEEP__", true, "gotify", "https://notify.lan", "")]
+    [InlineData("pushover", "", "__KEEP__", false, "pushover", "https://ignored.example", "stored")]
+    public void ResolveWebhookSecret_BindsTokenToProviderAndOrigin(
+        string prevProvider, string prevUrl, string? supplied, bool clear, string nextProvider, string nextUrl, string expected)
+    {
+        Assert.Equal(expected, StreamFlixController.ResolveWebhookSecret("stored", supplied, clear, prevProvider, prevUrl, nextProvider, nextUrl));
+    }
+
+    [Fact]
+    public void WebhookService_MasksDiscordTokensAndKeepsStoredUrlOnUnchangedSubmit()
+    {
+        const string stored = "https://discord.com/api/webhooks/12345/secret-token";
+        var masked = StreamFlixWebhookService.MaskWebhookUrlForDisplay(stored);
+        Assert.Equal("https://discord.com/api/webhooks/12345/***", masked);
+        Assert.DoesNotContain("secret-token", masked, StringComparison.Ordinal);
+
+        Assert.Equal(stored, StreamFlixWebhookService.ResolveSubmittedWebhookUrl(masked, stored));
+        Assert.Equal(stored, StreamFlixWebhookService.ResolveSubmittedWebhookUrl("  " + masked + " ", stored));
+        Assert.Equal("https://discord.com/api/webhooks/9/new", StreamFlixWebhookService.ResolveSubmittedWebhookUrl("https://discord.com/api/webhooks/9/new/", stored));
+        Assert.Equal(string.Empty, StreamFlixWebhookService.ResolveSubmittedWebhookUrl(string.Empty, stored));
+
+        // Non-Discord URLs are never masked
+        Assert.Equal("https://ntfy.sh/topic", StreamFlixWebhookService.MaskWebhookUrlForDisplay("https://ntfy.sh/topic"));
+        Assert.Equal("https://ntfy.sh/api/webhooks/1/x", StreamFlixWebhookService.MaskWebhookUrlForDisplay("https://ntfy.sh/api/webhooks/1/x"));
+        Assert.Equal(string.Empty, StreamFlixWebhookService.MaskWebhookUrlForDisplay(null));
+    }
+
+    [Fact]
+    public void WebhookService_MasksEmailActorsAndEncodesNonAsciiHeaders()
+    {
+        Assert.Equal("j•••e@example.com", StreamFlixWebhookService.SafeActorLabel("jane@example.com", "x"));
+        Assert.Equal("Living Room", StreamFlixWebhookService.SafeActorLabel(" Living Room ", "x"));
+        Assert.Equal("fallback", StreamFlixWebhookService.SafeActorLabel("  ", "fallback"));
+
+        Assert.Equal("StreamFlix Test", StreamFlixWebhookService.EncodeHeaderValue("StreamFlix Test"));
+        var encoded = StreamFlixWebhookService.EncodeHeaderValue("Cinéma");
+        Assert.StartsWith("=?UTF-8?B?", encoded, StringComparison.Ordinal);
+        Assert.Equal("Cinéma", System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(encoded.Substring(10, encoded.Length - 12))));
+    }
+
+    [Fact]
+    public async System.Threading.Tasks.Task WebhookService_RejectsNonAsciiTokensBeforeSending()
+    {
+        var res = await StreamFlixWebhookService.SendTestNotificationAsync(
+            "gotify", "http://gotify.lan:8080", "tök", null, null, null, false, System.Threading.CancellationToken.None);
+        Assert.False(res.Ok);
+        Assert.Equal(400, res.StatusCode);
     }
 
     private static StreamFlixController CreateController(string scheme, string pathBase, string? cookieHeader = null)

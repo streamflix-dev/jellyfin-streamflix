@@ -434,6 +434,28 @@ public class SaveAdminConfigRequest
 
     public List<string>? CustomClientAllowedOrigins { get; set; }
 
+    public bool? EnableWebhookNotifications { get; set; }
+
+    public string? WebhookProvider { get; set; }
+
+    public string? WebhookUrl { get; set; }
+
+    public string? WebhookSecretToken { get; set; }
+
+    public bool ClearWebhookSecretToken { get; set; }
+
+    public string? WebhookSecondaryKey { get; set; }
+
+    public bool? WebhookAllowSelfSignedCerts { get; set; }
+
+    public bool? WebhookOnSeerrRequest { get; set; }
+
+    public bool? WebhookOnGuestPassRedeemed { get; set; }
+
+    public bool? WebhookOnWatchPartyCreated { get; set; }
+
+    public bool? WebhookOnNewDeviceLogin { get; set; }
+
     public bool? SetupWizardCompleted { get; set; }
 }
 
@@ -589,6 +611,26 @@ public class ImportConfigBackupRequest
 
     public string? SeerrApiKey { get; set; }
 
+    public bool? EnableWebhookNotifications { get; set; }
+
+    public string? WebhookProvider { get; set; }
+
+    public string? WebhookUrl { get; set; }
+
+    public string? WebhookSecretToken { get; set; }
+
+    public string? WebhookSecondaryKey { get; set; }
+
+    public bool? WebhookAllowSelfSignedCerts { get; set; }
+
+    public bool? WebhookOnSeerrRequest { get; set; }
+
+    public bool? WebhookOnGuestPassRedeemed { get; set; }
+
+    public bool? WebhookOnWatchPartyCreated { get; set; }
+
+    public bool? WebhookOnNewDeviceLogin { get; set; }
+
     public List<StreamFlixProfileConfig>? Profiles { get; set; }
 }
 
@@ -631,6 +673,24 @@ public class TestSeerrConfigRequest
 
     [JsonPropertyName("seerrApiKey")]
     public string? SeerrApiKey { get; set; }
+}
+
+public class TestWebhookRequest
+{
+    [JsonPropertyName("webhookProvider")]
+    public string? WebhookProvider { get; set; }
+
+    [JsonPropertyName("webhookUrl")]
+    public string? WebhookUrl { get; set; }
+
+    [JsonPropertyName("webhookSecretToken")]
+    public string? WebhookSecretToken { get; set; }
+
+    [JsonPropertyName("webhookSecondaryKey")]
+    public string? WebhookSecondaryKey { get; set; }
+
+    [JsonPropertyName("webhookAllowSelfSignedCerts")]
+    public bool? WebhookAllowSelfSignedCerts { get; set; }
 }
 
 public class SubmitSeerrMediaRequest
