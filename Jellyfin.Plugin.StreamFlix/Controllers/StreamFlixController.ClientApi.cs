@@ -1237,7 +1237,11 @@ public partial class StreamFlixController
             Request.Host.Value,
             trustedForwardedHost,
             origin,
-            Request.Headers["Sec-Fetch-Site"].ToString()))
+            Request.Headers["Sec-Fetch-Site"].ToString(),
+            Request.Headers["User-Agent"].ToString(),
+            Request.Headers["Referer"].ToString(),
+            Request.ContentType,
+            StreamFlixSameOriginGuardAttribute.HasCustomAuthHeader(Request.Headers)))
         {
             return true;
         }

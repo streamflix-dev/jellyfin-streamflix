@@ -16,6 +16,12 @@
             if ((docEl && docEl.classList.contains('layout-tv')) || (body && body.classList.contains('layout-tv'))) {
                 return true;
             }
+            if (typeof window.webOS !== 'undefined'
+                || typeof window.webOSSystem !== 'undefined'
+                || typeof window.PalmSystem !== 'undefined'
+                || typeof window.tizen !== 'undefined') {
+                return true;
+            }
             var ua = (typeof navigator !== 'undefined' && navigator.userAgent) ? navigator.userAgent : '';
             if (ua && TV_UA_RE.test(ua)) {
                 return true;
@@ -680,6 +686,11 @@
                 teardownStreamFlixUi();
                 return;
             }
+            // Per-session Native Jellyfin UI fallback: install no interceptors, watchers, or key handlers.
+            if (isNativeUiFallbackRequested()) {
+                teardownStreamFlixUi();
+                return;
+            }
             if (document.body && isStreamFlixRuntimeEnabled()) {
                 if (document.documentElement) {
                     document.documentElement.classList.add('bfx-active-html');
@@ -833,6 +844,7 @@
             + '    <div class="bfx-sc-row"><span>Toggle Fullscreen</span><span><kbd>F</kbd></span></div>'
             + '    <div class="bfx-sc-row"><span>Mute / Unmute</span><span><kbd>M</kbd></span></div>'
             + '    <div class="bfx-sc-row"><span>Rewind / Fast-Forward</span><span><kbd>←</kbd> / <kbd>→</kbd></span></div>'
+            + '    <div class="bfx-sc-row"><span>Stats for Nerds</span><span><kbd>Shift</kbd>+<kbd>D</kbd></span></div>'
             + '  </div>'
             + '</div>', {
             className: 'bfx-shortcuts-modal',

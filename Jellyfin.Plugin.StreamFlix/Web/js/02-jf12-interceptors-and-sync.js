@@ -4,7 +4,7 @@
             return rawUrl;
         }
         try {
-            var u = new URL(rawUrl, window.location.origin);
+            var u = resolveHttpUrl(rawUrl);
             var subPrefix = (typeof resolveDetectedSubpathPrefix === 'function' ? resolveDetectedSubpathPrefix() : '').toLowerCase();
             var rawPath = u.pathname || '';
             var relPath = (subPrefix && rawPath.toLowerCase().indexOf(subPrefix + '/') === 0)
@@ -283,7 +283,7 @@
 
                 var urlObj;
                 try {
-                    urlObj = new URL(urlStr, window.location.origin);
+                    urlObj = resolveHttpUrl(urlStr);
                 } catch (e) {
                     return res;
                 }
@@ -1160,12 +1160,17 @@
         state.googleUser = session;
         clearAdminAuth();
         saveJson(GOOGLE_KEY, session);
+        if (session && session.authKind === 'guest_pass') {
+            clearNativeUiFallbackSession();
+        }
+        invalidateInFlightPublicConfig();
     }
 
     function clearHouseholdSession() {
         state.googleUser = null;
         clearAdminAuth();
         saveJson(GOOGLE_KEY, null);
+        invalidateInFlightPublicConfig();
     }
 
     function isGateConfiguredClient(cfg) {
@@ -1445,8 +1450,12 @@
         return normalized;
     }
 
-    function applyConfigFromServerResponse(cfg) {
+    function applyConfigFromServerResponse(cfg, sentSessionToken) {
         if (!cfg || typeof cfg !== 'object') {
+            return state.config;
+        }
+        // A PublicConfig fetched under a different household session (sign-in/sign-out raced it) is stale.
+        if (sentSessionToken !== undefined && sentSessionToken !== ((state.googleUser && state.googleUser.token) || '')) {
             return state.config;
         }
         // Only full PublicConfig / BuildPublicState responses may replace state.config or clear sessions/auth.
@@ -1663,7 +1672,7 @@
             }
         }
 
-        // A token the server no longer accepts has expired or been revoked ("Sign out all devices")
+        // A token the server no longer accepts has expired or been revoked ("Sign out all devices").
         if (state.googleUser && state.googleUser.token) {
             if (!cfg.session) {
                 if (hadGuestPassToken && typeof detachEndedWatchPartyCleanly === 'function') {

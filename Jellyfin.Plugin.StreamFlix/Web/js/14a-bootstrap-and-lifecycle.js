@@ -12,10 +12,14 @@
                 document.documentElement.setAttribute('data-sf-ready', '1');
             }
             var curtain = document.getElementById('sf-boot-curtain');
-            if (curtain && !curtain.getAttribute('data-sf-deadman-mounted')) {
+            // Always auto-dismiss normal boot curtains AND late timeout watchdogs once ClientScript initializes;
+            // only keep an explicit ?sf_admin_recovery=1 admin recovery dialog open.
+            if (curtain && curtain.getAttribute('data-sf-explicit-recovery') !== '1') {
                 curtain.classList.add('sf-curtain-done');
+                curtain.style.pointerEvents = 'none';
+                curtain.style.opacity = '0';
                 setTimeout(function () {
-                    if (curtain.parentNode && !curtain.getAttribute('data-sf-deadman-mounted')) {
+                    if (curtain.parentNode && curtain.getAttribute('data-sf-explicit-recovery') !== '1') {
                         curtain.parentNode.removeChild(curtain);
                     }
                 }, 240);
@@ -147,7 +151,8 @@
             Array.prototype.forEach.call(document.querySelectorAll('[data-streamflix-corner-brand="true"]'), function (bEl) {
                 bEl.removeAttribute('data-streamflix-corner-brand');
             });
-            if (state.pluginDisabled) {
+            // Live enableStreamFlixUi toggles keep styles loaded so a later re-enable renders without a reload.
+            if (state.pluginDisabled || isNativeUiFallbackRequested()) {
                 Array.prototype.forEach.call(document.querySelectorAll('link[href*="/StreamFlix/ClientStyles"]'), function (lnk) {
                     lnk.disabled = true;
                 });
@@ -298,12 +303,14 @@
             return;
         }
         var skewKey = srvVer + '|' + srvAsset;
+        var skewMarked = false;
         try {
             if (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('streamflix_sw_bust_v1') === skewKey) {
                 return;
             }
             if (typeof sessionStorage !== 'undefined') {
                 sessionStorage.setItem('streamflix_sw_bust_v1', skewKey);
+                skewMarked = true;
             }
         } catch (eSs) {
             if (swSkewCheckRan) {
@@ -312,7 +319,8 @@
         }
         swSkewCheckRan = true;
         flushStaleServiceWorkerAndBundleCaches(srvAsset || srvVer).then(function () {
-            if (isAdminConfigRoute()) {
+            // Without a persisted reload marker (opaque/blocked storage) a reload could loop forever.
+            if (isAdminConfigRoute() || !skewMarked || !isLocalStoragePersistent()) {
                 return;
             }
             if (isVideoPlayerActive()) {
@@ -330,6 +338,25 @@
         });
     }
 
+    function invalidateInFlightPublicConfig() {
+        configFetchSeq++;
+        configFetchInFlight = null;
+    }
+
+    function runPendingVersionReload() {
+        if (!state.pendingVersionReload || isVideoPlayerActive() || isAdminConfigRoute() || !isLocalStoragePersistent()) {
+            return false;
+        }
+        state.pendingVersionReload = false;
+        try {
+            if (window.location && typeof window.location.reload === 'function') {
+                window.location.reload();
+                return true;
+            }
+        } catch (eDefRel) {}
+        return false;
+    }
+
     function fetchPublicConfig(forceFresh) {
         bindNetworkConnectivityListenersOnce();
         if (configFetchInFlight && !forceFresh) {
@@ -338,12 +365,13 @@
         lastConfigFetchAt = Date.now();
         // Monotonic guard: an older in-flight request must never overwrite a newer forced refresh.
         var seq = ++configFetchSeq;
+        var sentSessionToken = (state.googleUser && state.googleUser.token) ? state.googleUser.token : '';
         var reqPromise = apiFetch('/StreamFlix/PublicConfig').then(function (cfg) {
             if (seq !== configFetchSeq) {
                 return state.config;
             }
             setNetworkOfflineState(false);
-            applyConfigFromServerResponse(cfg);
+            applyConfigFromServerResponse(cfg, sentSessionToken);
             checkServiceWorkerVersionSkew(cfg);
             return state.config;
         }).catch(function (err) {
@@ -487,14 +515,8 @@
         }
 
         ensureHeaderWidgets();
-        if (state.pendingVersionReload && !isVideoPlayerActive() && !isAdminConfigRoute()) {
-            state.pendingVersionReload = false;
-            try {
-                if (window.location && typeof window.location.reload === 'function') {
-                    window.location.reload();
-                    return;
-                }
-            } catch (eDefRel) {}
+        if (runPendingVersionReload()) {
+            return;
         }
 
         if (state.embeddedAdminModalOpen) {
@@ -976,6 +998,9 @@
         }, { passive: true });
 
         document.addEventListener('keydown', function (ev) {
+            if (!isStreamFlixRuntimeEnabled()) {
+                return;
+            }
             if (isRemoteBackEvent(ev) && (osdState.episodesOpen || osdState.tracksOpen)) {
                 ev.preventDefault();
                 ev.stopPropagation();
@@ -1176,15 +1201,9 @@
                 syncDeviceLayoutClasses();
                 if (state.activeProfile && state.config && state.config.enableStreamFlixUi !== false) {
                     ensureHeaderWidgets();
-        if (state.pendingVersionReload && !isVideoPlayerActive() && !isAdminConfigRoute()) {
-            state.pendingVersionReload = false;
-            try {
-                if (window.location && typeof window.location.reload === 'function') {
-                    window.location.reload();
-                    return;
-                }
-            } catch (eDefRel) {}
-        }
+                    if (runPendingVersionReload()) {
+                        return;
+                    }
                 }
                 syncHeroBleed();
                 Array.prototype.forEach.call(document.querySelectorAll('#streamflix-cinema-hub .streamflix-carousel-wrap'), updatePaddleState);

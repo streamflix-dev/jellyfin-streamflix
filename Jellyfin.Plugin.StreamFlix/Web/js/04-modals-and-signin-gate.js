@@ -987,7 +987,7 @@
                     ? completePendingTvPairApprovalIfAny()
                     : null;
                 return Promise.resolve(tvPairDone).then(function () {
-                    return fetchPublicConfig();
+                    return fetchPublicConfig(true);
                 }).then(function () {
                     var pending = pendingId ? findProfileById(pendingId) : null;
                     if (!pending && !res.isAdmin && !adminOnly) {
@@ -1072,7 +1072,7 @@
             ? (!state.guestPassExpanded && !state.adminLoginExpanded && !showTvQuickConnect)
             : (!state.guestPassExpanded && !state.adminLoginExpanded && (ssoEnabled || stdEnabled) && Boolean(state.tvQrExpanded));
         var tvQcFootBtnHtml = (tvQuickConnectReady && !showTvQuickConnect)
-            ? ('<button type="button" class="streamflix-admin-fallback-link" id="streamflix-expand-tv-qc">'
+            ? ('<button type="button" class="streamflix-admin-fallback-link streamflix-tv-qc-trigger-btn" id="streamflix-expand-tv-qc">'
                 + icon('link') + '<span>' + escapeHtml(sfT('quick_connect')) + '</span>'
                 + '</button>')
             : '';

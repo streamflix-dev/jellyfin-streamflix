@@ -243,7 +243,7 @@
             showToast('Sign in to download media.', 'error');
             return;
         }
-        var absBase = apiBase() || window.location.origin;
+        var absBase = apiBase() || resolveWindowHttpOrigin();
         try {
             absBase = new URL(absBase, window.location.href).toString().replace(/\/+$/, '');
         } catch (eUrl) {

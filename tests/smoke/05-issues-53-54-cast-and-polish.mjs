@@ -2093,6 +2093,192 @@ export async function runIssuesAndPolishChecks() {
             smartCtx.state.hubData.userId = 'U1';
             assert.equal(smartCtx.resolveOsdItemLibrarySync({ Id: 'ep9', ParentId: 'lib-anime' }).name, 'Anime');
         }
+
+        // Issue #59: LG webOS Origin: null, Quick Connect, Watchdog auto-dismiss, stale PublicConfig race & Native UI fallback
+        {
+            const errCs = readSvc('StreamFlixErrorCodes');
+            const authCs = readCtrl('Auth');
+            const sfCs = readSvc('StreamFlixStartupFilter');
+            const js01a = fs.readFileSync(path.join(jsDir, '01a-core-state-and-storage.js'), 'utf8');
+            const js01b = fs.readFileSync(path.join(jsDir, '01b-api-and-auth-transport.js'), 'utf8');
+            const js02 = fs.readFileSync(path.join(jsDir, '02-jf12-interceptors-and-sync.js'), 'utf8');
+            const js03 = fs.readFileSync(path.join(jsDir, '03-auth-flows-and-activation.js'), 'utf8');
+            const js04 = fs.readFileSync(path.join(jsDir, '04-modals-and-signin-gate.js'), 'utf8');
+            const js14a = fs.readFileSync(path.join(jsDir, '14a-bootstrap-and-lifecycle.js'), 'utf8');
+            const js14b = fs.readFileSync(path.join(jsDir, '14b-dpad-and-command-palette.js'), 'utf8');
+            const js05 = fs.readFileSync(path.join(jsDir, '05-profile-picker-and-editor.js'), 'utf8');
+            const css02b = fs.readFileSync(path.join(cssDir, '02b-profile-picker-and-editor.css'), 'utf8');
+
+            assert.match(errCs, /IsAllowedSmartTvNullOrigin\(/, 'SameOriginGuard must gate Smart TV Origin: null requests cleanly (#59)');
+            assert.match(authCs, /data-sf-explicit-recovery/, 'BootGuard must distinguish explicit admin recovery from timeout watchdog (#59)');
+            assert.match(authCs, /id=""sf-dm-native""/, 'BootGuard watchdog must offer 1-click Use Native Jellyfin UI button (#59)');
+            assert.match(authCs, /isSmartTvBoot\(\) \? 12000 : 6500/, 'BootGuard must allow 12s boot window on Smart TVs (#59)');
+            assert.match(authCs, /authInfo \?\?= new AuthorizationInfo\(\);/, 'BeginQuickConnectSignIn must handle missing Authorization headers cleanly (#59)');
+            assert.match(sfCs, /if \(config != null && !config\.EnableStreamFlixUi\)\s*\{/, 'StartupFilter must keep the server-side UI disable switch (#59)');
+            assert.doesNotMatch(sfCs, /sf_native/, 'StartupFilter must not skip bundle injection on unauthenticated ?sf_native=1; BootGuard/ClientScript enforce Kids & Guest scoping (#59)');
+            assert.match(js01a, /function isLocalStoragePersistent\(\)/, '01a must probe localStorage persistence for opaque webOS WebViews (#59)');
+            assert.match(js01b, /isNativeUiFallbackRequested\(\)/, 'isStreamFlixRuntimeEnabled must honor sf_native session opt-out (#59)');
+            assert.match(js01b, /function resolveWindowHttpOrigin\(\)[\s\S]*?loc\.origin !== 'null'/, 'apiBase must never prepend literal "null" origin (#59)');
+            assert.doesNotMatch(js01b, /new URL\([^)]*window\.location\.origin\)/, 'URL resolution must never use an opaque "null" base (#59)');
+            assert.match(js02, /function clearHouseholdSession\(\) \{[^}]*invalidateInFlightPublicConfig\(\);/, 'Sign-out must invalidate in-flight authenticated PublicConfig (#59)');
+            assert.match(js02, /function setHouseholdSession\(session\) \{[\s\S]*?authKind === 'guest_pass'\) \{\s*clearNativeUiFallbackSession\(\);/, 'Guest Pass sign-in must clear the Native UI fallback session (#59)');
+            assert.match(js02, /invalidateInFlightPublicConfig\(\)/, 'setHouseholdSession must invalidate in-flight pre-login PublicConfig (#59)');
+            assert.match(js02, /if \(sentSessionToken !== undefined && sentSessionToken !== \(\(state\.googleUser && state\.googleUser\.token\) \|\| ''\)\) \{\s*return state\.config;/, 'applyConfigFromServerResponse must drop PublicConfig fetched under a different session (#59)');
+            assert.match(js03, /sendAnonEmbyAuth:\s*true/, 'QuickConnect/Begin must send anonymous MediaBrowser device header (#59)');
+            assert.match(js03, /canReloadSafely = isLocalStoragePersistent\(\);/, 'activateServerProfile must skip page reload when localStorage is non-persistent (#59)');
+            assert.match(js03, /if \(reloadMarked && isLocalStoragePersistent\(\)\) \{\s*window\.location\.reload\(\);/, 'Guest Pass redemption must not reload on non-persistent storage (#59)');
+            assert.match(js03, /if \(activated\.isKids\) \{\s*clearNativeUiFallbackSession\(\);/, 'Kids activation must clear the Native UI fallback session (#59)');
+            assert.match(js03, /completePendingTvPairApprovalIfAny\(\);\s*\}\s*fetchPublicConfig\(true\)\.catch/, 'No-reload activation path must force a fresh PublicConfig (#59)');
+            assert.match(js05, /sessionStorage\.removeItem\('sf_native_ui_session'\);/, 'Household sign-out must clear the Native UI fallback session (#59)');
+            assert.match(authCs, /clearNativeSession\(\);\s*unlockAdminRecoveryDom\(\);/, 'Admin recovery sign-in must clear the Native UI fallback session (#59)');
+            assert.match(js04, /icon\('link'\) \+ '<span>' \+ escapeHtml\(sfT\('quick_connect'\)\) \+ '<\/span>'/, 'TV Quick Connect trigger label must be fully localized (#59)');
+            assert.match(js14b, /if \(isNativeUiFallbackRequested\(\)\) \{\s*teardownStreamFlixUi\(\);\s*return;/, 'bootstrap must fully skip StreamFlix in Native UI fallback (#59)');
+            assert.match(js14a, /if \(state\.pluginDisabled \|\| isNativeUiFallbackRequested\(\)\) \{\s*Array\.prototype\.forEach\.call\(document\.querySelectorAll\('link\[href\*="\/StreamFlix\/ClientStyles"\]'\)/, 'teardown must disable ClientStyles in Native UI fallback (#59)');
+            assert.match(js14a, /document\.addEventListener\('keydown', function \(ev\) \{\s*if \(!isStreamFlixRuntimeEnabled\(\)\) \{\s*return;/, 'Global key handler must be inert when the runtime is off (#59)');
+            assert.match(js14a, /isAdminConfigRoute\(\) \|\| !skewMarked \|\| !isLocalStoragePersistent\(\)/, 'Version-skew reload must not loop on non-persistent storage (#59)');
+            assert.equal((js14a.match(/window\.location\.reload\(\);\s*return true;/g) || []).length, 1, 'Deferred version reload must be centralized in runPendingVersionReload (#59)');
+            assert.match(authCs, /try \{\{ reloadBtn\.focus\(\); \}\} catch/, 'Watchdog must focus Reload for D-pad remotes (#59)');
+            const bootGuardSrc = authCs.slice(authCs.indexOf('BuildBootGuardJavaScript('), authCs.indexOf('[HttpPost("VerifyGoogle")]'));
+            assert.doesNotMatch(bootGuardSrc, /gap:\d/, 'BootGuard must use margins instead of flex gap for Chromium 68/83 (#59)');
+            assert.match(bootGuardSrc, /var btnGap = 'margin:0 8px 8px 0;';/, 'BootGuard buttons must carry margin spacing (#59)');
+            assert.match(bootGuardSrc, /\(allowNative \? '    <button id=""sf-dm-native""/, 'BootGuard must omit Native UI button for Kids/Guest sessions (#59)');
+            assert.match(bootGuardSrc, /var srvAddr = resolveHttpOrigin\(\) \+ base;/, 'BootGuard must not write a "null" server address (#59)');
+            assert.match(js04, /return fetchPublicConfig\(true\);/, 'Password login must force a fresh PublicConfig after sign-in (#59)');
+            assert.match(js14b, /window\.webOS\s*!==\s*'undefined'/, 'detectTvEnvironment must detect webOS runtime globals (#59)');
+            assert.match(js14b, /Stats for Nerds/, 'Shortcuts modal must list Shift+D Stats for Nerds shortcut');
+            assert.match(css02b, /\.streamflix-tv-qc-trigger-btn:focus/, 'TV Quick Connect trigger button must have explicit focus styling');
+
+            // Behavioral VM check: dismissStreamFlixBootCurtain auto-dismisses timeout watchdog but preserves explicit recovery
+            const dismissSrc = js14a.slice(js14a.indexOf('    function dismissStreamFlixBootCurtain()'), js14a.indexOf('    function teardownStreamFlixUi()'));
+            const runDismissTest = (attrs) => {
+                let removed = false;
+                const docAttrs = {};
+                const curtain = {
+                    style: {},
+                    classList: { add: () => {} },
+                    getAttribute: (k) => (k in attrs ? attrs[k] : null),
+                    parentNode: { removeChild: () => { removed = true; } },
+                };
+                const dCtx = vm.createContext({
+                    document: {
+                        documentElement: {
+                            getAttribute: (k) => (k in docAttrs ? docAttrs[k] : null),
+                            setAttribute: (k, v) => { docAttrs[k] = String(v); },
+                        },
+                        getElementById: (id) => (id === 'sf-boot-curtain' ? curtain : null),
+                    },
+                    setTimeout: (fn) => { fn(); return 1; },
+                });
+                vm.runInContext(dismissSrc, dCtx);
+                dCtx.dismissStreamFlixBootCurtain();
+                return { removed, ready: docAttrs['data-sf-ready'] };
+            };
+            assert.equal(runDismissTest({ 'data-sf-deadman-mounted': '1' }).removed, true, 'Late ClientScript boot must auto-dismiss timeout watchdog overlay (#59)');
+            assert.equal(runDismissTest({ 'data-sf-deadman-mounted': '1', 'data-sf-explicit-recovery': '1' }).removed, false, 'Explicit ?sf_admin_recovery=1 overlay must remain open (#59)');
+
+            const memStore = (init) => {
+                const m = Object.assign({}, init || {});
+                return {
+                    m,
+                    getItem: (k) => (Object.prototype.hasOwnProperty.call(m, k) ? m[k] : null),
+                    setItem: (k, v) => { m[k] = String(v); },
+                    removeItem: (k) => { delete m[k]; },
+                };
+            };
+
+            // Behavioral VM check: opaque Origin: null never throws or emits "null/..." URLs
+            const originSrc = js01b.slice(js01b.indexOf('    function apiBase()'), js01b.indexOf('    function getJellyfinDeviceInfo()'));
+            const runOrigin = (loc, apiClient) => {
+                const oCtx = vm.createContext({
+                    window: { location: loc },
+                    URL,
+                    resolveActiveApiClient: () => apiClient || null,
+                    resolveDetectedSubpathPrefix: () => '',
+                });
+                vm.runInContext(originSrc, oCtx);
+                return oCtx;
+            };
+            const opaque = runOrigin({ origin: 'null', protocol: 'https:', host: 'jf.example.com', pathname: '/web/' });
+            assert.equal(opaque.resolveWindowHttpOrigin(), 'https://jf.example.com');
+            assert.equal(opaque.apiBase(), 'https://jf.example.com', 'apiBase must rebuild http(s) origin from protocol/host when origin is "null" (#59)');
+            assert.equal(opaque.isSafeSameOriginUrl('/Items?Limit=1'), true, 'Interceptors must keep working in opaque-origin webOS contexts (#59)');
+            assert.equal(opaque.isSafeSameOriginUrl('https://jf.example.com/Users/Me'), true);
+            assert.equal(opaque.isSafeSameOriginUrl('https://evil.example.com/Users/Me'), false);
+            assert.equal(opaque.isSafeSameOriginUrl('//evil.example.com/x'), false);
+            const opaqueFile = runOrigin({ origin: 'null', protocol: 'file:', host: '', pathname: '/index.html' });
+            assert.equal(opaqueFile.resolveWindowHttpOrigin(), '');
+            assert.equal(opaqueFile.isSafeSameOriginUrl('/Items'), false, 'Relative URLs must fail closed without an http(s) origin (#59)');
+            const opaqueApi = runOrigin({ origin: 'null', protocol: 'file:', host: '', pathname: '/index.html' }, { serverAddress: () => 'https://media.example.com:8920/jf' });
+            assert.equal(opaqueApi.resolveWindowHttpOrigin(), 'https://media.example.com:8920');
+            assert.equal(opaqueApi.isSafeSameOriginUrl('https://media.example.com:8920/jf/Items'), true);
+
+            // Behavioral VM check: opaque origins are never treated as persistent storage
+            const lsSrc = 'var localStoragePersistentCache = null;\n' + js01a.slice(js01a.indexOf('    function isLocalStoragePersistent()'), js01a.indexOf('    function loadJson('));
+            const lsCtx = vm.createContext({ window: { location: { origin: 'null' } }, localStorage: memStore() });
+            vm.runInContext(lsSrc, lsCtx);
+            assert.equal(lsCtx.isLocalStoragePersistent(), false, 'Opaque-origin storage must be treated as non-persistent (#59)');
+            const lsCtx2 = vm.createContext({ window: { location: { origin: 'https://jf.example.com' } }, localStorage: memStore() });
+            vm.runInContext(lsSrc, lsCtx2);
+            assert.equal(lsCtx2.isLocalStoragePersistent(), true);
+
+            // Behavioral VM check: Kids profiles & Guest Passes can never enter the Native UI fallback
+            const nativeSrc = js01b.slice(js01b.indexOf('    function clearNativeUiFallbackSession()'), js01b.indexOf('    function isStreamFlixRuntimeEnabled()'));
+            const runNative = (opts) => {
+                const ls = memStore(opts.ls);
+                const ss = memStore(opts.ss);
+                const parse = (store) => (k, fb) => { const raw = store.getItem(k); return raw ? JSON.parse(raw) : fb; };
+                const nCtx = vm.createContext({
+                    window: { location: { search: opts.search || '', hash: opts.hash || '#/home' } },
+                    state: opts.state || { activeProfile: null, googleUser: null, config: null },
+                    localStorage: ls,
+                    sessionStorage: ss,
+                    loadJson: parse(ls),
+                    loadSessionJson: parse(ss),
+                    PROFILE_KEY: 'streamflix_active_profile_v64',
+                    TAB_PROFILE_KEY: 'streamflix_tab_profile_v1',
+                    GOOGLE_KEY: 'streamflix_session_v7',
+                });
+                vm.runInContext(nativeSrc, nCtx);
+                return { result: nCtx.isNativeUiFallbackRequested(), flag: ss.getItem('sf_native_ui_session') };
+            };
+            assert.deepEqual(runNative({ search: '?sf_native=1' }), { result: true, flag: '1' }, 'Adult sessions may opt into Native UI (#59)');
+            assert.deepEqual(runNative({}), { result: false, flag: null });
+            assert.deepEqual(runNative({ search: '?sf_native=1', ls: { streamflix_active_profile_v64: JSON.stringify({ id: 'k', isKids: true }) } }), { result: false, flag: null }, 'Kids household profile must refuse ?sf_native=1 (#59)');
+            assert.deepEqual(runNative({ ss: { sf_native_ui_session: '1', streamflix_tab_profile_v1: JSON.stringify({ id: 'k', isKids: true }) } }), { result: false, flag: null }, 'Kids tab profile must clear a stale Native UI session (#59)');
+            assert.deepEqual(runNative({ search: '?sf_native=1', ls: { streamflix_session_v7: JSON.stringify({ token: 't', authKind: 'guest_pass' }) } }), { result: false, flag: null }, 'Guest Pass must refuse ?sf_native=1 (#59)');
+            assert.deepEqual(runNative({ hash: '#/home?sf_native=1', ls: { _deviceId2: 'streamflix-guest-abc-123' } }), { result: false, flag: null }, 'Guest device must refuse sf_native (#59)');
+            assert.deepEqual(runNative({ search: '?sf_native=1', state: { activeProfile: null, googleUser: null, config: { isGuestPass: true } } }), { result: false, flag: null });
+
+            // Behavioral VM check: BootGuard restricted-session detection mirrors ClientScript
+            const bgRestrictSrc = authCs.slice(authCs.indexOf('  function readStoredJson(storeName, key){{'), authCs.indexOf('  function clearNativeSession(){{'))
+                .replace(/\{\{/g, '{').replace(/\}\}/g, '}');
+            const runBgRestricted = (ls, ss) => {
+                const bCtx = vm.createContext({});
+                bCtx.window = { localStorage: memStore(ls), sessionStorage: memStore(ss) };
+                vm.runInContext(bgRestrictSrc, bCtx);
+                return bCtx.isRestrictedSession();
+            };
+            assert.equal(runBgRestricted({}, {}), false);
+            assert.equal(runBgRestricted({ streamflix_active_profile_v64: JSON.stringify({ isKids: true }) }, {}), true);
+            assert.equal(runBgRestricted({}, { streamflix_tab_profile_v1: JSON.stringify({ isKids: true }) }), true);
+            assert.equal(runBgRestricted({ streamflix_session_v7: JSON.stringify({ authKind: 'guest_pass' }) }, {}), true);
+            assert.equal(runBgRestricted({ _deviceId2: 'streamflix-guest-p1-x' }, {}), true);
+            assert.match(authCs, /if \(isRestrictedSession\(\)\) \{\{\s*clearNativeSession\(\);\s*\}\} else if \(!explicitRecovery/, 'BootGuard must refuse sf_native for Kids/Guest sessions (#59)');
+
+            // Behavioral VM check: stale PublicConfig responses are dropped on both sign-in and sign-out races
+            const applyHead = js02.slice(js02.indexOf('    function applyConfigFromServerResponse(cfg, sentSessionToken) {'), js02.indexOf('        // Only full PublicConfig')) + '        return "applied";\n    }\n';
+            const aCtx = vm.createContext({ state: { config: 'CURRENT', googleUser: null } });
+            vm.runInContext(applyHead, aCtx);
+            const fullCfg = { hasAccess: true, profiles: [] };
+            aCtx.state.googleUser = { token: 'NEW' };
+            assert.equal(aCtx.applyConfigFromServerResponse(fullCfg, ''), 'CURRENT', 'Pre-login PublicConfig must not overwrite a newly minted session (#59)');
+            aCtx.state.googleUser = null;
+            assert.equal(aCtx.applyConfigFromServerResponse(fullCfg, 'OLD'), 'CURRENT', 'Authenticated PublicConfig resolving after sign-out must not restore access (#59)');
+            assert.equal(aCtx.applyConfigFromServerResponse(fullCfg, ''), 'applied');
+            assert.equal(aCtx.applyConfigFromServerResponse(fullCfg), 'applied');
+            aCtx.state.googleUser = { token: 'T' };
+            assert.equal(aCtx.applyConfigFromServerResponse(fullCfg, 'T'), 'applied');
+        }
     }
-    console.log('[PASS] 1.0 hardening audit (palette, Kids caches, #46 hover order, Admin portals, Error-Codes 1:1, wiki drift, security headers, icons, Seerr cards, co-watching, empty-password remediation, video transparency, #53 avatar & detail card fixes, Add to Collection, Watch Party QR, #54 profile switcher library scoping, remote cast, webOS TV, desktop/mobile UI, Books hub, Remote Subtitles, CodeQL, nav reordering, UI polish, Admin Dashboard theming & Cinema Player completeness) verified');
+    console.log('[PASS] 1.0 hardening audit (palette, Kids caches, #46 hover order, Admin portals, Error-Codes 1:1, wiki drift, security headers, icons, Seerr cards, co-watching, empty-password remediation, video transparency, #53 avatar & detail card fixes, Add to Collection, Watch Party QR, #54 profile switcher library scoping, remote cast, webOS TV #59, desktop/mobile UI, Books hub, Remote Subtitles, CodeQL, nav reordering, UI polish, Admin Dashboard theming & Cinema Player completeness) verified');
 }

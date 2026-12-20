@@ -283,18 +283,27 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
         return trimmed;
     }
 
+    // Never paint the boot-cloak canvas over native video-player transparency classes (ExoPlayer / jellyfin-webos / JMP).
+    private const string BootCloakCanvasGuard =
+        "html:not([data-sf-ready=\"1\"]):not([data-sf-admin-recovery=\"1\"]):not(.bfx-in-video):not(.transparentDocument):not(.backgroundContainer-transparent):not(.bfx-native-exo-playing)";
+
     public static string BuildHeadBootCloakBlock()
     {
         return $"{HeadStartComment}\n"
             + "<style id=\"sf-boot-cloak\">"
-            + "html:not([data-sf-ready=\"1\"]):not([data-sf-admin-recovery=\"1\"]){background:#0a0a0d!important;}"
-            + "html:not([data-sf-ready=\"1\"]):not([data-sf-admin-recovery=\"1\"]) body{background:#0a0a0d!important;}"
-            + "html:not([data-sf-ready=\"1\"]):not([data-sf-admin-recovery=\"1\"]) body > :not(#sf-boot-curtain):not(#streamflix-overlay-root){opacity:0!important;pointer-events:none!important;}"
+            + BootCloakCanvasGuard + "{background:#0a0a0d!important;}"
+            + BootCloakCanvasGuard + " body:not(.streamflix-in-video-player):not(.bfx-native-exo-playing){background:#0a0a0d!important;}"
+            + "html[data-sf-watchdog=\"1\"]:not([data-sf-ready=\"1\"]):not([data-sf-admin-recovery=\"1\"]) body > :not(#sf-boot-curtain):not(#streamflix-overlay-root){opacity:0!important;pointer-events:none!important;}"
+            + "html:not([data-sf-ready=\"1\"]):not([data-sf-admin-recovery=\"1\"]):not([data-sf-watchdog=\"1\"]) body > :not(#sf-boot-curtain):not(#streamflix-overlay-root){animation:sfCloakFailOpen .2s ease 9s both;}"
+            + "html:not([data-sf-ready=\"1\"]):not([data-sf-admin-recovery=\"1\"]):not([data-sf-watchdog=\"1\"]) #sf-boot-curtain{animation:sfCurtainFailOpen .25s ease 9s forwards;}"
             + "#sf-boot-curtain{position:fixed;top:0;right:0;bottom:0;left:0;inset:0;z-index:2147483640;background:radial-gradient(circle at 50% 38%,rgba(229,9,20,.12),#0a0a0d 64%);display:flex;align-items:center;justify-content:center;color:#f5f5f7;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;transition:opacity .22s ease;}"
             + "#sf-boot-curtain.sf-curtain-done{opacity:0;pointer-events:none;}"
             + "#sf-boot-curtain .sf-boot-pulse{width:38px;height:38px;border-radius:50%;border:3px solid rgba(255,255,255,.14);border-top-color:#E50914;animation:sfBootSpin .75s linear infinite;}"
             + "@keyframes sfBootSpin{to{transform:rotate(360deg);}}"
-            + "</style>\n"
+            + "@keyframes sfCloakFailOpen{0%{opacity:0;pointer-events:none;}100%{opacity:1;pointer-events:auto;}}"
+            + "@keyframes sfCurtainFailOpen{to{opacity:0;pointer-events:none;visibility:hidden;}}"
+            + "</style>"
+            + "<noscript><style>html body > :not(#sf-boot-curtain){opacity:1!important;pointer-events:auto!important;}#sf-boot-curtain{display:none!important;}</style></noscript>\n"
             + $"{HeadEndComment}";
     }
 

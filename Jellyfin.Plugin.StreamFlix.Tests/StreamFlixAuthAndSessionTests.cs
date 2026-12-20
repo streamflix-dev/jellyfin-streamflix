@@ -678,6 +678,104 @@ public partial class StreamFlixCoreTests
             secFetchSiteHeader: "cross-site",
             userAgentHeader: webOsUa,
             refererHeader: string.Empty));
+
+        // Issue #59: LG webOS 5 (file:// packaged WebAppManager) sends literal Origin: null on JSON/header POSTs
+        Assert.True(StreamFlixSameOriginGuardAttribute.IsSameOriginOrNativeRequest(
+            requestHost: "media.example.com",
+            forwardedHost: null,
+            originHeader: "null",
+            secFetchSiteHeader: string.Empty,
+            userAgentHeader: webOsUa,
+            refererHeader: string.Empty,
+            contentTypeHeader: "application/json; charset=utf-8",
+            hasCustomAuthHeader: false));
+        Assert.True(StreamFlixSameOriginGuardAttribute.IsSameOriginOrNativeRequest(
+            requestHost: "media.example.com",
+            forwardedHost: null,
+            originHeader: "null",
+            secFetchSiteHeader: "cross-site",
+            userAgentHeader: webOsUa,
+            refererHeader: "https://media.example.com/web/index.html",
+            contentTypeHeader: "application/json",
+            hasCustomAuthHeader: false));
+        Assert.True(StreamFlixSameOriginGuardAttribute.IsSameOriginOrNativeRequest(
+            requestHost: "media.example.com",
+            forwardedHost: null,
+            originHeader: "null",
+            secFetchSiteHeader: string.Empty,
+            userAgentHeader: webOsUa,
+            refererHeader: string.Empty,
+            contentTypeHeader: string.Empty,
+            hasCustomAuthHeader: true));
+
+        // Origin: null must stay blocked for desktop browsers, simple form/text POSTs (CSRF), and third-party/file Referers
+        Assert.False(StreamFlixSameOriginGuardAttribute.IsSameOriginOrNativeRequest(
+            requestHost: "media.example.com",
+            forwardedHost: null,
+            originHeader: "null",
+            secFetchSiteHeader: string.Empty,
+            userAgentHeader: desktopUa,
+            refererHeader: string.Empty,
+            contentTypeHeader: "application/json",
+            hasCustomAuthHeader: true));
+        Assert.False(StreamFlixSameOriginGuardAttribute.IsSameOriginOrNativeRequest(
+            requestHost: "media.example.com",
+            forwardedHost: null,
+            originHeader: "null",
+            secFetchSiteHeader: string.Empty,
+            userAgentHeader: webOsUa,
+            refererHeader: string.Empty,
+            contentTypeHeader: "application/x-www-form-urlencoded",
+            hasCustomAuthHeader: false));
+        Assert.False(StreamFlixSameOriginGuardAttribute.IsSameOriginOrNativeRequest(
+            requestHost: "media.example.com",
+            forwardedHost: null,
+            originHeader: "null",
+            secFetchSiteHeader: string.Empty,
+            userAgentHeader: webOsUa,
+            refererHeader: "https://evil.example.com/phish",
+            contentTypeHeader: "application/json",
+            hasCustomAuthHeader: true));
+        Assert.False(StreamFlixSameOriginGuardAttribute.IsSameOriginOrNativeRequest(
+            requestHost: "media.example.com",
+            forwardedHost: null,
+            originHeader: "null",
+            secFetchSiteHeader: "cross-site",
+            userAgentHeader: webOsUa,
+            refererHeader: "file://media.example.com/web/index.html",
+            contentTypeHeader: "application/json",
+            hasCustomAuthHeader: true));
+        Assert.False(StreamFlixSameOriginGuardAttribute.IsExplicitlyAllowedClientOrigin("null", new[] { "null", "https://media.example.com" }));
+
+        // Origin: null is trusted only from packaged TV app runtimes, never standalone TV web browsers
+        // (any visited site can frame a sandboxed iframe there).
+        static bool NullOriginJsonPost(string ua, string secSite = "") => StreamFlixSameOriginGuardAttribute.IsSameOriginOrNativeRequest(
+            requestHost: "media.example.com",
+            forwardedHost: null,
+            originHeader: "null",
+            secFetchSiteHeader: secSite,
+            userAgentHeader: ua,
+            refererHeader: string.Empty,
+            contentTypeHeader: "application/json",
+            hasCustomAuthHeader: true);
+        const string tizenAppUa = "Mozilla/5.0 (SMART-TV; LINUX; Tizen 6.0) AppleWebKit/537.36 (KHTML, like Gecko) 76.0.3809.146/6.0 TV Safari/537.36";
+        Assert.True(NullOriginJsonPost(webOsUa));
+        Assert.True(NullOriginJsonPost(webOsUa, "cross-site"));
+        Assert.True(NullOriginJsonPost(tizenAppUa));
+        Assert.False(NullOriginJsonPost("Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/87.0.4280.88 Safari/537.36"));
+        Assert.False(NullOriginJsonPost("Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/87.0.4280.88 Safari/537.36 LG Browser/8.00.00 WebAppManager"));
+        Assert.False(NullOriginJsonPost("Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/87.0.4280.88 Safari/537.36 LGBrowser/8.00.00", "cross-site"));
+        Assert.False(NullOriginJsonPost("Mozilla/5.0 (SMART-TV; LINUX; Tizen 6.0) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/4.0 Chrome/76.0.3809.146 TV Safari/537.36"));
+        Assert.False(NullOriginJsonPost("Mozilla/5.0 (Linux; Tizen 5.5; SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/69.0.3497.106 Safari/537.36 OPR/46.0.2207.0 OMI/4.13.0.180.Gemini.45"));
+
+        // Boot cloak includes pure-CSS fail-open & noscript safety so stripped/blocked scripts never hide native Jellyfin forever
+        var bootCloak = Plugin.BuildHeadBootCloakBlock();
+        Assert.Contains("sfCloakFailOpen", bootCloak, StringComparison.Ordinal);
+        Assert.Contains("sfCurtainFailOpen", bootCloak, StringComparison.Ordinal);
+        Assert.Contains("data-sf-watchdog=\"1\"", bootCloak, StringComparison.Ordinal);
+        Assert.Contains("<noscript>", bootCloak, StringComparison.Ordinal);
+        Assert.Contains(":not(.bfx-in-video):not(.transparentDocument):not(.backgroundContainer-transparent):not(.bfx-native-exo-playing)", bootCloak, StringComparison.Ordinal);
+        Assert.Contains("body:not(.streamflix-in-video-player):not(.bfx-native-exo-playing){background:#0a0a0d!important;}", bootCloak, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -894,14 +894,12 @@
 
     function getYouTubeRelayExpectedOrigin() {
         try {
-            var u = new URL(apiBase(), window.location.origin);
+            var u = resolveHttpUrl(apiBase());
             if (u && u.origin && u.origin !== 'null') {
                 return u.origin;
             }
         } catch (e) {}
-        return (window.location && window.location.origin && window.location.origin !== 'null')
-            ? window.location.origin
-            : '';
+        return resolveWindowHttpOrigin();
     }
 
     function sendCommandToYouTubeRelay(iframeEl, cmd, args) {

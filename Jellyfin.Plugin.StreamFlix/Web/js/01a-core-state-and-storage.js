@@ -295,6 +295,28 @@
     };
 
     var nativeFetch = window.fetch ? window.fetch.bind(window) : null;
+    var localStoragePersistentCache = null;
+
+    function isLocalStoragePersistent() {
+        if (localStoragePersistentCache !== null) {
+            return localStoragePersistentCache;
+        }
+        // Opaque origins mint a fresh storage partition on every reload, so same-turn probes are misleading.
+        if (window.location && window.location.origin === 'null') {
+            localStoragePersistentCache = false;
+            return false;
+        }
+        try {
+            var probeKey = '__sf_ls_probe__';
+            localStorage.setItem(probeKey, '1');
+            var ok = localStorage.getItem(probeKey) === '1';
+            localStorage.removeItem(probeKey);
+            localStoragePersistentCache = ok;
+        } catch (eLs) {
+            localStoragePersistentCache = false;
+        }
+        return localStoragePersistentCache;
+    }
 
     function loadJson(key, fallback) {
         if (key && memoryStorageFallback && Object.prototype.hasOwnProperty.call(memoryStorageFallback, key)) {
@@ -918,14 +940,15 @@
 
     function resolveClientGuestShareUrl(code, fallbackUrl) {
         var cleanCode = String(code || '').trim();
-        if (cleanCode && window.location && window.location.origin) {
+        var winOrigin = cleanCode ? resolveWindowHttpOrigin() : '';
+        if (winOrigin) {
             try {
                 if (window.ApiClient && typeof window.ApiClient.getUrl === 'function') {
-                    return new URL(window.ApiClient.getUrl('StreamFlix/Guest/' + encodeURIComponent(cleanCode)), window.location.origin).href;
+                    return new URL(window.ApiClient.getUrl('StreamFlix/Guest/' + encodeURIComponent(cleanCode)), winOrigin).href;
                 }
             } catch (eUrl) {}
             var basePath = String((window.location && window.location.pathname) || '').replace(/\/web\/?(index\.html)?$/i, '');
-            return window.location.origin + basePath.replace(/\/$/, '') + '/StreamFlix/Guest/' + encodeURIComponent(cleanCode);
+            return winOrigin + basePath.replace(/\/$/, '') + '/StreamFlix/Guest/' + encodeURIComponent(cleanCode);
         }
         return String(fallbackUrl || '').trim();
     }

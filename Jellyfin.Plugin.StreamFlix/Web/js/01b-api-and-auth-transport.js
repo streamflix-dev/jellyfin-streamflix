@@ -258,8 +258,47 @@
         return false;
     }
 
+    function clearNativeUiFallbackSession() {
+        try { sessionStorage.removeItem('sf_native_ui_session'); } catch (eNuiClr) {}
+    }
+
+    // Kids profiles and Guest Passes must never escape StreamFlix scoping through the Native UI fallback.
+    function isRestrictedNativeFallbackSession() {
+        var active = state.activeProfile || loadSessionJson(TAB_PROFILE_KEY, null);
+        var household = loadJson(PROFILE_KEY, null);
+        var session = state.googleUser || loadJson(GOOGLE_KEY, null);
+        var deviceId = '';
+        try { deviceId = String(localStorage.getItem('_deviceId2') || ''); } catch (eDev) {}
+        return Boolean((active && active.isKids)
+            || (household && household.isKids)
+            || (session && session.authKind === 'guest_pass')
+            || (state.config && state.config.isGuestPass)
+            || deviceId.indexOf('streamflix-guest-') === 0);
+    }
+
+    function isNativeUiFallbackRequested() {
+        var requested = false;
+        var fromQuery = false;
+        try {
+            var qs = String((window.location && window.location.search) || '') + '&' + String((window.location && window.location.hash) || '');
+            fromQuery = /[?&#]sf_native=1(?:[&#]|$)/i.test(qs);
+            requested = fromQuery || sessionStorage.getItem('sf_native_ui_session') === '1';
+        } catch (eNui) {}
+        if (!requested) {
+            return false;
+        }
+        if (isRestrictedNativeFallbackSession()) {
+            clearNativeUiFallbackSession();
+            return false;
+        }
+        if (fromQuery) {
+            try { sessionStorage.setItem('sf_native_ui_session', '1'); } catch (eSfN) {}
+        }
+        return true;
+    }
+
     function isStreamFlixRuntimeEnabled() {
-        if (state.pluginDisabled || isBundledLocalProtocolOnly()) {
+        if (state.pluginDisabled || isBundledLocalProtocolOnly() || isNativeUiFallbackRequested()) {
             return false;
         }
         if (state.config && state.config.enableStreamFlixUi === false) {
@@ -348,7 +387,33 @@
                 return addr.replace(/\/+$/, '');
             }
         }
-        return window.location.origin + resolveDetectedSubpathPrefix();
+        return resolveWindowHttpOrigin() + resolveDetectedSubpathPrefix();
+    }
+
+    // Opaque webOS/sandboxed contexts report location.origin === 'null'; never emit or resolve against it.
+    function resolveWindowHttpOrigin() {
+        var loc = window.location;
+        if (loc && loc.origin && loc.origin !== 'null') {
+            return loc.origin;
+        }
+        if (loc && loc.host && /^https?:$/i.test(loc.protocol || '')) {
+            return loc.protocol + '//' + loc.host;
+        }
+        try {
+            var ac = resolveActiveApiClient();
+            var addr = (ac && typeof ac.serverAddress === 'function') ? String(ac.serverAddress() || '') : '';
+            var u = addr ? new URL(addr) : null;
+            if (u && /^https?:$/i.test(u.protocol)) {
+                return u.origin;
+            }
+        } catch (eAddr) {}
+        return '';
+    }
+
+    // Throws (like new URL) when urlStr is relative and no http(s) origin can be resolved.
+    function resolveHttpUrl(urlStr) {
+        var winOrigin = resolveWindowHttpOrigin();
+        return winOrigin ? new URL(urlStr, winOrigin) : new URL(urlStr);
     }
 
     function isSafeSameOriginUrl(urlStr) {
@@ -363,16 +428,16 @@
             return false;
         }
         try {
-            var resolved = new URL(trimmed, window.location.origin);
-            if (resolved.origin === window.location.origin) {
+            var resolved = resolveHttpUrl(trimmed);
+            if (!resolved.origin || resolved.origin === 'null') {
+                return false;
+            }
+            if (resolved.origin === resolveWindowHttpOrigin()) {
                 return true;
             }
             var base = apiBase();
-            if (base) {
-                var baseOrigin = new URL(base, window.location.origin).origin;
-                if (resolved.origin === baseOrigin) {
-                    return true;
-                }
+            if (base && resolved.origin === resolveHttpUrl(base).origin) {
+                return true;
             }
         } catch (e) {}
         return false;
@@ -847,19 +912,30 @@
         var rawOpts = options || {};
         var fetchOpts = {};
         Object.keys(rawOpts).forEach(function (k) {
-            if (k !== 'timeoutMs' && k !== 'epochScope') {
+            if (k !== 'timeoutMs' && k !== 'epochScope' && k !== 'sendAnonEmbyAuth') {
                 fetchOpts[k] = rawOpts[k];
             }
         });
         fetchOpts.headers = buildJellyfinAuthHeaders(rawOpts.headers);
+        if (rawOpts.sendAnonEmbyAuth && !fetchOpts.headers['X-Emby-Authorization']) {
+            var anonEmby = getEmbyAuthHeader('');
+            fetchOpts.headers['X-Emby-Authorization'] = anonEmby;
+            if (!fetchOpts.headers['Authorization']) {
+                fetchOpts.headers['Authorization'] = anonEmby;
+            }
+        }
         var isStreamFlixApi = path.indexOf('/StreamFlix/') === 0;
-        if (isStreamFlixApi && state.googleUser && state.googleUser.token) {
-            fetchOpts.headers['X-StreamFlix-Session'] = state.googleUser.token;
+        var sentSessionToken = (isStreamFlixApi && state.googleUser && state.googleUser.token) ? state.googleUser.token : '';
+        if (sentSessionToken) {
+            fetchOpts.headers['X-StreamFlix-Session'] = sentSessionToken;
         }
 
         var timeoutMs = typeof rawOpts.timeoutMs === 'number' ? rawOpts.timeoutMs : DEFAULT_API_TIMEOUT_MS;
         var epochScope = rawOpts.epochScope || '';
-        var ctrl = (typeof AbortController === 'function') ? new AbortController() : null;
+        var ctrl = null;
+        if (typeof AbortController === 'function') {
+            try { ctrl = new AbortController(); } catch (eAc) { ctrl = null; }
+        }
         var timeoutId = null;
         var timedOut = false;
 
@@ -937,7 +1013,10 @@
                         };
                     }
                     if (isStreamFlixApi && err.code === 'google_required') {
-                        handleHouseholdSessionLost();
+                        var curSessionTok = (state.googleUser && state.googleUser.token) || '';
+                        if (!curSessionTok || curSessionTok === sentSessionToken) {
+                            handleHouseholdSessionLost();
+                        }
                     }
                     throw err;
                 });

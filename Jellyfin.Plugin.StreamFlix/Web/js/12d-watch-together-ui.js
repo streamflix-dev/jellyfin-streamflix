@@ -361,7 +361,7 @@
     }
 
     function buildWatchPartyInviteUrl(roomId) {
-        var base = window.location.origin + (window.location.pathname || '/web/');
+        var base = resolveWindowHttpOrigin() + (window.location.pathname || '/web/');
         return base + '?watchparty=' + encodeURIComponent(roomId) + '#/home';
     }
 
@@ -607,7 +607,7 @@
             }
             householdQrByRoomId[key] = { status: 'loading', inviteUrl: '', qrSvg: '' };
             var profId = (state.activeProfile && state.activeProfile.id) || '';
-            var clientOrigin = (typeof window !== 'undefined' && window.location && window.location.origin) ? window.location.origin : '';
+            var clientOrigin = resolveWindowHttpOrigin();
             apiFetch('/StreamFlix/WatchParty/InviteQr', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -1690,7 +1690,7 @@
                         }
                         var rawGuestUrl = (created && created.shareUrl) || '';
                         if (rawGuestUrl && rawGuestUrl.charAt(0) === '/') {
-                            rawGuestUrl = window.location.origin + rawGuestUrl;
+                            rawGuestUrl = resolveWindowHttpOrigin() + rawGuestUrl;
                         }
                         var pName = (created && created.pass && created.pass.profileName) || (created && created.profileName) || 'Guest';
                         var resolvedComboUrl = (created && created.comboUrl)
