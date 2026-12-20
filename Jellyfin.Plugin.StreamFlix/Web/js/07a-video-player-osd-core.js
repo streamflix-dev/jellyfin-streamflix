@@ -19,8 +19,22 @@
         sessionId: '',
         sessionSupportsRemote: false,
         playState: null,
+        playMethod: '',
+        transcodingInfo: null,
         audioIndex: null,
         subtitleIndex: null,
+        subOffsetMs: 0,
+        subStyleOpen: false,
+        statsOpen: false,
+        statsTimer: null,
+        nightMode: false,
+        maxBitrate: null,
+        infoRefreshTimer: null,
+        trickplayFailedForId: '',
+        trickplayTileCache: {},
+        libraryAncestorCache: {},
+        osdItemLibraryId: '',
+        osdItemLibraryName: '',
         dynamicSubTrack: null,
         dynamicSubSeq: 0,
         dynamicSubKeys: {},
@@ -189,7 +203,7 @@
         osdState.infoFor = key;
         osdState.fetching = true;
         var uid = encodeURIComponent(auth.userId);
-        var fields = 'Overview,Genres,MediaSources,MediaStreams,ParentId,Chapters';
+        var fields = 'Overview,Genres,MediaSources,MediaStreams,ParentId,Chapters,Trickplay';
         apiFetch('/Sessions?deviceId=' + encodeURIComponent(deviceId)).then(function (sessions) {
             var list = Array.isArray(sessions) ? sessions : [];
             var np = null;
@@ -219,6 +233,8 @@
             var cmdSession = pickControllableSessionFromList(list, npSession, auth.userId);
             osdState.sessionId = (cmdSession && cmdSession.Id) || '';
             osdState.sessionSupportsRemote = Boolean(cmdSession && cmdSession.SupportsRemoteControl);
+            osdState.playMethod = (npSession && npSession.PlayState && npSession.PlayState.PlayMethod) || '';
+            osdState.transcodingInfo = (npSession && npSession.TranscodingInfo) || null;
             if (!np || !np.Id) {
                 return null;
             }
@@ -387,6 +403,17 @@
                     }
                 }
             }
+            if (k === 'd' && ev.shiftKey && typeof toggleOsdStatsHud === 'function') {
+                var tgD = ev.target && ev.target.tagName ? String(ev.target.tagName).toUpperCase() : '';
+                if (tgD !== 'INPUT' && tgD !== 'TEXTAREA' && tgD !== 'SELECT') {
+                    if (ev.cancelable) {
+                        ev.preventDefault();
+                    }
+                    ev.stopPropagation();
+                    toggleOsdStatsHud();
+                    return;
+                }
+            }
         }
         if (ev && (ev.type === 'pointerdown' || ev.type === 'touchstart' || ev.type === 'keydown') && typeof onWatchPartyUserPlayerGesture === 'function') {
             onWatchPartyUserPlayerGesture(ev.type);
@@ -415,6 +442,7 @@
         osdState.video = null;
         osdState.videoHandlers = null;
         clearOsdDynamicSubtitleTrack();
+        releaseOsdAudioGraphs();
         document.body.classList.remove('bfx-webgpu-no-pip');
     }
 
@@ -425,6 +453,15 @@
         }
         osdState.video = v;
         osdState.attachedAt = Date.now();
+        // Jellyfin can swap <video> elements mid-playback: carry Night Mode over once the new element has media
+        var carryNight = osdState.nightMode;
+        osdState.nightMode = false;
+        var applyCarriedNight = function () {
+            if (carryNight) {
+                carryNight = false;
+                setOsdNightMode(true);
+            }
+        };
         syncWebGpuPipState();
         if (typeof MutationObserver === 'function') {
             try {
@@ -467,6 +504,7 @@
                 }
             },
             canplay: function () {
+                applyCarriedNight();
                 if (osdState.playbackRate && osdState.playbackRate !== 1) {
                     try { v.playbackRate = osdState.playbackRate; } catch (eRate) {}
                 }
@@ -566,10 +604,20 @@
                 osdState.segmentsForId = '';
                 osdState.activeSkipKey = '';
                 osdState.dismissedSegmentKeys = {};
+                if (osdState.subOffsetMs) {
+                    applyOsdSubtitleOffset(0);
+                }
+                clearOsdTrickplayTileCache();
+                osdState.trickplayFailedForId = '';
+                osdState.osdItemLibraryId = '';
+                osdState.osdItemLibraryName = '';
+                osdState.playMethod = '';
+                osdState.transcodingInfo = null;
                 hideOsdPaused();
                 hideOsdSkipPill();
                 hideOsdAutoSkipUndoPill();
                 hideOsdUpNextCard();
+                hideOsdTrickplayPreview();
                 closeOsdOverlays();
                 if (typeof onWatchPartyVideoEvent === 'function') {
                     onWatchPartyVideoEvent('loadstart', v);
@@ -581,6 +629,9 @@
             v.addEventListener(evName, h[evName]);
         });
         osdState.videoHandlers = h;
+        if (v.readyState >= 3) {
+            applyCarriedNight();
+        }
         if (v.paused && !v.ended && v.readyState > 0) {
             armOsdPaused();
         }
@@ -608,6 +659,9 @@
         var v = document.querySelector('video.htmlvideoplayer');
         if (v !== osdState.video) {
             bindOsdVideo(v);
+        }
+        if (typeof applySubtitleStylePrefs === 'function') {
+            applySubtitleStylePrefs();
         }
         var page = document.getElementById('videoOsdPage');
         var buttons = page && page.querySelector('.videoOsdBottom .buttons');
@@ -678,7 +732,9 @@
         ara: 'ar', arabic: 'ar',
         tur: 'tr', turkish: 'tr',
         pol: 'pl', polish: 'pl',
-        dut: 'nl', nld: 'nl', dutch: 'nl'
+        dut: 'nl', nld: 'nl', dutch: 'nl',
+        hin: 'hi', hindi: 'hi',
+        swe: 'sv', swedish: 'sv'
     };
 
     function canonicalizeStreamLang(raw) {
@@ -710,17 +766,20 @@
         var pid = (state.activeProfile && state.activeProfile.id) ? String(state.activeProfile.id) : 'default';
         var raw = loadJson(SERIES_TRACK_PREF_PREFIX + pid, null);
         if (!raw || typeof raw !== 'object') {
-            return { enabled: true, bySeries: {} };
+            return { enabled: true, bySeries: {}, byLibrary: {}, profileDefault: null };
         }
         return {
             enabled: raw.enabled !== false,
-            bySeries: (raw.bySeries && typeof raw.bySeries === 'object') ? raw.bySeries : {}
+            bySeries: (raw.bySeries && typeof raw.bySeries === 'object') ? raw.bySeries : {},
+            byLibrary: (raw.byLibrary && typeof raw.byLibrary === 'object') ? raw.byLibrary : {},
+            profileDefault: (raw.profileDefault && typeof raw.profileDefault === 'object') ? raw.profileDefault : null
         };
     }
 
     function saveProfileSeriesTrackStore(store) {
         var pid = (state.activeProfile && state.activeProfile.id) ? String(state.activeProfile.id) : 'default';
         var bySeries = (store && store.bySeries && typeof store.bySeries === 'object') ? store.bySeries : {};
+        var byLibrary = (store && store.byLibrary && typeof store.byLibrary === 'object') ? store.byLibrary : {};
         var keys = Object.keys(bySeries);
         if (keys.length > 200) {
             keys.sort(function (a, b) {
@@ -732,10 +791,143 @@
             }
             bySeries = trimmed;
         }
+        var libKeys = Object.keys(byLibrary);
+        if (libKeys.length > 64) {
+            libKeys.sort(function (a, b) {
+                return ((byLibrary[b] && byLibrary[b].updatedAt) || 0) - ((byLibrary[a] && byLibrary[a].updatedAt) || 0);
+            });
+            var trimmedLibs = {};
+            for (var j = 0; j < 64; j++) {
+                trimmedLibs[libKeys[j]] = byLibrary[libKeys[j]];
+            }
+            byLibrary = trimmedLibs;
+        }
         saveJson(SERIES_TRACK_PREF_PREFIX + pid, {
             enabled: !(store && store.enabled === false),
-            bySeries: bySeries
+            bySeries: bySeries,
+            byLibrary: byLibrary,
+            profileDefault: (store && store.profileDefault && typeof store.profileDefault === 'object') ? store.profileDefault : null
         });
+    }
+
+    function resolveOsdItemLibrarySync(item) {
+        if (!item) {
+            return null;
+        }
+        var hub = state.hubData || {};
+        // Ignore hub views cached for a different Jellyfin user (profile switch before Home reloads)
+        var views = (Array.isArray(hub.views) && (!hub.userId || normalizeGuid(hub.userId) === normalizeGuid(getActiveUserId()))) ? hub.views : [];
+        var viewMap = {};
+        for (var v = 0; v < views.length; v++) {
+            if (views[v] && views[v].Id) {
+                viewMap[normalizeGuid(views[v].Id)] = { id: normalizeGuid(views[v].Id), name: String(views[v].Name || 'Library') };
+            }
+        }
+        var parentNorm = item.ParentId ? normalizeGuid(item.ParentId) : '';
+        if (parentNorm && viewMap[parentNorm]) {
+            return viewMap[parentNorm];
+        }
+        var cacheKey = normalizeGuid(item.SeriesId || item.ParentId || item.Id);
+        if (cacheKey && osdState.libraryAncestorCache[cacheKey]) {
+            return osdState.libraryAncestorCache[cacheKey];
+        }
+        return null;
+    }
+
+    function ensureOsdItemLibraryResolved(item, onResolved) {
+        if (!item || !item.Id) {
+            return;
+        }
+        var direct = resolveOsdItemLibrarySync(item);
+        if (direct) {
+            osdState.osdItemLibraryId = direct.id;
+            osdState.osdItemLibraryName = direct.name;
+            if (typeof onResolved === 'function') {
+                onResolved(direct);
+            }
+            return;
+        }
+        var cacheKey = normalizeGuid(item.SeriesId || item.ParentId || item.Id);
+        var auth = getJellyfinAuthContext();
+        if (!cacheKey || !auth.userId) {
+            if (typeof onResolved === 'function') {
+                onResolved(null);
+            }
+            return;
+        }
+        var normItemId = normalizeGuid(item.Id);
+        apiFetch('/Items/' + encodeURIComponent(item.Id) + '/Ancestors?userId=' + encodeURIComponent(auth.userId))
+            .then(function (anc) {
+                var list = Array.isArray(anc) ? anc : [];
+                var folder = null;
+                for (var i = 0; i < list.length; i++) {
+                    if (list[i] && list[i].Id && (list[i].Type === 'CollectionFolder' || list[i].CollectionType)) {
+                        folder = { id: normalizeGuid(list[i].Id), name: String(list[i].Name || 'Library') };
+                        break;
+                    }
+                }
+                if (folder && folder.id) {
+                    osdState.libraryAncestorCache[cacheKey] = folder;
+                    if (osdState.info && normalizeGuid(osdState.info.Id) === normItemId) {
+                        osdState.osdItemLibraryId = folder.id;
+                        osdState.osdItemLibraryName = folder.name;
+                    }
+                }
+                if (typeof onResolved === 'function' && osdState.info && normalizeGuid(osdState.info.Id) === normItemId) {
+                    onResolved(folder);
+                }
+            }).catch(function () {
+                if (typeof onResolved === 'function' && osdState.info && normalizeGuid(osdState.info.Id) === normItemId) {
+                    onResolved(null);
+                }
+            });
+    }
+
+    function buildSmartRulePref(audioLang, subLang, subOff) {
+        var out = {};
+        var aClean = canonicalizeStreamLang(audioLang);
+        var sClean = canonicalizeStreamLang(subLang);
+        if (aClean) {
+            out.audio = { lang: aClean, isCommentary: false };
+        }
+        if (subOff) {
+            out.sub = { off: true };
+        } else if (sClean) {
+            out.sub = { off: false, lang: sClean, isForced: false, isSignsSongs: false, isCommentary: false };
+        }
+        return out;
+    }
+
+    function saveSmartLanguageRule(scope, libId, libName, audioLang, subLang, subOff) {
+        var store = loadProfileSeriesTrackStore();
+        var rule = {
+            audioLang: canonicalizeStreamLang(audioLang),
+            subLang: subOff ? '' : canonicalizeStreamLang(subLang),
+            subOff: Boolean(subOff),
+            updatedAt: Date.now()
+        };
+        if (scope === 'library' && libId) {
+            var normLib = normalizeGuid(libId);
+            if (!normLib) {
+                return false;
+            }
+            rule.name = String(libName || 'Library').slice(0, 64);
+            store.byLibrary[normLib] = rule;
+        } else {
+            store.profileDefault = rule;
+        }
+        saveProfileSeriesTrackStore(store);
+        return true;
+    }
+
+    function clearSmartLanguageRule(scope, libId) {
+        var store = loadProfileSeriesTrackStore();
+        if (scope === 'library' && libId) {
+            delete store.byLibrary[normalizeGuid(libId)];
+        } else {
+            store.profileDefault = null;
+        }
+        saveProfileSeriesTrackStore(store);
     }
 
     function recordSeriesTrackPreference(kind, selectedIdx) {
@@ -897,31 +1089,70 @@
         return (best && bestScore >= 70) ? best.Index : null;
     }
 
-    function maybeApplyRememberedSeriesTracks(item, audios, subs) {
-        if (!item || !item.SeriesId) {
-            return;
-        }
-        var store = loadProfileSeriesTrackStore();
-        if (!store.enabled) {
-            return;
-        }
-        var sKey = normalizeGuid(item.SeriesId);
-        var rec = sKey ? store.bySeries[sKey] : null;
+    function applyTrackRecIfMatched(rec, audios, subs) {
         if (!rec || typeof rec !== 'object') {
-            return;
+            return false;
         }
+        var applied = false;
         if (rec.audio) {
             var targetAudioIdx = pickBestMatchingAudioIndex(audios, rec.audio);
             if (targetAudioIdx !== null && targetAudioIdx !== osdState.audioIndex) {
                 applyOsdTrackSelection('audio', targetAudioIdx, true);
+                applied = true;
             }
         }
         if (rec.sub) {
             var targetSubIdx = pickBestMatchingSubtitleIndex(subs, rec.sub);
             if (targetSubIdx !== null && targetSubIdx !== osdState.subtitleIndex) {
                 applyOsdTrackSelection('subtitle', targetSubIdx, true);
+                applied = true;
             }
         }
+        return applied;
+    }
+
+    function maybeApplyRememberedSeriesTracks(item, audios, subs) {
+        if (!item) {
+            return;
+        }
+        var store = loadProfileSeriesTrackStore();
+        // Precedence 1: Per-Series remembered track preference
+        if (store.enabled && item.SeriesId) {
+            var sKey = normalizeGuid(item.SeriesId);
+            var seriesRec = sKey ? store.bySeries[sKey] : null;
+            if (seriesRec && typeof seriesRec === 'object') {
+                applyTrackRecIfMatched(seriesRec, audios, subs);
+                ensureOsdItemLibraryResolved(item);
+                return;
+            }
+        }
+        // Precedence 2: Per-Library Smart Language Default -> Precedence 3: Per-Profile Default
+        var applyLibOrProfileRule = function (libInfo) {
+            var libRule = (libInfo && libInfo.id && store.byLibrary) ? store.byLibrary[libInfo.id] : null;
+            var chosen = libRule || store.profileDefault;
+            if (chosen && typeof chosen === 'object') {
+                applyTrackRecIfMatched(buildSmartRulePref(chosen.audioLang, chosen.subLang, chosen.subOff), audios, subs);
+            }
+        };
+        var directLib = resolveOsdItemLibrarySync(item);
+        if (directLib) {
+            osdState.osdItemLibraryId = directLib.id;
+            osdState.osdItemLibraryName = directLib.name;
+            applyLibOrProfileRule(directLib);
+            return;
+        }
+        var hasLibRules = store.byLibrary && Object.keys(store.byLibrary).length > 0;
+        if (hasLibRules) {
+            var normItemId = normalizeGuid(item.Id);
+            ensureOsdItemLibraryResolved(item, function (folder) {
+                if (osdState.info && normalizeGuid(osdState.info.Id) === normItemId) {
+                    applyLibOrProfileRule(folder);
+                }
+            });
+            return;
+        }
+        ensureOsdItemLibraryResolved(item);
+        applyLibOrProfileRule(null);
     }
 
     function syncOsdActiveTracksFromInfo(item) {
@@ -1050,6 +1281,9 @@
                     onWatchPartySliderScrub(posSlider, ev);
                 }
             });
+        }
+        if (posSlider && !posSlider.__bfxTpBound) {
+            bindOsdTrickplayScrubber(posSlider);
         }
         // Intercept native .btnSubtitles / .btnAudio clicks when streams are known so users always get the sleek two-column popover
         ['btnSubtitles', 'btnAudio'].forEach(function (cls) {

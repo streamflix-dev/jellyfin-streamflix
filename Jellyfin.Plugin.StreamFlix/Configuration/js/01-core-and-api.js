@@ -276,6 +276,11 @@
                     var m = typeof selOrEl === 'string' ? $(selOrEl) : selOrEl;
                     if (!m) { return null; }
                     m.classList.add('bfx-portal-backdrop');
+                    // Portals live under <body>: carry the Admin Console's live accent preview along
+                    m.classList.toggle('bfx-accent-light', page.classList.contains('bfx-accent-light'));
+                    ['--bfx-accent', '--bfx-accent-rgb', '--bfx-accent-ink'].forEach(function (k) {
+                        m.style.setProperty(k, page.style.getPropertyValue(k));
+                    });
                     if (m.parentNode !== document.body) {
                         document.body.appendChild(m);
                     }

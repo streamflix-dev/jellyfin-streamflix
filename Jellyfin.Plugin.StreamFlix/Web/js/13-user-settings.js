@@ -739,6 +739,18 @@
             var hasJmpSwitcher = !isKidsActiveNow && hasJmpSavedServerSwitcher();
             var savedJmpHost = hasJmpSwitcher ? getJmpSavedServerUrl() : '';
 
+            ensureSynthPrefsRow('smart-lang-subs', !isKidsActiveNow, {
+                kind: 'smart-lang-subs',
+                iconName: 'subtitles',
+                title: 'Smart Audio, Subtitles & Style',
+                desc: 'Per-profile & per-library language defaults and caption styling',
+                group: 'playback',
+                rank: 5,
+                onClick: function () {
+                    openSmartLanguageAndSubtitleModal();
+                }
+            });
+
             ensureSynthPrefsRow('clientsettings', !isKidsActiveNow && hasNativeClientApi && !hasVisibleRowKind(buckets.display, 'clientsettings'), {
                 kind: 'clientsettings',
                 iconName: 'smartphone',
@@ -1736,4 +1748,247 @@
                 openHeroDetailModalById(itemId, { isRouteBacked: false });
             } catch (e) {}
         }, true);
+    }
+
+    function openSmartLanguageAndSubtitleModal() {
+        var LANG_OPTIONS = [
+            ['', 'Jellyfin Default'],
+            ['en', 'English'],
+            ['ja', 'Japanese'],
+            ['es', 'Spanish'],
+            ['fr', 'French'],
+            ['de', 'German'],
+            ['it', 'Italian'],
+            ['pt', 'Portuguese'],
+            ['ko', 'Korean'],
+            ['zh', 'Chinese'],
+            ['ru', 'Russian'],
+            ['ar', 'Arabic'],
+            ['hi', 'Hindi'],
+            ['nl', 'Dutch'],
+            ['pl', 'Polish'],
+            ['tr', 'Turkish'],
+            ['sv', 'Swedish']
+        ];
+        // Saved rules hold canonical 2-letter codes; older 3-letter values are normalized the same way
+        var langLabel = function (code) {
+            var c = canonicalizeStreamLang(code);
+            for (var i = 0; i < LANG_OPTIONS.length; i++) {
+                if (LANG_OPTIONS[i][0] === c) {
+                    return LANG_OPTIONS[i][1];
+                }
+            }
+            return c ? c.toUpperCase() : 'Default';
+        };
+        var buildLangSelectOptions = function (selected, includeOff) {
+            var sel = selected === '__off__' ? selected : canonicalizeStreamLang(selected);
+            var out = [];
+            if (includeOff) {
+                out.push('<option value="__off__"' + (sel === '__off__' ? ' selected' : '') + '>Subtitles Off</option>');
+            }
+            for (var i = 0; i < LANG_OPTIONS.length; i++) {
+                var code = LANG_OPTIONS[i][0];
+                out.push('<option value="' + escapeHtml(code) + '"' + (sel === code ? ' selected' : '') + '>' + escapeHtml(LANG_OPTIONS[i][1]) + '</option>');
+            }
+            return out.join('');
+        };
+        // Libraries come from the Home hub cache when it belongs to the active user, otherwise from a lazy /Views fetch
+        var lazyViews = null;
+        var getVideoLibraries = function () {
+            var hub = state.hubData || {};
+            var activeUid = normalizeGuid(getActiveUserId());
+            var views = (Array.isArray(hub.views) && hub.views.length && (!hub.userId || normalizeGuid(hub.userId) === activeUid))
+                ? hub.views
+                : ((lazyViews && lazyViews.uid === activeUid) ? lazyViews.items : []);
+            var skipTypes = { books: true, music: true, playlists: true, boxsets: true, audiobooks: true, photos: true, livetv: true };
+            var out = [];
+            for (var i = 0; i < views.length; i++) {
+                var v = views[i];
+                if (!v || !v.Id || !v.Name) {
+                    continue;
+                }
+                var ct = String(v.CollectionType || '').toLowerCase();
+                if (skipTypes[ct]) {
+                    continue;
+                }
+                out.push({ id: normalizeGuid(v.Id), name: String(v.Name) });
+            }
+            return out;
+        };
+
+        var modalRef = openModal('<div id="bfx-smart-lang-body"></div>', { className: 'bfx-smart-lang-modal' });
+
+        function renderSmartModal() {
+            var host = modalRef.modal && modalRef.modal.querySelector('#bfx-smart-lang-body');
+            if (!host) {
+                return;
+            }
+            var store = loadProfileSeriesTrackStore();
+            var prof = store.profileDefault || null;
+            var profAudio = (prof && prof.audioLang) || '';
+            var profSub = (prof && prof.subOff) ? '__off__' : ((prof && prof.subLang) || '');
+            var libs = getVideoLibraries();
+            var libKeys = Object.keys(store.byLibrary);
+            var stPrefs = loadProfileSubtitleStylePrefs();
+            var activeUid = getActiveUserId();
+            var wpScoped = typeof getWatchPartyGuestScope === 'function' && getWatchPartyGuestScope();
+            if (!libs.length && !lazyViews && activeUid && !wpScoped) {
+                // Direct Settings loads (no Home visit yet): fetch this user's libraries once, then re-render if still open
+                var fetchUid = normalizeGuid(activeUid);
+                lazyViews = { uid: fetchUid, items: [] };
+                fetchUserViews(encodeURIComponent(activeUid)).then(function (res) {
+                    lazyViews = { uid: fetchUid, items: (res && Array.isArray(res.Items)) ? res.Items : [] };
+                    if (!modalRef.isClosed() && getVideoLibraries().length) {
+                        renderSmartModal();
+                    }
+                }).catch(function () {});
+            }
+
+            var libRulesHtml = libKeys.length
+                ? libKeys.map(function (k) {
+                    var r = store.byLibrary[k];
+                    if (!r) {
+                        return '';
+                    }
+                    var descParts = [];
+                    if (r.audioLang) {
+                        descParts.push('Audio: ' + langLabel(r.audioLang));
+                    }
+                    if (r.subOff) {
+                        descParts.push('Subs: Off');
+                    } else if (r.subLang) {
+                        descParts.push('Subs: ' + langLabel(r.subLang));
+                    }
+                    return '<div class="bfx-smart-lib-row">'
+                        + '  <div class="bfx-smart-lib-copy">'
+                        + '    <strong>' + escapeHtml(r.name || 'Library') + '</strong>'
+                        + '    <span>' + escapeHtml(descParts.join(' · ') || 'Jellyfin Default') + '</span>'
+                        + '  </div>'
+                        + '  <button type="button" class="bfx-sub-mini-pill" data-smart-del-lib="' + escapeHtml(k) + '">Remove</button>'
+                        + '</div>';
+                }).join('')
+                : '<div class="bfx-smart-empty">No per-library overrides saved yet.</div>';
+
+            var libSelectHtml = libs.length
+                ? ('<div class="bfx-smart-add-grid">'
+                    + '<select id="bfx-smart-lib-id" class="streamflix-select" aria-label="Library">'
+                    + libs.map(function (l) {
+                        return '<option value="' + escapeHtml(l.id) + '">' + escapeHtml(l.name) + '</option>';
+                    }).join('')
+                    + '</select>'
+                    + '<select id="bfx-smart-lib-audio" class="streamflix-select" aria-label="Library audio language">' + buildLangSelectOptions('', false) + '</select>'
+                    + '<select id="bfx-smart-lib-sub" class="streamflix-select" aria-label="Library subtitle language">' + buildLangSelectOptions('', true) + '</select>'
+                    + '<button type="button" class="streamflix-btn-primary bfx-smart-add-btn" id="bfx-smart-lib-save">Save</button>'
+                    + '</div>')
+                : '<div class="bfx-smart-empty">Open Home first to load your Jellyfin libraries, or save directly inside the video player\'s Audio &amp; Subtitles menu.</div>';
+
+            host.innerHTML = ''
+                + '<div class="bfx-smart-head">'
+                + '  <div>'
+                + '    <h2>Smart Audio, Subtitles &amp; Style</h2>'
+                + '    <p class="streamflix-modal-text">Applied automatically in order: Per-Series &rarr; Per-Library &rarr; Profile Default.</p>'
+                + '  </div>'
+                + '  <button type="button" class="streamflix-ghost-btn" id="bfx-smart-close" aria-label="Close">' + icon('close') + '</button>'
+                + '</div>'
+                + '<div class="bfx-smart-sec">'
+                + '  <div class="bfx-smart-label">Profile Language Default</div>'
+                + '  <div class="bfx-smart-pair">'
+                + '    <label class="bfx-smart-field"><span>Audio</span><select id="bfx-smart-prof-audio" class="streamflix-select">' + buildLangSelectOptions(profAudio, false) + '</select></label>'
+                + '    <label class="bfx-smart-field"><span>Subtitles</span><select id="bfx-smart-prof-sub" class="streamflix-select">' + buildLangSelectOptions(profSub, true) + '</select></label>'
+                + '  </div>'
+                + '  <div class="bfx-smart-row-actions">'
+                + '    <button type="button" class="streamflix-btn-primary" id="bfx-smart-prof-save">Save Profile Default</button>'
+                + (prof ? '<button type="button" class="streamflix-ghost-btn" id="bfx-smart-prof-clear">Clear</button>' : '')
+                + '  </div>'
+                + '</div>'
+                + '<div class="bfx-smart-sec">'
+                + '  <div class="bfx-smart-label">Per-Library Overrides</div>'
+                + '  <div class="bfx-smart-lib-list">' + libRulesHtml + '</div>'
+                + libSelectHtml
+                + '</div>'
+                + '<div class="bfx-smart-sec">'
+                + '  <div class="bfx-smart-label">Subtitle Appearance</div>'
+                + '  <div class="bfx-sub-style-panel bfx-smart-style-box">' + buildSubtitleStyleRowsHtml(stPrefs) + '</div>'
+                + '  <div class="bfx-smart-sub-preview" data-size="' + escapeHtml(stPrefs.size) + '" data-color="' + escapeHtml(stPrefs.color) + '" data-bg="' + escapeHtml(stPrefs.bg) + '">'
+                + '    <span>Sample cinema subtitle preview</span>'
+                + '  </div>'
+                + '</div>';
+
+            var closeBtn = host.querySelector('#bfx-smart-close');
+            if (closeBtn) {
+                closeBtn.addEventListener('click', function () { modalRef.close(); });
+            }
+            var profSave = host.querySelector('#bfx-smart-prof-save');
+            if (profSave) {
+                profSave.addEventListener('click', function () {
+                    var aVal = (host.querySelector('#bfx-smart-prof-audio') || {}).value || '';
+                    var sVal = (host.querySelector('#bfx-smart-prof-sub') || {}).value || '';
+                    if (!aVal && !sVal) {
+                        clearSmartLanguageRule('profile');
+                        showToast('Profile language default cleared.', 'info');
+                    } else {
+                        saveSmartLanguageRule('profile', '', '', aVal, sVal === '__off__' ? '' : sVal, sVal === '__off__');
+                        showToast('Profile language default saved.', 'success');
+                    }
+                    renderSmartModal();
+                });
+            }
+            var profClear = host.querySelector('#bfx-smart-prof-clear');
+            if (profClear) {
+                profClear.addEventListener('click', function () {
+                    clearSmartLanguageRule('profile');
+                    showToast('Profile language default cleared.', 'info');
+                    renderSmartModal();
+                });
+            }
+            var libIdSel = host.querySelector('#bfx-smart-lib-id');
+            var libAudioSel = host.querySelector('#bfx-smart-lib-audio');
+            var libSubSel = host.querySelector('#bfx-smart-lib-sub');
+            // Show the library's saved rule (if any) instead of Jellyfin Default when it is picked
+            var syncLibRuleSelects = function () {
+                var r = libIdSel ? store.byLibrary[libIdSel.value] : null;
+                if (libAudioSel) {
+                    libAudioSel.value = r ? canonicalizeStreamLang(r.audioLang) : '';
+                }
+                if (libSubSel) {
+                    libSubSel.value = r ? (r.subOff ? '__off__' : canonicalizeStreamLang(r.subLang)) : '';
+                }
+            };
+            if (libIdSel) {
+                libIdSel.addEventListener('change', syncLibRuleSelects);
+                syncLibRuleSelects();
+            }
+            var libSave = host.querySelector('#bfx-smart-lib-save');
+            if (libSave) {
+                libSave.addEventListener('click', function () {
+                    var lid = libIdSel ? libIdSel.value : '';
+                    var lname = (libIdSel && libIdSel.options && libIdSel.selectedIndex >= 0) ? libIdSel.options[libIdSel.selectedIndex].text : 'Library';
+                    var aVal = (libAudioSel && libAudioSel.value) || '';
+                    var sVal = (libSubSel && libSubSel.value) || '';
+                    if (!lid || (!aVal && !sVal)) {
+                        showToast('Pick an audio or subtitle language to save a library rule.', 'info');
+                        return;
+                    }
+                    saveSmartLanguageRule('library', lid, lname, aVal, sVal === '__off__' ? '' : sVal, sVal === '__off__');
+                    showToast('Saved language default for ' + lname + '.', 'success');
+                    renderSmartModal();
+                });
+            }
+            Array.prototype.forEach.call(host.querySelectorAll('[data-smart-del-lib]'), function (btn) {
+                btn.addEventListener('click', function () {
+                    clearSmartLanguageRule('library', btn.getAttribute('data-smart-del-lib') || '');
+                    renderSmartModal();
+                });
+            });
+            Array.prototype.forEach.call(host.querySelectorAll('[data-sub-style-k]'), function (btn) {
+                btn.addEventListener('click', function () {
+                    var cur = loadProfileSubtitleStylePrefs();
+                    cur[btn.getAttribute('data-sub-style-k')] = btn.getAttribute('data-sub-style-v');
+                    saveProfileSubtitleStylePrefs(cur);
+                    renderSmartModal();
+                });
+            });
+        }
+
+        renderSmartModal();
     }

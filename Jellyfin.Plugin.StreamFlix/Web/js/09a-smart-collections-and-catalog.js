@@ -1303,6 +1303,9 @@
         if (document.body.getAttribute('data-bfx-lang') !== lang) {
             document.body.setAttribute('data-bfx-lang', lang);
         }
+        if (typeof applySubtitleStylePrefs === 'function') {
+            applySubtitleStylePrefs();
+        }
     }
 
     function openNavCustomizeModal() {

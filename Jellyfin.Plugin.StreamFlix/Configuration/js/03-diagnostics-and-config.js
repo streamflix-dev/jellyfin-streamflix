@@ -135,11 +135,21 @@
                 });
                 function syncAccentUi(hex) {
                     var clean = safeHexColor(hex);
+                    var full = (clean.length === 4
+                        ? ('#' + clean[1] + clean[1] + clean[2] + clean[2] + clean[3] + clean[3])
+                        : clean).toLowerCase();
                     $('#CustomAccentColor').value = clean.toUpperCase();
-                    $('#CustomAccentColorPicker').value = clean.length === 4
-                        ? ('#' + clean[1] + clean[1] + clean[2] + clean[2] + clean[3] + clean[3]).toLowerCase()
-                        : clean.toLowerCase();
-                    $('#StreamFlixConfigLogo').style.background = clean;
+                    $('#CustomAccentColorPicker').value = full;
+                    // Live preview: scope the accent tokens (and a contrast-safe ink) to the Admin Console
+                    var rgb = [1, 3, 5].map(function (i) { return parseInt(full.substr(i, 2), 16); });
+                    var lum = rgb.reduce(function (sum, c, i) {
+                        var s = c / 255;
+                        return sum + [0.2126, 0.7152, 0.0722][i] * (s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4));
+                    }, 0);
+                    page.style.setProperty('--bfx-accent', full);
+                    page.style.setProperty('--bfx-accent-rgb', rgb.join(', '));
+                    page.style.setProperty('--bfx-accent-ink', lum > 0.45 ? '#0a0a0a' : '#ffffff');
+                    page.classList.toggle('bfx-accent-light', lum > 0.45);
                     Array.prototype.forEach.call(page.querySelectorAll('[data-accent-preset]'), function (sw) {
                         sw.classList.toggle('is-selected', String(sw.getAttribute('data-accent-preset') || '').toLowerCase() === clean.toLowerCase());
                     });

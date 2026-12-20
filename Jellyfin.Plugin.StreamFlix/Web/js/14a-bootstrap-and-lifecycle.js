@@ -53,6 +53,10 @@
             }
             if (document.documentElement) {
                 document.documentElement.classList.remove('bfx-active-html', 'bfx-in-video', 'bfx-native-exo-playing');
+                document.documentElement.removeAttribute('data-bfx-sub-size');
+                document.documentElement.removeAttribute('data-bfx-sub-color');
+                document.documentElement.removeAttribute('data-bfx-sub-bg');
+                document.documentElement.removeAttribute('data-bfx-sub-pos');
             }
             if (document.body) {
                 [
@@ -121,6 +125,8 @@
                 '#streamflix-osd-upnext',
                 '#streamflix-osd-paused',
                 '#streamflix-osd-flash',
+                '#bfx-osd-stats',
+                '#bfx-osd-trickplay',
                 '#bfx-audio-miniplayer',
                 '#streamflix-remote-cast-bar',
                 '#bfx-audio-engine',

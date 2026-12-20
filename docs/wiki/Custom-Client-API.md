@@ -60,7 +60,7 @@ Every authenticated endpoint under `/StreamFlix/Api/v1/*` accepts **either** or 
 | `GET` | `/StreamFlix/Api/v1/Capabilities` | Returns plugin `version`, `apiVersion` (`1`), enabled `scopes`, `features`, and server visual defaults (`visualPreset`, `cardDensity`, `uiScale`, `uiLanguage`). |
 | `GET` | `/StreamFlix/Api/v1/Profiles` | Lists profiles visible to the caller's session, including `avatarUrl` (`/StreamFlix/Profiles/{id}/Avatar` when `useCustomAvatarImage` is true), `isKids`, `maturityRating`, `bedtimeLockedNow`, and `autoSkipIntroMode`. |
 | `GET` | `/StreamFlix/Api/v1/Profiles/Me` | Resolves the StreamFlix profile mapped to the current `X-Emby-Token` Jellyfin user, returning full synced preferences. |
-| `GET` / `POST` | `/StreamFlix/Api/v1/Profiles/Me/Preferences` | Reads or updates per-profile preferences (`visualPresetOverride`, `cardDensityOverride`, `uiScaleOverride`, `uiLanguageOverride`, `autoplayNextEpisode`, `autoplayPreviews`, `autoSkipIntroMode`, `homeRowOrder`, `hiddenHomeRows`). |
+| `GET` / `POST` | `/StreamFlix/Api/v1/Profiles/Me/Preferences` | Reads or updates per-profile preferences (`visualPresetOverride`, `cardDensityOverride`, `uiScaleOverride`, `uiLanguageOverride`, `autoplayNextEpisode`, `autoplayPreviews`, `autoSkipIntroMode`, `homeRowOrder`, `hiddenHomeRows`, `navOrder`). |
 | `POST` | `/StreamFlix/Api/v1/Profiles/{profileId}/VerifyPin` | Constant-time server verification of `{ "pin": "..." }` (e.g. before exiting Kids Mode on a TV app), guarded by 5-strike per-IP + per-profile lockouts. |
 
 ---

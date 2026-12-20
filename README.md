@@ -209,8 +209,8 @@ Open **Jellyfin Dashboard → Plugins → Repositories → `+`**, paste your pre
 
 | Pillar | Highlights |
 | :--- | :--- |
-| **Cinema Discovery & UI** | Zero-flash `IStartupFilter` boot curtain · Billboard Hero with muted trailer previews · Hybrid/touchscreen-safe Hover Video Previews · `Ctrl+K` Command Palette & `?` shortcut guide · Franchise Collection timelines (`BoxSet`) & admin **Add to Collection** · My List filters & batch *Manage Continue Watching* · 4 Visual Presets · `Standard` & `Large` UI Sizes · 14 UI Languages |
-| **Cinema Player, TV & Cast** | Unified **Skip Intro / Recap / Credits** (`MediaSegments` + Intro Skipper + Chapters) · Per-profile **Auto-Skip** with 4.5s `Undo` toast · Slide-in **Episodes & Chapters** drawer · `0.75×`–`2×` Speed, **Sleep Timer** (`15m`/`30m`/`60m`/`End of Ep`) & **PiP** · **Remote Casting / Play on Device** (Google Cast & Jellyfin MPV Shim compatibility with live remote control bar) · **LG webOS & Smart TV** overscan OSD & video transparency · Persistent frosted-glass **Music & Audiobook Mini-Player** |
+| **Cinema Discovery & UI** | Zero-flash `IStartupFilter` boot curtain · Billboard Hero with muted trailer previews · Hybrid/touchscreen-safe Hover Video Previews · **Books** library hub & reading-status filters · Reorderable top-bar navigation & Home rows · `Ctrl+K` Command Palette & `?` shortcut guide · Franchise Collection timelines (`BoxSet`) & admin **Add to Collection** · My List filters & batch *Manage Continue Watching* · **Restyled Jellyfin Admin Dashboard** (`#/dashboard`, toggleable via `EnableDashboardTheme` with automatic third-party plugin isolation) · 4 Visual Presets · `Standard` & `Large` UI Sizes · 14 UI Languages |
+| **Cinema Player, TV & Cast** | Unified **Skip Intro / Recap / Credits** (`MediaSegments` + Intro Skipper + Chapters) · Per-profile **Auto-Skip** with 4.5s `Undo` toast · **Trickplay thumbnail scrubbing** over the seek bar · **Live subtitle sync offset (`+/- ms`)**, **subtitle appearance controls** (size, color, backdrop, position) & **Remote Subtitle Search** · **Per-profile & per-library smart audio/subtitle defaults** · **Stats for Nerds (`Shift+D`)**, **Bitrate/Quality picker** & **Night Mode (Dialogue Boost)** · Slide-in **Episodes & Chapters** drawer · `0.75×`–`2×` Speed, **Sleep Timer** (`15m`/`30m`/`60m`/`End of Ep`) & **PiP** · **Remote Casting / Play on Device** (Google Cast & Jellyfin MPV Shim compatibility with live remote control bar) · **LG webOS & Smart TV** overscan OSD & video transparency · Persistent frosted-glass **Music & Audiobook Mini-Player** |
 | **Household SSO & Profiles** | **Custom OIDC (`PKCE`)** (`Pocket ID`, `Authentik`, `Authelia`, `Keycloak`) · **Google OAuth 2.0** · **Scan with Phone** QR pairing (with automatic tab close) · **TV Sign-In Gate** (Scan with Phone, opt-in Jellyfin **Quick Connect**, and optional Jellyfin password) · **Multi-Server & JMP Server Switching** (`serverId`-isolated sessions) · LAN & Tailscale (`100.64.0.0/10`) auto-bypass · Real Jellyfin User per profile with library-scoped artwork · **Custom Photo Avatars** (magic-byte validated binary storage & scoped HMAC tokens) · PBKDF2-SHA256 (`210k`) PINs · Kids Mode + server-enforced Bedtime Lock |
 | **Social & Guest Access** | Server-authoritative **Watch Together** sync rooms (host lock, drift correction, same-screen Co-Watching, single universal combo QR invites & automatic episode transitions) · **Movie-Scoped Watch Party & Temporary SVG QR Guest Passes** (auto-provisioned hidden external `Guest` account, 2-hour idle / active-movie extension / immediate post-movie teardown, and server-side route scoping) · Optional **Live TV** hub with 3-hour inline EPG & 1-click DVR |
 | **Keyless Seerr Requests** | Search TMDB & request Movies or multi-season TV Series directly inside StreamFlix without exposing your Seerr API key · 4K / HD Radarr & Sonarr server selection · Rolling 7-day per-profile request quotas · Live download progress & `"N Ready"` header notification badge |
@@ -280,7 +280,7 @@ Jellyfin.Plugin.StreamFlix/
 │   ├── StreamFlixTvPairService.cs                 # TV QR pairing state & global guess-rate cap
 │   └── StreamFlixWatchPartyService.cs             # Monotonic Watch Together room & timeline state machine
 ├── Web/
-│   ├── css/                                       # 01..09b modular stylesheets (14 files: presets, responsive, cast & TV)
+│   ├── css/                                       # 01..09b modular stylesheets (15 files: presets, responsive, admin dashboard, cast & TV)
 │   └── js/                                        # 01a..14b modular client runtime (26 balanced ES5 modules, zero deps)
 Jellyfin.Plugin.StreamFlix.Tests/                  # xUnit suites split by domain (Core, Auth, Profiles, WatchParty, Errors, Hardening)
 tests/
@@ -289,6 +289,7 @@ tests/
 docs/
 ├── screenshots/                                   # Real Chromium showcase captures (CC-BY Blender Open Movies)
 └── wiki/                                          # Official GitHub Wiki source pages (auto-synced via Actions)
+AGENTS.md                                          # Coding, ABI compatibility, CSS/ES5, and security invariants guide
 ```
 
 ---

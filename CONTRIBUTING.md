@@ -3,14 +3,14 @@
 Thank you for your interest in contributing to **StreamFlix**!
 
 > [!NOTE]
-> **`1.0.x` Stable Maintenance:** StreamFlix `v1.0.0` (`1.0.1.0`) is the current stable release. Contributions to the `1.0.x` line should focus on **bug fixes, stability, performance, multi-ABI compatibility (`10.9`–`12.x`), security hardening, automated tests, and documentation**.
+> **`1.0.x` Stable Maintenance & `dev` Channel:** StreamFlix `v1.0.2` (`1.0.2.0`) is the current stable release on `main`, and active feature development lands on `dev`. See [AGENTS.md](AGENTS.md) for full multi-ABI, ES5, CSS3, video transparency, and security invariants.
 
 ---
 
 ## Architecture Principles
 
 1. **Single Self-Contained Jellyfin Plugin:** StreamFlix runs entirely inside the existing Jellyfin Server process — zero sidecar containers, external databases, or manual `/web/index.html` edits on disk required.
-2. **Zero External Frontend Dependencies:** All CSS (`Web/css/01..09`) and JavaScript (`Web/js/01..14`) modules are embedded directly inside `Jellyfin.Plugin.StreamFlix.dll`, served pre-compressed (`Brotli` / `Gzip`) with strong `ETag` revalidation, and make **zero** runtime calls to external CDNs (`unpkg`, `jsdelivr`, Google Fonts, QR APIs, etc.).
+2. **Zero External Frontend Dependencies:** All CSS (`Web/css/01..09b`, 15 files) and JavaScript (`Web/js/01a..14b`, 26 ES5 modules) are embedded directly inside `Jellyfin.Plugin.StreamFlix.dll`, served pre-compressed (`Brotli` / `Gzip`) with strong `ETag` revalidation, and make **zero** runtime calls to external CDNs (`unpkg`, `jsdelivr`, Google Fonts, QR APIs, etc.).
 3. **Multi-ABI Server Support:** Every backend change must compile cleanly against all three Jellyfin server targets:
    - **`jf12`** — Jellyfin `12.x` (`.NET 10.0`)
    - **`jf1011`** — Jellyfin `10.11.x` (`.NET 9.0`)

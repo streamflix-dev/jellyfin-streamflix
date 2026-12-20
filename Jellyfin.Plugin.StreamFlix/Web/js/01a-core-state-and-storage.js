@@ -31,6 +31,7 @@
     var VISUAL_PREF_PREFIX = 'streamflix_visual_prefs_v1_';
     var HERO_AUDIO_PREF_PREFIX = 'streamflix_hero_audio_v1_';
     var SERIES_TRACK_PREF_PREFIX = 'streamflix_series_tracks_v1_';
+    var SUBTITLE_STYLE_PREF_PREFIX = 'streamflix_sub_style_v1_';
     var RECENT_SEARCHES_PREFIX = 'streamflix_recent_searches_v1_';
     var HUB_SWR_CACHE_PREFIX = 'streamflix_hub_swr_v2_';
     var NOTIF_SEEN_PREFIX = 'streamflix_notif_seen_v1_';
