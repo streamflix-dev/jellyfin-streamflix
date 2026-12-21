@@ -1544,6 +1544,12 @@ html.bfx-no-flex-gap .streamflix-detail-hero.is-book-detail .bfx-detail-book-cov
     visibility: visible;
     transform: translateX(-50%) translateY(0);
 }
+[data-bfx-tip].open::after,
+[data-bfx-tip][aria-expanded="true"]::after {
+    opacity: 0 !important;
+    visibility: hidden !important;
+    pointer-events: none !important;
+}
 #streamflix-surprise-btn[data-bfx-tip]::after {
     top: calc(100% + 9px);
     bottom: auto;
@@ -1592,12 +1598,16 @@ body:not(.bfx-tv-mode) #streamflix-surprise-btn span {
     border-color: #ffffff;
 }
 .bfx-modal-more-menu {
-    position: absolute;
-    bottom: calc(100% + 10px);
-    right: 0;
-    left: auto;
-    min-width: 224px;
-    max-width: calc(100vw - 32px);
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: auto;
+    bottom: auto;
+    min-width: 228px;
+    max-width: calc(100vw - 24px);
+    max-height: calc(100vh - 24px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
     padding: 6px;
     border-radius: 13px;
     background: rgba(22, 22, 27, 0.96);
@@ -1605,7 +1615,7 @@ body:not(.bfx-tv-mode) #streamflix-surprise-btn span {
     -webkit-backdrop-filter: blur(22px) saturate(160%);
     border: 1px solid rgba(255, 255, 255, 0.14);
     box-shadow: 0 20px 54px rgba(0, 0, 0, 0.72);
-    z-index: 65;
+    z-index: 100020;
     display: flex;
     flex-direction: column;
     gap: 2px;
@@ -1618,6 +1628,8 @@ body.bfx-phone-mode .bfx-modal-more-menu {
     top: auto;
     min-width: 0;
     max-width: none;
+    max-height: 70vh;
+    overflow-y: auto;
     padding: 8px;
     border-radius: 16px;
     z-index: 100020;
@@ -1632,6 +1644,8 @@ body.bfx-phone-mode .bfx-modal-more-menu {
         top: auto;
         min-width: 0;
         max-width: none;
+        max-height: 70vh;
+        overflow-y: auto;
         padding: 8px;
         border-radius: 16px;
         z-index: 100020;
@@ -2163,6 +2177,27 @@ html.bfx-no-flex-gap .bfx-density-pills > * + * { margin-left: 4px; }
 .bfx-art-modal {
     max-width: 780px !important;
     width: min(94vw, 780px) !important;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+.bfx-art-modal > .bfx-sub-header,
+.bfx-art-modal > .bfx-art-toolbar,
+.bfx-art-modal > .streamflix-modal-actions {
+    flex: 0 0 auto;
+}
+.bfx-art-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding-right: 4px;
+    overscroll-behavior: contain;
+}
+.bfx-art-modal > .streamflix-modal-actions {
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
 }
 .bfx-art-toolbar {
     display: flex;
@@ -2262,14 +2297,12 @@ html.bfx-no-flex-gap .bfx-art-current > * + * {
 }
 .bfx-art-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
-    gap: 10px;
-    max-height: min(44vh, 420px);
-    overflow-y: auto;
-    padding-right: 4px;
+    grid-template-columns: repeat(auto-fill, minmax(216px, 1fr));
+    gap: 12px;
+    padding-bottom: 4px;
 }
 .bfx-art-grid.is-poster-grid {
-    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
 }
 .bfx-art-card {
     background: rgba(255, 255, 255, 0.04);
@@ -2280,8 +2313,11 @@ html.bfx-no-flex-gap .bfx-art-current > * + * {
     flex-direction: column;
 }
 .bfx-art-thumb {
+    position: relative;
+    width: 100%;
+    flex: 0 0 auto;
     aspect-ratio: 16 / 9;
-    background: rgba(0, 0, 0, 0.5);
+    background: rgba(0, 0, 0, 0.45);
     overflow: hidden;
     display: flex;
     align-items: center;
@@ -2293,10 +2329,35 @@ html.bfx-no-flex-gap .bfx-art-current > * + * {
 .bfx-art-thumb img {
     width: 100%;
     height: 100%;
-    object-fit: contain;
+    object-fit: cover;
     display: block;
 }
+.bfx-art-grid.is-logo-grid .bfx-art-thumb {
+    padding: 12px;
+    box-sizing: border-box;
+    background: radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.08), rgba(0, 0, 0, 0.55));
+}
+.bfx-art-grid.is-logo-grid .bfx-art-thumb img {
+    object-fit: contain;
+}
+.bfx-art-thumb-fallback {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 12px;
+    text-align: center;
+    color: rgba(255, 255, 255, 0.48);
+    font-size: 11.5px;
+}
+.bfx-art-thumb-fallback .bfx-icon {
+    width: 24px;
+    height: 24px;
+    opacity: 0.7;
+}
 .bfx-art-card-foot {
+    flex: 0 0 auto;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -2306,11 +2367,30 @@ html.bfx-no-flex-gap .bfx-art-current > * + * {
 .bfx-art-card-meta {
     flex: 1 1 0%;
     min-width: 0;
-    font-size: 11px;
-    color: rgba(255, 255, 255, 0.72);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.bfx-art-card-prov {
+    font-size: 11.5px;
+    font-weight: 700;
+    color: rgba(255, 255, 255, 0.88);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+}
+.bfx-art-card-dims {
+    font-size: 10.5px;
+    color: rgba(255, 255, 255, 0.56);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+html.bfx-no-flex-gap .bfx-art-thumb-fallback > * + * {
+    margin-top: 6px;
+}
+html.bfx-no-flex-gap .bfx-art-card-meta > * + * {
+    margin-top: 2px;
 }
 html.bfx-no-flex-gap .bfx-art-toolbar > * + * {
     margin-left: 10px;
@@ -2320,6 +2400,26 @@ html.bfx-no-flex-gap .bfx-art-cur-foot > * + * {
 }
 html.bfx-no-flex-gap .bfx-art-card-foot > * + * {
     margin-left: 8px;
+}
+@media (max-width: 640px) {
+    .bfx-art-grid.is-poster-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+    }
+    .bfx-art-card-foot {
+        padding: 7px 8px;
+        gap: 6px;
+    }
+    html.bfx-no-flex-gap .bfx-art-card-foot > * + * {
+        margin-left: 6px;
+    }
+    .bfx-art-card-foot .bfx-btn-xs {
+        padding: 0 9px !important;
+        font-size: 11.5px !important;
+    }
+    .bfx-art-card-dims {
+        font-size: 10px;
+    }
 }
 @supports not (aspect-ratio: 1 / 1) {
     .bfx-art-cur-thumb { height: 101px; }

@@ -1087,7 +1087,7 @@ export async function runIssuesAndPolishChecks() {
         assert.match(css09Full, /#bfx-wp-modal-root\s*\{[^}]*overflow-y:\s*auto;/, 'Watch Together modal scrolling must live on #bfx-wp-modal-root');
         assert.doesNotMatch(js12cFull, /SYNCED CINEMA/, 'Watch Together idle kicker copy bloat must stay trimmed');
         assert.match(js12cFull, /function getEligibleGuestProfiles\(\)\s*\{[\s\S]{0,700}String\(p\.id\)\s*!==\s*activePid[\s\S]{0,300}guestProfileRules\.canUseAutoGuest\) \? others : eligible;/, 'Guest Party dropdown must exclude the active profile unless it is the only eligible target for a restricted manager');
-        assert.match(css06Full, /\.bfx-modal-more-menu\s*\{[\s\S]*?right:\s*0;\s*left:\s*auto;/, 'Detail modal More menu must right-align to avoid right-edge clipping');
+        assert.match(css06Full, /\.bfx-modal-more-menu\s*\{[\s\S]*?position:\s*fixed;[\s\S]*?max-height:\s*calc\(100vh - 24px\);[\s\S]*?overflow-y:\s*auto;/, 'Detail modal More menu must use viewport-clamped fixed positioning to avoid top/edge clipping');
         assert.doesNotMatch(css01, /::-webkit-scrollbar-thumb\s*\{[^}]*var\(--streamflix-red\)\s*!important/, 'Global scrollbar thumb must not force bright red !important');
         assert.doesNotMatch(hubJs, /state\.searchRecentTimer\s*=\s*setTimeout/, 'Search input must not auto-save partial mid-typing queries');
 
@@ -2303,7 +2303,8 @@ export async function runIssuesAndPolishChecks() {
             assert.match(cfgJs01P3, /syncWebhookProviderUi/, 'Admin Console JS must adapt fields per webhook provider');
             assert.match(cfgJs02P3, /renderNowPlayingPanel\(\);[\s\S]*?loadServerActivity/, 'Admin Console must load Now Playing controls and Server Activity feed');
             assert.match(js11bP3, /act:\s*'artwork'[\s\S]*?act:\s*'scan_library'/, 'Manage Media must offer Edit artwork and Scan libraries actions');
-            assert.match(js11bP3, /\/Images\/Remote\?imageUrl=/, 'Artwork editor must proxy remote provider previews through Jellyfin');
+            assert.doesNotMatch(js11bP3, /\/Images\/Remote\?imageUrl=/, 'Artwork editor must not use removed Jellyfin /Images/Remote endpoint');
+            assert.match(js11bP3, /referrerpolicy="no-referrer"[\s\S]{0,200}data-art-fallback=/, 'Artwork editor must render validated provider previews with no-referrer and clean fallback');
             assert.match(js11bP3, /\/RemoteImages\/Download\?type=/, 'Artwork editor must apply artwork via Jellyfin RemoteImages/Download API');
             assert.doesNotMatch(js06aP3, /streamflix-dd-watch-stats|streamflix-dd-notifications|streamflix-dd-downloads/, 'Account menu must stay minimal (Watch Stats, Notifications & Offline Downloads belong in Settings)');
             assert.match(js13P3, /data-bfx-notifications-card="1"[\s\S]*?data-bfx-watch-stats-card="1"[\s\S]*?data-bfx-downloads-card="1"/, 'Settings menu must house Notifications, Watch Stats, and Offline Downloads under Activity & Library');
@@ -2337,6 +2338,7 @@ export async function runIssuesAndPolishChecks() {
             assert.match(js11bP3, /function manageScanLibrary\(\) \{\s*if \(!canManageMediaItems\(\)\) \{/, 'Library scan must check admin capability upfront');
             assert.match(js11bP3, /var imgMode = \(mode === 'scan' && !repImgs\) \? 'Default' : 'FullRefresh';/, 'ReplaceAllImages must use FullRefresh image mode');
             const js11P3 = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Web/js/11-media-detail-modal.js'), 'utf8');
+            assert.match(js11P3, /modalBackdrop\.appendChild\(moreMenuEl\);[\s\S]{0,900}positionMoreMenu\(\);/, 'Detail modal More menu must portal onto modalBackdrop and position within viewport bounds');
             assert.match(js11P3, /safeCssUrl\(getItemBackdropUrl\(updatedItem, 1600\)\)[\s\S]{0,600}?getItemLogoUrl\(updatedItem, 720\)/, 'onItemEdited must refresh the open detail modal backdrop and logo');
 
             // Tagged image URLs bust Jellyfin's long-lived image cache after artwork edits

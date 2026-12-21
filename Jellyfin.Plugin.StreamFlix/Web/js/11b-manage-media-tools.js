@@ -913,10 +913,12 @@
             + '    <span>All languages</span>'
             + '  </label>'
             + '</div>'
-            + '<div class="bfx-art-section-label">Current Artwork</div>'
-            + '<div class="bfx-art-current" id="bfx-art-current"></div>'
-            + '<div class="bfx-art-section-label" style="margin-top:12px;">Available from Providers (TMDB / Fanart)</div>'
-            + '<div class="bfx-art-grid" id="bfx-art-grid" aria-live="polite"></div>'
+            + '<div class="bfx-art-body">'
+            + '  <div class="bfx-art-section-label">Current Artwork</div>'
+            + '  <div class="bfx-art-current" id="bfx-art-current"></div>'
+            + '  <div class="bfx-art-section-label" style="margin-top:14px;">Available from Providers (TMDB / Fanart)</div>'
+            + '  <div class="bfx-art-grid" id="bfx-art-grid" aria-live="polite"></div>'
+            + '</div>'
             + '<div class="streamflix-modal-actions streamflix-modal-actions-end">'
             + '  <button type="button" class="streamflix-ghost-btn" data-act="done">Done</button>'
             + '</div>', {
@@ -967,14 +969,29 @@
             }
         }
 
-        function buildRemoteProxyThumbUrl(rawUrl) {
+        function sanitizeRemoteImageUrl(rawUrl) {
             var s = String(rawUrl || '').trim();
-            if (!/^https?:\/\//i.test(s) || /[\u0000-\u001F\u007F]/.test(s)) {
+            if (!/^https?:\/\//i.test(s) || /[\s\u0000-\u001F\u007F]/.test(s)) {
                 return '';
             }
-            var base = apiBase();
-            var tok = sanitizeHeaderField((state.adminAuth && state.adminAuth.accessToken) || adminAuth.accessToken || getActiveToken() || '');
-            return base + '/Images/Remote?imageUrl=' + encodeURIComponent(s) + (tok ? ('&api_key=' + encodeURIComponent(tok)) : '');
+            return s;
+        }
+
+        function buildRemotePreviewUrl(img) {
+            var thumb = sanitizeRemoteImageUrl(img && img.ThumbnailUrl);
+            var full = sanitizeRemoteImageUrl(img && img.Url);
+            if (thumb) {
+                return { src: thumb, fallback: (full && full !== thumb) ? full : '' };
+            }
+            if (!full) {
+                return { src: '', fallback: '' };
+            }
+            // Prefer lightweight w500 preview for TMDB /original/ assets while falling back to the exact provider URL.
+            var tmdbThumb = full.replace(/^(https:\/\/image\.tmdb\.org\/t\/p\/)original\//i, '$1w500/');
+            return {
+                src: tmdbThumb,
+                fallback: tmdbThumb !== full ? full : ''
+            };
         }
 
         function buildCurrentImgUrl(imgInfo) {
@@ -1017,7 +1034,9 @@
             if (m.isClosed() || !gridEl) {
                 return;
             }
-            gridEl.className = 'bfx-art-grid' + (activeType === 'Primary' ? ' is-poster-grid' : '');
+            gridEl.className = 'bfx-art-grid'
+                + (activeType === 'Primary' ? ' is-poster-grid' : '')
+                + (activeType === 'Logo' ? ' is-logo-grid' : '');
             if (loadingRemote) {
                 gridEl.innerHTML = '<div class="bfx-sub-state"><span class="streamflix-inline-spinner"></span><span>Loading ' + escapeHtml(activeType.toLowerCase()) + ' artwork from providers…</span></div>';
                 return;
@@ -1032,21 +1051,44 @@
             }
             gridEl.innerHTML = remoteImages.map(function (img, idx) {
                 var rawUrl = String(img.Url || '');
-                var thumbSrc = buildRemoteProxyThumbUrl(img.ThumbnailUrl || rawUrl);
+                var preview = buildRemotePreviewUrl(img);
                 var dims = (img.Width && img.Height) ? (img.Width + '×' + img.Height) : '';
-                var meta = [img.ProviderName || '', dims, img.Language ? String(img.Language).toUpperCase() : ''].filter(Boolean).join(' · ');
+                var lang = img.Language ? String(img.Language).toUpperCase() : '';
+                var prov = String(img.ProviderName || 'Provider');
+                var subMeta = [dims, lang].filter(Boolean).join(' · ');
+                var fullTitle = [prov, dims, lang].filter(Boolean).join(' · ');
                 var isBusy = Boolean(applyBusyUrl && applyBusyUrl === rawUrl);
                 return ''
                     + '<div class="bfx-art-card">'
                     + '  <div class="bfx-art-thumb">'
-                    + (thumbSrc ? ('<img src="' + escapeHtml(thumbSrc) + '" alt="" loading="lazy" />') : '')
+                    + (preview.src
+                        ? ('<img src="' + escapeHtml(preview.src) + '" referrerpolicy="no-referrer" alt="" loading="lazy"' + (preview.fallback ? (' data-art-fallback="' + escapeHtml(preview.fallback) + '"') : '') + ' />')
+                        : ('<div class="bfx-art-thumb-fallback">' + icon('image') + '<span>No preview</span></div>'))
                     + '  </div>'
                     + '  <div class="bfx-art-card-foot">'
-                    + '    <div class="bfx-art-card-meta" title="' + escapeHtml(meta) + '">' + escapeHtml(meta || 'Provider image') + '</div>'
+                    + '    <div class="bfx-art-card-meta" title="' + escapeHtml(fullTitle) + '">'
+                    + '      <span class="bfx-art-card-prov">' + escapeHtml(prov) + '</span>'
+                    + (subMeta ? ('      <span class="bfx-art-card-dims">' + escapeHtml(subMeta) + '</span>') : '')
+                    + '    </div>'
                     + '    <button type="button" class="streamflix-btn-primary bfx-btn-xs" data-art-apply-idx="' + idx + '"' + (applyBusyUrl ? ' disabled' : '') + '>' + (isBusy ? 'Applying…' : 'Apply') + '</button>'
                     + '  </div>'
                     + '</div>';
             }).join('');
+
+            Array.prototype.forEach.call(gridEl.querySelectorAll('.bfx-art-thumb img'), function (imgEl) {
+                imgEl.addEventListener('error', function () {
+                    var fb = imgEl.getAttribute('data-art-fallback') || '';
+                    if (fb && imgEl.getAttribute('data-art-tried-fb') !== '1') {
+                        imgEl.setAttribute('data-art-tried-fb', '1');
+                        imgEl.src = fb;
+                        return;
+                    }
+                    var wrap = imgEl.parentNode;
+                    if (wrap) {
+                        wrap.innerHTML = '<div class="bfx-art-thumb-fallback">' + icon('image') + '<span>Preview unavailable</span></div>';
+                    }
+                });
+            });
         }
 
         function fetchCurrentImages() {

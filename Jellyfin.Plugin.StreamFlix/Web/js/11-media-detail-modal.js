@@ -322,6 +322,11 @@
             if (isRemoteBackEvent(ev) && isTopModalBackdrop(modalBackdrop)) {
                 ev.preventDefault();
                 ev.stopImmediatePropagation();
+                var openMenu = qModal('#streamflix-modal-more-menu');
+                if (openMenu && !openMenu.hidden) {
+                    closeMoreMenu();
+                    return;
+                }
                 closeModal(false);
             }
         }
@@ -345,6 +350,9 @@
                 stopModalTrailer();
             }
             document.removeEventListener('keydown', onEscKey);
+            if (typeof onMoreMenuViewportChange === 'function') {
+                window.removeEventListener('resize', onMoreMenuViewportChange);
+            }
             if (state.activeDetailModal && state.activeDetailModal.el === modalBackdrop) {
                 state.activeDetailModal = null;
             }
@@ -624,12 +632,73 @@
         var closeMoreMenu = function () {
             var mm = qModal('#streamflix-modal-more-menu');
             var mb = qModal('#streamflix-modal-more-btn');
+            var restoreFocus = Boolean(mm && mb && document.activeElement && mm.contains(document.activeElement));
             if (mm) {
                 mm.hidden = true;
                 mm.classList.remove('is-open');
+                mm.style.top = '';
+                mm.style.bottom = '';
+                mm.style.left = '';
+                mm.style.right = '';
+                mm.style.maxHeight = '';
             }
             if (mb) {
                 mb.classList.remove('open');
+                mb.setAttribute('aria-expanded', 'false');
+                if (restoreFocus && !modalClosed) {
+                    try { mb.focus({ preventScroll: true }); } catch (eFocus) { try { mb.focus(); } catch (eFocus2) {} }
+                }
+            }
+        };
+        var positionMoreMenu = function () {
+            var mm = qModal('#streamflix-modal-more-menu');
+            var mb = qModal('#streamflix-modal-more-btn');
+            if (!mm || !mb || mm.hidden) {
+                return;
+            }
+            var isNarrow = (typeof window.matchMedia === 'function')
+                ? window.matchMedia('(max-width: 640px)').matches
+                : (window.innerWidth > 0 && window.innerWidth <= 640);
+            var isPhoneSheet = (document.body && document.body.classList.contains('bfx-phone-mode')) || isNarrow;
+            if (isPhoneSheet) {
+                mm.style.top = '';
+                mm.style.bottom = '';
+                mm.style.left = '';
+                mm.style.right = '';
+                mm.style.maxHeight = '';
+                return;
+            }
+            var rect = mb.getBoundingClientRect();
+            var vw = window.innerWidth || document.documentElement.clientWidth || 1024;
+            var vh = window.innerHeight || document.documentElement.clientHeight || 768;
+            var pad = 12;
+            var gap = 8;
+            mm.style.right = 'auto';
+            mm.style.bottom = 'auto';
+            mm.style.maxHeight = '';
+            var menuW = Math.min(vw - pad * 2, Math.max(228, mm.offsetWidth || 236));
+            var naturalH = mm.scrollHeight || mm.offsetHeight || 280;
+            var spaceBelow = Math.max(0, vh - rect.bottom - gap - pad);
+            var spaceAbove = Math.max(0, rect.top - gap - pad);
+            var openBelow = spaceBelow >= naturalH || spaceBelow >= spaceAbove;
+            var availH = Math.max(140, Math.min(openBelow ? spaceBelow : spaceAbove, vh - pad * 2));
+            var actualH = Math.min(naturalH, availH);
+            var topPos = openBelow
+                ? Math.min(vh - pad - actualH, rect.bottom + gap)
+                : Math.max(pad, rect.top - gap - actualH);
+            var leftPos = rect.left;
+            if (leftPos + menuW > vw - pad) {
+                leftPos = rect.right - menuW;
+            }
+            leftPos = Math.max(pad, Math.min(vw - pad - menuW, leftPos));
+            mm.style.top = Math.round(topPos) + 'px';
+            mm.style.left = Math.round(leftPos) + 'px';
+            mm.style.maxHeight = Math.round(availH) + 'px';
+        };
+        var onMoreMenuViewportChange = function () {
+            var mm = qModal('#streamflix-modal-more-menu');
+            if (mm && !mm.hidden) {
+                positionMoreMenu();
             }
         };
         var syncMoreWrapVisibility = function () {
@@ -645,19 +714,40 @@
                 }
             });
             wrap.style.display = hasVisibleItem ? '' : 'none';
+            onMoreMenuViewportChange();
         };
 
         var moreBtnEl = qModal('#streamflix-modal-more-btn');
         var moreMenuEl = qModal('#streamflix-modal-more-menu');
         if (moreBtnEl && moreMenuEl) {
+            // Portal the menu directly under modalBackdrop so modal overflow:hidden and hero bounds never clip it.
+            modalBackdrop.appendChild(moreMenuEl);
+            moreBtnEl.setAttribute('aria-expanded', 'false');
             moreBtnEl.addEventListener('click', function (ev) {
                 ev.preventDefault();
                 ev.stopPropagation();
                 var willOpen = Boolean(moreMenuEl.hidden);
-                moreMenuEl.hidden = !willOpen;
-                moreMenuEl.classList.toggle('is-open', willOpen);
-                moreBtnEl.classList.toggle('open', willOpen);
+                if (!willOpen) {
+                    closeMoreMenu();
+                    return;
+                }
+                moreMenuEl.hidden = false;
+                moreMenuEl.classList.add('is-open');
+                moreBtnEl.classList.add('open');
+                moreBtnEl.setAttribute('aria-expanded', 'true');
+                positionMoreMenu();
             });
+            var closeMoreOnScroll = function () {
+                if (!moreMenuEl.hidden) {
+                    closeMoreMenu();
+                }
+            };
+            var detailScrollEl = qModal('.streamflix-detail-scroll') || qModal('.streamflix-detail-modal');
+            if (detailScrollEl) {
+                detailScrollEl.addEventListener('scroll', closeMoreOnScroll, { passive: true });
+            }
+            modalBackdrop.addEventListener('scroll', closeMoreOnScroll, { passive: true });
+            window.addEventListener('resize', onMoreMenuViewportChange);
             modalBackdrop.addEventListener('click', function (ev) {
                 if (!moreMenuEl.hidden && !moreMenuEl.contains(ev.target) && ev.target !== moreBtnEl) {
                     closeMoreMenu();
