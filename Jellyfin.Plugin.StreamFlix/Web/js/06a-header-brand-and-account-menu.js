@@ -62,8 +62,8 @@
         }
         var brand = typeof getBrandLogoText === 'function' ? getBrandLogoText() : 'STREAMFLIX';
         var presetRaw = (document.body && document.body.getAttribute('data-bfx-dash-preset')) || 'netflix';
-        var presetLabels = { netflix: 'Netflix Classic', oled: 'OLED Black', glass: 'Cinema Glass', midnight: 'Midnight Slate' };
-        var presetName = presetLabels[presetRaw] || 'Netflix Classic';
+        var presetLabels = { netflix: 'Classic Dark', oled: 'OLED Black', glass: 'Cinema Glass', midnight: 'Midnight Slate' };
+        var presetName = presetLabels[presetRaw] || 'Classic Dark';
 
         var activeKeys = [];
         for (var i = 0; i < DASH_QUICK_SHORTCUTS.length; i++) {

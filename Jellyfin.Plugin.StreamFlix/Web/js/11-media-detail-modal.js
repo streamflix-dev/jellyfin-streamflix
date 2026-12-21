@@ -1113,58 +1113,46 @@
                         var cScore = Math.round(Number(fullItem.CriticRating));
                         qList.push({ cls: 'is-critic', text: (cScore >= 60 ? '🍅 ' : '🍿 ') + cScore + '%' });
                     }
-                    if (videoStreams.length > 0) {
-                        var vs = videoStreams[0];
-                        var vw = Number(vs.Width) || 0;
-                        var vh = Number(vs.Height) || 0;
-                        var vTitle = String(vs.DisplayTitle || '').toUpperCase();
-                        if (vw >= 3800 || vh >= 2100 || vTitle.indexOf('4K') !== -1 || vTitle.indexOf('2160P') !== -1) {
-                            qList.push({ cls: 'is-res', text: '4K UHD' });
-                        } else if (vw >= 2500 || vh >= 1400) {
-                            qList.push({ cls: 'is-res', text: '1440p' });
-                        } else if (vw >= 1900 || vh >= 1040 || vTitle.indexOf('1080P') !== -1) {
-                            qList.push({ cls: 'is-res', text: 'HD' });
+                    var parsedSpecs = typeof extractItemMediaSpecs === 'function'
+                        ? extractItemMediaSpecs(fullItem)
+                        : null;
+                    if (parsedSpecs) {
+                        if (fullItem.Id && (parsedSpecs.res || parsedSpecs.hdr || parsedSpecs.audio)) {
+                            fullItem.MediaSpecs = { res: parsedSpecs.res, hdr: parsedSpecs.hdr, audio: parsedSpecs.audio };
+                            if (state.itemCache) {
+                                if (state.itemCache[fullItem.Id]) {
+                                    state.itemCache[fullItem.Id].MediaSpecs = fullItem.MediaSpecs;
+                                }
+                                var normFullId = typeof normalizeGuid === 'function' ? normalizeGuid(fullItem.Id) : '';
+                                if (normFullId && state.itemCache[normFullId]) {
+                                    state.itemCache[normFullId].MediaSpecs = fullItem.MediaSpecs;
+                                }
+                            }
                         }
-                        var vRange = String(vs.VideoRangeType || vs.VideoRange || '').toUpperCase() + ' ' + vTitle;
-                        if (vRange.indexOf('DOVI') !== -1 || vRange.indexOf('DOLBY VISION') !== -1) {
-                            qList.push({ cls: 'is-hdr', text: 'Dolby Vision' });
-                        } else if (vRange.indexOf('HDR10+') !== -1 || vRange.indexOf('HDR10PLUS') !== -1) {
-                            qList.push({ cls: 'is-hdr', text: 'HDR10+' });
-                        } else if (vRange.indexOf('HDR10') !== -1) {
-                            qList.push({ cls: 'is-hdr', text: 'HDR10' });
-                        } else if (vRange.indexOf('HLG') !== -1) {
-                            qList.push({ cls: 'is-hdr', text: 'HLG' });
-                        } else if (/\bHDR\b/.test(vRange) && vRange.indexOf('SDR') === -1) {
-                            qList.push({ cls: 'is-hdr', text: 'HDR' });
+                        if (parsedSpecs.res) {
+                            var resMap = { '8K': '8K UHD', '4K': '4K UHD', '1440p': '1440p', HD: 'HD' };
+                            qList.push({ cls: 'is-res', text: resMap[parsedSpecs.res] || parsedSpecs.res });
                         }
-                        var vCodec = String(vs.Codec || '').toUpperCase();
-                        if (vCodec === 'AV1') {
+                        if (parsedSpecs.hdr) {
+                            qList.push({ cls: 'is-hdr', text: parsedSpecs.hdr === 'DV' ? 'Dolby Vision' : parsedSpecs.hdr });
+                        }
+                        if (parsedSpecs.videoCodec === 'AV1') {
                             qList.push({ cls: 'is-codec', text: 'AV1' });
                         }
-                    }
-                    if (audioStreams.length > 0) {
-                        var allAudioText = audioStreams.map(function (a) {
-                            return String(a.DisplayTitle || '') + ' ' + String(a.Profile || '') + ' ' + String(a.Codec || '');
-                        }).join(' ').toUpperCase();
-                        if (allAudioText.indexOf('ATMOS') !== -1) {
-                            qList.push({ cls: 'is-audio', text: 'Dolby Atmos' });
-                        } else if (allAudioText.indexOf('DTS:X') !== -1 || allAudioText.indexOf('DTS-X') !== -1) {
-                            qList.push({ cls: 'is-audio', text: 'DTS:X' });
-                        } else if (allAudioText.indexOf('TRUEHD') !== -1) {
-                            qList.push({ cls: 'is-audio', text: 'TrueHD' });
+                        if (parsedSpecs.audio) {
+                            var audioMap = { ATMOS: 'Dolby Atmos', 'DTS:X': 'DTS:X', TRUEHD: 'TrueHD', 'DTS-HD': 'DTS-HD' };
+                            if (audioMap[parsedSpecs.audio]) {
+                                qList.push({ cls: 'is-audio', text: audioMap[parsedSpecs.audio] });
+                            }
                         }
-                        var maxCh = 0;
-                        audioStreams.forEach(function (a) {
-                            if ((Number(a.Channels) || 0) > maxCh) { maxCh = Number(a.Channels) || 0; }
-                        });
-                        if (maxCh >= 8) {
+                        if (parsedSpecs.channels >= 8) {
                             qList.push({ cls: 'is-ch', text: '7.1' });
-                        } else if (maxCh >= 6) {
+                        } else if (parsedSpecs.channels >= 6) {
                             qList.push({ cls: 'is-ch', text: '5.1' });
                         }
-                    }
-                    if (subStreams.length > 0) {
-                        qList.push({ cls: 'is-cc', text: 'CC' });
+                        if (parsedSpecs.hasSubtitles || subStreams.length > 0) {
+                            qList.push({ cls: 'is-cc', text: 'CC' });
+                        }
                     }
                 }
                 qBadgesEl.innerHTML = qList.slice(0, 6).map(function (b) {
@@ -1305,7 +1293,7 @@
             var colContainer = qModal('#streamflix-detail-episodes-section');
             if (colContainer) {
                 colContainer.innerHTML = '<div style="color:#888;font-size:13px;">Loading franchise titles…</div>';
-                fetchUserItems(encodeURIComponent(auth.userId), 'ParentId=' + encodeURIComponent(item.Id) + '&Recursive=true&IncludeItemTypes=Movie,Series,Video&SortBy=PremiereDate,ProductionYear,SortName&SortOrder=Ascending&Limit=100&Fields=Overview,Genres,PrimaryImageAspectRatio,DateCreated')
+                fetchUserItems(encodeURIComponent(auth.userId), 'ParentId=' + encodeURIComponent(item.Id) + '&Recursive=true&IncludeItemTypes=Movie,Series,Video&SortBy=PremiereDate,ProductionYear,SortName&SortOrder=Ascending&Limit=100&Fields=Overview,Genres,PrimaryImageAspectRatio,DateCreated,MediaStreams')
                     .then(function (res) {
                         var rawColItems = (res && res.Items) || [];
                         if (!rawColItems.length || !modalBackdrop.parentNode || modalClosed) {
@@ -1901,7 +1889,7 @@
             var simTargetId = (item.Type === 'Episode' && item.SeriesId) ? item.SeriesId : item.Id;
             var simContainer = qModal('#streamflix-detail-similar-section');
             if (simContainer) {
-                apiFetch('/Items/' + encodeURIComponent(simTargetId) + '/Similar?userId=' + encodeURIComponent(auth.userId) + '&Limit=8&Fields=Overview,Genres,Container', { epochScope: 'modal' })
+                apiFetch('/Items/' + encodeURIComponent(simTargetId) + '/Similar?userId=' + encodeURIComponent(auth.userId) + '&Limit=8&Fields=Overview,Genres,Container,MediaStreams', { epochScope: 'modal' })
                     .then(function (res) {
                         var sims = (res && res.Items) || [];
                         if (!sims.length || !modalBackdrop.parentNode || modalClosed) {

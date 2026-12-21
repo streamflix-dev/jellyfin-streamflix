@@ -86,11 +86,16 @@ body.bfx-active.bfx-dashboard-theme header.MuiAppBar-root,
 body.bfx-active.bfx-dashboard-theme .skinHeader.focuscontainer-x.skinHeader-withBackground {
     background: var(--bfx-dash-topbar) !important;
     background-image: none !important;
-    backdrop-filter: blur(18px) saturate(150%) !important;
-    -webkit-backdrop-filter: blur(18px) saturate(150%) !important;
+    backdrop-filter: blur(22px) saturate(160%) !important;
+    -webkit-backdrop-filter: blur(22px) saturate(160%) !important;
     border-bottom: 1px solid var(--bfx-dash-border) !important;
-    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.28) !important;
+    box-shadow: 0 2px 16px rgba(0, 0, 0, 0.24) !important;
     color: var(--bfx-dash-text-strong) !important;
+}
+body.bfx-active.bfx-dashboard-theme header.MuiAppBar-root .MuiToolbar-root {
+    min-height: 58px !important;
+    padding-left: 16px !important;
+    padding-right: 16px !important;
 }
 
 body.bfx-active.bfx-dashboard-theme .skinHeader:not(.osdHeader) .mainDrawerButton,
@@ -98,6 +103,8 @@ body.bfx-active.bfx-dashboard-theme .skinHeader:not(.osdHeader) .headerBackButto
 body.bfx-active.bfx-dashboard-theme header.MuiAppBar-root .MuiIconButton-root {
     color: var(--bfx-dash-text) !important;
     border-radius: 10px !important;
+    width: 38px !important;
+    height: 38px !important;
     transition: background-color 0.15s ease, color 0.15s ease !important;
 }
 body.bfx-active.bfx-dashboard-theme .skinHeader:not(.osdHeader) .mainDrawerButton:hover,
@@ -142,54 +149,76 @@ body.bfx-active.bfx-dashboard-theme .MuiDrawer-root .MuiDrawer-paper {
     background-image: none !important;
     color: var(--bfx-dash-text) !important;
     border-right: 1px solid var(--bfx-dash-border) !important;
-    box-shadow: 6px 0 32px rgba(0, 0, 0, 0.38) !important;
+    box-shadow: 4px 0 28px rgba(0, 0, 0, 0.34) !important;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+}
+body.bfx-active.bfx-dashboard-theme .MuiDrawer-root .MuiDrawer-paper::-webkit-scrollbar,
+body.bfx-active.bfx-dashboard-theme .mainDrawer-scrollContainer::-webkit-scrollbar {
+    width: 6px;
+}
+body.bfx-active.bfx-dashboard-theme .MuiDrawer-root .MuiDrawer-paper::-webkit-scrollbar-thumb,
+body.bfx-active.bfx-dashboard-theme .mainDrawer-scrollContainer::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.14);
+    border-radius: 999px;
 }
 body.bfx-active.bfx-dashboard-theme[data-bfx-dash-preset="glass"] .mainDrawer,
 body.bfx-active.bfx-dashboard-theme[data-bfx-dash-preset="glass"] .MuiDrawer-root .MuiDrawer-paper {
     backdrop-filter: blur(22px) saturate(145%) !important;
     -webkit-backdrop-filter: blur(22px) saturate(145%) !important;
 }
+body.bfx-active.bfx-dashboard-theme .MuiDrawer-paper > .MuiList-root:first-child {
+    padding-top: 8px !important;
+    padding-bottom: 10px !important;
+    border-bottom: 1px solid var(--bfx-dash-border) !important;
+    margin-bottom: 4px !important;
+}
 
 body.bfx-active.bfx-dashboard-theme .mainDrawer .sidebarHeader,
 body.bfx-active.bfx-dashboard-theme .MuiDrawer-paper .MuiListSubheader-root {
     background: transparent !important;
-    color: var(--bfx-dash-muted) !important;
-    font-size: 10.5px !important;
+    color: rgba(156, 163, 175, 0.72) !important;
+    font-size: 10px !important;
     font-weight: 800 !important;
-    letter-spacing: 0.11em !important;
+    letter-spacing: 0.12em !important;
     text-transform: uppercase !important;
-    line-height: 1.4 !important;
-    padding-top: 16px !important;
-    padding-bottom: 6px !important;
+    line-height: 1.35 !important;
+    padding-top: 14px !important;
+    padding-bottom: 5px !important;
+    padding-left: 18px !important;
 }
 
 body.bfx-active.bfx-dashboard-theme .mainDrawer .sidebarDivider,
 body.bfx-active.bfx-dashboard-theme .MuiDrawer-paper .MuiDivider-root {
     border-color: var(--bfx-dash-border) !important;
     background-color: var(--bfx-dash-border) !important;
-    margin-top: 6px !important;
-    margin-bottom: 6px !important;
+    margin: 6px 14px !important;
 }
 
 body.bfx-active.bfx-dashboard-theme .mainDrawer .navMenuOption,
 body.bfx-active.bfx-dashboard-theme .MuiDrawer-paper .MuiListItemButton-root {
     position: relative !important;
-    color: var(--bfx-dash-text) !important;
-    border-radius: 10px !important;
+    color: rgba(243, 244, 246, 0.84) !important;
+    border-radius: 9px !important;
     margin: 2px 10px !important;
-    padding-top: 8px !important;
-    padding-bottom: 8px !important;
+    padding-top: 7px !important;
+    padding-bottom: 7px !important;
+    padding-left: 12px !important;
+    padding-right: 12px !important;
     border: 1px solid transparent !important;
     transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease !important;
 }
+body.bfx-active.bfx-dashboard-theme .MuiDrawer-paper .MuiCollapse-root .MuiListItemButton-root {
+    margin-left: 22px !important;
+    padding-top: 6px !important;
+    padding-bottom: 6px !important;
+}
 body.bfx-active.bfx-dashboard-theme .mainDrawer .navMenuOption {
     width: auto !important;
-    padding-left: 12px !important;
-    padding-right: 12px !important;
 }
 body.bfx-active.bfx-dashboard-theme .mainDrawer .navMenuOption:hover,
 body.bfx-active.bfx-dashboard-theme .MuiDrawer-paper .MuiListItemButton-root:hover {
-    background-color: var(--bfx-dash-surface-hover) !important;
+    background-color: rgba(255, 255, 255, 0.055) !important;
     color: var(--bfx-dash-text-strong) !important;
 }
 body.bfx-active.bfx-dashboard-theme .mainDrawer .navMenuOption:focus-visible,
@@ -202,20 +231,34 @@ body.bfx-active.bfx-dashboard-theme .mainDrawer .navMenuOption-selected,
 body.bfx-active.bfx-dashboard-theme .MuiDrawer-paper .MuiListItemButton-root.Mui-selected,
 body.bfx-active.bfx-dashboard-theme .MuiDrawer-paper a.active > .MuiListItemButton-root,
 body.bfx-active.bfx-dashboard-theme .MuiDrawer-paper [aria-current="page"].MuiListItemButton-root {
-    background-color: rgba(var(--bfx-accent-rgb, 229, 9, 20), 0.18) !important;
-    border-color: rgba(var(--bfx-accent-rgb, 229, 9, 20), 0.4) !important;
+    background-color: rgba(255, 255, 255, 0.075) !important;
+    border-color: rgba(255, 255, 255, 0.09) !important;
     color: var(--bfx-dash-text-strong) !important;
     font-weight: 700 !important;
-    box-shadow: inset 3px 0 0 var(--bfx-accent, #e50914) !important;
+    box-shadow: none !important;
+}
+body.bfx-active.bfx-dashboard-theme .mainDrawer .navMenuOption-selected::before,
+body.bfx-active.bfx-dashboard-theme .MuiDrawer-paper .MuiListItemButton-root.Mui-selected::before,
+body.bfx-active.bfx-dashboard-theme .MuiDrawer-paper a.active > .MuiListItemButton-root::before,
+body.bfx-active.bfx-dashboard-theme .MuiDrawer-paper [aria-current="page"].MuiListItemButton-root::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 7px;
+    bottom: 7px;
+    width: 3px;
+    border-radius: 0 3px 3px 0;
+    background: var(--bfx-accent, #e50914);
 }
 body.bfx-active.bfx-dashboard-theme .mainDrawer .navMenuOption-selected:hover,
 body.bfx-active.bfx-dashboard-theme .MuiDrawer-paper .MuiListItemButton-root.Mui-selected:hover {
-    background-color: rgba(var(--bfx-accent-rgb, 229, 9, 20), 0.25) !important;
+    background-color: rgba(255, 255, 255, 0.115) !important;
 }
 
 body.bfx-active.bfx-dashboard-theme .mainDrawer .navMenuOptionIcon,
 body.bfx-active.bfx-dashboard-theme .MuiDrawer-paper .MuiListItemIcon-root {
-    color: var(--bfx-dash-muted) !important;
+    color: rgba(156, 163, 175, 0.78) !important;
+    min-width: 34px !important;
 }
 body.bfx-active.bfx-dashboard-theme .mainDrawer .navMenuOption-selected .navMenuOptionIcon,
 body.bfx-active.bfx-dashboard-theme .MuiDrawer-paper .MuiListItemButton-root.Mui-selected .MuiListItemIcon-root,
@@ -225,7 +268,7 @@ body.bfx-active.bfx-dashboard-theme .MuiDrawer-paper [aria-current="page"].MuiLi
 }
 
 body.bfx-active.bfx-dashboard-theme .MuiDrawer-paper .MuiListItemText-primary {
-    font-size: 13.5px !important;
+    font-size: 13px !important;
     font-weight: 600 !important;
     letter-spacing: 0.005em !important;
 }
@@ -238,10 +281,10 @@ body.bfx-active.bfx-dashboard-theme .MuiDrawer-paper .MuiListItemButton-root.Mui
    3. Non-Destructive Dashboard Overview Quick Bar (#bfx-dash-quickbar)
    ========================================================================== */
 body.bfx-active.bfx-dashboard-theme:not(.bfx-dashboard-plugin-page) .bfx-dash-quickbar {
-    margin: 4px 0 20px 0;
-    padding: 16px 20px;
-    border-radius: 16px;
-    background: linear-gradient(135deg, rgba(var(--bfx-accent-rgb, 229, 9, 20), 0.14) 0%, var(--bfx-dash-surface) 52%);
+    margin: 2px 0 18px 0;
+    padding: 13px 18px;
+    border-radius: 14px;
+    background: linear-gradient(135deg, rgba(var(--bfx-accent-rgb, 229, 9, 20), 0.11) 0%, var(--bfx-dash-surface) 48%);
     border: 1px solid var(--bfx-dash-border-strong);
     box-shadow: var(--bfx-dash-shadow);
     box-sizing: border-box;
@@ -500,7 +543,7 @@ body.bfx-active.bfx-dashboard-theme:not(.bfx-dashboard-plugin-page) .dashboardFo
     color: var(--bfx-dash-muted) !important;
 }
 
-/* Progress Bars (Active Streams, Scheduled Tasks, Library Scans) */
+/* Progress Bars (Active Streams, Scheduled Tasks, Library Scans) & Skeletons */
 body.bfx-active.bfx-dashboard-theme:not(.bfx-dashboard-plugin-page) .MuiLinearProgress-root,
 body.bfx-active.bfx-dashboard-theme:not(.bfx-dashboard-plugin-page) .taskProgressOuter,
 body.bfx-active.bfx-dashboard-theme:not(.bfx-dashboard-plugin-page) .itemProgressBar {
@@ -509,16 +552,52 @@ body.bfx-active.bfx-dashboard-theme:not(.bfx-dashboard-plugin-page) .itemProgres
     overflow: hidden !important;
 }
 body.bfx-active.bfx-dashboard-theme:not(.bfx-dashboard-plugin-page) .MuiLinearProgress-bar,
+body.bfx-active.bfx-dashboard-theme:not(.bfx-dashboard-plugin-page) .MuiLinearProgress-barColorPrimary,
+body.bfx-active.bfx-dashboard-theme:not(.bfx-dashboard-plugin-page) .MuiLinearProgress-bar1Determinate,
 body.bfx-active.bfx-dashboard-theme:not(.bfx-dashboard-plugin-page) .taskProgressInner,
 body.bfx-active.bfx-dashboard-theme:not(.bfx-dashboard-plugin-page) .itemProgressBarForeground {
     background-color: var(--bfx-accent, #e50914) !important;
     border-radius: 999px !important;
 }
+body.bfx-active.bfx-dashboard-theme:not(.bfx-dashboard-plugin-page) progress {
+    background-color: rgba(255, 255, 255, 0.1) !important;
+    border-radius: 999px !important;
+    overflow: hidden !important;
+}
+body.bfx-active.bfx-dashboard-theme:not(.bfx-dashboard-plugin-page) progress::-webkit-progress-bar {
+    background-color: rgba(255, 255, 255, 0.1) !important;
+}
+body.bfx-active.bfx-dashboard-theme:not(.bfx-dashboard-plugin-page) progress::-webkit-progress-value {
+    background-color: var(--bfx-accent, #e50914) !important;
+}
+body.bfx-active.bfx-dashboard-theme:not(.bfx-dashboard-plugin-page) progress::-moz-progress-bar {
+    background-color: var(--bfx-accent, #e50914) !important;
+}
 body.bfx-active.bfx-dashboard-theme:not(.bfx-dashboard-plugin-page) .MuiCircularProgress-root {
     color: var(--bfx-accent, #e50914) !important;
 }
+body.bfx-active.bfx-dashboard-theme:not(.bfx-dashboard-plugin-page) .MuiSkeleton-root {
+    background-color: rgba(255, 255, 255, 0.065) !important;
+    border-radius: 12px !important;
+}
+/* Harmonize Jellyfin 12.x bright defaultCardBackground* Device / Session Tiles */
+body.bfx-active.bfx-dashboard-theme:not(.bfx-dashboard-plugin-page) .MuiCardMedia-root.defaultCardBackground {
+    background: linear-gradient(135deg, rgba(var(--bfx-accent-rgb, 229, 9, 20), 0.15) 0%, #151722 58%, #0e1017 100%) !important;
+    color: var(--bfx-dash-text-strong) !important;
+    border-bottom: 1px solid var(--bfx-dash-border) !important;
+}
+body.bfx-active.bfx-dashboard-theme:not(.bfx-dashboard-plugin-page) .MuiCardMedia-root.defaultCardBackground svg {
+    color: rgba(255, 255, 255, 0.85) !important;
+}
 
 /* ---------- 5. Forms, Inputs, Selects, Checkboxes, Switches & Sliders ---------- */
+body.bfx-active.bfx-dashboard-theme:not(.bfx-dashboard-plugin-page) .page:not(#StreamFlixConfigPage) .selectContainer:not(.hide),
+body.bfx-active.bfx-dashboard-theme:not(.bfx-dashboard-plugin-page) .dialog:not(.bfx-confirm-dialog) .selectContainer:not(.hide) {
+    position: relative !important;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+}
 body.bfx-active.bfx-dashboard-theme:not(.bfx-dashboard-plugin-page) .page:not(#StreamFlixConfigPage) input.emby-input,
 body.bfx-active.bfx-dashboard-theme:not(.bfx-dashboard-plugin-page) .page:not(#StreamFlixConfigPage) textarea.emby-textarea,
 body.bfx-active.bfx-dashboard-theme:not(.bfx-dashboard-plugin-page) .page:not(#StreamFlixConfigPage) select.emby-select,
@@ -533,6 +612,29 @@ body.bfx-active.bfx-dashboard-theme:not(.bfx-dashboard-plugin-page) .dialog:not(
     box-sizing: border-box !important;
     box-shadow: none !important;
     transition: border-color 0.15s ease, box-shadow 0.15s ease !important;
+}
+body.bfx-active.bfx-dashboard-theme:not(.bfx-dashboard-plugin-page) .page:not(#StreamFlixConfigPage) select.emby-select,
+body.bfx-active.bfx-dashboard-theme:not(.bfx-dashboard-plugin-page) .dialog:not(.bfx-confirm-dialog) select.emby-select {
+    display: inline-block !important;
+    -webkit-appearance: none !important;
+    -moz-appearance: none !important;
+    appearance: none !important;
+    min-height: 40px !important;
+    line-height: normal !important;
+    padding-right: 36px !important;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='15' height='15' viewBox='0 0 24 24' fill='none' stroke='%23cbd5e1' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") !important;
+    background-repeat: no-repeat !important;
+    background-position: right 12px center !important;
+    background-size: 15px 15px !important;
+}
+body.bfx-active.bfx-dashboard-theme:not(.bfx-dashboard-plugin-page) .page:not(#StreamFlixConfigPage) select.emby-select::picker-icon,
+body.bfx-active.bfx-dashboard-theme:not(.bfx-dashboard-plugin-page) .dialog:not(.bfx-confirm-dialog) select.emby-select::picker-icon {
+    display: none !important;
+    content: none !important;
+}
+body.bfx-active.bfx-dashboard-theme:not(.bfx-dashboard-plugin-page) .page:not(#StreamFlixConfigPage) .selectArrowContainer,
+body.bfx-active.bfx-dashboard-theme:not(.bfx-dashboard-plugin-page) .dialog:not(.bfx-confirm-dialog) .selectArrowContainer {
+    display: none !important;
 }
 body.bfx-active.bfx-dashboard-theme:not(.bfx-dashboard-plugin-page) .page:not(#StreamFlixConfigPage) select.emby-select option,
 body.bfx-active.bfx-dashboard-theme:not(.bfx-dashboard-plugin-page) .dialog:not(.bfx-confirm-dialog) select.emby-select option {
@@ -688,11 +790,25 @@ body.bfx-active.bfx-dashboard-theme:not(.bfx-dashboard-plugin-page) .MuiButton-o
     color: #ffffff !important;
 }
 body.bfx-active.bfx-dashboard-theme:not(.bfx-dashboard-plugin-page) .MuiButton-containedError:not(.Mui-disabled) {
-    background-color: #dc2626 !important;
-    color: #ffffff !important;
+    background-color: rgba(239, 68, 68, 0.15) !important;
+    color: #fca5a5 !important;
+    border: 1px solid rgba(239, 68, 68, 0.44) !important;
     border-radius: 10px !important;
     text-transform: none !important;
     font-weight: 700 !important;
+    box-shadow: none !important;
+}
+body.bfx-active.bfx-dashboard-theme:not(.bfx-dashboard-plugin-page) .MuiButton-containedError:not(.Mui-disabled):hover {
+    background-color: #dc2626 !important;
+    border-color: #ef4444 !important;
+    color: #ffffff !important;
+}
+body.bfx-active.bfx-dashboard-theme:not(.bfx-dashboard-plugin-page) .MuiButton-root.Mui-disabled {
+    background-color: rgba(255, 255, 255, 0.05) !important;
+    border: 1px solid rgba(255, 255, 255, 0.08) !important;
+    color: rgba(255, 255, 255, 0.44) !important;
+    border-radius: 10px !important;
+    text-transform: none !important;
 }
 
 body.bfx-active.bfx-dashboard-theme:not(.bfx-dashboard-plugin-page) .MuiButton-textPrimary:not(.Mui-disabled) {

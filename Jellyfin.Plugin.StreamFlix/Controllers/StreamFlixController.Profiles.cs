@@ -1990,6 +1990,7 @@ public partial class StreamFlixController
             cardDensityOverride = string.IsNullOrWhiteSpace(p.CardDensityOverride) ? string.Empty : NormalizeCardDensity(p.CardDensityOverride),
             uiScaleOverride = string.IsNullOrWhiteSpace(p.UiScaleOverride) ? string.Empty : NormalizeUiScale(p.UiScaleOverride),
             uiLanguageOverride = string.IsNullOrWhiteSpace(p.UiLanguageOverride) ? string.Empty : NormalizeUiLanguage(p.UiLanguageOverride),
+            cardBadgeStyleOverride = string.IsNullOrWhiteSpace(p.CardBadgeStyleOverride) ? string.Empty : NormalizeCardBadgeStyle(p.CardBadgeStyleOverride),
             customHomeRowOrder = NormalizeHomeRowIds(p.CustomHomeRowOrder),
             customHomeHiddenRows = NormalizeHomeRowIds(p.CustomHomeHiddenRows),
             customNavHiddenBuiltIns = NormalizeNavHiddenBuiltIns(p.CustomNavHiddenBuiltIns),

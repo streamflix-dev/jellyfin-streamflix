@@ -158,6 +158,15 @@
         cardDensity: 'standard',
         uiScale: 'standard',
         uiLanguage: 'auto',
+        cardBadgeStyle: 'pills',
+        cardBadgeIconMode: 'icons',
+        cardBadgeTone: 'monochrome',
+        cardBadgeShowResolution: true,
+        cardBadgeIncludeHd: false,
+        cardBadgeShowVideoRange: true,
+        cardBadgeShowAudio: true,
+        cardBadgeIncludeSurround: false,
+        cardBadgeShowStatus: true,
         homeRowOrder: [],
         homeHiddenRows: [],
         showLibrariesInNav: true,
@@ -649,6 +658,15 @@
     function putCachedItem(id, item) {
         if (!id || !item) {
             return;
+        }
+        var normId = typeof normalizeGuid === 'function' ? normalizeGuid(id) : '';
+        var existing = state.itemCache[id] || (normId ? state.itemCache[normId] : null);
+        if (existing && existing !== item) {
+            var hasRawStreams = (Array.isArray(item.MediaStreams) && item.MediaStreams.length > 0)
+                || (Array.isArray(item.MediaSources) && item.MediaSources[0] && Array.isArray(item.MediaSources[0].MediaStreams) && item.MediaSources[0].MediaStreams.length > 0);
+            if (!item.MediaSpecs && !item.mediaSpecs && !hasRawStreams && (existing.MediaSpecs || existing.mediaSpecs)) {
+                item.MediaSpecs = existing.MediaSpecs || existing.mediaSpecs;
+            }
         }
         if (!state.itemCache[id]) {
             var keys = Object.keys(state.itemCache);

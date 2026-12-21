@@ -1132,6 +1132,7 @@
             cardDensityOverride: String(p.cardDensityOverride || ''),
             uiScaleOverride: String(p.uiScaleOverride || ''),
             uiLanguageOverride: String(p.uiLanguageOverride || ''),
+            cardBadgeStyleOverride: String(p.cardBadgeStyleOverride || ''),
             customHomeRowOrder: Array.isArray(p.customHomeRowOrder) ? p.customHomeRowOrder.slice() : [],
             customHomeHiddenRows: Array.isArray(p.customHomeHiddenRows) ? p.customHomeHiddenRows.slice() : [],
             customNavHiddenBuiltIns: Array.isArray(p.customNavHiddenBuiltIns) ? p.customNavHiddenBuiltIns.slice() : [],
@@ -1558,6 +1559,39 @@
         var rawScale = String(cfg.uiScale || 'standard').trim().toLowerCase();
         var nextUiScale = rawScale === 'large' ? 'large' : 'standard';
         var nextUiLanguage = normalizeUiLanguageCode(cfg.uiLanguage || 'auto');
+        var rawBadgeStyle = String(cfg.cardBadgeStyle || 'pills').trim().toLowerCase();
+        var nextCardBadgeStyle = (rawBadgeStyle === 'strip' || rawBadgeStyle === 'ribbon' || rawBadgeStyle === 'off') ? rawBadgeStyle : 'pills';
+        var nextCardBadgeIconMode = String(cfg.cardBadgeIconMode || 'icons').trim().toLowerCase() === 'text' ? 'text' : 'icons';
+        var rawBadgeTone = String(cfg.cardBadgeTone || 'monochrome').trim().toLowerCase();
+        var nextCardBadgeTone = (rawBadgeTone === 'subtle_tint' || rawBadgeTone === 'accent') ? rawBadgeTone : 'monochrome';
+        var nextCardBadgeShowResolution = cfg.cardBadgeShowResolution !== false;
+        var nextCardBadgeIncludeHd = Boolean(cfg.cardBadgeIncludeHd);
+        var nextCardBadgeShowVideoRange = cfg.cardBadgeShowVideoRange !== false;
+        var nextCardBadgeShowAudio = cfg.cardBadgeShowAudio !== false;
+        var nextCardBadgeIncludeSurround = Boolean(cfg.cardBadgeIncludeSurround);
+        var nextCardBadgeShowStatus = cfg.cardBadgeShowStatus !== false;
+        var prevBadgeSig = [
+            prevCfg.cardBadgeStyle || 'pills',
+            prevCfg.cardBadgeIconMode || 'icons',
+            prevCfg.cardBadgeTone || 'monochrome',
+            prevCfg.cardBadgeShowResolution !== false,
+            Boolean(prevCfg.cardBadgeIncludeHd),
+            prevCfg.cardBadgeShowVideoRange !== false,
+            prevCfg.cardBadgeShowAudio !== false,
+            Boolean(prevCfg.cardBadgeIncludeSurround),
+            prevCfg.cardBadgeShowStatus !== false
+        ].join('|');
+        var nextBadgeSig = [
+            nextCardBadgeStyle,
+            nextCardBadgeIconMode,
+            nextCardBadgeTone,
+            nextCardBadgeShowResolution,
+            nextCardBadgeIncludeHd,
+            nextCardBadgeShowVideoRange,
+            nextCardBadgeShowAudio,
+            nextCardBadgeIncludeSurround,
+            nextCardBadgeShowStatus
+        ].join('|');
         var nextHomeRowOrder = Array.isArray(cfg.homeRowOrder)
             ? cfg.homeRowOrder.map(function (x) { return String(x || '').trim().toLowerCase(); }).filter(Boolean)
             : [];
@@ -1579,6 +1613,7 @@
             || prevAllowHeroTrailerAudio !== nextAllowHeroTrailerAudio
             || prevHomeRowsSig !== nextHomeRowsSig
             || prevNavSig !== nextNavSig
+            || prevBadgeSig !== nextBadgeSig
             || prevCfg.uiLanguage !== nextUiLanguage;
 
         state.pluginDisabled = false;
@@ -1657,6 +1692,15 @@
             cardDensity: nextCardDensity,
             uiScale: nextUiScale,
             uiLanguage: nextUiLanguage,
+            cardBadgeStyle: nextCardBadgeStyle,
+            cardBadgeIconMode: nextCardBadgeIconMode,
+            cardBadgeTone: nextCardBadgeTone,
+            cardBadgeShowResolution: nextCardBadgeShowResolution,
+            cardBadgeIncludeHd: nextCardBadgeIncludeHd,
+            cardBadgeShowVideoRange: nextCardBadgeShowVideoRange,
+            cardBadgeShowAudio: nextCardBadgeShowAudio,
+            cardBadgeIncludeSurround: nextCardBadgeIncludeSurround,
+            cardBadgeShowStatus: nextCardBadgeShowStatus,
             homeRowOrder: nextHomeRowOrder,
             homeHiddenRows: nextHomeHiddenRows,
             showLibrariesInNav: nextShowLibsInNav,

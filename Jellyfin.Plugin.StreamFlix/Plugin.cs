@@ -535,6 +535,15 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
             || !string.Equals(Controllers.StreamFlixController.NormalizeCardDensity(cfg.CardDensity), "standard", StringComparison.Ordinal)
             || !string.Equals(Controllers.StreamFlixController.NormalizeUiScale(cfg.UiScale), "standard", StringComparison.Ordinal)
             || !string.Equals(Controllers.StreamFlixController.NormalizeUiLanguage(cfg.UiLanguage), "auto", StringComparison.Ordinal)
+            || !string.Equals(Controllers.StreamFlixController.NormalizeCardBadgeStyle(cfg.CardBadgeStyle), "pills", StringComparison.Ordinal)
+            || !string.Equals(Controllers.StreamFlixController.NormalizeCardBadgeIconMode(cfg.CardBadgeIconMode), "icons", StringComparison.Ordinal)
+            || !string.Equals(Controllers.StreamFlixController.NormalizeCardBadgeTone(cfg.CardBadgeTone), "monochrome", StringComparison.Ordinal)
+            || !cfg.CardBadgeShowResolution
+            || cfg.CardBadgeIncludeHd
+            || !cfg.CardBadgeShowVideoRange
+            || !cfg.CardBadgeShowAudio
+            || cfg.CardBadgeIncludeSurround
+            || !cfg.CardBadgeShowStatus
             || !cfg.EnableStreamFlixUi
             || !cfg.EnableDashboardTheme
             || !cfg.ShowLibrariesInNav
@@ -736,6 +745,15 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
                 CardDensity = Controllers.StreamFlixController.NormalizeCardDensity(Val(root, nameof(PluginConfiguration.CardDensity))),
                 UiScale = Controllers.StreamFlixController.NormalizeUiScale(Val(root, nameof(PluginConfiguration.UiScale))),
                 UiLanguage = Controllers.StreamFlixController.NormalizeUiLanguage(Val(root, nameof(PluginConfiguration.UiLanguage))),
+                CardBadgeStyle = Controllers.StreamFlixController.NormalizeCardBadgeStyle(Val(root, nameof(PluginConfiguration.CardBadgeStyle))),
+                CardBadgeIconMode = Controllers.StreamFlixController.NormalizeCardBadgeIconMode(Val(root, nameof(PluginConfiguration.CardBadgeIconMode))),
+                CardBadgeTone = Controllers.StreamFlixController.NormalizeCardBadgeTone(Val(root, nameof(PluginConfiguration.CardBadgeTone))),
+                CardBadgeShowResolution = BoolVal(root, nameof(PluginConfiguration.CardBadgeShowResolution), true),
+                CardBadgeIncludeHd = BoolVal(root, nameof(PluginConfiguration.CardBadgeIncludeHd), false),
+                CardBadgeShowVideoRange = BoolVal(root, nameof(PluginConfiguration.CardBadgeShowVideoRange), true),
+                CardBadgeShowAudio = BoolVal(root, nameof(PluginConfiguration.CardBadgeShowAudio), true),
+                CardBadgeIncludeSurround = BoolVal(root, nameof(PluginConfiguration.CardBadgeIncludeSurround), false),
+                CardBadgeShowStatus = BoolVal(root, nameof(PluginConfiguration.CardBadgeShowStatus), true),
                 MigratedHeroYouTubeTrailers = BoolVal(root, nameof(PluginConfiguration.MigratedHeroYouTubeTrailers), false),
                 ShowLibrariesInNav = BoolVal(root, nameof(PluginConfiguration.ShowLibrariesInNav), true),
                 EnableCustomOidc = BoolVal(root, nameof(PluginConfiguration.EnableCustomOidc), false),
@@ -938,6 +956,7 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
                         CardDensityOverride = Val(pEl, nameof(StreamFlixProfileConfig.CardDensityOverride)) ?? string.Empty,
                         UiScaleOverride = Val(pEl, nameof(StreamFlixProfileConfig.UiScaleOverride)) ?? string.Empty,
                         UiLanguageOverride = Val(pEl, nameof(StreamFlixProfileConfig.UiLanguageOverride)) ?? string.Empty,
+                        CardBadgeStyleOverride = Val(pEl, nameof(StreamFlixProfileConfig.CardBadgeStyleOverride)) ?? string.Empty,
                         CustomHomeRowOrder = ReadStrList(pEl, nameof(StreamFlixProfileConfig.CustomHomeRowOrder)),
                         CustomHomeHiddenRows = ReadStrList(pEl, nameof(StreamFlixProfileConfig.CustomHomeHiddenRows)),
                         CustomNavHiddenBuiltIns = ReadStrList(pEl, nameof(StreamFlixProfileConfig.CustomNavHiddenBuiltIns)),
@@ -1069,6 +1088,27 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
             if (!string.Equals(cfg.UiLanguage, normalizedLang, StringComparison.Ordinal))
             {
                 cfg.UiLanguage = normalizedLang;
+                dirty = true;
+            }
+
+            var normalizedBadgeStyle = Controllers.StreamFlixController.NormalizeCardBadgeStyle(cfg.CardBadgeStyle);
+            if (!string.Equals(cfg.CardBadgeStyle, normalizedBadgeStyle, StringComparison.Ordinal))
+            {
+                cfg.CardBadgeStyle = normalizedBadgeStyle;
+                dirty = true;
+            }
+
+            var normalizedBadgeIconMode = Controllers.StreamFlixController.NormalizeCardBadgeIconMode(cfg.CardBadgeIconMode);
+            if (!string.Equals(cfg.CardBadgeIconMode, normalizedBadgeIconMode, StringComparison.Ordinal))
+            {
+                cfg.CardBadgeIconMode = normalizedBadgeIconMode;
+                dirty = true;
+            }
+
+            var normalizedBadgeTone = Controllers.StreamFlixController.NormalizeCardBadgeTone(cfg.CardBadgeTone);
+            if (!string.Equals(cfg.CardBadgeTone, normalizedBadgeTone, StringComparison.Ordinal))
+            {
+                cfg.CardBadgeTone = normalizedBadgeTone;
                 dirty = true;
             }
 

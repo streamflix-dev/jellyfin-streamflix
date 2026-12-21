@@ -433,10 +433,14 @@ public static partial class JellyfinCompat
         IReadOnlyList<string>? heroLibraryIds,
         IReadOnlyDictionary<string, double> popularScores,
         IDisplayPreferencesManager? displayPreferencesManager = null,
-        bool enforceKidsSafeRatings = false)
+        bool enforceKidsSafeRatings = false,
+        IMediaSourceManager? mediaSourceManager = null)
     {
         IReadOnlyList<BaseItem> KidsFilter(IReadOnlyList<BaseItem> list) =>
             enforceKidsSafeRatings ? list.Where(IsKidsSafeItem).ToList() : list;
+
+        var mediaSpecsCache = new Dictionary<Guid, CompactMediaSpecs?>();
+        var seriesUnplayedCache = new Dictionary<Guid, int?>();
 
         var userPrefs = ExtractUserHomePreferences(user, displayPreferencesManager);
         var allowedSet = BuildNormalizedIdSet(profileAllowedLibIds);
@@ -683,7 +687,7 @@ public static partial class JellyfinCompat
                     }
                 }
 
-                mappedLatest.Add(MapItemSummaryDto(latestItem, user, userDataManager, libraryManager, serverId));
+                mappedLatest.Add(MapItemSummaryDto(latestItem, user, userDataManager, libraryManager, serverId, mediaSourceManager, mediaSpecsCache, seriesUnplayedCache));
                 AddVisibleId(latestItem);
             }
 
@@ -747,16 +751,16 @@ public static partial class JellyfinCompat
             views = viewsPayload,
             userHomePreferences = userHomePreferencesPayload,
             libraryLatest = libraryLatestPayload,
-            resumeItems = resumeItems.Select(i => MapItemSummaryDto(i, user, userDataManager, libraryManager, serverId)).ToList(),
-            resumeAudioItems = resumeAudioItems.Select(i => MapItemSummaryDto(i, user, userDataManager, libraryManager, serverId)).ToList(),
-            resumeBookItems = resumeBookItems.Select(i => MapItemSummaryDto(i, user, userDataManager, libraryManager, serverId)).ToList(),
-            nextUpItems = nextUpItems.Select(i => MapItemSummaryDto(i, user, userDataManager, libraryManager, serverId)).ToList(),
-            favoriteItems = favItems.Select(i => MapItemSummaryDto(i, user, userDataManager, libraryManager, serverId)).ToList(),
-            allMovies = movieItems.Select(i => MapItemSummaryDto(i, user, userDataManager, libraryManager, serverId)).ToList(),
-            allSeries = seriesItems.Select(i => MapItemSummaryDto(i, user, userDataManager, libraryManager, serverId)).ToList(),
-            allBooks = bookItems.Select(i => MapItemSummaryDto(i, user, userDataManager, libraryManager, serverId)).ToList(),
-            collectionsItems = collectionItems.Select(i => MapItemSummaryDto(i, user, userDataManager, libraryManager, serverId)).ToList(),
-            filteredHeroPool = filteredHeroPool.Select(i => MapItemSummaryDto(i, user, userDataManager, libraryManager, serverId)).ToList(),
+            resumeItems = resumeItems.Select(i => MapItemSummaryDto(i, user, userDataManager, libraryManager, serverId, mediaSourceManager, mediaSpecsCache, seriesUnplayedCache)).ToList(),
+            resumeAudioItems = resumeAudioItems.Select(i => MapItemSummaryDto(i, user, userDataManager, libraryManager, serverId, mediaSourceManager, mediaSpecsCache, seriesUnplayedCache)).ToList(),
+            resumeBookItems = resumeBookItems.Select(i => MapItemSummaryDto(i, user, userDataManager, libraryManager, serverId, mediaSourceManager, mediaSpecsCache, seriesUnplayedCache)).ToList(),
+            nextUpItems = nextUpItems.Select(i => MapItemSummaryDto(i, user, userDataManager, libraryManager, serverId, mediaSourceManager, mediaSpecsCache, seriesUnplayedCache)).ToList(),
+            favoriteItems = favItems.Select(i => MapItemSummaryDto(i, user, userDataManager, libraryManager, serverId, mediaSourceManager, mediaSpecsCache, seriesUnplayedCache)).ToList(),
+            allMovies = movieItems.Select(i => MapItemSummaryDto(i, user, userDataManager, libraryManager, serverId, mediaSourceManager, mediaSpecsCache, seriesUnplayedCache)).ToList(),
+            allSeries = seriesItems.Select(i => MapItemSummaryDto(i, user, userDataManager, libraryManager, serverId, mediaSourceManager, mediaSpecsCache, seriesUnplayedCache)).ToList(),
+            allBooks = bookItems.Select(i => MapItemSummaryDto(i, user, userDataManager, libraryManager, serverId, mediaSourceManager, mediaSpecsCache, seriesUnplayedCache)).ToList(),
+            collectionsItems = collectionItems.Select(i => MapItemSummaryDto(i, user, userDataManager, libraryManager, serverId, mediaSourceManager, mediaSpecsCache, seriesUnplayedCache)).ToList(),
+            filteredHeroPool = filteredHeroPool.Select(i => MapItemSummaryDto(i, user, userDataManager, libraryManager, serverId, mediaSourceManager, mediaSpecsCache, seriesUnplayedCache)).ToList(),
             totalMoviesCount = enforceKidsSafeRatings ? movieItems.Count : Math.Max(totalMoviesCount, movieItems.Count),
             totalSeriesCount = enforceKidsSafeRatings ? seriesItems.Count : Math.Max(totalSeriesCount, seriesItems.Count),
             totalBooksCount = enforceKidsSafeRatings ? 0 : Math.Max(totalBooksCount, bookItems.Count),

@@ -2538,6 +2538,111 @@ export async function runIssuesAndPolishChecks() {
             assert.equal(probeHtml5Surface({ docClasses: ['bfx-native-exo-playing'], videos: [{ currentSrc: 'blob:http://localhost/1', readyState: 4, videoWidth: 1920 }] }), false, 'Android ExoPlayer must stay transparent');
             assert.equal(probeHtml5Surface({ docClasses: ['layout-tv'], videos: [{ currentSrc: 'blob:http://localhost/1', readyState: 4, videoWidth: 1920 }] }), false, 'TV layout must stay transparent');
             assert.equal(probeHtml5Surface({ isTv: true, videos: [{ currentSrc: 'blob:http://localhost/1', readyState: 4, videoWidth: 1920 }] }), false, 'Smart TV environment must stay transparent');
+
+            // Poster & Card Media Badges: CSS order, legacy CSS3 safety, full config persistence, shared parser, and VM rendering
+            const idx08f = cssFiles.indexOf('08f-poster-media-badges.css');
+            const idx09bLast = cssFiles.indexOf('09b-livetv-fallbacks-and-safeguards.css');
+            assert.ok(idx08f >= 0 && idx08f < idx09bLast, '08f-poster-media-badges.css must load before 09b transparency safeguards');
+            const css08f = fs.readFileSync(path.join(cssDir, '08f-poster-media-badges.css'), 'utf8');
+            assert.doesNotMatch(css08f, /:hover,\s*[^{]*:focus-visible|:focus-visible,\s*[^{]*:hover/, '08f badge CSS must split :hover and :focus-visible');
+            assert.doesNotMatch(css08f, /:not\([^)]*,[^)]*\)/, '08f badge CSS must not use CSS4 :not(a, b)');
+            assert.match(css08f, /html\.bfx-no-flex-gap \.bfx-spec-pills/, '08f badge CSS must include html.bfx-no-flex-gap fallbacks');
+            assert.match(css08f, /@media \(max-width: 640px\)[\s\S]*?\.bfx-spec-item\.is-rank-3/, '08f badge CSS must auto-trim 3rd badge on phones <= 640px');
+
+            const js08bBadges = fs.readFileSync(path.join(jsDir, '08b-search-and-hub-cards.js'), 'utf8').replace(/\r\n/g, '\n');
+            const js11Badges = fs.readFileSync(path.join(jsDir, '11-media-detail-modal.js'), 'utf8');
+            const js09aBadges = fs.readFileSync(path.join(jsDir, '09a-smart-collections-and-catalog.js'), 'utf8');
+            const cfgHtmlBadges = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Configuration/configPage.html'), 'utf8');
+            const cfgJs03Badges = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Configuration/js/03-diagnostics-and-config.js'), 'utf8');
+            const cfgJs04Badges = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Configuration/js/04-wizard-proxy-and-save.js'), 'utf8');
+            const pluginCsBadges = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Plugin.cs'), 'utf8');
+            const hubBootCsBadges = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Controllers/StreamFlixController.HubBootstrap.cs'), 'utf8');
+
+            assert.match(js11Badges, /extractItemMediaSpecs\(fullItem\)/, 'Detail modal must reuse shared extractItemMediaSpecs parser');
+            assert.match(js09aBadges, /data-vis-badge-style=/, 'Appearance modal must expose per-profile Poster Badges override');
+            assert.match(cfgHtmlBadges, /id="StreamFlixCardBadgePreview"[\s\S]*?id="CardBadgeStyle"|id="CardBadgeStyle"[\s\S]*?id="StreamFlixCardBadgePreview"/, 'Admin Console must expose CardBadgeStyle controls and live preview');
+            assert.match(cfgJs03Badges, /function renderCardBadgePreview\(\)/, 'Admin Console JS must render live poster badge preview');
+            assert.match(cfgJs04Badges, /cardBadgeStyle:[\s\S]*?cardBadgeShowStatus:/, 'Admin Console Save must persist all CardBadge settings');
+            assert.match(pluginCsBadges, /nameof\(PluginConfiguration\.CardBadgeStyle\)[\s\S]*?nameof\(PluginConfiguration\.CardBadgeShowStatus\)/, 'Plugin.cs XML recovery must restore all CardBadge settings');
+            assert.match(hubBootCsBadges, /cardBadgeStyle = NormalizeCardBadgeStyle\(config\.CardBadgeStyle\)[\s\S]*?cardBadgeShowStatus = config\.CardBadgeShowStatus/, 'Backup Export must include all CardBadge settings');
+
+            const badgeHelpersMatch = js08bBadges.match(/var CARD_BADGE_GLYPHS = \{[\s\S]*?function buildPosterCardHtml\(item\)/);
+            assert.ok(badgeHelpersMatch, 'Card badge helpers must be extractable from 08b-search-and-hub-cards.js');
+            const badgeHelpersSrc = badgeHelpersMatch[0].replace(/\n    function buildPosterCardHtml\(item\)$/, '');
+            const runBadgeVm = (cfgOverride, profStyle, itemObj, optsObj) => {
+                const ctx = vm.createContext({
+                    state: { config: { cardBadgeStyle: 'pills', cardBadgeIconMode: 'icons', cardBadgeTone: 'monochrome', cardBadgeShowResolution: true, cardBadgeIncludeHd: false, cardBadgeShowVideoRange: true, cardBadgeShowAudio: true, cardBadgeIncludeSurround: false, cardBadgeShowStatus: true, ...cfgOverride }, itemCache: {} },
+                    getEffectiveVisualPrefs: () => ({ cardBadgeStyle: profStyle || '' }),
+                    normalizeGuid: (s) => String(s || '').replace(/-/g, '').toLowerCase(),
+                    escapeHtml: (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
+                });
+                vm.runInContext(badgeHelpersSrc, ctx);
+                return {
+                    specs: ctx.extractItemMediaSpecs(itemObj),
+                    res: ctx.buildCardMediaBadgesResult(itemObj, optsObj || {}),
+                };
+            };
+            const sample4k = { Id: 'm1', Type: 'Movie', MediaSpecs: { res: '4K', hdr: 'DV', audio: 'ATMOS' } };
+            const sampleHd = { Id: 'm2', Type: 'Movie', MediaStreams: [{ Type: 'Video', Width: 1920, Height: 1080, VideoRange: 'SDR' }, { Type: 'Audio', Channels: 6, Codec: 'ac3' }] };
+            const rPills = runBadgeVm({}, '', sample4k);
+            assert.match(rPills.res.html, /bfx-spec-pills tone-monochrome/, 'Default style renders monochrome frosted micro-pills');
+            assert.match(rPills.res.html, /is-mark-4k[\s\S]*is-mark-dolby[\s\S]*VISION[\s\S]*is-mark-dolby[\s\S]*ATMOS/, 'Default iconMode=icons renders authentic downloaded 4K, Dolby Vision, and Dolby Atmos SVG marks');
+            assert.match(rPills.res.html, /is-rank-1[\s\S]*data-spec-label="4K"[\s\S]*is-rank-2[\s\S]*data-spec-label="DV"[\s\S]*is-rank-3[\s\S]*data-spec-label="ATMOS"/, 'Renders up to 3 ranked specs on desktop');
+            const rDtsHdr = runBadgeVm({}, '', { Id: 'm4', Type: 'Movie', MediaSpecs: { res: '4K', hdr: 'HDR10', audio: 'DTS:X' } });
+            assert.match(rDtsHdr.res.html, /is-mark-hdr10[\s\S]*is-mark-dts[\s\S]*:X/, 'Renders authentic downloaded HDR10 and DTS:X monochrome SVG marks');
+            const rText = runBadgeVm({ cardBadgeIconMode: 'text', cardBadgeTone: 'subtle_tint' }, '', sample4k);
+            assert.doesNotMatch(rText.res.html, /<svg/, 'iconMode=text omits SVG glyphs');
+            assert.match(rText.res.html, /tone-subtle_tint/, 'subtle_tint tone class applied');
+            const rStrip = runBadgeVm({ cardBadgeStyle: 'strip' }, '', sample4k);
+            assert.equal(rStrip.res.hasStrip, true, 'strip style sets hasStrip=true so Top-Left flags shift cleanly');
+            assert.match(rStrip.res.html, /bfx-spec-strip/, 'strip style renders top spec strip');
+            const rRibbon = runBadgeVm({ cardBadgeStyle: 'ribbon' }, '', sample4k);
+            assert.match(rRibbon.res.html, /bfx-spec-ribbon[\s\S]*4K · DV/, 'ribbon style renders compact top-2 corner ribbon');
+            const rRibbonLong = runBadgeVm({ cardBadgeStyle: 'ribbon' }, '', { Id: 'm3', Type: 'Movie', MediaSpecs: { res: '4K', hdr: 'HDR10', audio: 'DTS:X' } });
+            assert.match(rRibbonLong.res.html, /bfx-spec-ribbon[\s\S]*4K HDR10/, 'ribbon style omits middot for longer pairs so text never clips');
+            const rOff = runBadgeVm({}, 'off', sample4k);
+            assert.equal(rOff.res.html, '', 'Per-profile off override hides all media-spec badges');
+            const rHdDefault = runBadgeVm({}, '', sampleHd);
+            assert.equal(rHdDefault.specs.res, 'HD', 'extractItemMediaSpecs parses 1080p stream to HD');
+            assert.equal(rHdDefault.specs.audio, '5.1', 'extractItemMediaSpecs parses 6-ch stream to 5.1');
+            assert.equal(rHdDefault.res.html, '', 'Premium-only defaults hide 1080p HD and 5.1 surround badges');
+            const rHdIncluded = runBadgeVm({ cardBadgeIncludeHd: true, cardBadgeIncludeSurround: true }, '', sampleHd);
+            assert.match(rHdIncluded.res.html, /data-spec-label="HD"[\s\S]*is-mark-hd[\s\S]*data-spec-label="5\.1"[\s\S]*is-mark-surround/, 'Enabling includeHd and includeSurround displays HD and 5.1 badges');
+
+            // Verify downloaded local badge SVGs exist, contain no external URLs, and stay synced with client & admin preview registries
+            const badgeAssetsDir = path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Web/assets/badges');
+            for (const svgFile of ['dolby.svg', 'dts.svg', 'hdr10.svg', 'hdr10plus.svg', 'uhd-4k.svg', 'uhd-8k.svg', 'hd.svg', 'hdr.svg', 'surround.svg']) {
+                const rawSvg = fs.readFileSync(path.join(badgeAssetsDir, svgFile), 'utf8');
+                assert.doesNotMatch(rawSvg.replace('xmlns="http://www.w3.org/2000/svg"', ''), /https?:\/\/|<script|\bon[a-z]+\s*=/i, svgFile + ' must be a clean offline monochrome SVG');
+                const pathMatch = rawSvg.match(/<path d="([^"]+)"/);
+                assert.ok(pathMatch && js08bBadges.includes(pathMatch[1]), '08b CARD_BADGE_GLYPHS must include path from ' + svgFile);
+                assert.ok(cfgJs03Badges.includes(pathMatch[1]), 'Admin preview ADMIN_BADGE_GLYPHS must include path from ' + svgFile);
+            }
+            assert.doesNotMatch(cfgJs03Badges, /preset\.toUpperCase\(\)/, 'Admin badge preview must not render raw NETFLIX preset label');
+            assert.match(cfgHtmlBadges, /data-badge-seg="CardBadgeStyle"/, 'Admin badge controls must use sleek segmented buttons');
+            const cfgCssBadges = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Configuration/configPage.css'), 'utf8');
+            const dashCssBadges = fs.readFileSync(path.join(cssDir, '08c-admin-dashboard-theme.css'), 'utf8');
+            assert.match(cfgCssBadges, /#StreamFlixConfigPage \.selectArrowContainer[\s\S]*?display:none !important;/, 'Admin Console CSS must hide double-line native selectArrowContainer');
+            assert.match(dashCssBadges, /\.selectArrowContainer\s*\{\s*display: none !important;/, 'Dashboard theme CSS must hide double-line native selectArrowContainer');
+
+            const js01aBadges = fs.readFileSync(path.join(jsDir, '01a-core-state-and-storage.js'), 'utf8').replace(/\r\n/g, '\n');
+            const putCacheMatch = js01aBadges.match(/function putCachedItem\(id, item\) \{[\s\S]*?\n    \}\n/);
+            assert.ok(putCacheMatch, 'putCachedItem must be extractable');
+            const cacheCtx = vm.createContext({
+                state: { itemCache: { abc123: { Id: 'abc-123', MediaSpecs: { res: '4K', hdr: 'DV', audio: 'ATMOS' } } } },
+                normalizeGuid: (s) => String(s || '').replace(/-/g, '').toLowerCase(),
+            });
+            vm.runInContext(putCacheMatch[0] + '\n' + badgeHelpersSrc, cacheCtx);
+            const strippedItem = { Id: 'abc-123', Name: 'Dune' };
+            cacheCtx.putCachedItem('abc-123', strippedItem);
+            assert.deepEqual(strippedItem.MediaSpecs, { res: '4K', hdr: 'DV', audio: 'ATMOS' }, 'putCachedItem must preserve MediaSpecs when /Items response omits MediaStreams');
+            const normMissItem = { Id: 'def-456', Name: 'Blade Runner' };
+            cacheCtx.state.itemCache['def-456'] = normMissItem;
+            cacheCtx.state.itemCache['def456'] = { Id: 'def456', MediaSpecs: { res: '4K', hdr: 'HDR10', audio: 'DTS:X' } };
+            assert.equal(cacheCtx.extractItemMediaSpecs(normMissItem).hdr, 'HDR10', 'extractItemMediaSpecs must fall back to normalized-GUID cache entry when direct entry lacks specs');
+            assert.match(js08bBadges, /PrimaryImageAspectRatio,Container,MediaStreams/, 'Search query must request MediaStreams for card badges');
+            assert.match(js09aBadges, /OfficialRating,Container,MediaStreams[\s\S]*cardBadgeStyle:[\s\S]*ChildCount,Container,MediaStreams[\s\S]*CommunityRating,Container,MediaStreams/, 'Browse, Library, Library Browser, and local UI migration must support MediaStreams and cardBadgeStyle');
+            assert.match(js11Badges, /PrimaryImageAspectRatio,DateCreated,MediaStreams[\s\S]*Overview,Genres,Container,MediaStreams/, 'Collection and Similar queries must request MediaStreams for card badges');
         }
     }
     console.log('[PASS] 1.0 hardening audit (palette, Kids caches, #46 hover order, Admin portals, Error-Codes 1:1, wiki drift, security headers, icons, Seerr cards, co-watching, empty-password remediation, video transparency, #53 avatar & detail card fixes, Add to Collection, Watch Party QR, #54 profile switcher library scoping, remote cast, webOS TV #59, desktop/mobile UI, Books hub, Remote Subtitles, CodeQL, nav reordering, UI polish, Admin Dashboard theming, Cinema Player completeness, Complete Media Hubs & Discovery/Social/Ecosystem) verified');

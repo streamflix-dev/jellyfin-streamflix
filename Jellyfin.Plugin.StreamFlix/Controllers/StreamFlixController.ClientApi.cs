@@ -498,6 +498,7 @@ public partial class StreamFlixController
                 fresh.CardDensityOverride = string.Empty;
                 fresh.UiScaleOverride = string.Empty;
                 fresh.UiLanguageOverride = string.Empty;
+                fresh.CardBadgeStyleOverride = string.Empty;
                 fresh.CustomHomeRowOrder = new List<string>();
                 fresh.CustomHomeHiddenRows = new List<string>();
                 fresh.CustomNavHiddenBuiltIns = new List<string>();
@@ -527,6 +528,11 @@ public partial class StreamFlixController
                 if (request.UiLanguage != null)
                 {
                     fresh.UiLanguageOverride = string.IsNullOrWhiteSpace(request.UiLanguage) ? string.Empty : NormalizeUiLanguage(request.UiLanguage);
+                }
+
+                if (request.CardBadgeStyle != null)
+                {
+                    fresh.CardBadgeStyleOverride = string.IsNullOrWhiteSpace(request.CardBadgeStyle) ? string.Empty : NormalizeCardBadgeStyle(request.CardBadgeStyle);
                 }
 
                 if (request.HomeRowOrder != null)
@@ -757,6 +763,7 @@ public partial class StreamFlixController
 
         var scores = GetPopularScoresCached(_libraryManager, _userManager, _userDataManager);
         var displayPrefsManager = HttpContext?.RequestServices?.GetService<MediaBrowser.Controller.IDisplayPreferencesManager>();
+        var mediaSourceManager = HttpContext?.RequestServices?.GetService<MediaBrowser.Controller.Library.IMediaSourceManager>();
         var payload = JellyfinCompat.BuildHubBootstrap(
             _libraryManager,
             _userDataManager,
@@ -766,7 +773,8 @@ public partial class StreamFlixController
             config.HeroLibraryIds,
             scores,
             displayPrefsManager,
-            enforceKidsSafeRatings: profile?.IsKids == true);
+            enforceKidsSafeRatings: profile?.IsKids == true,
+            mediaSourceManager: mediaSourceManager);
 
         return Ok(new
         {
@@ -1450,6 +1458,9 @@ public partial class StreamFlixController
         var lang = p is { UiPrefsCustomized: true } && !string.IsNullOrWhiteSpace(p.UiLanguageOverride)
             ? NormalizeUiLanguage(p.UiLanguageOverride)
             : NormalizeUiLanguage(config.UiLanguage);
+        var badgeStyle = p is { UiPrefsCustomized: true } && !string.IsNullOrWhiteSpace(p.CardBadgeStyleOverride)
+            ? NormalizeCardBadgeStyle(p.CardBadgeStyleOverride)
+            : NormalizeCardBadgeStyle(config.CardBadgeStyle);
         var rowOrder = p is { UiPrefsCustomized: true, CustomHomeRowOrder.Count: > 0 }
             ? NormalizeHomeRowIds(p.CustomHomeRowOrder)
             : NormalizeHomeRowIds(config.HomeRowOrder);
@@ -1467,6 +1478,7 @@ public partial class StreamFlixController
             cardDensity = density,
             uiScale = scale,
             uiLanguage = lang,
+            cardBadgeStyle = badgeStyle,
             autoplayNextEpisode = p?.AutoplayNextEpisode ?? true,
             autoplayPreviews = p?.AutoplayPreviews ?? true,
             autoSkipIntroMode = autoSkip,

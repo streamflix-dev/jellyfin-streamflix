@@ -470,7 +470,7 @@
         var targetLower = state.browseFilter.name.toLowerCase();
         var browseQuery = function (filterParam) {
             return 'Recursive=true&IncludeItemTypes=Movie,Series' + (allowBooks ? ',Book' : '') + '&' + filterParam +
-                '&SortBy=CommunityRating,DateCreated&SortOrder=Descending&Limit=100&Fields=Overview,Genres,PrimaryImageAspectRatio,DateCreated,OfficialRating,Container';
+                '&SortBy=CommunityRating,DateCreated&SortOrder=Descending&Limit=100&Fields=Overview,Genres,PrimaryImageAspectRatio,DateCreated,OfficialRating,Container,MediaStreams';
         };
 
         var finish = function (serverItems, localFallback) {
@@ -586,6 +586,7 @@
                 rec.cardDensityOverride = '';
                 rec.uiScaleOverride = '';
                 rec.uiLanguageOverride = '';
+                rec.cardBadgeStyleOverride = '';
                 rec.customHomeRowOrder = [];
                 rec.customHomeHiddenRows = [];
                 rec.customNavHiddenBuiltIns = [];
@@ -598,6 +599,7 @@
                 if (payload.cardDensity !== undefined) { rec.cardDensityOverride = payload.cardDensity || ''; }
                 if (payload.uiScale !== undefined) { rec.uiScaleOverride = payload.uiScale || ''; }
                 if (payload.uiLanguage !== undefined) { rec.uiLanguageOverride = payload.uiLanguage || ''; }
+                if (payload.cardBadgeStyle !== undefined) { rec.cardBadgeStyleOverride = payload.cardBadgeStyle || ''; }
                 if (Array.isArray(payload.homeRowOrder)) { rec.customHomeRowOrder = payload.homeRowOrder.slice(); }
                 if (Array.isArray(payload.homeHiddenRows)) { rec.customHomeHiddenRows = payload.homeHiddenRows.slice(); }
                 if (Array.isArray(payload.navHiddenBuiltIns)) { rec.customNavHiddenBuiltIns = payload.navHiddenBuiltIns.slice(); }
@@ -645,6 +647,7 @@
             cardDensity: (localVis && localVis.customized && localVis.density) ? localVis.density : '',
             uiScale: (localVis && localVis.customized && localVis.uiScale) ? localVis.uiScale : '',
             uiLanguage: (localVis && localVis.customized && localVis.uiLanguage) ? localVis.uiLanguage : '',
+            cardBadgeStyle: (localVis && localVis.customized && localVis.cardBadgeStyle) ? localVis.cardBadgeStyle : '',
             homeRowOrder: (localRow && localRow.customized && Array.isArray(localRow.order)) ? localRow.order : [],
             homeHiddenRows: (localRow && localRow.customized && Array.isArray(localRow.hiddenRows)) ? localRow.hiddenRows : [],
             navHiddenBuiltIns: (localNav && localNav.customized && Array.isArray(localNav.hiddenBuiltIns)) ? localNav.hiddenBuiltIns : [],
@@ -1212,13 +1215,14 @@
         }
         var rec = findServerProfileConfigRecord(pid);
         if (rec && state.configFresh) {
-            if (rec.uiPrefsCustomized && (rec.visualPresetOverride || rec.cardDensityOverride || rec.uiScaleOverride || rec.uiLanguageOverride)) {
+            if (rec.uiPrefsCustomized && (rec.visualPresetOverride || rec.cardDensityOverride || rec.uiScaleOverride || rec.uiLanguageOverride || rec.cardBadgeStyleOverride)) {
                 var synced = {
                     customized: true,
                     preset: rec.visualPresetOverride || '',
                     density: rec.cardDensityOverride || '',
                     uiScale: rec.uiScaleOverride || '',
-                    uiLanguage: rec.uiLanguageOverride || ''
+                    uiLanguage: rec.uiLanguageOverride || '',
+                    cardBadgeStyle: rec.cardBadgeStyleOverride || ''
                 };
                 saveJson(VISUAL_PREF_PREFIX + pid, synced);
                 return synced;
@@ -1226,13 +1230,14 @@
             saveJson(VISUAL_PREF_PREFIX + pid, null);
             return null;
         }
-        if (rec && rec.uiPrefsCustomized && (rec.visualPresetOverride || rec.cardDensityOverride || rec.uiScaleOverride || rec.uiLanguageOverride)) {
+        if (rec && rec.uiPrefsCustomized && (rec.visualPresetOverride || rec.cardDensityOverride || rec.uiScaleOverride || rec.uiLanguageOverride || rec.cardBadgeStyleOverride)) {
             return {
                 customized: true,
                 preset: rec.visualPresetOverride || '',
                 density: rec.cardDensityOverride || '',
                 uiScale: rec.uiScaleOverride || '',
-                uiLanguage: rec.uiLanguageOverride || ''
+                uiLanguage: rec.uiLanguageOverride || '',
+                cardBadgeStyle: rec.cardBadgeStyleOverride || ''
             };
         }
         var stored = loadJson(VISUAL_PREF_PREFIX + pid, null);
@@ -1247,14 +1252,15 @@
         var nextScale = targetScale === 'large' ? 'large' : 'standard';
         var cfg = state.config || {};
         var serverDefScale = String(cfg.uiScale || 'standard').toLowerCase() === 'large' ? 'large' : 'standard';
-        var curVis = getProfileVisualPrefs() || { customized: false, preset: '', density: '', uiScale: '', uiLanguage: '' };
+        var curVis = getProfileVisualPrefs() || { customized: false, preset: '', density: '', uiScale: '', uiLanguage: '', cardBadgeStyle: '' };
         var scaleOverride = nextScale === serverDefScale ? '' : nextScale;
         var nextVis = {
-            customized: Boolean(curVis.preset || curVis.density || scaleOverride || curVis.uiLanguage),
+            customized: Boolean(curVis.preset || curVis.density || scaleOverride || curVis.uiLanguage || curVis.cardBadgeStyle),
             preset: curVis.preset || '',
             density: curVis.density || '',
             uiScale: scaleOverride,
-            uiLanguage: curVis.uiLanguage || ''
+            uiLanguage: curVis.uiLanguage || '',
+            cardBadgeStyle: curVis.cardBadgeStyle || ''
         };
         saveProfileVisualPrefs(nextVis.customized ? nextVis : null);
         syncProfileUiPreferencesToServer({ uiScale: scaleOverride });
@@ -1284,11 +1290,14 @@
         var uiScale = rawScale === 'large' ? 'large' : 'standard';
         var rawLang = String((prof && prof.uiLanguage) || cfg.uiLanguage || 'auto').trim().toLowerCase();
         var uiLanguage = normalizeUiLanguageCode(rawLang);
+        var rawBadge = String((prof && prof.cardBadgeStyle) || cfg.cardBadgeStyle || 'pills').trim().toLowerCase();
+        var cardBadgeStyle = (rawBadge === 'strip' || rawBadge === 'ribbon' || rawBadge === 'off') ? rawBadge : 'pills';
         return {
             preset: preset,
             density: density,
             uiScale: uiScale,
             uiLanguage: uiLanguage,
+            cardBadgeStyle: cardBadgeStyle,
             resolvedLang: getEffectiveUiLanguage(uiLanguage !== 'auto' ? uiLanguage : undefined),
             customized: Boolean(prof && prof.customized)
         };
@@ -1464,6 +1473,10 @@
         var draftDensity = effVisual.density;
         var draftUiScale = effVisual.uiScale;
         var draftUiLanguage = (profVisualPrefs && profVisualPrefs.uiLanguage) ? normalizeUiLanguageCode(profVisualPrefs.uiLanguage) : effVisual.uiLanguage;
+        var draftCardBadgeStyle = (profVisualPrefs && profVisualPrefs.cardBadgeStyle) ? String(profVisualPrefs.cardBadgeStyle).trim().toLowerCase() : '';
+        if (draftCardBadgeStyle && draftCardBadgeStyle !== 'pills' && draftCardBadgeStyle !== 'strip' && draftCardBadgeStyle !== 'ribbon' && draftCardBadgeStyle !== 'off') {
+            draftCardBadgeStyle = '';
+        }
         var heroAudioServerAllowed = isHeroTrailerAudioAllowed() && (state.config && state.config.enableHeroTrailerPreview !== false);
         var draftHeroAudioMuted = isHeroPreviewCurrentlyMuted();
         var effRowPlan = getEffectiveHomeRowPlan();
@@ -1486,6 +1499,13 @@
             { id: 'standard', label: 'Standard' },
             { id: 'large', label: 'Large' }
         ];
+        var badgeStyleSpecs = [
+            { id: '', label: 'Default' },
+            { id: 'pills', label: 'Pills' },
+            { id: 'strip', label: 'Strip' },
+            { id: 'ribbon', label: 'Ribbon' },
+            { id: 'off', label: 'Off' }
+        ];
         var presetsHtml = presetSpecs.map(function (ps) {
             var act = ps.id === draftPreset ? ' is-active' : '';
             return ''
@@ -1501,6 +1521,10 @@
         var densityHtml = densitySpecs.map(function (ds) {
             var act = ds.id === draftDensity ? ' is-active' : '';
             return '<button type="button" class="bfx-density-pill' + act + '" data-vis-density="' + ds.id + '">' + escapeHtml(ds.label) + '</button>';
+        }).join('');
+        var badgeStyleHtml = badgeStyleSpecs.map(function (bs) {
+            var act = bs.id === draftCardBadgeStyle ? ' is-active' : '';
+            return '<button type="button" class="bfx-density-pill' + act + '" data-vis-badge-style="' + bs.id + '">' + escapeHtml(bs.label) + '</button>';
         }).join('');
         var langOptionsHtml = SF_SUPPORTED_LANGUAGES.map(function (lg) {
             var sel = lg.code === draftUiLanguage ? ' selected' : '';
@@ -1526,6 +1550,7 @@
             + '    <div class="bfx-density-card">'
             + '      <div class="bfx-density-row"><span>' + escapeHtml(sfT('ui_size')) + '</span><div class="bfx-density-pills" id="bfx-vis-uiscale-pills">' + uiScaleHtml + '</div></div>'
             + '      <div class="bfx-density-row"><span>Card Size</span><div class="bfx-density-pills" id="bfx-vis-density-pills">' + densityHtml + '</div></div>'
+            + '      <div class="bfx-density-row"><span>Poster Badges</span><div class="bfx-density-pills" id="bfx-vis-badge-style-pills">' + badgeStyleHtml + '</div></div>'
             + '      <div class="bfx-density-row"><span>' + escapeHtml(sfT('app_language')) + '</span><select id="bfx-vis-lang-select" class="streamflix-select bfx-vis-lang-select">' + langOptionsHtml + '</select></div>'
             + (heroAudioServerAllowed
                 ? ('      <div class="bfx-density-row"><span>Hero Trailer Audio</span><div class="bfx-density-pills" id="bfx-vis-heroaudio-pills">'
@@ -1878,6 +1903,14 @@
                 applyVisualPresetAndDensity(draftPreset, draftDensity, draftUiScale, draftUiLanguage);
             });
         });
+        Array.prototype.forEach.call(m.modal.querySelectorAll('[data-vis-badge-style]'), function (bBtn) {
+            bBtn.addEventListener('click', function () {
+                draftCardBadgeStyle = bBtn.getAttribute('data-vis-badge-style') || '';
+                Array.prototype.forEach.call(m.modal.querySelectorAll('[data-vis-badge-style]'), function (b) {
+                    b.classList.toggle('is-active', b === bBtn);
+                });
+            });
+        });
         var langSelectEl = m.modal.querySelector('#bfx-vis-lang-select');
         if (langSelectEl) {
             langSelectEl.addEventListener('change', function () {
@@ -2020,12 +2053,14 @@
                 var srvDensity = String(srvCfg.cardDensity || 'standard').toLowerCase();
                 var srvScale = String(srvCfg.uiScale || 'standard').toLowerCase() === 'large' ? 'large' : 'standard';
                 var srvLang = normalizeUiLanguageCode(srvCfg.uiLanguage || 'auto');
+                var srvBadgeStyle = String(srvCfg.cardBadgeStyle || 'pills').toLowerCase();
 
                 var presetOvr = draftPreset === srvPreset ? '' : draftPreset;
                 var densityOvr = draftDensity === srvDensity ? '' : draftDensity;
                 var scaleOvr = draftUiScale === srvScale ? '' : draftUiScale;
                 var langOvr = draftUiLanguage === srvLang ? '' : draftUiLanguage;
-                var hasAnyVisOvr = Boolean(presetOvr || densityOvr || scaleOvr || langOvr);
+                var badgeOvr = (!draftCardBadgeStyle || draftCardBadgeStyle === srvBadgeStyle) ? '' : draftCardBadgeStyle;
+                var hasAnyVisOvr = Boolean(presetOvr || densityOvr || scaleOvr || langOvr || badgeOvr);
 
                 saveProfileNavPrefs({
                     customized: true,
@@ -2043,13 +2078,15 @@
                     preset: presetOvr,
                     density: densityOvr,
                     uiScale: scaleOvr,
-                    uiLanguage: langOvr
+                    uiLanguage: langOvr,
+                    cardBadgeStyle: badgeOvr
                 } : null);
                 syncProfileUiPreferencesToServer({
                     visualPreset: presetOvr,
                     cardDensity: densityOvr,
                     uiScale: scaleOvr,
                     uiLanguage: langOvr,
+                    cardBadgeStyle: badgeOvr,
                     homeRowOrder: draftRowOrder.slice(),
                     homeHiddenRows: nextHiddenRows,
                     navHiddenBuiltIns: nextHidden,
@@ -2145,7 +2182,7 @@
 
         var uid = encodeURIComponent(auth.userId);
         var pid = encodeURIComponent(view.Id);
-        var fields = 'Overview,Genres,PrimaryImageAspectRatio,DateCreated,ChildCount,Container';
+        var fields = 'Overview,Genres,PrimaryImageAspectRatio,DateCreated,ChildCount,Container,MediaStreams';
         var itemTypes = entry.itemTypes;
 
         var pRecent = fetchUserItems(uid, 'ParentId=' + pid + '&Recursive=true&IncludeItemTypes=' + encodeURIComponent(itemTypes) + '&Limit=60&SortBy=DateCreated,SortName&SortOrder=Descending&Fields=' + fields);
@@ -2375,7 +2412,7 @@
 
         var uid = encodeURIComponent(auth.userId);
         var sortSpec = getLibraryBrowserSortSpec(lb.sortKey);
-        var fields = 'Overview,Genres,PrimaryImageAspectRatio,DateCreated,ChildCount,OfficialRating,RunTimeTicks,ProductionYear,CommunityRating,Container';
+        var fields = 'Overview,Genres,PrimaryImageAspectRatio,DateCreated,ChildCount,OfficialRating,RunTimeTicks,ProductionYear,CommunityRating,Container,MediaStreams';
         var params = [
             'Recursive=true',
             'StartIndex=' + startIdx,

@@ -356,6 +356,7 @@ public partial class StreamFlixCoreTests
             (new Regex(@"\.IsVisible\s*\("), "direct .IsVisible(...) call (use JellyfinCompat.IsItemVisibleCompat)"),
             (new Regex(@"(?<!StreamFlixSessionService)\??\.SessionInfo\b"), "direct .SessionInfo property access (use JellyfinCompat.GetAuthenticationSessionInfoCompat)"),
             (new Regex(@"\.(?:SaveUserData|GetUserData)\s*\([^,)]*\.Id\b"), "legacy Guid-based SaveUserData/GetUserData overload (pass the User entity)"),
+            (new Regex(@"(?<!SpecInput)\b(?:stream|ms|vs)\.(?:VideoRange|VideoRangeType|AudioSpatialFormat)\b"), "direct MediaStream enum/string property access across 10.9/10.10 (use JellyfinCompat cached reflection)"),
         };
         var directSaveUserData = new Regex(@"\.SaveUserData\s*\(");
 
@@ -384,5 +385,91 @@ public partial class StreamFlixCoreTests
 
         Assert.Equal(1, compatBodiesFound);
         Assert.True(violations.Count == 0, "Jellyfin 10.9/10.10 ABI source-guard violations:\n" + string.Join("\n", violations));
+    }
+
+    [Fact]
+    public void ParseCompactMediaSpecs_DetectsResolutionHdrAudioTiersAndIgnoresAttachedPictures()
+    {
+        var uhdDvAtmos = JellyfinCompat.ParseCompactMediaSpecs(new[]
+        {
+            new JellyfinCompat.MediaStreamSpecInput("Video", 600, 900, null, null, null, null, "mjpeg", null, "cover", "MJPEG", null, null),
+            new JellyfinCompat.MediaStreamSpecInput("Video", 3840, 2160, "HDR", "DOVIWithHDR10", "DV Profile 8.1", 8, "hevc", "Main 10", null, "4K HEVC HDR", null, null),
+            new JellyfinCompat.MediaStreamSpecInput("Audio", null, null, null, null, null, null, "ac3", null, null, "English Dolby Digital 5.1", null, 6),
+            new JellyfinCompat.MediaStreamSpecInput("Audio", null, null, null, null, null, null, "truehd", "Dolby TrueHD + Dolby Atmos", null, "English TrueHD 7.1 Atmos", "DolbyAtmos", 8),
+        });
+        Assert.NotNull(uhdDvAtmos);
+        Assert.Equal("4K", uhdDvAtmos!.Res);
+        Assert.Equal("DV", uhdDvAtmos.Hdr);
+        Assert.Equal("ATMOS", uhdDvAtmos.Audio);
+
+        var eightKDtsX = JellyfinCompat.ParseCompactMediaSpecs(new[]
+        {
+            new JellyfinCompat.MediaStreamSpecInput("Video", 7680, 4320, "HDR", "HDR10Plus", null, null, "av1", null, null, "8K HDR10+", null, null),
+            new JellyfinCompat.MediaStreamSpecInput("Audio", null, null, null, null, null, null, "dts", "DTS-HD MA + DTS:X", null, "English DTS:X 7.1", "DTSX", 8),
+        });
+        Assert.NotNull(eightKDtsX);
+        Assert.Equal("8K", eightKDtsX!.Res);
+        Assert.Equal("HDR10+", eightKDtsX.Hdr);
+        Assert.Equal("DTS:X", eightKDtsX.Audio);
+
+        var hdHlgTrueHd = JellyfinCompat.ParseCompactMediaSpecs(new[]
+        {
+            new JellyfinCompat.MediaStreamSpecInput("Video", 1920, 1080, "HDR", "HLG", null, null, "hevc", null, null, "1080p HLG", null, null),
+            new JellyfinCompat.MediaStreamSpecInput("Audio", null, null, null, null, null, null, "truehd", "TrueHD", null, "TrueHD 7.1", null, 8),
+        });
+        Assert.NotNull(hdHlgTrueHd);
+        Assert.Equal("HD", hdHlgTrueHd!.Res);
+        Assert.Equal("HLG", hdHlgTrueHd.Hdr);
+        Assert.Equal("TRUEHD", hdHlgTrueHd.Audio);
+
+        var dtsHdMa = JellyfinCompat.ParseCompactMediaSpecs(new[]
+        {
+            new JellyfinCompat.MediaStreamSpecInput("Video", 1920, 1080, "SDR", "SDR", null, null, "h264", null, null, "1080p SDR", null, null),
+            new JellyfinCompat.MediaStreamSpecInput("Audio", null, null, null, null, null, null, "dts", "DTS-HD MA", null, "DTS-HD MA 5.1", null, 6),
+        });
+        Assert.NotNull(dtsHdMa);
+        Assert.Equal("HD", dtsHdMa!.Res);
+        Assert.Null(dtsHdMa.Hdr);
+        Assert.Equal("DTS-HD", dtsHdMa.Audio);
+
+        var surround51 = JellyfinCompat.ParseCompactMediaSpecs(new[]
+        {
+            new JellyfinCompat.MediaStreamSpecInput("Video", 1280, 720, "SDR", "SDR", null, null, "h264", null, null, "720p", null, null),
+            new JellyfinCompat.MediaStreamSpecInput("Audio", null, null, null, null, null, null, "aac", null, null, "English AAC 5.1", null, 6),
+        });
+        Assert.NotNull(surround51);
+        Assert.Null(surround51!.Res);
+        Assert.Null(surround51.Hdr);
+        Assert.Equal("5.1", surround51.Audio);
+
+        Assert.Null(JellyfinCompat.ParseCompactMediaSpecs(Array.Empty<JellyfinCompat.MediaStreamSpecInput>()));
+    }
+
+    [Fact]
+    public void CardBadgeConfiguration_NormalizersAndMeaningfulConfigDetectionWork()
+    {
+        Assert.Equal("pills", StreamFlixController.NormalizeCardBadgeStyle(null));
+        Assert.Equal("pills", StreamFlixController.NormalizeCardBadgeStyle("invalid"));
+        Assert.Equal("strip", StreamFlixController.NormalizeCardBadgeStyle(" STRIP "));
+        Assert.Equal("ribbon", StreamFlixController.NormalizeCardBadgeStyle("Ribbon"));
+        Assert.Equal("off", StreamFlixController.NormalizeCardBadgeStyle("OFF"));
+
+        Assert.Equal("icons", StreamFlixController.NormalizeCardBadgeIconMode(null));
+        Assert.Equal("text", StreamFlixController.NormalizeCardBadgeIconMode("TEXT"));
+        Assert.Equal("icons", StreamFlixController.NormalizeCardBadgeIconMode("other"));
+
+        Assert.Equal("monochrome", StreamFlixController.NormalizeCardBadgeTone(null));
+        Assert.Equal("subtle_tint", StreamFlixController.NormalizeCardBadgeTone("SUBTLE_TINT"));
+        Assert.Equal("accent", StreamFlixController.NormalizeCardBadgeTone("accent"));
+        Assert.Equal("monochrome", StreamFlixController.NormalizeCardBadgeTone("neon"));
+
+        var defaults = new PluginConfiguration();
+        Assert.False(Plugin.HasMeaningfulUserConfig(defaults));
+        Assert.True(Plugin.HasMeaningfulUserConfig(new PluginConfiguration { CardBadgeStyle = "strip" }));
+        Assert.True(Plugin.HasMeaningfulUserConfig(new PluginConfiguration { CardBadgeIconMode = "text" }));
+        Assert.True(Plugin.HasMeaningfulUserConfig(new PluginConfiguration { CardBadgeTone = "subtle_tint" }));
+        Assert.True(Plugin.HasMeaningfulUserConfig(new PluginConfiguration { CardBadgeIncludeHd = true }));
+        Assert.True(Plugin.HasMeaningfulUserConfig(new PluginConfiguration { CardBadgeIncludeSurround = true }));
+        Assert.True(Plugin.HasMeaningfulUserConfig(new PluginConfiguration { CardBadgeShowStatus = false }));
     }
 }

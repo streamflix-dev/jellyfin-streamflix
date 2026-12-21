@@ -121,6 +121,7 @@ public partial class StreamFlixController
                 profile.CardDensityOverride = string.Empty;
                 profile.UiScaleOverride = string.Empty;
                 profile.UiLanguageOverride = string.Empty;
+                profile.CardBadgeStyleOverride = string.Empty;
                 profile.CustomHomeRowOrder = new List<string>();
                 profile.CustomHomeHiddenRows = new List<string>();
                 profile.CustomNavHiddenBuiltIns = new List<string>();
@@ -157,6 +158,13 @@ public partial class StreamFlixController
                     profile.UiLanguageOverride = string.IsNullOrWhiteSpace(request.UiLanguage)
                         ? string.Empty
                         : NormalizeUiLanguage(request.UiLanguage);
+                }
+
+                if (request.CardBadgeStyle != null)
+                {
+                    profile.CardBadgeStyleOverride = string.IsNullOrWhiteSpace(request.CardBadgeStyle)
+                        ? string.Empty
+                        : NormalizeCardBadgeStyle(request.CardBadgeStyle);
                 }
 
                 if (request.HomeRowOrder != null)

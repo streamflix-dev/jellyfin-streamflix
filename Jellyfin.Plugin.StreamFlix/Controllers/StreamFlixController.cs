@@ -446,23 +446,68 @@ public partial class StreamFlixController : ControllerBase
             var prevDensity = NormalizeCardDensity(config.CardDensity);
             var prevScale = NormalizeUiScale(config.UiScale);
             var prevLang = NormalizeUiLanguage(config.UiLanguage);
+            var prevBadgeStyle = NormalizeCardBadgeStyle(config.CardBadgeStyle);
 
             var nextPreset = NormalizeVisualPreset(request.VisualPreset);
             var nextDensity = NormalizeCardDensity(request.CardDensity);
             var nextScale = NormalizeUiScale(request.UiScale);
             var nextLang = NormalizeUiLanguage(request.UiLanguage);
+            var nextBadgeStyle = request.CardBadgeStyle != null
+                ? NormalizeCardBadgeStyle(request.CardBadgeStyle)
+                : prevBadgeStyle;
 
             config.VisualPreset = nextPreset;
             config.CardDensity = nextDensity;
             config.UiScale = nextScale;
             config.UiLanguage = nextLang;
+            config.CardBadgeStyle = nextBadgeStyle;
+            if (request.CardBadgeIconMode != null)
+            {
+                config.CardBadgeIconMode = NormalizeCardBadgeIconMode(request.CardBadgeIconMode);
+            }
+
+            if (request.CardBadgeTone != null)
+            {
+                config.CardBadgeTone = NormalizeCardBadgeTone(request.CardBadgeTone);
+            }
+
+            if (request.CardBadgeShowResolution.HasValue)
+            {
+                config.CardBadgeShowResolution = request.CardBadgeShowResolution.Value;
+            }
+
+            if (request.CardBadgeIncludeHd.HasValue)
+            {
+                config.CardBadgeIncludeHd = request.CardBadgeIncludeHd.Value;
+            }
+
+            if (request.CardBadgeShowVideoRange.HasValue)
+            {
+                config.CardBadgeShowVideoRange = request.CardBadgeShowVideoRange.Value;
+            }
+
+            if (request.CardBadgeShowAudio.HasValue)
+            {
+                config.CardBadgeShowAudio = request.CardBadgeShowAudio.Value;
+            }
+
+            if (request.CardBadgeIncludeSurround.HasValue)
+            {
+                config.CardBadgeIncludeSurround = request.CardBadgeIncludeSurround.Value;
+            }
+
+            if (request.CardBadgeShowStatus.HasValue)
+            {
+                config.CardBadgeShowStatus = request.CardBadgeShowStatus.Value;
+            }
 
             var forceResetVis = request.ResetVisualOverrides == true;
             if (forceResetVis
                 || !string.Equals(prevScale, nextScale, StringComparison.OrdinalIgnoreCase)
                 || !string.Equals(prevDensity, nextDensity, StringComparison.OrdinalIgnoreCase)
                 || !string.Equals(prevPreset, nextPreset, StringComparison.OrdinalIgnoreCase)
-                || !string.Equals(prevLang, nextLang, StringComparison.OrdinalIgnoreCase))
+                || !string.Equals(prevLang, nextLang, StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(prevBadgeStyle, nextBadgeStyle, StringComparison.OrdinalIgnoreCase))
             {
                 foreach (var p in config.Profiles)
                 {
@@ -491,10 +536,16 @@ public partial class StreamFlixController : ControllerBase
                         p.UiLanguageOverride = string.Empty;
                     }
 
+                    if (forceResetVis || !string.Equals(prevBadgeStyle, nextBadgeStyle, StringComparison.OrdinalIgnoreCase))
+                    {
+                        p.CardBadgeStyleOverride = string.Empty;
+                    }
+
                     var hasAnyRemainingCustom = !string.IsNullOrWhiteSpace(p.VisualPresetOverride)
                         || !string.IsNullOrWhiteSpace(p.CardDensityOverride)
                         || !string.IsNullOrWhiteSpace(p.UiScaleOverride)
                         || !string.IsNullOrWhiteSpace(p.UiLanguageOverride)
+                        || !string.IsNullOrWhiteSpace(p.CardBadgeStyleOverride)
                         || (p.CustomHomeRowOrder != null && p.CustomHomeRowOrder.Count > 0)
                         || (p.CustomHomeHiddenRows != null && p.CustomHomeHiddenRows.Count > 0)
                         || (p.CustomNavHiddenBuiltIns != null && p.CustomNavHiddenBuiltIns.Count > 0)
@@ -1168,6 +1219,15 @@ public partial class StreamFlixController : ControllerBase
             cardDensity = NormalizeCardDensity(config.CardDensity),
             uiScale = NormalizeUiScale(config.UiScale),
             uiLanguage = NormalizeUiLanguage(config.UiLanguage),
+            cardBadgeStyle = NormalizeCardBadgeStyle(config.CardBadgeStyle),
+            cardBadgeIconMode = NormalizeCardBadgeIconMode(config.CardBadgeIconMode),
+            cardBadgeTone = NormalizeCardBadgeTone(config.CardBadgeTone),
+            cardBadgeShowResolution = config.CardBadgeShowResolution,
+            cardBadgeIncludeHd = config.CardBadgeIncludeHd,
+            cardBadgeShowVideoRange = config.CardBadgeShowVideoRange,
+            cardBadgeShowAudio = config.CardBadgeShowAudio,
+            cardBadgeIncludeSurround = config.CardBadgeIncludeSurround,
+            cardBadgeShowStatus = config.CardBadgeShowStatus,
             homeRowOrder = NormalizeHomeRowIds(config.HomeRowOrder),
             homeHiddenRows = NormalizeHomeRowIds(config.HomeHiddenRows),
             showLibrariesInNav = config.ShowLibrariesInNav,
@@ -1210,6 +1270,35 @@ public partial class StreamFlixController : ControllerBase
     {
         var clean = (raw ?? string.Empty).Trim().ToLowerInvariant();
         return clean == "large" ? "large" : "standard";
+    }
+
+    internal static string NormalizeCardBadgeStyle(string? raw)
+    {
+        var clean = (raw ?? string.Empty).Trim().ToLowerInvariant();
+        return clean switch
+        {
+            "strip" => "strip",
+            "ribbon" => "ribbon",
+            "off" => "off",
+            _ => "pills",
+        };
+    }
+
+    internal static string NormalizeCardBadgeIconMode(string? raw)
+    {
+        var clean = (raw ?? string.Empty).Trim().ToLowerInvariant();
+        return clean == "text" ? "text" : "icons";
+    }
+
+    internal static string NormalizeCardBadgeTone(string? raw)
+    {
+        var clean = (raw ?? string.Empty).Trim().ToLowerInvariant();
+        return clean switch
+        {
+            "subtle_tint" => "subtle_tint",
+            "accent" => "accent",
+            _ => "monochrome",
+        };
     }
 
     internal static string NormalizeUiLanguage(string? raw)
@@ -1642,6 +1731,15 @@ public partial class StreamFlixController : ControllerBase
             cardDensity = NormalizeCardDensity(config.CardDensity),
             uiScale = NormalizeUiScale(config.UiScale),
             uiLanguage = NormalizeUiLanguage(config.UiLanguage),
+            cardBadgeStyle = NormalizeCardBadgeStyle(config.CardBadgeStyle),
+            cardBadgeIconMode = NormalizeCardBadgeIconMode(config.CardBadgeIconMode),
+            cardBadgeTone = NormalizeCardBadgeTone(config.CardBadgeTone),
+            cardBadgeShowResolution = config.CardBadgeShowResolution,
+            cardBadgeIncludeHd = config.CardBadgeIncludeHd,
+            cardBadgeShowVideoRange = config.CardBadgeShowVideoRange,
+            cardBadgeShowAudio = config.CardBadgeShowAudio,
+            cardBadgeIncludeSurround = config.CardBadgeIncludeSurround,
+            cardBadgeShowStatus = config.CardBadgeShowStatus,
             homeRowOrder = NormalizeHomeRowIds(config.HomeRowOrder),
             homeHiddenRows = NormalizeHomeRowIds(config.HomeHiddenRows),
             showLibrariesInNav = config.ShowLibrariesInNav,

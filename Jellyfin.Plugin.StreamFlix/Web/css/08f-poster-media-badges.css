@@ -1,0 +1,452 @@
+/* StreamFlix Styles (08f) — Customizable Poster & Card Media Badges / Ribbons */
+
+/* Dedicated corner geometry:
+   - Top-Left: TOP 10 / NEW / Reading progress (shifts smoothly below top spec strip when .has-spec-strip is present)
+   - Top-Right: Sleek frosted micro-pills or steelbook corner ribbon (never overlaps Top-Left flags)
+   - Bottom-Right: Watched checkmark & Series unwatched count on non-Book posters */
+
+.streamflix-poster-img-wrap.has-spec-strip .streamflix-top10-rank-badge,
+.streamflix-poster-img-wrap.has-spec-strip .streamflix-card-flag,
+.streamflix-top10-poster.has-spec-strip .streamflix-top10-rank-badge {
+    top: 25px;
+}
+.streamflix-wide-img-wrap.has-spec-strip .streamflix-wide-actions {
+    top: 25px;
+}
+
+/* Bottom-right Watched checkmark & Series Unwatched count (non-Book posters) */
+.streamflix-card-watched.is-bottom-corner {
+    top: auto;
+    bottom: 7px;
+    right: 7px;
+    z-index: 3;
+    transition: opacity 0.18s ease;
+}
+.streamflix-poster-card.has-progress .streamflix-card-watched.is-bottom-corner,
+.streamflix-poster-card.has-progress .bfx-card-unwatched {
+    bottom: 11px;
+}
+.bfx-card-unwatched {
+    position: absolute;
+    bottom: 7px;
+    right: 7px;
+    z-index: 3;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 5.5px;
+    box-sizing: border-box;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(7, 8, 12, 0.68);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border: 1px solid rgba(255, 255, 255, 0.13);
+    color: rgba(248, 250, 252, 0.94);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    line-height: 1;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.36);
+    pointer-events: none;
+    transition: opacity 0.18s ease;
+}
+.streamflix-poster-card:hover .streamflix-card-watched.is-bottom-corner,
+.streamflix-poster-card:hover .bfx-card-unwatched {
+    opacity: 0;
+}
+.streamflix-poster-card:focus-visible .streamflix-card-watched.is-bottom-corner,
+.streamflix-poster-card:focus-visible .bfx-card-unwatched {
+    opacity: 0;
+}
+
+/* Official monochrome SVG vector mark optical sizing */
+.bfx-spec-glyph {
+    flex: 0 0 auto;
+    display: block;
+    opacity: 0.95;
+}
+.bfx-spec-glyph.is-mark-dolby {
+    width: 11.5px;
+    height: 8px;
+}
+.bfx-spec-glyph.is-mark-dts {
+    width: 19.5px;
+    height: 8px;
+}
+.bfx-spec-glyph.is-mark-hdr10 {
+    width: 33px;
+    height: 8px;
+}
+.bfx-spec-glyph.is-mark-hdr10plus {
+    width: 38.5px;
+    height: 8px;
+}
+.bfx-spec-glyph.is-mark-4k {
+    width: 15px;
+    height: 8.5px;
+}
+.bfx-spec-glyph.is-mark-hd {
+    width: 15px;
+    height: 8px;
+}
+.bfx-spec-glyph.is-mark-hdr {
+    width: 13.5px;
+    height: 7.5px;
+}
+.bfx-spec-glyph.is-mark-surround {
+    width: 12px;
+    height: 8.2px;
+}
+.bfx-spec-word {
+    font-weight: 700;
+    letter-spacing: 0.055em;
+}
+.bfx-spec-dts-ext {
+    font-weight: 800;
+    letter-spacing: 0.01em;
+    margin-left: -1.5px;
+}
+.bfx-spec-dts-ext.is-hd {
+    margin-left: 1px;
+    letter-spacing: 0.04em;
+    font-size: 0.92em;
+    opacity: 0.92;
+}
+
+/* ---------- Style 1: Frosted Micro-Pills (Default — Sleek Smoked Glass) ---------- */
+.bfx-spec-pills {
+    position: absolute;
+    top: 7px;
+    right: 7px;
+    z-index: 3;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 3px;
+    max-width: calc(100% - 54px);
+    pointer-events: none;
+}
+html.bfx-no-flex-gap .bfx-spec-pills > * + * {
+    margin-top: 3px;
+}
+.bfx-spec-pills.is-wide {
+    top: 7px;
+    left: 7px;
+    right: auto;
+    flex-direction: row;
+    align-items: center;
+    max-width: calc(100% - 118px);
+}
+html.bfx-no-flex-gap .bfx-spec-pills.is-wide > * + * {
+    margin-top: 0;
+    margin-left: 3px;
+}
+.bfx-spec-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 3.5px;
+    height: 16.5px;
+    padding: 0 5.5px;
+    box-sizing: border-box;
+    border-radius: 4px;
+    background: rgba(7, 8, 12, 0.56);
+    backdrop-filter: blur(12px) saturate(155%);
+    -webkit-backdrop-filter: blur(12px) saturate(155%);
+    border: 1px solid rgba(255, 255, 255, 0.11);
+    color: rgba(250, 251, 253, 0.94);
+    font-size: 8.2px;
+    font-weight: 700;
+    letter-spacing: 0.055em;
+    line-height: 1;
+    white-space: nowrap;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+.bfx-spec-pill.is-mark-only {
+    padding: 0 5px;
+}
+html.bfx-no-flex-gap .bfx-spec-pill > * + * {
+    margin-left: 3.5px;
+}
+
+/* ---------- Style 2: Sleek Top Spec Strip (Translucent Cinema Edge Bar) ---------- */
+.bfx-spec-strip {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 19px;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5.5px;
+    padding: 0 7px;
+    box-sizing: border-box;
+    background: linear-gradient(180deg, rgba(6, 7, 11, 0.80) 0%, rgba(7, 9, 14, 0.48) 100%);
+    backdrop-filter: blur(12px) saturate(155%);
+    -webkit-backdrop-filter: blur(12px) saturate(155%);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+    color: rgba(250, 251, 253, 0.93);
+    font-size: 8px;
+    font-weight: 700;
+    letter-spacing: 0.055em;
+    line-height: 1;
+    white-space: nowrap;
+    overflow: hidden;
+    pointer-events: none;
+}
+.bfx-spec-strip.is-wide {
+    justify-content: flex-start;
+    padding: 0 9px;
+}
+html.bfx-no-flex-gap .bfx-spec-strip > * + * {
+    margin-left: 5.5px;
+}
+.bfx-spec-strip .bfx-spec-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+}
+html.bfx-no-flex-gap .bfx-spec-strip .bfx-spec-item > * + * {
+    margin-left: 3px;
+}
+.bfx-spec-strip-dot {
+    width: 1px;
+    height: 8.5px;
+    background: rgba(255, 255, 255, 0.22);
+    border-radius: 1px;
+    flex: 0 0 auto;
+    font-size: 0;
+    line-height: 0;
+    overflow: hidden;
+}
+
+/* ---------- Style 3: Subtle Corner Ribbon (Slim Steelbook Sash) ---------- */
+.bfx-spec-ribbon {
+    position: absolute;
+    top: 16px;
+    right: -29px;
+    width: 112px;
+    height: 15.5px;
+    z-index: 3;
+    transform: rotate(45deg);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: linear-gradient(90deg, rgba(9, 10, 15, 0.78) 0%, rgba(20, 22, 30, 0.84) 50%, rgba(9, 10, 15, 0.78) 100%);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    border-top: 1px solid rgba(255, 255, 255, 0.16);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.16);
+    color: rgba(250, 251, 253, 0.95);
+    font-size: 7.4px;
+    font-weight: 800;
+    letter-spacing: 0.055em;
+    line-height: 1;
+    white-space: nowrap;
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.42);
+    pointer-events: none;
+}
+.bfx-spec-ribbon > span {
+    max-width: 66px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-align: center;
+}
+
+/* ---------- Color Tone: Subtle Spec Tint (Champagne Gold HDR / Platinum Ice Spatial) ---------- */
+.bfx-spec-pills.tone-subtle_tint .bfx-spec-pill.is-res {
+    color: #ffffff;
+    border-color: rgba(255, 255, 255, 0.18);
+}
+.bfx-spec-pills.tone-subtle_tint .bfx-spec-pill.is-hdr {
+    background: rgba(22, 16, 7, 0.64);
+    border-color: rgba(242, 206, 126, 0.28);
+    color: #f2ce7e;
+}
+.bfx-spec-pills.tone-subtle_tint .bfx-spec-pill.is-audio {
+    background: rgba(8, 18, 30, 0.64);
+    border-color: rgba(154, 212, 255, 0.26);
+    color: #9ad4ff;
+}
+.bfx-spec-strip.tone-subtle_tint .bfx-spec-item.is-hdr {
+    color: #f2ce7e;
+}
+.bfx-spec-strip.tone-subtle_tint .bfx-spec-item.is-audio {
+    color: #9ad4ff;
+}
+.bfx-spec-ribbon.tone-subtle_tint.is-hdr {
+    background: linear-gradient(90deg, rgba(20, 15, 8, 0.84), rgba(38, 28, 12, 0.88), rgba(20, 15, 8, 0.84));
+    border-color: rgba(242, 206, 126, 0.36);
+    color: #f2ce7e;
+}
+.bfx-spec-ribbon.tone-subtle_tint.is-audio {
+    background: linear-gradient(90deg, rgba(8, 18, 30, 0.84), rgba(14, 30, 48, 0.88), rgba(8, 18, 30, 0.84));
+    border-color: rgba(154, 212, 255, 0.34);
+    color: #9ad4ff;
+}
+.bfx-spec-ribbon.tone-subtle_tint.is-res {
+    background: linear-gradient(90deg, rgba(14, 15, 21, 0.84), rgba(28, 30, 40, 0.88), rgba(14, 15, 21, 0.84));
+    border-color: rgba(255, 255, 255, 0.24);
+    color: #ffffff;
+}
+
+/* ---------- Color Tone: Brand Accent ---------- */
+.bfx-spec-pills.tone-accent .bfx-spec-pill {
+    background: rgba(10, 11, 16, 0.66);
+    border-color: rgba(var(--bfx-accent-rgb, 229, 9, 20), 0.46);
+    color: rgba(255, 255, 255, 0.96);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.34), inset 0 0 0 1px rgba(var(--bfx-accent-rgb, 229, 9, 20), 0.14);
+}
+.bfx-spec-pills.tone-accent .bfx-spec-glyph {
+    color: var(--bfx-accent, var(--streamflix-red, #e50914));
+}
+.bfx-spec-strip.tone-accent {
+    background: linear-gradient(180deg, rgba(8, 9, 14, 0.84) 0%, rgba(10, 11, 16, 0.54) 100%);
+    border-bottom-color: rgba(var(--bfx-accent-rgb, 229, 9, 20), 0.48);
+}
+.bfx-spec-strip.tone-accent .bfx-spec-glyph {
+    color: var(--bfx-accent, var(--streamflix-red, #e50914));
+}
+.bfx-spec-ribbon.tone-accent {
+    background: var(--bfx-accent, var(--streamflix-red, #e50914));
+    border-color: rgba(255, 255, 255, 0.24);
+    color: var(--bfx-accent-ink, #ffffff);
+}
+
+/* ---------- Visual Preset Harmonization (OLED, Cinema Glass, Midnight) ---------- */
+body[data-bfx-preset="oled"] .bfx-spec-pills.tone-monochrome .bfx-spec-pill,
+body[data-bfx-preset="oled"] .bfx-spec-strip.tone-monochrome,
+body[data-bfx-preset="oled"] .bfx-spec-ribbon.tone-monochrome,
+body[data-bfx-preset="oled"] .bfx-card-unwatched {
+    background: rgba(0, 0, 0, 0.72);
+    border-color: rgba(255, 255, 255, 0.12);
+}
+body[data-bfx-preset="glass"] .bfx-spec-pills.tone-monochrome .bfx-spec-pill,
+body[data-bfx-preset="glass"] .bfx-spec-strip.tone-monochrome,
+body[data-bfx-preset="glass"] .bfx-card-unwatched {
+    background: rgba(14, 24, 46, 0.52);
+    border-color: rgba(168, 202, 255, 0.20);
+    backdrop-filter: blur(14px) saturate(175%);
+    -webkit-backdrop-filter: blur(14px) saturate(175%);
+}
+body[data-bfx-preset="glass"] .bfx-spec-ribbon.tone-monochrome {
+    background: rgba(14, 24, 46, 0.72);
+    border-color: rgba(168, 202, 255, 0.24);
+}
+body[data-bfx-preset="midnight"] .bfx-spec-pills.tone-monochrome .bfx-spec-pill,
+body[data-bfx-preset="midnight"] .bfx-spec-strip.tone-monochrome,
+body[data-bfx-preset="midnight"] .bfx-spec-ribbon.tone-monochrome,
+body[data-bfx-preset="midnight"] .bfx-card-unwatched {
+    background: rgba(11, 18, 32, 0.64);
+    border-color: rgba(148, 163, 184, 0.18);
+}
+
+/* ---------- Mobile Auto-Trim (Max 2 Spec Badges on Phones <= 640px) ---------- */
+@media (max-width: 640px) {
+    .bfx-spec-item.is-rank-3,
+    .bfx-spec-strip-dot.is-rank-3 {
+        display: none !important;
+    }
+    .bfx-spec-pills {
+        top: 6px;
+        right: 6px;
+        gap: 2.5px;
+    }
+    html.bfx-no-flex-gap .bfx-spec-pills > * + * {
+        margin-top: 2.5px;
+    }
+    .bfx-spec-pill {
+        height: 15px;
+        padding: 0 4.5px;
+        font-size: 7.4px;
+        gap: 3px;
+    }
+    html.bfx-no-flex-gap .bfx-spec-pill > * + * {
+        margin-left: 3px;
+    }
+    .bfx-spec-glyph.is-mark-dolby { width: 10px; height: 7px; }
+    .bfx-spec-glyph.is-mark-dts { width: 17px; height: 7px; }
+    .bfx-spec-glyph.is-mark-hdr10 { width: 28.5px; height: 7px; }
+    .bfx-spec-glyph.is-mark-hdr10plus { width: 33px; height: 7px; }
+    .bfx-spec-glyph.is-mark-4k { width: 13px; height: 7.4px; }
+    .bfx-spec-glyph.is-mark-hd { width: 13px; height: 7px; }
+    .bfx-spec-glyph.is-mark-hdr { width: 11.5px; height: 6.5px; }
+    .bfx-spec-glyph.is-mark-surround { width: 10.5px; height: 7.2px; }
+    .bfx-spec-strip {
+        height: 17px;
+        font-size: 7.4px;
+        gap: 4.5px;
+    }
+    html.bfx-no-flex-gap .bfx-spec-strip > * + * {
+        margin-left: 4.5px;
+    }
+    .streamflix-poster-img-wrap.has-spec-strip .streamflix-top10-rank-badge,
+    .streamflix-poster-img-wrap.has-spec-strip .streamflix-card-flag,
+    .streamflix-top10-poster.has-spec-strip .streamflix-top10-rank-badge {
+        top: 22px;
+    }
+    .bfx-spec-ribbon {
+        top: 15px;
+        right: -30px;
+        width: 106px;
+        height: 14.5px;
+        font-size: 6.9px;
+        letter-spacing: 0.035em;
+    }
+    .bfx-spec-ribbon > span {
+        max-width: 54px;
+    }
+}
+body.bfx-phone-mode .bfx-spec-item.is-rank-3,
+body.bfx-phone-mode .bfx-spec-strip-dot.is-rank-3 {
+    display: none !important;
+}
+
+/* ---------- 10-Foot TV Mode Legibility ---------- */
+body.bfx-tv-mode .bfx-spec-pill,
+html.layout-tv .bfx-spec-pill {
+    height: 20px;
+    padding: 0 6.5px;
+    font-size: 9.5px;
+}
+body.bfx-tv-mode .bfx-spec-strip,
+html.layout-tv .bfx-spec-strip {
+    height: 23px;
+    font-size: 9.5px;
+}
+body.bfx-tv-mode .streamflix-poster-img-wrap.has-spec-strip .streamflix-top10-rank-badge,
+body.bfx-tv-mode .streamflix-poster-img-wrap.has-spec-strip .streamflix-card-flag,
+body.bfx-tv-mode .streamflix-top10-poster.has-spec-strip .streamflix-top10-rank-badge,
+html.layout-tv .streamflix-poster-img-wrap.has-spec-strip .streamflix-top10-rank-badge,
+html.layout-tv .streamflix-poster-img-wrap.has-spec-strip .streamflix-card-flag,
+html.layout-tv .streamflix-top10-poster.has-spec-strip .streamflix-top10-rank-badge {
+    top: 29px;
+}
+body.bfx-tv-mode .bfx-spec-glyph.is-mark-dolby,
+html.layout-tv .bfx-spec-glyph.is-mark-dolby { width: 13.5px; height: 9.5px; }
+body.bfx-tv-mode .bfx-spec-glyph.is-mark-dts,
+html.layout-tv .bfx-spec-glyph.is-mark-dts { width: 23px; height: 9.5px; }
+body.bfx-tv-mode .bfx-spec-glyph.is-mark-hdr10,
+html.layout-tv .bfx-spec-glyph.is-mark-hdr10 { width: 39px; height: 9.5px; }
+body.bfx-tv-mode .bfx-spec-glyph.is-mark-hdr10plus,
+html.layout-tv .bfx-spec-glyph.is-mark-hdr10plus { width: 45px; height: 9.5px; }
+body.bfx-tv-mode .bfx-spec-glyph.is-mark-4k,
+html.layout-tv .bfx-spec-glyph.is-mark-4k { width: 17.5px; height: 10px; }
+body.bfx-tv-mode .bfx-spec-glyph.is-mark-hd,
+html.layout-tv .bfx-spec-glyph.is-mark-hd { width: 17.5px; height: 9.5px; }
+
+/* Settings Appearance modal badge style pill wrap safety */
+#bfx-vis-badge-style-pills {
+    flex-wrap: wrap;
+    max-width: 100%;
+    box-sizing: border-box;
+}
+@media (max-width: 640px) {
+    #bfx-vis-badge-style-pills .bfx-density-pill {
+        padding: 5px 9px;
+        font-size: 12px;
+    }
+}

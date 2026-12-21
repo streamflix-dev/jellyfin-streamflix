@@ -232,6 +232,8 @@ public class SaveProfileUiPreferencesRequest
 
     public string? UiLanguage { get; set; }
 
+    public string? CardBadgeStyle { get; set; }
+
     public bool? ResetVisualOverrides { get; set; }
 
     public List<string>? HomeRowOrder { get; set; }
@@ -355,6 +357,24 @@ public class SaveAdminConfigRequest
     public string? UiScale { get; set; }
 
     public string? UiLanguage { get; set; }
+
+    public string? CardBadgeStyle { get; set; }
+
+    public string? CardBadgeIconMode { get; set; }
+
+    public string? CardBadgeTone { get; set; }
+
+    public bool? CardBadgeShowResolution { get; set; }
+
+    public bool? CardBadgeIncludeHd { get; set; }
+
+    public bool? CardBadgeShowVideoRange { get; set; }
+
+    public bool? CardBadgeShowAudio { get; set; }
+
+    public bool? CardBadgeIncludeSurround { get; set; }
+
+    public bool? CardBadgeShowStatus { get; set; }
 
     public bool? ResetVisualOverrides { get; set; }
 
@@ -530,6 +550,24 @@ public class ImportConfigBackupRequest
     public string? UiScale { get; set; }
 
     public string? UiLanguage { get; set; }
+
+    public string? CardBadgeStyle { get; set; }
+
+    public string? CardBadgeIconMode { get; set; }
+
+    public string? CardBadgeTone { get; set; }
+
+    public bool? CardBadgeShowResolution { get; set; }
+
+    public bool? CardBadgeIncludeHd { get; set; }
+
+    public bool? CardBadgeShowVideoRange { get; set; }
+
+    public bool? CardBadgeShowAudio { get; set; }
+
+    public bool? CardBadgeIncludeSurround { get; set; }
+
+    public bool? CardBadgeShowStatus { get; set; }
 
     public bool? ResetVisualOverrides { get; set; }
 

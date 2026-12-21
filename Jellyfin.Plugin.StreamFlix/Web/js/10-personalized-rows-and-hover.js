@@ -39,7 +39,7 @@
         state.personalRowsByUser[key] = entry;
 
         var uid = encodeURIComponent(auth.userId);
-        var fields = 'Overview,Genres,PrimaryImageAspectRatio,DateCreated';
+        var fields = 'Overview,Genres,PrimaryImageAspectRatio,DateCreated,MediaStreams';
         var pPlayed = fetchUserItems(uid, 'Recursive=true&IncludeItemTypes=Movie,Episode&Filters=IsPlayed&SortBy=DatePlayed&SortOrder=Descending&Limit=30&Fields=' + fields);
         var pAgain = fetchUserItems(uid, 'Recursive=true&IncludeItemTypes=Movie,Series&Filters=IsPlayed&SortBy=DatePlayed&SortOrder=Descending&Limit=18&Fields=' + fields);
 

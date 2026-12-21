@@ -112,6 +112,8 @@ public class StreamFlixProfileConfig
 
     public string UiLanguageOverride { get; set; } = string.Empty;
 
+    public string CardBadgeStyleOverride { get; set; } = string.Empty;
+
     public List<string> CustomHomeRowOrder { get; set; } = new();
 
     public List<string> CustomHomeHiddenRows { get; set; } = new();
@@ -234,6 +236,15 @@ public class PluginConfiguration : BasePluginConfiguration
         CardDensity = "standard";
         UiScale = "standard";
         UiLanguage = "auto";
+        CardBadgeStyle = "pills";
+        CardBadgeIconMode = "icons";
+        CardBadgeTone = "monochrome";
+        CardBadgeShowResolution = true;
+        CardBadgeIncludeHd = false;
+        CardBadgeShowVideoRange = true;
+        CardBadgeShowAudio = true;
+        CardBadgeIncludeSurround = false;
+        CardBadgeShowStatus = true;
         MigratedHeroYouTubeTrailers = false;
         HomeRowOrder = new List<string>();
         HomeHiddenRows = new List<string>();
@@ -469,6 +480,51 @@ public class PluginConfiguration : BasePluginConfiguration
     /// Gets or sets the default StreamFlix UI display language (<c>auto</c>, <c>en</c>, <c>es</c>, <c>fr</c>, <c>de</c>, <c>pt</c>, <c>it</c>, <c>nl</c>, <c>pl</c>, <c>ru</c>, <c>tr</c>, <c>ja</c>, <c>ko</c>, <c>zh</c>, or <c>ar</c>).
     /// </summary>
     public string UiLanguage { get; set; } = "auto";
+
+    /// <summary>
+    /// Gets or sets the poster/card media badge presentation style: <c>pills</c>, <c>strip</c>, <c>ribbon</c>, or <c>off</c>.
+    /// </summary>
+    public string CardBadgeStyle { get; set; } = "pills";
+
+    /// <summary>
+    /// Gets or sets whether poster/card media badges include inline SVG micro-glyphs (<c>icons</c>) or use typography only (<c>text</c>).
+    /// </summary>
+    public string CardBadgeIconMode { get; set; } = "icons";
+
+    /// <summary>
+    /// Gets or sets the poster/card media badge color tone: <c>monochrome</c>, <c>subtle_tint</c>, or <c>accent</c>.
+    /// </summary>
+    public string CardBadgeTone { get; set; } = "monochrome";
+
+    /// <summary>
+    /// Gets or sets a value indicating whether resolution badges (<c>4K</c>, <c>8K</c>) are shown on poster and media cards.
+    /// </summary>
+    public bool CardBadgeShowResolution { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether <c>1080p / HD</c> resolution badges are also shown alongside premium 4K/8K badges.
+    /// </summary>
+    public bool CardBadgeIncludeHd { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether video dynamic range badges (<c>DV</c>, <c>HDR10+</c>, <c>HDR10</c>, <c>HLG</c>) are shown on cards.
+    /// </summary>
+    public bool CardBadgeShowVideoRange { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether object/lossless audio format badges (<c>Atmos</c>, <c>DTS:X</c>, <c>TrueHD</c>, <c>DTS-HD</c>) are shown on cards.
+    /// </summary>
+    public bool CardBadgeShowAudio { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether standard <c>7.1 / 5.1</c> surround channel badges are shown when no object/lossless track is present.
+    /// </summary>
+    public bool CardBadgeIncludeSurround { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether status overlay badges (<c>TOP 10</c>, <c>NEW</c>, <c>Watched</c>, and Series unwatched episode counts) are shown on cards.
+    /// </summary>
+    public bool CardBadgeShowStatus { get; set; } = true;
 
     /// <summary>
     /// Gets or sets a value indicating whether the one-time v0.9.3.1 YouTube Hero Trailer default migration has been applied.

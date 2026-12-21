@@ -57,6 +57,7 @@ public partial class StreamFlixController
 
         var scores = GetPopularScoresCached(_libraryManager, _userManager, _userDataManager);
         var displayPrefsManager = HttpContext?.RequestServices?.GetService<IDisplayPreferencesManager>();
+        var mediaSourceManager = HttpContext?.RequestServices?.GetService<MediaBrowser.Controller.Library.IMediaSourceManager>();
         var payload = JellyfinCompat.BuildHubBootstrap(
             _libraryManager,
             _userDataManager,
@@ -66,7 +67,8 @@ public partial class StreamFlixController
             config.HeroLibraryIds,
             scores,
             displayPrefsManager,
-            enforceKidsSafeRatings: profile?.IsKids == true);
+            enforceKidsSafeRatings: profile?.IsKids == true,
+            mediaSourceManager: mediaSourceManager);
 
         return Ok(payload);
     }
@@ -114,6 +116,7 @@ public partial class StreamFlixController
             cardDensityOverride = p.CardDensityOverride ?? string.Empty,
             uiScaleOverride = p.UiScaleOverride ?? string.Empty,
             uiLanguageOverride = p.UiLanguageOverride ?? string.Empty,
+            cardBadgeStyleOverride = p.CardBadgeStyleOverride ?? string.Empty,
             customHomeRowOrder = NormalizeHomeRowIds(p.CustomHomeRowOrder),
             customHomeHiddenRows = NormalizeHomeRowIds(p.CustomHomeHiddenRows),
             customNavHiddenBuiltIns = NormalizeNavHiddenBuiltIns(p.CustomNavHiddenBuiltIns),
@@ -160,6 +163,15 @@ public partial class StreamFlixController
             cardDensity = NormalizeCardDensity(config.CardDensity),
             uiScale = NormalizeUiScale(config.UiScale),
             uiLanguage = NormalizeUiLanguage(config.UiLanguage),
+            cardBadgeStyle = NormalizeCardBadgeStyle(config.CardBadgeStyle),
+            cardBadgeIconMode = NormalizeCardBadgeIconMode(config.CardBadgeIconMode),
+            cardBadgeTone = NormalizeCardBadgeTone(config.CardBadgeTone),
+            cardBadgeShowResolution = config.CardBadgeShowResolution,
+            cardBadgeIncludeHd = config.CardBadgeIncludeHd,
+            cardBadgeShowVideoRange = config.CardBadgeShowVideoRange,
+            cardBadgeShowAudio = config.CardBadgeShowAudio,
+            cardBadgeIncludeSurround = config.CardBadgeIncludeSurround,
+            cardBadgeShowStatus = config.CardBadgeShowStatus,
             homeRowOrder = NormalizeHomeRowIds(config.HomeRowOrder),
             homeHiddenRows = NormalizeHomeRowIds(config.HomeHiddenRows),
             showLibrariesInNav = config.ShowLibrariesInNav,
@@ -497,6 +509,51 @@ public partial class StreamFlixController
                 config.UiLanguage = NormalizeUiLanguage(request.UiLanguage);
             }
 
+            if (request.CardBadgeStyle != null)
+            {
+                config.CardBadgeStyle = NormalizeCardBadgeStyle(request.CardBadgeStyle);
+            }
+
+            if (request.CardBadgeIconMode != null)
+            {
+                config.CardBadgeIconMode = NormalizeCardBadgeIconMode(request.CardBadgeIconMode);
+            }
+
+            if (request.CardBadgeTone != null)
+            {
+                config.CardBadgeTone = NormalizeCardBadgeTone(request.CardBadgeTone);
+            }
+
+            if (request.CardBadgeShowResolution.HasValue)
+            {
+                config.CardBadgeShowResolution = request.CardBadgeShowResolution.Value;
+            }
+
+            if (request.CardBadgeIncludeHd.HasValue)
+            {
+                config.CardBadgeIncludeHd = request.CardBadgeIncludeHd.Value;
+            }
+
+            if (request.CardBadgeShowVideoRange.HasValue)
+            {
+                config.CardBadgeShowVideoRange = request.CardBadgeShowVideoRange.Value;
+            }
+
+            if (request.CardBadgeShowAudio.HasValue)
+            {
+                config.CardBadgeShowAudio = request.CardBadgeShowAudio.Value;
+            }
+
+            if (request.CardBadgeIncludeSurround.HasValue)
+            {
+                config.CardBadgeIncludeSurround = request.CardBadgeIncludeSurround.Value;
+            }
+
+            if (request.CardBadgeShowStatus.HasValue)
+            {
+                config.CardBadgeShowStatus = request.CardBadgeShowStatus.Value;
+            }
+
             if (request.HomeRowOrder != null)
             {
                 config.HomeRowOrder = NormalizeHomeRowIds(request.HomeRowOrder);
@@ -775,6 +832,9 @@ public partial class StreamFlixController
                         UiLanguageOverride = !string.IsNullOrWhiteSpace(src.UiLanguageOverride)
                             ? NormalizeUiLanguage(src.UiLanguageOverride)
                             : (((request.BackupSchema ?? 1) < 2 && !src.UiPrefsCustomized && prevProf is { UiPrefsCustomized: true }) ? (prevProf.UiLanguageOverride ?? string.Empty) : string.Empty),
+                        CardBadgeStyleOverride = !string.IsNullOrWhiteSpace(src.CardBadgeStyleOverride)
+                            ? NormalizeCardBadgeStyle(src.CardBadgeStyleOverride)
+                            : (((request.BackupSchema ?? 1) < 2 && !src.UiPrefsCustomized && prevProf is { UiPrefsCustomized: true }) ? (prevProf.CardBadgeStyleOverride ?? string.Empty) : string.Empty),
                         CustomHomeRowOrder = src.UiPrefsCustomized ? NormalizeHomeRowIds(src.CustomHomeRowOrder) : (((request.BackupSchema ?? 1) < 2 && prevProf is { UiPrefsCustomized: true }) ? NormalizeHomeRowIds(prevProf.CustomHomeRowOrder) : NormalizeHomeRowIds(src.CustomHomeRowOrder)),
                         CustomHomeHiddenRows = src.UiPrefsCustomized ? NormalizeHomeRowIds(src.CustomHomeHiddenRows) : (((request.BackupSchema ?? 1) < 2 && prevProf is { UiPrefsCustomized: true }) ? NormalizeHomeRowIds(prevProf.CustomHomeHiddenRows) : NormalizeHomeRowIds(src.CustomHomeHiddenRows)),
                         CustomNavHiddenBuiltIns = src.UiPrefsCustomized ? NormalizeNavHiddenBuiltIns(src.CustomNavHiddenBuiltIns) : (((request.BackupSchema ?? 1) < 2 && prevProf is { UiPrefsCustomized: true }) ? NormalizeNavHiddenBuiltIns(prevProf.CustomNavHiddenBuiltIns) : NormalizeNavHiddenBuiltIns(src.CustomNavHiddenBuiltIns)),

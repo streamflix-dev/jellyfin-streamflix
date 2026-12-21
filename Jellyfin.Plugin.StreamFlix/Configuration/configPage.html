@@ -218,6 +218,82 @@
                         </div>
 
                         <div id="StreamFlixHomeDetailsWrap">
+                            <div class="bfx-subbox" id="StreamFlixCardBadgesCard">
+                                <div class="bfx-badge-cfg-head">
+                                    <div style="flex:1; min-width:0;">
+                                        <div class="bfx-subbox-title" style="margin-bottom:2px;">Poster &amp; Card Media Badges</div>
+                                        <div class="fieldDescription" style="margin:0;">Sleek resolution, HDR, audio, and status indicators on Home and library cards. Profiles can override style in Settings.</div>
+                                    </div>
+                                    <span class="bfx-pill ok" id="CardBadgeStatusPill">Frosted Micro-Pills</span>
+                                </div>
+                                <div class="bfx-badge-cfg-layout">
+                                    <div class="bfx-badge-cfg-controls">
+                                        <input type="hidden" id="CardBadgeStyle" value="pills" />
+                                        <input type="hidden" id="CardBadgeIconMode" value="icons" />
+                                        <input type="hidden" id="CardBadgeTone" value="monochrome" />
+                                        <div class="bfx-seg-stack">
+                                            <div class="bfx-seg-row">
+                                                <span class="bfx-seg-label">Style</span>
+                                                <div class="bfx-seg-group" role="group" aria-label="Badge Style">
+                                                    <button type="button" class="bfx-seg-btn is-active" data-badge-seg="CardBadgeStyle" data-seg-val="pills" aria-pressed="true">Micro-Pills</button>
+                                                    <button type="button" class="bfx-seg-btn" data-badge-seg="CardBadgeStyle" data-seg-val="strip" aria-pressed="false">Spec Strip</button>
+                                                    <button type="button" class="bfx-seg-btn" data-badge-seg="CardBadgeStyle" data-seg-val="ribbon" aria-pressed="false">Ribbon</button>
+                                                    <button type="button" class="bfx-seg-btn" data-badge-seg="CardBadgeStyle" data-seg-val="off" aria-pressed="false">Off</button>
+                                                </div>
+                                            </div>
+                                            <div class="bfx-seg-row-split" id="StreamFlixCardBadgeModeToneWrap">
+                                                <div class="bfx-seg-row">
+                                                    <span class="bfx-seg-label">Display</span>
+                                                    <div class="bfx-seg-group" role="group" aria-label="Icon Mode">
+                                                        <button type="button" class="bfx-seg-btn is-active" data-badge-seg="CardBadgeIconMode" data-seg-val="icons" aria-pressed="true">Logos</button>
+                                                        <button type="button" class="bfx-seg-btn" data-badge-seg="CardBadgeIconMode" data-seg-val="text" aria-pressed="false">Text Only</button>
+                                                    </div>
+                                                </div>
+                                                <div class="bfx-seg-row">
+                                                    <span class="bfx-seg-label">Tone</span>
+                                                    <div class="bfx-seg-group" role="group" aria-label="Color Tone">
+                                                        <button type="button" class="bfx-seg-btn is-active" data-badge-seg="CardBadgeTone" data-seg-val="monochrome" aria-pressed="true">Mono</button>
+                                                        <button type="button" class="bfx-seg-btn" data-badge-seg="CardBadgeTone" data-seg-val="subtle_tint" aria-pressed="false">Tint</button>
+                                                        <button type="button" class="bfx-seg-btn" data-badge-seg="CardBadgeTone" data-seg-val="accent" aria-pressed="false">Accent</button>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div id="StreamFlixCardBadgeCategoriesWrap">
+                                            <div class="inputLabel" style="margin-bottom:6px;">Badge Categories</div>
+                                            <div class="bfx-badge-cat-grid">
+                                                <label class="bfx-lib-chip">
+                                                    <input type="checkbox" id="CardBadgeShowResolution" checked />
+                                                    <span>Resolution (4K / 8K)</span>
+                                                </label>
+                                                <label class="bfx-lib-chip" id="CardBadgeIncludeHdChip">
+                                                    <input type="checkbox" id="CardBadgeIncludeHd" />
+                                                    <span>Include 1080p / HD</span>
+                                                </label>
+                                                <label class="bfx-lib-chip">
+                                                    <input type="checkbox" id="CardBadgeShowVideoRange" checked />
+                                                    <span>Video Range (DV / HDR)</span>
+                                                </label>
+                                                <label class="bfx-lib-chip">
+                                                    <input type="checkbox" id="CardBadgeShowAudio" checked />
+                                                    <span>Audio (Atmos / DTS:X)</span>
+                                                </label>
+                                                <label class="bfx-lib-chip" id="CardBadgeIncludeSurroundChip">
+                                                    <input type="checkbox" id="CardBadgeIncludeSurround" />
+                                                    <span>Include 7.1 / 5.1</span>
+                                                </label>
+                                                <label class="bfx-lib-chip">
+                                                    <input type="checkbox" id="CardBadgeShowStatus" checked />
+                                                    <span>Status (Top 10 / Watched)</span>
+                                                </label>
+                                            </div>
+                                            <div class="fieldDescription" style="margin-top:8px;">Defaults to premium formats so 4K, Dolby Vision, Atmos, and DTS:X stand out cleanly. Auto-trims to 2 badges on phones.</div>
+                                        </div>
+                                    </div>
+                                    <div class="bfx-badge-preview-stage" id="StreamFlixCardBadgePreview" data-preview-preset="netflix" aria-live="polite"></div>
+                                </div>
+                            </div>
+
                             <div class="bfx-subbox">
                                 <div class="bfx-subbox-title">Navigation Bar &amp; Home Screen Rows</div>
                                 <div style="margin-bottom:12px;">
