@@ -2382,7 +2382,65 @@ export async function runIssuesAndPolishChecks() {
             assert.doesNotMatch(configJs, /window\.prompt\('Send an on-screen/, 'Now Playing messages must use the in-page prompt');
             assert.match(cfgHtmlP3, /id="StreamFlixConfirmInput"/, 'Confirm modal must provide an inline text input');
             assert.match(cfgJs01P3, /function isWebhookSecretBound\(\)[\s\S]{0,400}webhookSavedProvider[\s\S]{0,200}webhookSavedOrigin/, 'Saved-token hint must follow provider and origin changes');
+
+            // 13. Complete Media Hubs (Book/Comic Reader, Music & Audiobooks, Photos Lightbox, Custom Playlists)
+            const bookSvcCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Services/StreamFlixBookReaderService.cs'), 'utf8');
+            const bookCtrlCs = readCtrl('Books');
+            const filterP2 = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Services/StreamFlixStartupFilter.cs'), 'utf8');
+            const js07cP2 = fs.readFileSync(path.join(jsDir, '07c-mobile-dock-and-audio-miniplayer.js'), 'utf8');
+            const js09dP2 = fs.readFileSync(path.join(jsDir, '09d-media-hubs-and-readers.js'), 'utf8');
+            const js09bP2 = fs.readFileSync(path.join(jsDir, '09b-livetv-and-hub-render.js'), 'utf8');
+            const js11P2 = fs.readFileSync(path.join(jsDir, '11-media-detail-modal.js'), 'utf8');
+            const css08dP2 = fs.readFileSync(path.join(cssDir, '08d-media-hubs-and-readers.css'), 'utf8');
+
+            assert.match(bookSvcCs, /DtdProcessing = DtdProcessing\.Prohibit[\s\S]{0,120}XmlResolver = null/, 'Book reader XML parser must prohibit DTDs and null XmlResolver');
+            assert.match(bookCtrlCs, /IsGuestSession\(caller\)[\s\S]*?scope\.Any\(p => p\.IsKids\)[\s\S]*?IsItemVisibleCompat\(item, user\)[\s\S]*?IsItemInAllowedLibraries\(/, 'Book reader endpoints must enforce Guest, Kids, visibility, and allowed-library ACLs');
+            assert.match(bookCtrlCs, /errorCode = StreamFlixErrorCodes\.ProfileActivationForbidden/, 'Book reader Kids denial must use the profile error code, not the Watch Together mapping');
+            assert.equal((bookCtrlCs.match(/Response\.Headers\["Content-Security-Policy"\]/g) || []).length, 3, 'Book reader Page, Asset, and Pdf responses must send a Content-Security-Policy');
+            assert.match(bookSvcCs, /WebUtility\.HtmlDecode/, 'EPUB named HTML entities must be decoded to numeric references');
+            assert.match(filterP2, /HttpMethods\.IsDelete\(method\)[\s\S]{0,120}SegmentEquals\(segments\[n - 1\], "Items"\)[\s\S]{0,200}NormalizeGuidId\(segments\[n - 1\]\)/, 'StartupFilter must block Guest and Kids DELETE /Items and /Items/{id}');
+            assert.doesNotMatch(bookCtrlCs, /path\s*=\s*bookItem\.Path|bookItem\.Path\s*\}/, 'Book reader responses must never leak local filesystem paths');
+            assert.match(filterP2, /IsPlaylistMutationRequest\(method, reqPath\)[\s\S]{0,200}TryRejectRestrictedUserEndpointAsync\(context, "create or modify playlists"\)/, 'StartupFilter must block Guest and Kids playlist mutations');
+            assert.match(js09dP2, /function openStreamFlixBookReader\([\s\S]*?URL\.revokeObjectURL/, 'Built-in Book Reader must clean up Blob URLs on teardown');
+            assert.match(js09dP2, /function buildMusicHubHtml\(\)[\s\S]*?function openMusicAlbumDetailModal\([\s\S]*?function openMusicArtistDetailModal\(/, 'Music & Audiobooks hub must provide Albums, Artists, Songs, and Audiobooks views');
+            assert.match(js09dP2, /function buildPhotosHubHtml\(\)[\s\S]*?function openPhotoLightbox\(/, 'Photos & Home Videos hub must provide gallery and fullscreen lightbox');
+            assert.match(js09dP2, /function openAddToPlaylistModal\([\s\S]*?function openPlaylistDetailModal\(/, 'Custom Playlists must support creation, addition, reordering, and deletion');
+            assert.match(js07cP2, /id="bfx-audio-drawer"[\s\S]*?id="bfx-mp-shuffle"[\s\S]*?id="bfx-mp-repeat"[\s\S]*?id="bfx-mp-speed"[\s\S]*?id="bfx-mp-xfade"/, 'Audio mini-player must include Shuffle, Repeat, Speed, Crossfade, and expandable Queue/Lyrics/Chapters drawer');
+            assert.match(js07cP2, /\/Audio\/' \+ encodeURIComponent\(item\.Id\) \+ '\/Lyrics/, 'Audio mini-player must fetch synced Jellyfin lyrics');
+            assert.match(js09bP2, /cat === 'music'[\s\S]*?cat === 'photos'[\s\S]*?cat === 'playlists'/, 'Hub renderer must mount Music, Photos, and Playlists views');
+            assert.match(js11P2, /id="streamflix-modal-playlist-btn"/, 'Detail modal More menu must include Add to Playlist');
+            assert.doesNotMatch(css08dP2, /:hover,\s*[^{]*:focus-visible|:focus-visible,\s*[^{]*:hover/, '08d CSS must never combine :hover and :focus-visible');
+            assert.match(css08dP2, /@supports not \(aspect-ratio: 1 \/ 1\)/, '08d CSS must include legacy aspect-ratio fallbacks');
+            assert.match(css08dP2, /html\.bfx-no-flex-gap/, '08d CSS must include flex-gap fallbacks');
+            assert.match(css08dP2, /body\.bfx-has-miniplayer #streamflix-cinema-hub/, '08d CSS must reserve scroll clearance for the audio mini-player');
+            assert.match(css08dP2, /html\.bfx-in-video [^{]*\.bfx-br-overlay[\s\S]{0,400}display: none !important/, 'Reader, lightbox, and mini-player must hide during video playback');
+
+            // 13a. Media hub hardening: SSO binary fetches, stale-response guards, Blob cleanup, playlist/queue sync
+            const js08aP2 = fs.readFileSync(path.join(jsDir, '08a-playback-and-hub-data.js'), 'utf8');
+            const js09aP2 = fs.readFileSync(path.join(jsDir, '09a-smart-collections-and-catalog.js'), 'utf8');
+            assert.match(js09dP2, /function fetchAuthenticatedBlobUrl\([\s\S]{0,400}'Accept': '\*\/\*'[\s\S]{0,300}X-StreamFlix-Session[\s\S]{0,200}init\.signal = o\.signal[\s\S]{0,600}o\.isStale\(\)[\s\S]{0,80}URL\.revokeObjectURL/, 'Book reader binary fetches must send the StreamFlix session, accept any type, abort, and revoke late Blob URLs');
+            assert.match(js09dP2, /function openStreamFlixBookReader\([\s\S]{0,800}state\.activeBookReaderClose\(\)/, 'Re-opening the reader must tear down the previous instance');
+            assert.match(js09dP2, /function openPhotoLightbox\([\s\S]{0,800}state\.activeLightboxClose\(\)/, 'Re-opening the lightbox must tear down the previous instance');
+            assert.match(js09dP2, /var seq = \+\+chapterReqSeq;[\s\S]{0,120}seq !== chapterReqSeq/, 'EPUB chapter loads must drop out-of-order responses');
+            assert.match(js09dP2, /if \(pageInFlight\[key\]\)[\s\S]{0,1200}isStrip \? 16 : 14[\s\S]{0,200}isStrip \? 13 : 6/, 'CBZ page fetches must dedupe and keep the vertical strip window alive');
+            ['music', 'photos', 'playlists'].forEach((k) => {
+                assert.match(js09dP2, new RegExp(`var seq = \\+\\+mediaHubReqSeq\\.${k};[\\s\\S]*?seq !== mediaHubReqSeq\\.${k}[\\s\\S]{0,200}isMediaHubUserCurrent\\(auth\\.userId\\)`), `${k} hub loader must ignore stale or cross-profile responses`);
+            });
+            assert.match(js09dP2, /function resetMediaHubState\(\) \{\s*mediaHubReqSeq\.music\+\+;\s*mediaHubReqSeq\.photos\+\+;\s*mediaHubReqSeq\.playlists\+\+;\s*mediaHubPlaylistsPromise = null;/, 'Profile reset must invalidate in-flight media hub loads');
+            assert.match(js09dP2, /mh\.playlistsLoadingFor === key && mediaHubPlaylistsPromise\)\s*\{\s*return mediaHubPlaylistsPromise;/, 'Concurrent playlist loads must share the in-flight promise');
+            assert.match(js09dP2, /playStreamFlixAudioQueue\(audioOnly, audioOnly\.indexOf\(target\)/, 'Playlist rows must map the clicked index into the audio-only queue');
+            assert.match(js09dP2, /playStreamFlixAudioQueue\(plItems\.slice\(\), [^;]*\{ shuffle: Boolean\(shuffled\) \}\)/, 'Audio playlist shuffle must be owned by the mini-player');
+            assert.doesNotMatch(js09dP2, /setTimeout\(renderSlide/, 'Lightbox favorite must update from the request result, not a timer');
+            assert.doesNotMatch(js09dP2, /getItemPosterUrl\(m, 520\) \|\| buildItemImageUrl/, 'Gallery tiles without artwork must use an icon fallback');
+            assert.match(js07cP2, /\/Audio\/' \+ encodeURIComponent\(cur\.Id\) \+ '\/stream\?static=true/, 'Mini-player fallback must use the static audio stream');
+            assert.doesNotMatch(js07cP2, /\/Download' \+/, 'Mini-player fallback must not require download permission');
+            assert.match(js07cP2, /if \(!isAutoAdvance \|\| !audioMiniState\.crossfadeFading/, 'Manual track starts must reset crossfade volume');
+            assert.match(js07cP2, /audioMiniState\.origQueue\.indexOf\(removed\)/, 'Queue removal must also update the un-shuffle order');
+            assert.match(js08aP2, /function fetchUserItems\([\s\S]{0,1200}ChildCount[\s\S]{0,200}fetchUserItems\(uid, stripped\)/, 'Item queries must retry without ChildCount on stricter servers');
+            assert.match(js08aP2, /function toggleFavoriteItem\([\s\S]{0,600}return apiFetch\('\/UserFavoriteItems\//, 'toggleFavoriteItem must return its request promise');
+            assert.match(js09aP2, /excluded = \{ music: 1, audiobooks: 1, photos: 1, homevideos: 1,/, 'Home video libraries must route to the Photos hub, not a library pill');
+            assert.match(js09bP2, /hubRestricted && \(ct === 'music' \|\| ct === 'audiobooks' \|\| ct === 'photos' \|\| ct === 'homevideos' \|\| ct === 'playlists'\)/, 'My Media must hide media hub libraries in Kids and Watch Party guest sessions');
         }
     }
-    console.log('[PASS] 1.0 hardening audit (palette, Kids caches, #46 hover order, Admin portals, Error-Codes 1:1, wiki drift, security headers, icons, Seerr cards, co-watching, empty-password remediation, video transparency, #53 avatar & detail card fixes, Add to Collection, Watch Party QR, #54 profile switcher library scoping, remote cast, webOS TV #59, desktop/mobile UI, Books hub, Remote Subtitles, CodeQL, nav reordering, UI polish, Admin Dashboard theming & Cinema Player completeness) verified');
+    console.log('[PASS] 1.0 hardening audit (palette, Kids caches, #46 hover order, Admin portals, Error-Codes 1:1, wiki drift, security headers, icons, Seerr cards, co-watching, empty-password remediation, video transparency, #53 avatar & detail card fixes, Add to Collection, Watch Party QR, #54 profile switcher library scoping, remote cast, webOS TV #59, desktop/mobile UI, Books hub, Remote Subtitles, CodeQL, nav reordering, UI polish, Admin Dashboard theming, Cinema Player completeness & Complete Media Hubs) verified');
 }

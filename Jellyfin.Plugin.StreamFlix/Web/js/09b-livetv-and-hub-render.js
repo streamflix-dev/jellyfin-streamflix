@@ -924,6 +924,10 @@
             cat = 'all';
             state.activeCategory = 'all';
         }
+        if ((cat === 'music' || cat === 'photos' || cat === 'playlists') && typeof isMediaHubRestrictedSession === 'function' && isMediaHubRestrictedSession()) {
+            cat = 'all';
+            state.activeCategory = 'all';
+        }
         var pills = getConfiguredNavPills(d);
         if (cat.indexOf('lib:') === 0 && !pills.some(function (p) { return p.id === cat; })) {
             var activeLibView = findLibraryViewById(cat.slice(4));
@@ -1126,6 +1130,12 @@
             }
         } else if (cat === 'livetv') {
             rowsHtml += buildLiveTvHubHtml();
+        } else if (cat === 'music') {
+            rowsHtml += typeof buildMusicHubHtml === 'function' ? buildMusicHubHtml() : '';
+        } else if (cat === 'photos') {
+            rowsHtml += typeof buildPhotosHubHtml === 'function' ? buildPhotosHubHtml() : '';
+        } else if (cat === 'playlists') {
+            rowsHtml += typeof buildPlaylistsHubHtml === 'function' ? buildPlaylistsHubHtml() : '';
         } else if (cat === 'collections') {
             rowsHtml += smartRowsHtml(['smart-acclaimed', 'smart-gems', 'smart-binge', 'smart-short', 'smart-decade', 'smart-family']);
             if (d.collectionsItems.length > 0) {
@@ -1171,6 +1181,9 @@
                         + buildEmptyStateHtml('bookmark', 'No matching titles in My List', 'Switch the filter above to see all saved titles.')
                         + '</section>';
                 }
+            }
+            if (typeof buildMyListPlaylistsShelfHtml === 'function') {
+                rowsHtml += buildMyListPlaylistsShelfHtml();
             }
         } else if (cat === 'top10') {
             if (d.top10Items.length > 0) {
@@ -1309,7 +1322,13 @@
             };
             var buildMyMediaCardHtml = function (view) {
                 var ct = String((view && view.CollectionType) || '').toLowerCase();
-                var icoName = (ct === 'tvshows' || ct === 'livetv') ? 'tv' : (ct === 'books' ? 'book' : (ct === 'boxsets' ? 'sliders' : 'film'));
+                var icoName = (ct === 'tvshows' || ct === 'livetv') ? 'tv'
+                    : (ct === 'books' ? 'book'
+                        : (ct === 'music' ? 'music'
+                            : (ct === 'audiobooks' ? 'headphones'
+                                : ((ct === 'photos' || ct === 'homevideos') ? 'image'
+                                    : (ct === 'playlists' ? 'listMusic'
+                                        : (ct === 'boxsets' ? 'sliders' : 'film'))))));
                 var artUrl = safeCssUrl(resolveMyMediaCardArtUrl(view));
                 var bgHtml = artUrl
                     ? '<div class="bfx-mymedia-bg" style="background-image:url(\'' + artUrl + '\');"></div>'
@@ -1317,10 +1336,12 @@
                 var actionAttr = '';
                 if (ct === 'livetv') {
                     actionAttr = 'data-cat-link="livetv"';
-                } else if (ct === 'music' || ct === 'audiobooks' || ct === 'photos' || ct === 'playlists') {
-                    var srv = view.ServerId || (state.config && state.config.serverId) || '';
-                    var nativeHref = '#/list.html?topParentId=' + encodeURIComponent(view.Id) + (srv ? ('&serverId=' + encodeURIComponent(srv)) : '');
-                    actionAttr = 'data-native-lib-href="' + escapeHtml(nativeHref) + '"';
+                } else if (ct === 'music' || ct === 'audiobooks') {
+                    actionAttr = 'data-cat-link="music" data-hub-lib-id="' + escapeHtml(view.Id) + '" data-hub-lib-ct="' + escapeHtml(ct) + '" data-hub-lib-name="' + escapeHtml(view.Name || 'Music') + '"';
+                } else if (ct === 'photos' || ct === 'homevideos') {
+                    actionAttr = 'data-cat-link="photos" data-hub-lib-id="' + escapeHtml(view.Id) + '" data-hub-lib-ct="' + escapeHtml(ct) + '" data-hub-lib-name="' + escapeHtml(view.Name || 'Photos') + '"';
+                } else if (ct === 'playlists') {
+                    actionAttr = 'data-cat-link="playlists"';
                 } else {
                     actionAttr = 'data-cat-link="' + escapeHtml('lib:' + view.Id) + '"';
                 }
@@ -1347,6 +1368,7 @@
                         });
                     }
                     var kidsOn = typeof isKidsProfileActive === 'function' && isKidsProfileActive();
+                    var hubRestricted = kidsOn || (typeof isMediaHubRestrictedSession === 'function' && isMediaHubRestrictedSession());
                     var ltvAllowed = typeof isLiveTvEnabledForCurrentProfile === 'function' && isLiveTvEnabledForCurrentProfile() && !isNavBuiltInHidden('livetv');
                     var visibleMyMediaViews = allViews.filter(function (v) {
                         if (!v || !v.Id || !v.Name || myMediaExcludeMap[normalizeGuid(v.Id)]) {
@@ -1356,7 +1378,10 @@
                         if (ct === 'livetv' && !ltvAllowed) {
                             return false;
                         }
-                        if (kidsOn && (ct === 'music' || ct === 'books' || ct === 'audiobooks' || ct === 'photos' || ct === 'playlists' || ct === 'livetv')) {
+                        if (hubRestricted && (ct === 'music' || ct === 'audiobooks' || ct === 'photos' || ct === 'homevideos' || ct === 'playlists')) {
+                            return false;
+                        }
+                        if (kidsOn && (ct === 'books' || ct === 'livetv')) {
                             return false;
                         }
                         return true;
@@ -1563,7 +1588,26 @@
                     abortNavigationEpoch('category');
                     cancelPendingSearch();
                     disconnectLibraryBrowserObserver();
-                    state.activeCategory = btn.getAttribute('data-cat-link') || 'all';
+                    var nextCat = btn.getAttribute('data-cat-link') || 'all';
+                    var hubLibId = btn.getAttribute('data-hub-lib-id') || '';
+                    var hubLibCt = btn.getAttribute('data-hub-lib-ct') || '';
+                    var hubLibName = btn.getAttribute('data-hub-lib-name') || '';
+                    if (state.mediaHub) {
+                        if (nextCat === 'music') {
+                            state.mediaHub.musicParentId = hubLibId;
+                            state.mediaHub.musicLoadedFor = '';
+                            if (hubLibCt === 'audiobooks') {
+                                state.mediaHub.musicTab = 'audiobooks';
+                            } else if (state.mediaHub.musicTab === 'audiobooks' && hubLibCt === 'music') {
+                                state.mediaHub.musicTab = 'albums';
+                            }
+                        } else if (nextCat === 'photos' && hubLibId) {
+                            state.mediaHub.photosParentId = hubLibId;
+                            state.mediaHub.photosTrail = [{ id: hubLibId, name: hubLibName || 'Photos' }];
+                            state.mediaHub.photosLoadedFor = '';
+                        }
+                    }
+                    state.activeCategory = nextCat;
                     state.heroIndex = 0;
                     state.browseFilter = null;
                     state.libraryBrowser = null;
@@ -1600,6 +1644,15 @@
                 bindLibraryBrowserInteractive(rowsScope);
             }
             bindLiveTvHubInteractive(rowsScope);
+            if (typeof bindMusicHubInteractive === 'function') {
+                bindMusicHubInteractive(rowsScope);
+            }
+            if (typeof bindPhotosHubInteractive === 'function') {
+                bindPhotosHubInteractive(rowsScope);
+            }
+            if (typeof bindPlaylistCardsInScope === 'function') {
+                bindPlaylistCardsInScope(rowsScope);
+            }
             Array.prototype.forEach.call(rowsScope.querySelectorAll('[data-hot-subtab]'), function (hBtn) {
                 if (hBtn.__bfxBound) { return; }
                 hBtn.__bfxBound = true;

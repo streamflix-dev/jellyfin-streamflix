@@ -194,7 +194,9 @@
         var wpLiveNow = Boolean(hasWatchTogetherOpt && typeof watchPartyState !== 'undefined' && watchPartyState.activeGroup);
         var hasRemoteCastOpt = !isBookItem && item.Type !== 'Program'
             && typeof canUseRemoteCastControl === 'function' && canUseRemoteCastControl();
-        var hasInitialMoreActions = Boolean(hasWatchTogetherOpt || hasRemoteCastOpt || canSearchSubtitles || showModalDownload || (!isLiveTvItem && canManageMedia));
+        var canAddToPlaylist = !isLiveTvItem && !isBookItem && item.Type !== 'BoxSet'
+            && typeof canManagePlaylists === 'function' && canManagePlaylists();
+        var hasInitialMoreActions = Boolean(hasWatchTogetherOpt || hasRemoteCastOpt || canAddToPlaylist || canSearchSubtitles || showModalDownload || (!isLiveTvItem && canManageMedia));
 
         var modalBackdrop = document.createElement('div');
         modalBackdrop.className = 'streamflix-modal-backdrop';
@@ -249,6 +251,9 @@
                 : '')
             + (hasRemoteCastOpt
                 ? '              <button type="button" class="bfx-more-menu-item" id="streamflix-modal-cast-btn" role="menuitem">' + icon('cast') + '<span>Play on Device</span></button>'
+                : '')
+            + (canAddToPlaylist
+                ? '              <button type="button" class="bfx-more-menu-item" id="streamflix-modal-playlist-btn" role="menuitem">' + icon('listMusic') + '<span>Add to Playlist</span></button>'
                 : '')
             + '              <button type="button" class="bfx-more-menu-item" id="streamflix-modal-subtitles-btn" role="menuitem"' + (canSearchSubtitles ? '' : ' style="display:none;"') + '>' + icon('subtitles') + '<span>Search Subtitles</span></button>'
             + '              <button type="button" class="bfx-more-menu-item" id="streamflix-modal-download-btn" role="menuitem"' + (showModalDownload ? '' : ' style="display:none;"') + '>' + icon('download') + '<span>Download</span></button>'
@@ -702,6 +707,19 @@
                 }
             });
         };
+
+        var playlistModalBtn = qModal('#streamflix-modal-playlist-btn');
+        if (playlistModalBtn) {
+            playlistModalBtn.addEventListener('click', function () {
+                closeMoreMenu();
+                if (typeof openAddToPlaylistModal === 'function') {
+                    var targetPlItem = resolvedItem || item;
+                    openAddToPlaylistModal([targetPlItem], {
+                        defaultMediaType: (targetPlItem && (targetPlItem.Type === 'Audio' || targetPlItem.Type === 'AudioBook')) ? 'Audio' : 'Video'
+                    });
+                }
+            });
+        }
 
         var subModalMoreBtn = qModal('#streamflix-modal-subtitles-btn');
         if (subModalMoreBtn) {

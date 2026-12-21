@@ -1850,6 +1850,9 @@
             state.liveTvData = null;
             state.liveTvEpg = null;
             state.hotTabExtra = null;
+            if (typeof resetMediaHubState === 'function') {
+                resetMediaHubState();
+            }
             if (activated.isKids) {
                 clearNativeUiFallbackSession();
                 var activeCat = state.activeCategory || 'all';
@@ -1857,7 +1860,7 @@
                 var onBooksLib = !!activeLibId && (state.hubData.views || []).some(function (v) {
                     return v && normalizeGuid(v.Id) === activeLibId && String(v.CollectionType || '').toLowerCase() === 'books';
                 });
-                if (activeCat === 'livetv' || activeCat === 'books' || onBooksLib) {
+                if (activeCat === 'livetv' || activeCat === 'books' || activeCat === 'music' || activeCat === 'photos' || activeCat === 'playlists' || onBooksLib) {
                     state.activeCategory = 'all';
                 }
             }

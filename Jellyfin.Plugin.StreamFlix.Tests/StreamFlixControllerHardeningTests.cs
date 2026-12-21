@@ -314,6 +314,195 @@ public class StreamFlixControllerHardeningTests
         Assert.Equal(400, res.StatusCode);
     }
 
+    [Fact]
+    public void BookReader_SanitizesXhtmlStripsScriptsAndRewritesInternalAssets()
+    {
+        var raw = @"<!DOCTYPE html PUBLIC ""-//W3C//DTD XHTML 1.1//EN"" ""http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd"">
+<html xmlns=""http://www.w3.org/1999/xhtml"">
+<head><title>Bad</title><style>body{display:none}</style></head>
+<body>
+  <h1 onclick=""alert(1)"">Chapter&nbsp;1&mdash;Start</h1>
+  <script>alert('xss')</script>
+  <iframe src=""https://evil.example""></iframe>
+  <p style=""color:red"">Hello <a href=""ch2.xhtml"">Next</a> and <a href=""javascript:alert(2)"">BadLink</a> and <a href=""https://evil.example"">Ext</a></p>
+  <img src=""../Images/cover.jpg"" alt=""Cover"" onerror=""alert(3)"" />
+  <img src=""https://evil.example/track.png"" alt=""Tracker"" />
+</body></html>";
+
+        var images = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase) { "OEBPS/Images/cover.jpg" };
+        var chapters = new System.Collections.Generic.Dictionary<string, int>(StringComparer.OrdinalIgnoreCase) { ["OEBPS/Text/ch2.xhtml"] = 1 };
+
+        var sanitized = StreamFlixBookReaderService.SanitizeEpubXhtml(raw, "OEBPS/Text", images, chapters);
+
+        Assert.Contains("<h1>Chapter", sanitized, StringComparison.Ordinal);
+        Assert.DoesNotContain("<script", sanitized, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("<iframe", sanitized, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("<style", sanitized, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("onclick", sanitized, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("onerror", sanitized, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("javascript:", sanitized, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("evil.example", sanitized, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("data-bfx-chapter-idx=\"1\"", sanitized, StringComparison.Ordinal);
+        Assert.Contains("data-bfx-asset-name=\"OEBPS/Images/cover.jpg\"", sanitized, StringComparison.Ordinal);
+        Assert.Contains("BadLink", sanitized, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void BookReader_NormalizesArchivePathsAndRejectsTraversal()
+    {
+        Assert.Equal("OEBPS/Images/pic.png", StreamFlixBookReaderService.NormalizeArchivePath(@"OEBPS\Text\..\Images\pic.png"));
+        Assert.Equal(string.Empty, StreamFlixBookReaderService.NormalizeArchivePath("../../etc/passwd"));
+        Assert.Equal(string.Empty, StreamFlixBookReaderService.NormalizeArchivePath("a\0b.png"));
+        Assert.Equal(string.Empty, StreamFlixBookReaderService.ResolveRelativeArchivePath("OEBPS/Text", "https://evil.example/a.png"));
+        Assert.Equal(string.Empty, StreamFlixBookReaderService.ResolveRelativeArchivePath("OEBPS/Text", "javascript:alert(1)"));
+        Assert.True(StreamFlixBookReaderService.CompareNatural("page2.jpg", "page10.jpg") < 0);
+    }
+
+    [Fact]
+    public void BookReader_ReadsEpubAndCbzArchivesInMemory()
+    {
+        var tempDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "sf_book_test_" + Guid.NewGuid().ToString("N"));
+        System.IO.Directory.CreateDirectory(tempDir);
+        try
+        {
+            // 1. Minimal EPUB archive
+            var epubPath = System.IO.Path.Combine(tempDir, "sample.epub");
+            using (var zip = System.IO.Compression.ZipFile.Open(epubPath, System.IO.Compression.ZipArchiveMode.Create))
+            {
+                WriteZipText(zip, "META-INF/container.xml", @"<?xml version=""1.0""?><container version=""1.0"" xmlns=""urn:oasis:names:tc:opendocument:xmlns:container""><rootfiles><rootfile full-path=""OEBPS/content.opf"" media-type=""application/oebps-package+xml""/></rootfiles></container>");
+                WriteZipText(zip, "OEBPS/content.opf", @"<?xml version=""1.0""?><package xmlns=""http://www.idpf.org/2007/opf""><manifest><item id=""ch1"" href=""Text/c1.xhtml"" media-type=""application/xhtml+xml""/><item id=""nav"" href=""nav.xhtml"" properties=""nav"" media-type=""application/xhtml+xml""/></manifest><spine><itemref idref=""ch1""/></spine></package>");
+                WriteZipText(zip, "OEBPS/nav.xhtml", @"<html xmlns=""http://www.w3.org/1999/xhtml""><body><nav><ol><li><a href=""Text/c1.xhtml"">Prologue</a></li></ol></nav></body></html>");
+                WriteZipText(zip, "OEBPS/Text/c1.xhtml", @"<html xmlns=""http://www.w3.org/1999/xhtml""><body><p>Hello world</p></body></html>");
+            }
+
+            var epubManifest = StreamFlixBookReaderService.ReadManifest(epubPath, "epub");
+            Assert.Equal("epub", epubManifest.Format);
+            Assert.True(epubManifest.SupportedInline);
+            Assert.Single(epubManifest.Chapters);
+            Assert.Equal("Prologue", epubManifest.Chapters[0].Title);
+            var ch = StreamFlixBookReaderService.ReadEpubChapter(epubPath, 0);
+            Assert.NotNull(ch);
+            Assert.Contains("<p>Hello world</p>", ch!.Html, StringComparison.Ordinal);
+
+            // 2. Minimal CBZ archive with natural numeric sorting and macOS junk skipped
+            var cbzPath = System.IO.Path.Combine(tempDir, "comic.cbz");
+            using (var zip = System.IO.Compression.ZipFile.Open(cbzPath, System.IO.Compression.ZipArchiveMode.Create))
+            {
+                WriteZipBytes(zip, "__MACOSX/._page1.jpg", new byte[] { 1, 2 });
+                WriteZipBytes(zip, "page10.png", new byte[] { 10, 10 });
+                WriteZipBytes(zip, "page2.jpg", new byte[] { 2, 2 });
+            }
+
+            var cbzManifest = StreamFlixBookReaderService.ReadManifest(cbzPath, "cbz");
+            Assert.Equal("cbz", cbzManifest.Format);
+            Assert.True(cbzManifest.SupportedInline);
+            Assert.Equal(2, cbzManifest.PageCount);
+            var p0 = StreamFlixBookReaderService.ReadCbzPage(cbzPath, 0);
+            Assert.NotNull(p0);
+            Assert.Equal("image/jpeg", p0!.ContentType);
+            Assert.Equal(new byte[] { 2, 2 }, p0.Bytes);
+        }
+        finally
+        {
+            try { System.IO.Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
+
+    [Theory]
+    [InlineData("POST", "/Playlists", true)]
+    [InlineData("POST", "/jellyfin/Playlists/abc/Items", true)]
+    [InlineData("DELETE", "/Playlists/abc/Items", true)]
+    [InlineData("PUT", "/Playlists/abc", true)]
+    [InlineData("DELETE", "/Items", true)]
+    [InlineData("DELETE", "/jellyfin/Items/", true)]
+    [InlineData("DELETE", "/Items/0f8fad5bd9cb469fa16570867728950e", true)]
+    [InlineData("DELETE", "/Items/%7B0f8fad5b-d9cb-469f-a165-70867728950e%7D", true)]
+    [InlineData("GET", "/Playlists/abc/Items", false)]
+    [InlineData("GET", "/Items/0f8fad5bd9cb469fa16570867728950e", false)]
+    [InlineData("POST", "/Items/123", false)]
+    [InlineData("DELETE", "/Items/not-a-guid", false)]
+    [InlineData("DELETE", "/UserItems/0f8fad5bd9cb469fa16570867728950e/Rating", false)]
+    public void StartupFilter_ClassifiesPlaylistAndItemMutationRequests(string method, string path, bool expected)
+    {
+        Assert.Equal(expected, StreamFlixStartupFilter.IsPlaylistMutationRequest(method, path));
+    }
+
+    [Fact]
+    public void BookReader_DecodesHtmlNamedEntitiesAndEscapesUnknownOnes()
+    {
+        Assert.Equal("&amp;", StreamFlixBookReaderService.ToXmlSafeEntity("amp"));
+        Assert.Equal("&lt;", StreamFlixBookReaderService.ToXmlSafeEntity("lt"));
+        Assert.Equal("&#xE9;", StreamFlixBookReaderService.ToXmlSafeEntity("eacute"));
+        Assert.Equal("&amp;bogus;", StreamFlixBookReaderService.ToXmlSafeEntity("bogus"));
+
+        var sanitized = StreamFlixBookReaderService.SanitizeEpubXhtml(
+            "<html><body><p>Caf&eacute; &hearts; &euro;5 &bogus; &amp; &lt;b&gt;</p></body></html>",
+            string.Empty,
+            new System.Collections.Generic.HashSet<string>(),
+            new System.Collections.Generic.Dictionary<string, int>());
+        Assert.StartsWith("<p>", sanitized, StringComparison.Ordinal);
+        Assert.Equal("Caf\u00e9 \u2665 \u20ac5 &bogus; & <b>", System.Net.WebUtility.HtmlDecode(sanitized.Substring(3, sanitized.Length - 7)));
+        Assert.DoesNotContain("<b>", sanitized, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void BookReader_RejectsProtocolRelativeAndSchemeReferences()
+    {
+        Assert.Equal(string.Empty, StreamFlixBookReaderService.ResolveRelativeArchivePath("OEBPS/Text", "//evil.example/a.png"));
+        Assert.Equal(string.Empty, StreamFlixBookReaderService.ResolveRelativeArchivePath("OEBPS/Text", @"\\evil.example\a.png"));
+        Assert.Equal(string.Empty, StreamFlixBookReaderService.ResolveRelativeArchivePath("OEBPS/Text", "mailto:a@b.c"));
+        Assert.Equal(string.Empty, StreamFlixBookReaderService.ResolveRelativeArchivePath("OEBPS/Text", "vbscript:x"));
+        Assert.Equal("OEBPS/Images/a.png", StreamFlixBookReaderService.ResolveRelativeArchivePath("OEBPS/Text", "../Images/a.png"));
+        Assert.Equal("Images/a.png", StreamFlixBookReaderService.ResolveRelativeArchivePath("OEBPS/Text", "/Images/a.png"));
+    }
+
+    [Fact]
+    public void BookReader_KidsDenialUsesProfileActivationErrorCode()
+    {
+        var errorCode = StreamFlixController.BookReaderKidsForbiddenBody.GetType().GetProperty("errorCode")?.GetValue(StreamFlixController.BookReaderKidsForbiddenBody);
+        Assert.Equal(StreamFlixErrorCodes.ProfileActivationForbidden, errorCode);
+        Assert.NotEqual(StreamFlixErrorCodes.WatchPartyForbidden, errorCode);
+    }
+
+    [Fact]
+    public void BookReader_ProfileScopeFailsClosedAcrossSharedLinkedProfiles()
+    {
+        var uid = Guid.NewGuid();
+        var kids = new StreamFlixProfileConfig { Id = "kids", IsKids = true, JellyfinUserId = uid.ToString("N") };
+        var adultOpen = new StreamFlixProfileConfig { Id = "adult", JellyfinUserId = uid.ToString("N"), AllowedLibraryIds = new() { "lib-a" } };
+        var adultPinned = new StreamFlixProfileConfig { Id = "adult-pin", PinCode = "1234", JellyfinUserId = uid.ToString("N") };
+        var other = new StreamFlixProfileConfig { Id = "other", JellyfinUserId = Guid.NewGuid().ToString("N") };
+        var cfg = new PluginConfiguration { Profiles = new() { kids, adultOpen, adultPinned, other } };
+
+        // Omitted, foreign, or account-lock-failing claims fall back to every linked profile (includes Kids -> denied).
+        Assert.Equal(new[] { kids, adultOpen, adultPinned }, StreamFlixController.ResolveBookReaderProfileScope(cfg, uid, null, false));
+        Assert.Contains(kids, StreamFlixController.ResolveBookReaderProfileScope(cfg, uid, other, true));
+        Assert.Contains(kids, StreamFlixController.ResolveBookReaderProfileScope(cfg, uid, adultOpen, false));
+
+        // PIN-gated adult claims on an account shared with a Kids profile are rejected; unlocked linked claims are honored.
+        Assert.Contains(kids, StreamFlixController.ResolveBookReaderProfileScope(cfg, uid, adultPinned, true));
+        Assert.Equal(new[] { adultOpen }, StreamFlixController.ResolveBookReaderProfileScope(cfg, uid, adultOpen, true));
+
+        // Without a linked Kids profile, a verified PIN-gated claim is honored.
+        var cfgNoKids = new PluginConfiguration { Profiles = new() { adultOpen, adultPinned } };
+        Assert.Equal(new[] { adultPinned }, StreamFlixController.ResolveBookReaderProfileScope(cfgNoKids, uid, adultPinned, true));
+        Assert.Empty(StreamFlixController.ResolveBookReaderProfileScope(cfgNoKids, Guid.NewGuid(), null, false));
+    }
+
+    private static void WriteZipText(System.IO.Compression.ZipArchive zip, string entryName, string content)
+    {
+        var e = zip.CreateEntry(entryName);
+        using var sw = new System.IO.StreamWriter(e.Open(), System.Text.Encoding.UTF8);
+        sw.Write(content);
+    }
+
+    private static void WriteZipBytes(System.IO.Compression.ZipArchive zip, string entryName, byte[] data)
+    {
+        var e = zip.CreateEntry(entryName);
+        using var s = e.Open();
+        s.Write(data, 0, data.Length);
+    }
+
     private static StreamFlixController CreateController(string scheme, string pathBase, string? cookieHeader = null)
     {
         var ctx = new Microsoft.AspNetCore.Http.DefaultHttpContext();

@@ -103,7 +103,7 @@
         return formatDurationMinutes(totalMins);
     }
 
-    function openBookReaderItem(bookItem, fallbackId) {
+    function openBookReaderItem(bookItem, fallbackId, opts) {
         var id = (bookItem && bookItem.Id) || fallbackId;
         if (!id) {
             return;
@@ -112,52 +112,64 @@
         var openNativeBookDetails = function () {
             window.location.hash = '#/details?id=' + encodeURIComponent(id) + (bookSrv ? '&serverId=' + encodeURIComponent(bookSrv) : '');
         };
-        // Bundled Jellyfin Web does not expose playbackManager globally: dispatch through shortcuts.js first.
-        if (tryInPlaceJellyfinShortcutPlay(id, bookItem && bookItem.Type ? bookItem : { Id: id, Type: 'Book', ServerId: bookSrv })) {
-            return;
-        }
-        try {
-            var pm = window.StreamFlixPlaybackManager || window.playbackManager;
-            if (pm && typeof pm.play === 'function') {
-                var startPlay = function (fullBook) {
-                    if (!fullBook || !fullBook.Id) {
-                        openNativeBookDetails();
-                        return;
-                    }
-                    try {
-                        var playPromise = pm.play({ items: [fullBook] });
-                        if (playPromise && typeof playPromise.catch === 'function') {
-                            playPromise.catch(openNativeBookDetails);
-                        }
-                    } catch (ePlay) {
-                        openNativeBookDetails();
-                    }
-                };
-                if (bookItem && (bookItem.MediaType || bookItem.Path || bookItem.MediaSources)) {
-                    startPlay(bookItem);
-                } else if (typeof fetchFullItemDetails === 'function') {
-                    fetchFullItemDetails(id).then(function (fullBook) {
-                        startPlay(fullBook || bookItem);
-                    }).catch(openNativeBookDetails);
-                } else {
-                    startPlay(bookItem);
-                }
+        var openNativeBookFallback = function () {
+            // Bundled Jellyfin Web does not expose playbackManager globally: dispatch through shortcuts.js first.
+            if (tryInPlaceJellyfinShortcutPlay(id, bookItem && bookItem.Type ? bookItem : { Id: id, Type: 'Book', ServerId: bookSrv })) {
                 return;
             }
-        } catch (eBookPm) {}
-        openNativeBookDetails();
+            try {
+                var pm = window.StreamFlixPlaybackManager || window.playbackManager;
+                if (pm && typeof pm.play === 'function') {
+                    var startPlay = function (fullBook) {
+                        if (!fullBook || !fullBook.Id) {
+                            openNativeBookDetails();
+                            return;
+                        }
+                        try {
+                            var playPromise = pm.play({ items: [fullBook] });
+                            if (playPromise && typeof playPromise.catch === 'function') {
+                                playPromise.catch(openNativeBookDetails);
+                            }
+                        } catch (ePlay) {
+                            openNativeBookDetails();
+                        }
+                    };
+                    if (bookItem && (bookItem.MediaType || bookItem.Path || bookItem.MediaSources)) {
+                        startPlay(bookItem);
+                    } else if (typeof fetchFullItemDetails === 'function') {
+                        fetchFullItemDetails(id).then(function (fullBook) {
+                            startPlay(fullBook || bookItem);
+                        }).catch(openNativeBookDetails);
+                    } else {
+                        startPlay(bookItem);
+                    }
+                    return;
+                }
+            } catch (eBookPm) {}
+            openNativeBookDetails();
+        };
+        var isGuestOrKids = Boolean(
+            (typeof isKidsProfileActive === 'function' && isKidsProfileActive())
+            || (typeof isGuestPassSession === 'function' && isGuestPassSession())
+            || (state.config && state.config.isGuestPass)
+        );
+        if (!(opts && opts.nativeFallback) && !isGuestOrKids && typeof openStreamFlixBookReader === 'function') {
+            openStreamFlixBookReader(bookItem || { Id: id, Type: 'Book' }, id, openNativeBookFallback);
+            return;
+        }
+        openNativeBookFallback();
     }
 
     function toggleFavoriteItem(item, btnEl) {
         var auth = getJellyfinAuthContext();
         if (!auth.userId || !auth.token || !item || !item.Id) {
-            return;
+            return Promise.resolve(null);
         }
         var uid = encodeURIComponent(auth.userId);
         var iid = encodeURIComponent(item.Id);
         var isFav = item.UserData && item.UserData.IsFavorite;
         var method = isFav ? 'DELETE' : 'POST';
-        apiFetch('/UserFavoriteItems/' + iid + '?userId=' + uid, {
+        return apiFetch('/UserFavoriteItems/' + iid + '?userId=' + uid, {
             method: method
         }).catch(function () {
             return apiFetch('/Users/' + uid + '/FavoriteItems/' + iid, {
@@ -1096,11 +1108,13 @@
             return apiFetch('/Users/' + uid + '/Items?' + queryString);
         }).catch(function () {
             if (hasFilters) {
-                return { Items: [] };
+                throw new Error('filtered query failed');
             }
             return apiFetch('/Items?' + queryString);
         }).catch(function () {
-            return { Items: [] };
+            // Older or stricter servers may reject newer ItemFields values; retry once without ChildCount.
+            var stripped = queryString.replace(/(Fields=[^&]*?)\bChildCount\b,?/, '$1').replace(/(Fields=[^&]*),(?=&|$)/, '$1');
+            return stripped !== queryString ? fetchUserItems(uid, stripped) : { Items: [] };
         });
     }
 

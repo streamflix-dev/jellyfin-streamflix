@@ -65,6 +65,12 @@ public class StreamFlixStartupFilter : IStartupFilter
             return;
         }
 
+        if (IsPlaylistMutationRequest(method, reqPath)
+            && await TryRejectRestrictedUserEndpointAsync(context, "create or modify playlists").ConfigureAwait(false))
+        {
+            return;
+        }
+
         var guestRequestKind = ClassifyGuestRestrictedRequest(method, reqPath, out var mediaItemId);
         if (guestRequestKind != GuestRestrictedRequestKind.None
             && await TryRejectOutOfScopeGuestRequestAsync(context, guestRequestKind, mediaItemId).ConfigureAwait(false))
@@ -304,6 +310,33 @@ public class StreamFlixStartupFilter : IStartupFilter
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Returns true when the request mutates Jellyfin playlists (<c>POST/PUT/DELETE /Playlists*</c>) or deletes library items
+    /// (<c>DELETE /Items?ids=</c>, <c>DELETE /Items/{guid}</c>, which also deletes playlists), blocking Guest Pass devices
+    /// and Kids profiles from creating, reordering, or deleting playlists and items.
+    /// </summary>
+    internal static bool IsPlaylistMutationRequest(string? method, string? requestPath)
+    {
+        if (string.IsNullOrEmpty(method)
+            || string.IsNullOrEmpty(requestPath)
+            || (!HttpMethods.IsPost(method) && !HttpMethods.IsPut(method) && !HttpMethods.IsDelete(method)))
+        {
+            return false;
+        }
+
+        var segments = SplitPathSegments(requestPath);
+        if (Array.Exists(segments, s => SegmentEquals(s, "Playlists")))
+        {
+            return true;
+        }
+
+        var n = segments.Length;
+        return HttpMethods.IsDelete(method)
+            && n > 0
+            && (SegmentEquals(segments[n - 1], "Items")
+                || (n > 1 && SegmentEquals(segments[n - 2], "Items") && !string.IsNullOrEmpty(StreamFlixWatchPartyService.NormalizeGuidId(segments[n - 1]))));
     }
 
     /// <summary>

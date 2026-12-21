@@ -36,6 +36,8 @@
     var HUB_SWR_CACHE_PREFIX = 'streamflix_hub_swr_v2_';
     var NOTIF_SEEN_PREFIX = 'streamflix_notif_seen_v1_';
     var BEDTIME_UNLOCK_PREFIX = 'streamflix_bedtime_unlock_v1_';
+    var BOOK_READER_PREF_PREFIX = 'streamflix_book_reader_v1_';
+    var AUDIO_BOOKMARKS_PREFIX = 'streamflix_audio_bookmarks_v1_';
     var AUTH_BUS_CHANNEL = 'streamflix_auth_bus_v1';
     var SHOWCASE_ITEMS_KEY = 'streamflix_showcase_items_v1';
 
@@ -253,6 +255,26 @@
         liveTvData: null,
         liveTvEpg: null,
         liveTvUi: { tab: 'all', filter: '', epgOffsetMins: 0 },
+        mediaHub: {
+            musicTab: 'albums',
+            musicFilter: '',
+            musicParentId: '',
+            musicLoadedFor: '',
+            musicLoading: false,
+            albums: [],
+            artists: [],
+            songs: [],
+            audiobooks: [],
+            photosParentId: '',
+            photosTrail: [],
+            photosFilter: 'all',
+            photosLoadedFor: '',
+            photosLoading: false,
+            photosItems: [],
+            playlistsLoadedFor: '',
+            playlistsLoading: false,
+            playlists: []
+        },
         hotSubTab: 'all',
         lastSurpriseId: '',
         activeDetailModal: null,
@@ -1072,7 +1094,15 @@
         seerrIcon: '<path d="M7.2 18.2h9.6a3.7 3.7 0 0 0 .55-7.36A5.2 5.2 0 0 0 7.1 9.4a3.5 3.5 0 0 0 .1 8.8z"/><path d="M12 10.6v5.2M9.4 13.2h5.2"/>',
         book: '<path d="M2.5 5.5A2.5 2.5 0 0 1 5 3h5a3 3 0 0 1 2 1 3 3 0 0 1 2-1h5a2.5 2.5 0 0 1 2.5 2.5V19a1.5 1.5 0 0 1-1.5 1.5h-6a2.5 2.5 0 0 0-2 1 2.5 2.5 0 0 0-2-1H4A1.5 1.5 0 0 1 2.5 19z"/><path d="M12 4v16.5"/>',
         image: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.2"/><circle cx="9" cy="10" r="1.5"/><path d="M20.5 15.5l-4.5-4.5-6 6-2.5-2.5-4 4"/>',
-        barChart: '<path d="M4 20h16"/><rect x="6" y="11" width="3" height="7" rx="0.8"/><rect x="10.5" y="6" width="3" height="12" rx="0.8"/><rect x="15" y="9" width="3" height="9" rx="0.8"/>'
+        barChart: '<path d="M4 20h16"/><rect x="6" y="11" width="3" height="7" rx="0.8"/><rect x="10.5" y="6" width="3" height="12" rx="0.8"/><rect x="15" y="9" width="3" height="9" rx="0.8"/>',
+        music: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
+        headphones: '<path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="3" y="14" width="4" height="6" rx="1.5"/><rect x="17" y="14" width="4" height="6" rx="1.5"/>',
+        repeat: '<path d="M17 2l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/>',
+        listMusic: '<path d="M4 6h12M4 11h12M4 16h8"/><path d="M16 19V11l5-1v7"/><circle cx="14.5" cy="19" r="1.5"/><circle cx="19.5" cy="17" r="1.5"/>',
+        folder: '<path d="M3 6.5A2.5 2.5 0 0 1 5.5 4H9l2 2.5h7.5A2.5 2.5 0 0 1 21 9v8.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/>',
+        menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+        zoomIn: '<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2M11 8v6M8 11h6"/>',
+        messageSquare: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H9l-5 4z"/>'
     };
 
     function formatClockSeconds(sec, useRound) {

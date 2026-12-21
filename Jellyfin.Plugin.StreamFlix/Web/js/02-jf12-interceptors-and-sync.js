@@ -1304,6 +1304,9 @@
         state.liveTvData = null;
         state.liveTvEpg = null;
         state.hotTabExtra = null;
+        if (typeof resetMediaHubState === 'function') {
+            resetMediaHubState();
+        }
         state.ambientCache = {};
         state.personalRowsByUser = {};
         if (state.hubData) {

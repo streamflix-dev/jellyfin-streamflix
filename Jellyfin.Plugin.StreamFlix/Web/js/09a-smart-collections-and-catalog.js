@@ -278,12 +278,25 @@
                 }
             };
             var openCardDetail = function () {
-                if (isAudioMiniPlayerItem && item.Id) {
-                    playAudioCardItem();
+                if (item && item.Type === 'Playlist' && item.Id && typeof openPlaylistDetailModal === 'function') {
+                    openPlaylistDetailModal(item);
                     return;
                 }
-                if (isNativeReaderItem && item.Id) {
-                    openNativeItemRoute();
+                if (item && item.Type === 'Photo' && item.Id && typeof openPhotoLightbox === 'function') {
+                    openPhotoLightbox([item], 0);
+                    return;
+                }
+                if (item && item.Type === 'MusicAlbum' && item.Id && typeof openMusicAlbumDetailModal === 'function') {
+                    var rcAl = typeof getActiveRemoteCastState === 'function' ? getActiveRemoteCastState() : null;
+                    if (rcAl && rcAl.connected) {
+                        playAudioCardItem();
+                    } else {
+                        openMusicAlbumDetailModal(item);
+                    }
+                    return;
+                }
+                if (isAudioMiniPlayerItem && item.Id) {
+                    playAudioCardItem();
                     return;
                 }
                 if (!item.Name && item.Id && typeof openHeroDetailModalById === 'function') {
@@ -304,7 +317,11 @@
                             return;
                         }
                         if (isNativeReaderItem && item.Id) {
-                            openNativeItemRoute();
+                            if (typeof openBookReaderItem === 'function') {
+                                openBookReaderItem(item, item.Id);
+                            } else {
+                                openNativeItemRoute();
+                            }
                             return;
                         }
                         if (typeof onAfterPlay === 'function') {
@@ -355,7 +372,7 @@
         if (cat === 'series') {
             return (d.recentSeries && d.recentSeries.length) ? d.recentSeries.slice(0, limit) : (d.heroItems || []).slice(0, limit);
         }
-        if (cat === 'books' || cat === 'collections' || cat === 'mylist' || cat === 'top10' || cat === 'hot' || cat === 'livetv') {
+        if (cat === 'books' || cat === 'collections' || cat === 'mylist' || cat === 'top10' || cat === 'hot' || cat === 'livetv' || cat === 'music' || cat === 'photos' || cat === 'playlists') {
             return [];
         }
         if (d.heroItems && d.heroItems.length) {
@@ -932,7 +949,7 @@
     function getEligibleUserLibraryViews(d) {
         var views = (d && Array.isArray(d.views)) ? d.views : ((state.hubData && Array.isArray(state.hubData.views)) ? state.hubData.views : []);
         var kidsOn = typeof isKidsProfileActive === 'function' && isKidsProfileActive();
-        var excluded = { music: 1, audiobooks: 1, photos: 1, playlists: 1, livetv: 1 };
+        var excluded = { music: 1, audiobooks: 1, photos: 1, homevideos: 1, playlists: 1, livetv: 1 };
         return views.filter(function (v) {
             if (!v || !v.Id || !v.Name) {
                 return false;
