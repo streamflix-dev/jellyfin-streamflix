@@ -419,17 +419,34 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
 
                     if (string.Equals(incoming.OidcClientSecret, "__KEEP__", StringComparison.Ordinal))
                     {
-                        incoming.OidcClientSecret = existing.OidcClientSecret;
+                        incoming.OidcClientSecret = Controllers.StreamFlixController.ResolveUrlBoundSecret(
+                            existing.OidcClientSecret,
+                            incoming.OidcClientSecret,
+                            clear: false,
+                            existing.OidcIssuerUrl,
+                            incoming.OidcIssuerUrl);
                     }
 
                     if (string.Equals(incoming.SeerrApiKey, "__KEEP__", StringComparison.Ordinal))
                     {
-                        incoming.SeerrApiKey = existing.SeerrApiKey;
+                        incoming.SeerrApiKey = Controllers.StreamFlixController.ResolveUrlBoundSecret(
+                            existing.SeerrApiKey,
+                            incoming.SeerrApiKey,
+                            clear: false,
+                            existing.SeerrUrl,
+                            incoming.SeerrUrl);
                     }
 
                     if (string.Equals(incoming.WebhookSecretToken, "__KEEP__", StringComparison.Ordinal))
                     {
-                        incoming.WebhookSecretToken = existing.WebhookSecretToken;
+                        incoming.WebhookSecretToken = Controllers.StreamFlixController.ResolveWebhookSecret(
+                            existing.WebhookSecretToken,
+                            incoming.WebhookSecretToken,
+                            clear: false,
+                            existing.WebhookProvider,
+                            existing.WebhookUrl,
+                            incoming.WebhookProvider,
+                            incoming.WebhookUrl);
                     }
 
                     if (incoming.SessionVersion <= 1 && existing.SessionVersion > 1)
@@ -789,7 +806,7 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
                 ClientApiAllowSeerr = BoolVal(root, nameof(PluginConfiguration.ClientApiAllowSeerr), true),
                 EnableWebhookNotifications = BoolVal(root, nameof(PluginConfiguration.EnableWebhookNotifications), false),
                 WebhookProvider = Services.StreamFlixWebhookService.NormalizeProvider(Val(root, nameof(PluginConfiguration.WebhookProvider))),
-                WebhookUrl = Val(root, nameof(PluginConfiguration.WebhookUrl)) ?? string.Empty,
+                WebhookUrl = Services.StreamFlixWebhookService.NormalizeWebhookUrl(Val(root, nameof(PluginConfiguration.WebhookUrl))),
                 WebhookSecretToken = Val(root, nameof(PluginConfiguration.WebhookSecretToken)) ?? string.Empty,
                 WebhookSecondaryKey = Val(root, nameof(PluginConfiguration.WebhookSecondaryKey)) ?? string.Empty,
                 WebhookAllowSelfSignedCerts = BoolVal(root, nameof(PluginConfiguration.WebhookAllowSelfSignedCerts), false),

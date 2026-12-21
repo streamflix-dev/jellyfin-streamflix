@@ -1193,6 +1193,7 @@ public class StreamFlixStartupTask : IScheduledTask
             }
 
             var foundPermissions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var foundDownloadPermission = false;
             var permsProp = targetUser.GetType().GetProperty("Permissions", BindingFlags.Public | BindingFlags.Instance);
 
             // 1. Directly mutate existing Permission entities in user.Permissions (works across Jellyfin 10.9, 10.10, and 10.11 EF Core)
@@ -1208,12 +1209,26 @@ public class StreamFlixStartupTask : IScheduledTask
                     var kindProp = perm.GetType().GetProperty("Kind", BindingFlags.Public | BindingFlags.Instance);
                     var valProp = perm.GetType().GetProperty("Value", BindingFlags.Public | BindingFlags.Instance);
                     var kindName = kindProp?.GetValue(perm)?.ToString();
-                    if (!string.IsNullOrEmpty(kindName) && requiredPermissions.Contains(kindName))
+                    if (string.IsNullOrEmpty(kindName))
+                    {
+                        continue;
+                    }
+
+                    if (requiredPermissions.Contains(kindName))
                     {
                         foundPermissions.Add(kindName);
                         if (valProp != null && valProp.CanWrite && valProp.GetValue(perm) is bool curVal && !curVal)
                         {
                             valProp.SetValue(perm, true);
+                            changed = true;
+                        }
+                    }
+                    else if (string.Equals(kindName, "EnableContentDownloading", StringComparison.OrdinalIgnoreCase))
+                    {
+                        foundDownloadPermission = true;
+                        if (valProp != null && valProp.CanWrite && valProp.GetValue(perm) is bool curVal && curVal)
+                        {
+                            valProp.SetValue(perm, false);
                             changed = true;
                         }
                     }
@@ -1227,6 +1242,12 @@ public class StreamFlixStartupTask : IScheduledTask
                 {
                     changed = true;
                 }
+            }
+
+            // Explicitly disable EnableContentDownloading on plugin-created users (Jellyfin's User constructor defaults it to true).
+            if (!foundDownloadPermission && InvokeSetPermissionCompat(targetUser, "EnableContentDownloading", false))
+            {
+                changed = true;
             }
 
             if (sourceAdminUser != null && TrySyncDisplayCollectionsView(targetUser, sourceAdminUser))

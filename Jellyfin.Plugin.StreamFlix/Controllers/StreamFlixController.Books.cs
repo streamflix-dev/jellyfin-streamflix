@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net.Mime;
@@ -198,7 +199,7 @@ public partial class StreamFlixController
         }
 
         var fi = new FileInfo(bookItem.Path);
-        if (!fi.Exists || fi.Length <= 0 || fi.Length > StreamFlixBookReaderService.MaxPdfBytes)
+        if (!fi.Exists || fi.Length <= 0 || fi.Length > StreamFlixBookReaderService.MaxPdfBytes || !StreamFlixBookReaderService.HasPdfSignature(fi.FullName))
         {
             return NotFound(new { code = "item_not_found", message = "PDF file is unavailable or exceeds inline reader limits." });
         }
@@ -224,6 +225,14 @@ public partial class StreamFlixController
         if (IsGuestSession(caller))
         {
             return (StatusCode(403, new { code = "guest_pass_restricted", message = "Guest Passes cannot open books in the inline reader." }), null);
+        }
+
+        var rateKey = "books_read|" + StreamFlixSessionService.GetRateLimitClientKey(HttpContext, config.TreatTailscaleAsLocalLan) + "|" + caller.JellyfinUser.Id.ToString("N");
+        if (!StreamFlixSessionService.TryConsumeRateWindow(rateKey, 240, TimeSpan.FromMinutes(1), out var retryAfter))
+        {
+            var secs = Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds));
+            Response.Headers["Retry-After"] = secs.ToString(CultureInfo.InvariantCulture);
+            return (StatusCode(429, new { code = "rate_limited", retryAfterSeconds = secs, message = "Too many book reader requests. Please wait a moment." }), null);
         }
 
         var user = caller.JellyfinUser;
@@ -258,7 +267,8 @@ public partial class StreamFlixController
             return (NotFound(new { code = "item_not_found", message = "Book was not found." }), null);
         }
 
-        if (string.IsNullOrWhiteSpace(item.Path) || !System.IO.File.Exists(item.Path))
+        var libraryRoots = JellyfinCompat.GetConfiguredLibraryRootPaths(_libraryManager);
+        if (string.IsNullOrWhiteSpace(item.Path) || !StreamFlixBookReaderService.IsBookPathSafeAndWithinLibraryRoots(item.Path, libraryRoots))
         {
             return (NotFound(new { code = "item_not_found", message = "Book file is not available on the server." }), null);
         }

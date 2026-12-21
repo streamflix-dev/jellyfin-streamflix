@@ -983,18 +983,218 @@ public static class StreamFlixBookReaderService
         }
     }
 
-    private static bool HasPdfSignature(string filePath)
+    internal static bool HasPdfSignature(string filePath)
     {
         try
         {
-            Span<byte> header = stackalloc byte[4];
+            Span<byte> header = stackalloc byte[5];
             using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
-            return fs.Read(header) == 4 && header[0] == 0x25 && header[1] == 0x50 && header[2] == 0x44 && header[3] == 0x46;
+            return fs.Read(header) == 5
+                && header[0] == 0x25
+                && header[1] == 0x50
+                && header[2] == 0x44
+                && header[3] == 0x46
+                && header[4] == 0x2D;
         }
         catch
         {
             return false;
         }
+    }
+
+    /// <summary>
+    /// Verifies that a Jellyfin book item path exists, resolves cleanly (no broken or escaping symlinks/reparse points),
+    /// and resides inside one of Jellyfin's registered library roots when roots are available.
+    /// </summary>
+    internal static bool IsBookPathSafeAndWithinLibraryRoots(string? filePath, IReadOnlyList<string>? allowedLibraryRoots)
+    {
+        if (string.IsNullOrWhiteSpace(filePath))
+        {
+            return false;
+        }
+
+        try
+        {
+            var fullPath = Path.GetFullPath(filePath);
+            var fi = new FileInfo(fullPath);
+            if (!fi.Exists)
+            {
+                return false;
+            }
+
+            var hasReparse = HasReparsePointInPath(fi);
+            var resolvedPath = ResolveCanonicalFilePath(fi);
+            if (string.IsNullOrEmpty(resolvedPath) || !File.Exists(resolvedPath))
+            {
+                return false;
+            }
+
+            if (allowedLibraryRoots == null || allowedLibraryRoots.Count == 0)
+            {
+                // Fail closed on symlinks/reparse points when library roots cannot be enumerated.
+                return !hasReparse;
+            }
+
+            var pathComp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            var insideDeclaredRoot = false;
+            var insideResolvedRoot = false;
+            foreach (var rawRoot in allowedLibraryRoots)
+            {
+                if (string.IsNullOrWhiteSpace(rawRoot))
+                {
+                    continue;
+                }
+
+                string canonicalRoot;
+                try
+                {
+                    var rootFull = Path.GetFullPath(rawRoot);
+                    var dirInfo = new DirectoryInfo(rootFull);
+                    canonicalRoot = dirInfo.Exists
+                        ? (ResolveCanonicalDirectoryPath(dirInfo) ?? rootFull)
+                        : rootFull;
+                }
+                catch
+                {
+                    continue;
+                }
+
+                if (IsPathInsideDirectory(fullPath, Path.GetFullPath(rawRoot), pathComp)
+                    || IsPathInsideDirectory(fullPath, canonicalRoot, pathComp))
+                {
+                    insideDeclaredRoot = true;
+                }
+
+                if (IsPathInsideDirectory(resolvedPath, canonicalRoot, pathComp)
+                    || IsPathInsideDirectory(resolvedPath, Path.GetFullPath(rawRoot), pathComp))
+                {
+                    insideResolvedRoot = true;
+                }
+            }
+
+            return insideDeclaredRoot && insideResolvedRoot;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static bool HasReparsePointInPath(FileInfo fi)
+    {
+        if ((fi.Attributes & FileAttributes.ReparsePoint) != 0)
+        {
+            return true;
+        }
+
+        var dir = fi.Directory;
+        var depth = 0;
+        while (dir != null && depth++ < 64)
+        {
+            if (dir.Exists && (dir.Attributes & FileAttributes.ReparsePoint) != 0)
+            {
+                return true;
+            }
+
+            dir = dir.Parent;
+        }
+
+        return false;
+    }
+
+    private static string? ResolveCanonicalFilePath(FileInfo fi)
+    {
+        try
+        {
+            var fileTarget = fi.ResolveLinkTarget(returnFinalTarget: true);
+            var currentPath = fileTarget != null ? Path.GetFullPath(fileTarget.FullName) : fi.FullName;
+            var currentFile = new FileInfo(currentPath);
+            var canonicalDir = currentFile.Directory != null ? ResolveCanonicalDirectoryPath(currentFile.Directory) : null;
+            if (string.IsNullOrEmpty(canonicalDir))
+            {
+                return null;
+            }
+
+            return Path.GetFullPath(Path.Combine(canonicalDir, currentFile.Name));
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static string? ResolveCanonicalDirectoryPath(DirectoryInfo dir)
+    {
+        try
+        {
+            var current = Path.GetFullPath(dir.FullName);
+            for (var pass = 0; pass < 8; pass++)
+            {
+                var info = new DirectoryInfo(current);
+                var tailSegments = new Stack<string>();
+                var cursor = info;
+                var resolvedAny = false;
+                var depth = 0;
+                while (cursor != null && depth++ < 64)
+                {
+                    if (cursor.Exists && (cursor.Attributes & FileAttributes.ReparsePoint) != 0)
+                    {
+                        var dirTarget = cursor.ResolveLinkTarget(returnFinalTarget: true);
+                        if (dirTarget == null)
+                        {
+                            return null;
+                        }
+
+                        var rebuilt = Path.GetFullPath(dirTarget.FullName);
+                        while (tailSegments.Count > 0)
+                        {
+                            rebuilt = Path.Combine(rebuilt, tailSegments.Pop());
+                        }
+
+                        var next = Path.GetFullPath(rebuilt);
+                        if (string.Equals(next, current, StringComparison.Ordinal))
+                        {
+                            return current;
+                        }
+
+                        current = next;
+                        resolvedAny = true;
+                        break;
+                    }
+
+                    if (cursor.Parent == null)
+                    {
+                        break;
+                    }
+
+                    tailSegments.Push(cursor.Name);
+                    cursor = cursor.Parent;
+                }
+
+                if (!resolvedAny)
+                {
+                    return current;
+                }
+            }
+
+            return current;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static bool IsPathInsideDirectory(string candidatePath, string rootPath, StringComparison comparison)
+    {
+        var cleanRoot = rootPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        if (cleanRoot.Length == 0)
+        {
+            return false;
+        }
+
+        var prefix = cleanRoot + Path.DirectorySeparatorChar;
+        return candidatePath.StartsWith(prefix, comparison);
     }
 
     private static string CollapseWhitespace(string value) =>

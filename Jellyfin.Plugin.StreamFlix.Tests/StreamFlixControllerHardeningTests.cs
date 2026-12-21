@@ -698,6 +698,134 @@ public class StreamFlixControllerHardeningTests
         }
     }
 
+    [Fact]
+    public void StartupFilter_ClassifiesFileDownloadsAndMediaManagementMutations()
+    {
+        var id = Guid.NewGuid().ToString("N");
+        Assert.True(StreamFlixStartupFilter.IsItemFileDownloadRequest("GET", $"/Items/{id}/Download"));
+        Assert.True(StreamFlixStartupFilter.IsItemFileDownloadRequest("HEAD", $"/jellyfin/Items/{id}/File"));
+        Assert.True(StreamFlixStartupFilter.IsItemFileDownloadRequest("GET", $"/Items/{id}/File.pdf"));
+        Assert.False(StreamFlixStartupFilter.IsItemFileDownloadRequest("GET", $"/Videos/{id}/stream.mkv"));
+        Assert.False(StreamFlixStartupFilter.IsItemFileDownloadRequest("POST", $"/Items/{id}/Download"));
+
+        Assert.True(StreamFlixStartupFilter.IsMediaManagementRequest("POST", $"/Items/{id}/Refresh"));
+        Assert.True(StreamFlixStartupFilter.IsMediaManagementRequest("GET", $"/Items/{id}/RemoteImages"));
+        Assert.True(StreamFlixStartupFilter.IsMediaManagementRequest("POST", $"/Items/{id}/RemoteImages/Download"));
+        Assert.True(StreamFlixStartupFilter.IsMediaManagementRequest("DELETE", $"/Items/{id}/Images/Primary/0"));
+        Assert.True(StreamFlixStartupFilter.IsMediaManagementRequest("POST", "/Collections"));
+        Assert.True(StreamFlixStartupFilter.IsMediaManagementRequest("DELETE", $"/Collections/{id}/Items"));
+        Assert.True(StreamFlixStartupFilter.IsMediaManagementRequest("POST", "/Library/Refresh"));
+        Assert.False(StreamFlixStartupFilter.IsMediaManagementRequest("GET", $"/Items/{id}/Images/Primary"));
+        Assert.False(StreamFlixStartupFilter.IsMediaManagementRequest("GET", "/Collections"));
+    }
+
+    [Fact]
+    public void ResolveWatchPartyProfile_HardensSharedJellyfinUserKidsPinAndLibraryScope()
+    {
+        var sharedUser = new Jellyfin.Database.Implementations.Entities.User("shared", "default", "default");
+        var sharedUid = sharedUser.Id.ToString("N");
+        var caller = new StreamFlixController.CallerContext(
+            Session: null,
+            IsJellyfinAuthenticated: true,
+            IsAdmin: false,
+            IsLocalLan: true,
+            JellyfinUser: sharedUser);
+
+        // Shared Jellyfin user containing a Kids profile must resolve the Kids profile even when adult profileId is requested
+        var cfgKids = new PluginConfiguration
+        {
+            Profiles = new List<StreamFlixProfileConfig>
+            {
+                new() { Id = "adult1", Name = "Adult", JellyfinUserId = sharedUid, IsKids = false },
+                new() { Id = "kids1", Name = "Kids", JellyfinUserId = sharedUid, IsKids = true },
+            },
+        };
+        var resolvedKids = StreamFlixController.ResolveWatchPartyProfile(cfgKids, caller, "adult1");
+        Assert.NotNull(resolvedKids);
+        Assert.True(resolvedKids!.IsKids);
+
+        // Shared Jellyfin user with a PIN-gated profile must block impersonation of the PIN-gated sibling
+        var cfgPin = new PluginConfiguration
+        {
+            Profiles = new List<StreamFlixProfileConfig>
+            {
+                new() { Id = "open1", Name = "Open", JellyfinUserId = sharedUid },
+                new() { Id = "pin1", Name = "Locked", JellyfinUserId = sharedUid, PinCode = StreamFlixSessionService.HashPin("1234") },
+            },
+        };
+        Assert.Null(StreamFlixController.ResolveWatchPartyProfile(cfgPin, caller, "pin1"));
+        Assert.Equal("open1", StreamFlixController.ResolveWatchPartyProfile(cfgPin, caller, "open1")?.Id);
+
+        // Shared Jellyfin user with differing AllowedLibraryIds fails closed when profileId is omitted
+        var libA = Guid.NewGuid().ToString("N");
+        var libB = Guid.NewGuid().ToString("N");
+        var cfgDiffLibs = new PluginConfiguration
+        {
+            Profiles = new List<StreamFlixProfileConfig>
+            {
+                new() { Id = "pA", Name = "LibA", JellyfinUserId = sharedUid, AllowedLibraryIds = new List<string> { libA } },
+                new() { Id = "pB", Name = "LibB", JellyfinUserId = sharedUid, AllowedLibraryIds = new List<string> { libB } },
+            },
+        };
+        Assert.Null(StreamFlixController.ResolveWatchPartyProfile(cfgDiffLibs, caller, null));
+        Assert.Equal("pB", StreamFlixController.ResolveWatchPartyProfile(cfgDiffLibs, caller, "pB")?.Id);
+    }
+
+    [Fact]
+    public void BookReader_ValidatesPdfHeaderAndLibraryRootContainment()
+    {
+        var tempRoot = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "sf-book-root-" + Guid.NewGuid().ToString("N"));
+        var outsideRoot = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "sf-book-root-" + Guid.NewGuid().ToString("N") + "-outside");
+        System.IO.Directory.CreateDirectory(tempRoot);
+        System.IO.Directory.CreateDirectory(outsideRoot);
+        try
+        {
+            var validPdf = System.IO.Path.Combine(tempRoot, "story.pdf");
+            System.IO.File.WriteAllBytes(validPdf, System.Text.Encoding.ASCII.GetBytes("%PDF-1.7\n%test\n"));
+
+            var fakePdf = System.IO.Path.Combine(tempRoot, "not-a-pdf.pdf");
+            System.IO.File.WriteAllText(fakePdf, "<PluginConfiguration><SessionSigningKey>secret</SessionSigningKey></PluginConfiguration>");
+
+            var outsidePdf = System.IO.Path.Combine(outsideRoot, "secret.pdf");
+            System.IO.File.WriteAllBytes(outsidePdf, System.Text.Encoding.ASCII.GetBytes("%PDF-1.7\n"));
+
+            Assert.True(StreamFlixBookReaderService.HasPdfSignature(validPdf));
+            Assert.False(StreamFlixBookReaderService.HasPdfSignature(fakePdf));
+
+            Assert.True(StreamFlixBookReaderService.IsBookPathSafeAndWithinLibraryRoots(validPdf, new[] { tempRoot }));
+            Assert.False(StreamFlixBookReaderService.IsBookPathSafeAndWithinLibraryRoots(outsidePdf, new[] { tempRoot }));
+            // Prefix-sibling directory with matching stem must not bypass root containment
+            var siblingRoot = tempRoot + "_secret";
+            System.IO.Directory.CreateDirectory(siblingRoot);
+            try
+            {
+                var siblingPdf = System.IO.Path.Combine(siblingRoot, "leak.pdf");
+                System.IO.File.WriteAllBytes(siblingPdf, System.Text.Encoding.ASCII.GetBytes("%PDF-1.7\n"));
+                Assert.False(StreamFlixBookReaderService.IsBookPathSafeAndWithinLibraryRoots(siblingPdf, new[] { tempRoot }));
+            }
+            finally
+            {
+                try { System.IO.Directory.Delete(siblingRoot, recursive: true); } catch { }
+            }
+        }
+        finally
+        {
+            try { System.IO.Directory.Delete(tempRoot, recursive: true); } catch { }
+            try { System.IO.Directory.Delete(outsideRoot, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void SessionService_BlocksNat64SixToFourAndTeredoMetadataWrappers()
+    {
+        Assert.True(StreamFlixSessionService.IsBlockedLinkLocalOrMetadataIp(System.Net.IPAddress.Parse("64:ff9b::169.254.169.254")));
+        Assert.True(StreamFlixSessionService.IsBlockedLinkLocalOrMetadataIp(System.Net.IPAddress.Parse("64:ff9b::100.100.100.200")));
+        Assert.True(StreamFlixSessionService.IsBlockedLinkLocalOrMetadataIp(System.Net.IPAddress.Parse("2002:a9fe:a9fe::1")));
+        Assert.True(StreamFlixSessionService.IsBlockedLinkLocalOrMetadataIp(System.Net.IPAddress.Parse("2001:0000:4136:e378:8000:63bf:5601:5601")));
+        Assert.False(StreamFlixSessionService.IsBlockedLinkLocalOrMetadataIp(System.Net.IPAddress.Parse("64:ff9b::1.1.1.1")));
+        Assert.False(StreamFlixSessionService.IsBlockedLinkLocalOrMetadataIp(System.Net.IPAddress.Parse("2002:0101:0101::1")));
+    }
+
     private static void WriteZipText(System.IO.Compression.ZipArchive zip, string entryName, string content)
     {
         var e = zip.CreateEntry(entryName);

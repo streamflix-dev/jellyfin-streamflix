@@ -26,9 +26,12 @@ public partial class StreamFlixController
     [HttpGet("Recommendations")]
     [AllowAnonymous]
     [Produces(MediaTypeNames.Application.Json)]
-    public async Task<ActionResult<object>> GetProfileRecommendations([FromQuery] string? profileId = null)
+    public Task<ActionResult<object>> GetProfileRecommendations([FromQuery] string? profileId = null) =>
+        GetProfileRecommendationsCoreAsync(profileId, allowClientApiTokenAuth: false);
+
+    private async Task<ActionResult<object>> GetProfileRecommendationsCoreAsync(string? profileId, bool allowClientApiTokenAuth)
     {
-        var (config, caller, error) = await BeginRecommendationRequestAsync().ConfigureAwait(false);
+        var (config, caller, error) = await BeginRecommendationRequestAsync(allowClientApiTokenAuth).ConfigureAwait(false);
         if (error != null)
         {
             return error;
@@ -49,7 +52,10 @@ public partial class StreamFlixController
     [HttpPost("Recommendations")]
     [AllowAnonymous]
     [Produces(MediaTypeNames.Application.Json)]
-    public async Task<ActionResult<object>> CreateProfileRecommendation([FromBody] CreateProfileRecommendationRequest? request)
+    public Task<ActionResult<object>> CreateProfileRecommendation([FromBody] CreateProfileRecommendationRequest? request) =>
+        CreateProfileRecommendationCoreAsync(request, allowClientApiTokenAuth: false);
+
+    private async Task<ActionResult<object>> CreateProfileRecommendationCoreAsync(CreateProfileRecommendationRequest? request, bool allowClientApiTokenAuth)
     {
         SetNoStoreSecurityHeaders();
         if (request == null || string.IsNullOrWhiteSpace(request.ToProfileId) || string.IsNullOrWhiteSpace(request.ItemId))
@@ -57,7 +63,7 @@ public partial class StreamFlixController
             return BadRequest(new { code = "invalid_payload", message = "Select a recipient profile and title to recommend." });
         }
 
-        var (config, caller, error) = await BeginRecommendationRequestAsync().ConfigureAwait(false);
+        var (config, caller, error) = await BeginRecommendationRequestAsync(allowClientApiTokenAuth).ConfigureAwait(false);
         if (error != null)
         {
             return error;
@@ -134,9 +140,12 @@ public partial class StreamFlixController
     [HttpPost("Recommendations/Read")]
     [AllowAnonymous]
     [Produces(MediaTypeNames.Application.Json)]
-    public async Task<ActionResult<object>> MarkProfileRecommendationsRead([FromBody] MarkRecommendationReadRequest? request)
+    public Task<ActionResult<object>> MarkProfileRecommendationsRead([FromBody] MarkRecommendationReadRequest? request) =>
+        MarkProfileRecommendationsReadCoreAsync(request, allowClientApiTokenAuth: false);
+
+    private async Task<ActionResult<object>> MarkProfileRecommendationsReadCoreAsync(MarkRecommendationReadRequest? request, bool allowClientApiTokenAuth)
     {
-        var (config, caller, error) = await BeginRecommendationRequestAsync().ConfigureAwait(false);
+        var (config, caller, error) = await BeginRecommendationRequestAsync(allowClientApiTokenAuth).ConfigureAwait(false);
         if (error != null)
         {
             return error;
@@ -158,9 +167,12 @@ public partial class StreamFlixController
     [HttpDelete("Recommendations/{recommendationId}")]
     [AllowAnonymous]
     [Produces(MediaTypeNames.Application.Json)]
-    public async Task<ActionResult<object>> DeleteProfileRecommendation(string recommendationId, [FromQuery] string? profileId = null)
+    public Task<ActionResult<object>> DeleteProfileRecommendation(string recommendationId, [FromQuery] string? profileId = null) =>
+        DeleteProfileRecommendationCoreAsync(recommendationId, profileId, allowClientApiTokenAuth: false);
+
+    private async Task<ActionResult<object>> DeleteProfileRecommendationCoreAsync(string recommendationId, string? profileId, bool allowClientApiTokenAuth)
     {
-        var (config, caller, error) = await BeginRecommendationRequestAsync().ConfigureAwait(false);
+        var (config, caller, error) = await BeginRecommendationRequestAsync(allowClientApiTokenAuth).ConfigureAwait(false);
         if (error != null)
         {
             return error;
@@ -190,12 +202,12 @@ public partial class StreamFlixController
     /// <summary>
     /// Shared prologue: no-store headers, household access, and an active Jellyfin user session.
     /// </summary>
-    private async Task<(PluginConfiguration Config, CallerContext Caller, ActionResult<object>? Error)> BeginRecommendationRequestAsync()
+    private async Task<(PluginConfiguration Config, CallerContext Caller, ActionResult<object>? Error)> BeginRecommendationRequestAsync(bool allowClientApiTokenAuth = false)
     {
         SetNoStoreSecurityHeaders();
         var config = Config;
         var caller = await GetCallerAsync(config).ConfigureAwait(false);
-        if (!HasHouseholdAccess(config, caller))
+        if (!allowClientApiTokenAuth && !HasHouseholdAccess(config, caller))
         {
             return (config, caller, GoogleRequired(config));
         }

@@ -1081,6 +1081,29 @@ public static class StreamFlixSessionService
             {
                 return true;
             }
+
+            // RFC 6052 well-known NAT64 prefix (64:ff9b::/96) embedding a blocked IPv4 address in the final 32 bits
+            if (b[0] == 0x00 && b[1] == 0x64 && b[2] == 0xff && b[3] == 0x9b
+                && b[4] == 0 && b[5] == 0 && b[6] == 0 && b[7] == 0
+                && b[8] == 0 && b[9] == 0 && b[10] == 0 && b[11] == 0
+                && IsBlockedLinkLocalOrMetadataIp(new IPAddress(new[] { b[12], b[13], b[14], b[15] })))
+            {
+                return true;
+            }
+
+            // 6to4 prefix (2002::/16) embedding a blocked IPv4 address in bytes 2..5
+            if (b[0] == 0x20 && b[1] == 0x02
+                && IsBlockedLinkLocalOrMetadataIp(new IPAddress(new[] { b[2], b[3], b[4], b[5] })))
+            {
+                return true;
+            }
+
+            // Teredo prefix (2001:0000::/32) embedding an obfuscated IPv4 address in bytes 12..15 (XOR 0xFF)
+            if (b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x00 && b[3] == 0x00
+                && IsBlockedLinkLocalOrMetadataIp(new IPAddress(new[] { (byte)(b[12] ^ 0xff), (byte)(b[13] ^ 0xff), (byte)(b[14] ^ 0xff), (byte)(b[15] ^ 0xff) })))
+            {
+                return true;
+            }
         }
 
         return false;

@@ -974,7 +974,7 @@ public partial class StreamFlixController
 
         var req = request ?? new CreateWatchPartyRoomRequest();
         req.ProfileId = profile?.Id;
-        return await CreateWatchParty(req).ConfigureAwait(false);
+        return await CreateWatchPartyCoreAsync(req, allowClientApiTokenAuth: true).ConfigureAwait(false);
     }
 
     [HttpPost("Api/v1/WatchParty/Join")]
@@ -994,7 +994,7 @@ public partial class StreamFlixController
         }
 
         request.ProfileId = profile?.Id;
-        return await JoinWatchParty(request).ConfigureAwait(false);
+        return await JoinWatchPartyCoreAsync(request, allowClientApiTokenAuth: true).ConfigureAwait(false);
     }
 
     [HttpPost("Api/v1/WatchParty/Sync")]
@@ -1014,7 +1014,7 @@ public partial class StreamFlixController
         }
 
         request.ProfileId = profile?.Id;
-        return await SendWatchPartyCommand(request).ConfigureAwait(false);
+        return await SendWatchPartyCommandCoreAsync(request, allowClientApiTokenAuth: true).ConfigureAwait(false);
     }
 
     [HttpPost("Api/v1/WatchParty/Leave")]
@@ -1030,7 +1030,7 @@ public partial class StreamFlixController
 
         var req = request ?? new LeaveWatchPartyRoomRequest();
         req.ProfileId = profile?.Id;
-        return await LeaveWatchParty(req).ConfigureAwait(false);
+        return await LeaveWatchPartyCoreAsync(req, allowClientApiTokenAuth: true).ConfigureAwait(false);
     }
 
     // =========================================================================
@@ -1048,7 +1048,7 @@ public partial class StreamFlixController
             return errResult!;
         }
 
-        return await SearchSeerr(query, profile?.Id).ConfigureAwait(false);
+        return await SearchSeerrCoreAsync(query, profile?.Id, allowClientApiTokenAuth: true).ConfigureAwait(false);
     }
 
     [HttpGet("Api/v1/Seerr/Requests")]
@@ -1062,7 +1062,7 @@ public partial class StreamFlixController
             return errResult!;
         }
 
-        return await ListSeerrRequests(profile?.Id).ConfigureAwait(false);
+        return await ListSeerrRequestsCoreAsync(profile?.Id, allowClientApiTokenAuth: true).ConfigureAwait(false);
     }
 
     [HttpGet("Api/v1/Seerr/Details/{mediaType}/{tmdbId:int}")]
@@ -1076,7 +1076,7 @@ public partial class StreamFlixController
             return errResult!;
         }
 
-        return await GetSeerrMediaDetails(mediaType, tmdbId, profile?.Id).ConfigureAwait(false);
+        return await GetSeerrMediaDetailsCoreAsync(mediaType, tmdbId, profile?.Id, allowClientApiTokenAuth: true).ConfigureAwait(false);
     }
 
     [HttpPost("Api/v1/Seerr/Request")]
@@ -1096,7 +1096,7 @@ public partial class StreamFlixController
         }
 
         request.ProfileId = profile?.Id;
-        return await SubmitSeerrRequest(request).ConfigureAwait(false);
+        return await SubmitSeerrRequestCoreAsync(request, allowClientApiTokenAuth: true).ConfigureAwait(false);
     }
 
     // =========================================================================
@@ -1401,7 +1401,7 @@ public partial class StreamFlixController
     public async Task<ActionResult<object>> GetClientApiRecommendations([FromQuery] string? profileId = null)
     {
         var (ok, _, _, _, _, errResult) = await AuthenticateClientApiAsync(requiredScope: "profileSync", maxPerMinute: 120).ConfigureAwait(false);
-        return ok ? await GetProfileRecommendations(profileId).ConfigureAwait(false) : errResult!;
+        return ok ? await GetProfileRecommendationsCoreAsync(profileId, allowClientApiTokenAuth: true).ConfigureAwait(false) : errResult!;
     }
 
     [HttpPost("Api/v1/Recommendations")]
@@ -1410,7 +1410,7 @@ public partial class StreamFlixController
     public async Task<ActionResult<object>> ClientApiCreateRecommendation([FromBody] CreateProfileRecommendationRequest? request)
     {
         var (ok, _, _, _, _, errResult) = await AuthenticateClientApiAsync(requiredScope: "profileSync", maxPerMinute: 20).ConfigureAwait(false);
-        return ok ? await CreateProfileRecommendation(request).ConfigureAwait(false) : errResult!;
+        return ok ? await CreateProfileRecommendationCoreAsync(request, allowClientApiTokenAuth: true).ConfigureAwait(false) : errResult!;
     }
 
     [HttpPost("Api/v1/Recommendations/Read")]
@@ -1419,7 +1419,7 @@ public partial class StreamFlixController
     public async Task<ActionResult<object>> ClientApiMarkRecommendationsRead([FromBody] MarkRecommendationReadRequest? request)
     {
         var (ok, _, _, _, _, errResult) = await AuthenticateClientApiAsync(requiredScope: "profileSync", maxPerMinute: 60).ConfigureAwait(false);
-        return ok ? await MarkProfileRecommendationsRead(request).ConfigureAwait(false) : errResult!;
+        return ok ? await MarkProfileRecommendationsReadCoreAsync(request, allowClientApiTokenAuth: true).ConfigureAwait(false) : errResult!;
     }
 
     [HttpDelete("Api/v1/Recommendations/{recommendationId}")]
@@ -1428,7 +1428,7 @@ public partial class StreamFlixController
     public async Task<ActionResult<object>> ClientApiDeleteRecommendation(string recommendationId, [FromQuery] string? profileId = null)
     {
         var (ok, _, _, _, _, errResult) = await AuthenticateClientApiAsync(requiredScope: "profileSync", maxPerMinute: 60).ConfigureAwait(false);
-        return ok ? await DeleteProfileRecommendation(recommendationId, profileId).ConfigureAwait(false) : errResult!;
+        return ok ? await DeleteProfileRecommendationCoreAsync(recommendationId, profileId, allowClientApiTokenAuth: true).ConfigureAwait(false) : errResult!;
     }
 
     internal static List<string> BuildEffectiveClientNavOrder(PluginConfiguration config, StreamFlixProfileConfig? p, bool allowLibraries)

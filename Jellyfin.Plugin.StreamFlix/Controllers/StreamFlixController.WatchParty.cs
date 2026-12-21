@@ -41,12 +41,15 @@ public partial class StreamFlixController
     [HttpPost("WatchParty/Create")]
     [AllowAnonymous]
     [Produces(MediaTypeNames.Application.Json)]
-    public async Task<ActionResult<object>> CreateWatchParty([FromBody] CreateWatchPartyRoomRequest? request)
+    public Task<ActionResult<object>> CreateWatchParty([FromBody] CreateWatchPartyRoomRequest? request) =>
+        CreateWatchPartyCoreAsync(request, allowClientApiTokenAuth: false);
+
+    private async Task<ActionResult<object>> CreateWatchPartyCoreAsync(CreateWatchPartyRoomRequest? request, bool allowClientApiTokenAuth)
     {
         SetNoStoreSecurityHeaders();
         var config = Config;
         var caller = await GetCallerAsync(config).ConfigureAwait(false);
-        var authError = ValidateWatchPartyAccess(config, caller, request?.ProfileId, out var resolvedProfile);
+        var authError = ValidateWatchPartyAccess(config, caller, request?.ProfileId, out var resolvedProfile, allowClientApiTokenAuth);
         if (authError != null)
         {
             return authError;
@@ -125,7 +128,10 @@ public partial class StreamFlixController
     [HttpPost("WatchParty/Join")]
     [AllowAnonymous]
     [Produces(MediaTypeNames.Application.Json)]
-    public async Task<ActionResult<object>> JoinWatchParty([FromBody] JoinWatchPartyRoomRequest? request)
+    public Task<ActionResult<object>> JoinWatchParty([FromBody] JoinWatchPartyRoomRequest? request) =>
+        JoinWatchPartyCoreAsync(request, allowClientApiTokenAuth: false);
+
+    private async Task<ActionResult<object>> JoinWatchPartyCoreAsync(JoinWatchPartyRoomRequest? request, bool allowClientApiTokenAuth)
     {
         SetNoStoreSecurityHeaders();
         if (request == null || string.IsNullOrWhiteSpace(request.RoomId))
@@ -135,7 +141,7 @@ public partial class StreamFlixController
 
         var config = Config;
         var caller = await GetCallerAsync(config).ConfigureAwait(false);
-        var authError = ValidateWatchPartyAccess(config, caller, request.ProfileId, out var resolvedProfile);
+        var authError = ValidateWatchPartyAccess(config, caller, request.ProfileId, out var resolvedProfile, allowClientApiTokenAuth);
         if (authError != null)
         {
             return authError;
@@ -179,12 +185,15 @@ public partial class StreamFlixController
     [HttpPost("WatchParty/Leave")]
     [AllowAnonymous]
     [Produces(MediaTypeNames.Application.Json)]
-    public async Task<ActionResult<object>> LeaveWatchParty([FromBody] LeaveWatchPartyRoomRequest? request)
+    public Task<ActionResult<object>> LeaveWatchParty([FromBody] LeaveWatchPartyRoomRequest? request) =>
+        LeaveWatchPartyCoreAsync(request, allowClientApiTokenAuth: false);
+
+    private async Task<ActionResult<object>> LeaveWatchPartyCoreAsync(LeaveWatchPartyRoomRequest? request, bool allowClientApiTokenAuth)
     {
         SetNoStoreSecurityHeaders();
         var config = Config;
         var caller = await GetCallerAsync(config).ConfigureAwait(false);
-        if (!HasHouseholdAccess(config, caller))
+        if (!allowClientApiTokenAuth && !HasHouseholdAccess(config, caller))
         {
             return GoogleRequired(config);
         }
@@ -195,7 +204,7 @@ public partial class StreamFlixController
             return StatusCode(401, new { code = "jellyfin_auth_required", message = "Active Jellyfin user session is required." });
         }
 
-        var resolvedProfile = ResolveWatchPartyProfile(config, caller, request?.ProfileId);
+        var resolvedProfile = ResolveWatchPartyProfile(config, caller, request?.ProfileId, p => CheckGoogleLock(config, p, caller) == null);
         var participant = BuildParticipantIdentity(
             caller,
             resolvedProfile,
@@ -309,7 +318,7 @@ public partial class StreamFlixController
 
         var config = Config;
         var caller = await GetCallerAsync(config).ConfigureAwait(false);
-        var authError = ValidateWatchPartyAccess(config, caller, request?.ProfileId, out _);
+        var authError = ValidateWatchPartyAccess(config, caller, request?.ProfileId, out var resolvedProfile);
         if (authError != null)
         {
             return authError;
@@ -323,7 +332,15 @@ public partial class StreamFlixController
             return StatusCode(429, new { code = "rate_limited", retryAfterSeconds = secs, message = "Too many Watch Party QR requests. Please wait a moment." });
         }
 
-        if (!StreamFlixWatchPartyService.IsRoomActive(cleanRoomId))
+        var scopedWpPass = GetActiveWatchPartyGuestPass(config, caller);
+        if (scopedWpPass != null
+            && !string.Equals(cleanRoomId, scopedWpPass.WatchPartyRoomId, StringComparison.OrdinalIgnoreCase))
+        {
+            return StatusCode(403, new { code = "guest_pass_restricted", message = "This Guest Pass is restricted to its assigned Watch Party." });
+        }
+
+        var roomSnap = StreamFlixWatchPartyService.GetRoomSnapshot(cleanRoomId);
+        if (roomSnap == null || !IsWatchPartyRoomVisibleToCaller(caller, resolvedProfile, roomSnap))
         {
             return NotFound(new { code = "room_not_found", message = "That Watch Party room is no longer active." });
         }
@@ -342,7 +359,10 @@ public partial class StreamFlixController
     [HttpPost("WatchParty/Command")]
     [AllowAnonymous]
     [Produces(MediaTypeNames.Application.Json)]
-    public async Task<ActionResult<object>> SendWatchPartyCommand([FromBody] WatchPartyCommandRequest? request)
+    public Task<ActionResult<object>> SendWatchPartyCommand([FromBody] WatchPartyCommandRequest? request) =>
+        SendWatchPartyCommandCoreAsync(request, allowClientApiTokenAuth: false);
+
+    private async Task<ActionResult<object>> SendWatchPartyCommandCoreAsync(WatchPartyCommandRequest? request, bool allowClientApiTokenAuth)
     {
         SetNoStoreSecurityHeaders();
         if (request == null || string.IsNullOrWhiteSpace(request.RoomId) || string.IsNullOrWhiteSpace(request.Action))
@@ -352,7 +372,7 @@ public partial class StreamFlixController
 
         var config = Config;
         var caller = await GetCallerAsync(config).ConfigureAwait(false);
-        var authError = ValidateWatchPartyAccess(config, caller, request.ProfileId, out var resolvedProfile);
+        var authError = ValidateWatchPartyAccess(config, caller, request.ProfileId, out var resolvedProfile, allowClientApiTokenAuth);
         if (authError != null)
         {
             return authError;
@@ -386,13 +406,13 @@ public partial class StreamFlixController
         var isQueueAdd = actionNorm == "queue_add";
         var isPlayNext = actionNorm == "queue_play_next";
         var isQueueMutation = isQueueAdd || isPlayNext || actionNorm == "queue_remove";
-        if (actionNorm == "chat" || actionNorm == "react")
+        if (actionNorm == "chat" || actionNorm == "react" || isQueueMutation)
         {
             var socialRateError = TryConsumeWatchPartyRate(
                 "wp_social|" + clientRateKey + "|" + participant.OwnerScope,
                 24,
                 TimeSpan.FromSeconds(30),
-                "Slow down. Too many chat messages or reactions.");
+                "Slow down. Too many chat, reaction, or queue updates.");
             if (socialRateError != null)
             {
                 return socialRateError;
@@ -826,10 +846,11 @@ public partial class StreamFlixController
         PluginConfiguration config,
         CallerContext caller,
         string? requestedProfileId,
-        out StreamFlixProfileConfig? resolvedProfile)
+        out StreamFlixProfileConfig? resolvedProfile,
+        bool allowClientApiTokenAuth = false)
     {
         resolvedProfile = null;
-        if (!HasHouseholdAccess(config, caller))
+        if (!allowClientApiTokenAuth && !HasHouseholdAccess(config, caller))
         {
             return GoogleRequired(config);
         }
@@ -844,10 +865,31 @@ public partial class StreamFlixController
             return StatusCode(403, new { code = "watchparty_disabled", message = "Watch Together is turned off in StreamFlix settings." });
         }
 
-        resolvedProfile = ResolveWatchPartyProfile(config, caller, requestedProfileId);
+        if (!IsEffectiveActiveAdmin(caller) && !IsGuestSession(caller) && caller.JellyfinUser != null
+            && IsJellyfinUserKidsProfile(config, caller.JellyfinUser.Id))
+        {
+            return StatusCode(403, new { code = "kids_forbidden", message = "Watch Together is disabled for Kids profiles." });
+        }
+
+        resolvedProfile = ResolveWatchPartyProfile(config, caller, requestedProfileId, p => CheckGoogleLock(config, p, caller) == null);
         if (resolvedProfile?.IsKids == true)
         {
             return StatusCode(403, new { code = "kids_forbidden", message = "Watch Together is disabled for Kids profiles." });
+        }
+
+        if (!IsEffectiveActiveAdmin(caller) && !IsGuestSession(caller) && caller.JellyfinUser != null && resolvedProfile == null)
+        {
+            var hasLinkedProfile = (config.Profiles ?? new List<StreamFlixProfileConfig>())
+                .Any(p => IsProfileLinkedToUserId(p, caller.JellyfinUser.Id));
+            if (hasLinkedProfile)
+            {
+                return StatusCode(403, new
+                {
+                    code = "profile_account_mismatch",
+                    errorCode = StreamFlixErrorCodes.ProfileActivationForbidden,
+                    message = "Select an authorized profile before using Watch Together.",
+                });
+            }
         }
 
         return null;
@@ -856,7 +898,8 @@ public partial class StreamFlixController
     internal static StreamFlixProfileConfig? ResolveWatchPartyProfile(
         PluginConfiguration config,
         CallerContext caller,
-        string? requestedProfileId)
+        string? requestedProfileId,
+        Func<StreamFlixProfileConfig, bool>? accountLockSatisfied = null)
     {
         if (IsGuestSession(caller))
         {
@@ -872,17 +915,66 @@ public partial class StreamFlixController
 
             var callerId = caller.JellyfinUser.Id;
             var linked = (config.Profiles ?? new List<StreamFlixProfileConfig>())
-                .Where(p => IsProfileLinkedToUserId(p, callerId));
-            var matchedRequested = string.IsNullOrWhiteSpace(requestedProfileId)
-                ? null
-                : linked.FirstOrDefault(p =>
+                .Where(p => IsProfileLinkedToUserId(p, callerId))
+                .ToList();
+            if (linked.Count == 0)
+            {
+                return null;
+            }
+
+            var kidsProfile = linked.FirstOrDefault(p => p.IsKids);
+            if (kidsProfile != null)
+            {
+                return kidsProfile;
+            }
+
+            var lockCheck = accountLockSatisfied ?? (p => string.IsNullOrWhiteSpace(p.GoogleAccountEmail));
+            var eligible = linked
+                .Where(p => lockCheck(p)
+                    && !(linked.Count > 1 && IsProfileUnlockGated(p)))
+                .ToList();
+            if (eligible.Count == 0)
+            {
+                return null;
+            }
+
+            if (!string.IsNullOrWhiteSpace(requestedProfileId))
+            {
+                return eligible.FirstOrDefault(p =>
                     string.Equals(p.Id, requestedProfileId, StringComparison.OrdinalIgnoreCase)
                     || string.Equals(p.Name, requestedProfileId, StringComparison.OrdinalIgnoreCase));
-            return matchedRequested ?? linked.FirstOrDefault();
+            }
+
+            if (eligible.Count == 1)
+            {
+                return eligible[0];
+            }
+
+            // Fail closed if multiple profiles share one Jellyfin user with different AllowedLibraryIds and profileId was omitted.
+            var firstLibSig = BuildNormalizedLibraryScopeKey(eligible[0].AllowedLibraryIds);
+            return eligible.All(p => string.Equals(BuildNormalizedLibraryScopeKey(p.AllowedLibraryIds), firstLibSig, StringComparison.Ordinal))
+                ? eligible[0]
+                : null;
         }
 
         return FindProfile(config, requestedProfileId)
             ?? (caller.JellyfinUser != null ? FindProfileLinkedToUserId(config, caller.JellyfinUser.Id) : null);
+    }
+
+    private static string BuildNormalizedLibraryScopeKey(List<string>? libraryIds)
+    {
+        if (libraryIds == null || libraryIds.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        return string.Join(
+            ",",
+            libraryIds
+                .Select(id => StreamFlixWatchPartyService.NormalizeGuidId(id))
+                .Where(id => !string.IsNullOrEmpty(id))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(id => id, StringComparer.OrdinalIgnoreCase));
     }
 
     private StreamFlixWatchPartyService.ParticipantUpdateInput BuildParticipantIdentity(

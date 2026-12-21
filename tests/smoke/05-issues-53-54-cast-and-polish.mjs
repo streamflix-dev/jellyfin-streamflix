@@ -422,7 +422,7 @@ export async function runIssuesAndPolishChecks() {
         assert.match(detailCss, /\.bfx-col-row\.is-member\b/, 'Add to collection styles must be present');
 
         assert.match(wpCs, /\[HttpPost\("WatchParty\/InviteQr"\)\]/, 'Server must expose POST /StreamFlix/WatchParty/InviteQr');
-        assert.match(wpCs, /StreamFlixWatchPartyService\.IsRoomActive\(cleanRoomId\)/, 'InviteQr must verify room is active');
+        assert.match(wpCs, /StreamFlixWatchPartyService\.GetRoomSnapshot\(cleanRoomId\)[\s\S]{0,160}IsWatchPartyRoomVisibleToCaller\(caller,\s*resolvedProfile,\s*roomSnap\)/, 'InviteQr must verify room is active and visible to caller');
         assert.match(wpCs, /BuildExternalServerBaseUrl\(request\?\.ClientOrigin\)/, 'InviteQr must build trusted external/LAN base URL');
         assert.match(gpCs, /WatchPartyRoomId[\s\S]*?comboQrSvg/, 'GuestPasses/Create must return comboUrl and comboQrSvg for active Watch Party rooms');
         assert.match(wpJs, /\/StreamFlix\/WatchParty\/InviteQr/, 'Watch Together modal must fetch local SVG QR for Household invite link');

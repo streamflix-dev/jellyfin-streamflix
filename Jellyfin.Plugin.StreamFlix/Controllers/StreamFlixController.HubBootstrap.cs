@@ -656,7 +656,9 @@ public partial class StreamFlixController
             var whProviderChanged = !string.Equals(prevWebhookProvider, StreamFlixWebhookService.NormalizeProvider(config.WebhookProvider), StringComparison.Ordinal);
             if (request.WebhookUrl != null)
             {
-                config.WebhookUrl = StreamFlixWebhookService.NormalizeWebhookUrl(request.WebhookUrl);
+                config.WebhookUrl = StreamFlixWebhookService.ResolveSubmittedWebhookUrl(
+                    request.WebhookUrl,
+                    whProviderChanged ? string.Empty : prevWebhookUrl);
             }
             else if (whProviderChanged)
             {

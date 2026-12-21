@@ -135,14 +135,20 @@ public partial class StreamFlixController
     [HttpGet("Seerr/Search")]
     [AllowAnonymous]
     [Produces(MediaTypeNames.Application.Json)]
-    public async Task<ActionResult<object>> SearchSeerr(
+    public Task<ActionResult<object>> SearchSeerr(
         [FromQuery] string? query = null,
-        [FromQuery] string? profileId = null)
+        [FromQuery] string? profileId = null) =>
+        SearchSeerrCoreAsync(query, profileId, allowClientApiTokenAuth: false);
+
+    private async Task<ActionResult<object>> SearchSeerrCoreAsync(
+        string? query,
+        string? profileId,
+        bool allowClientApiTokenAuth)
     {
         SetNoStoreSecurityHeaders();
         var config = Config;
         var caller = await GetCallerAsync(config).ConfigureAwait(false);
-        var (allowed, isKids, resolvedProfile, denyReason) = await EvaluateSeerrPermissionAsync(config, caller, profileId).ConfigureAwait(false);
+        var (allowed, isKids, resolvedProfile, denyReason) = await EvaluateSeerrPermissionAsync(config, caller, profileId, allowClientApiTokenAuth).ConfigureAwait(false);
         if (!allowed)
         {
             return StatusCode(403, new { code = "seerr_forbidden", message = denyReason });
@@ -197,15 +203,22 @@ public partial class StreamFlixController
     [HttpGet("Seerr/Details/{mediaType}/{tmdbId:int}")]
     [AllowAnonymous]
     [Produces(MediaTypeNames.Application.Json)]
-    public async Task<ActionResult<object>> GetSeerrMediaDetails(
+    public Task<ActionResult<object>> GetSeerrMediaDetails(
         [FromRoute] string mediaType,
         [FromRoute] int tmdbId,
-        [FromQuery] string? profileId = null)
+        [FromQuery] string? profileId = null) =>
+        GetSeerrMediaDetailsCoreAsync(mediaType, tmdbId, profileId, allowClientApiTokenAuth: false);
+
+    private async Task<ActionResult<object>> GetSeerrMediaDetailsCoreAsync(
+        string mediaType,
+        int tmdbId,
+        string? profileId,
+        bool allowClientApiTokenAuth)
     {
         SetNoStoreSecurityHeaders();
         var config = Config;
         var caller = await GetCallerAsync(config).ConfigureAwait(false);
-        var (allowed, isKids, resolvedProfile, denyReason) = await EvaluateSeerrPermissionAsync(config, caller, profileId).ConfigureAwait(false);
+        var (allowed, isKids, resolvedProfile, denyReason) = await EvaluateSeerrPermissionAsync(config, caller, profileId, allowClientApiTokenAuth).ConfigureAwait(false);
         if (!allowed)
         {
             return StatusCode(403, new { code = "seerr_forbidden", message = denyReason });
@@ -254,12 +267,15 @@ public partial class StreamFlixController
     [HttpGet("Seerr/Requests")]
     [AllowAnonymous]
     [Produces(MediaTypeNames.Application.Json)]
-    public async Task<ActionResult<object>> ListSeerrRequests([FromQuery] string? profileId = null)
+    public Task<ActionResult<object>> ListSeerrRequests([FromQuery] string? profileId = null) =>
+        ListSeerrRequestsCoreAsync(profileId, allowClientApiTokenAuth: false);
+
+    private async Task<ActionResult<object>> ListSeerrRequestsCoreAsync(string? profileId, bool allowClientApiTokenAuth)
     {
         SetNoStoreSecurityHeaders();
         var config = Config;
         var caller = await GetCallerAsync(config).ConfigureAwait(false);
-        var (allowed, isKids, resolvedProfile, denyReason) = await EvaluateSeerrPermissionAsync(config, caller, profileId).ConfigureAwait(false);
+        var (allowed, isKids, resolvedProfile, denyReason) = await EvaluateSeerrPermissionAsync(config, caller, profileId, allowClientApiTokenAuth).ConfigureAwait(false);
         if (!allowed)
         {
             return StatusCode(403, new { code = "seerr_forbidden", message = denyReason });
@@ -319,7 +335,10 @@ public partial class StreamFlixController
     [HttpPost("Seerr/Request")]
     [AllowAnonymous]
     [Produces(MediaTypeNames.Application.Json)]
-    public async Task<ActionResult<object>> SubmitSeerrRequest([FromBody] SubmitSeerrMediaRequest? request)
+    public Task<ActionResult<object>> SubmitSeerrRequest([FromBody] SubmitSeerrMediaRequest? request) =>
+        SubmitSeerrRequestCoreAsync(request, allowClientApiTokenAuth: false);
+
+    private async Task<ActionResult<object>> SubmitSeerrRequestCoreAsync(SubmitSeerrMediaRequest? request, bool allowClientApiTokenAuth)
     {
         SetNoStoreSecurityHeaders();
         if (request == null || request.TmdbId <= 0 || string.IsNullOrWhiteSpace(request.MediaType))
@@ -329,7 +348,7 @@ public partial class StreamFlixController
 
         var config = Config;
         var caller = await GetCallerAsync(config).ConfigureAwait(false);
-        var (allowed, isKids, resolvedProfile, denyReason) = await EvaluateSeerrPermissionAsync(config, caller, request.ProfileId).ConfigureAwait(false);
+        var (allowed, isKids, resolvedProfile, denyReason) = await EvaluateSeerrPermissionAsync(config, caller, request.ProfileId, allowClientApiTokenAuth).ConfigureAwait(false);
         if (!allowed)
         {
             return StatusCode(403, new { ok = false, code = "seerr_forbidden", message = denyReason });
@@ -1205,9 +1224,10 @@ public partial class StreamFlixController
     private Task<(bool Allowed, bool IsKids, StreamFlixProfileConfig? Profile, string DenyReason)> EvaluateSeerrPermissionAsync(
         PluginConfiguration config,
         CallerContext caller,
-        string? requestedProfileId)
+        string? requestedProfileId,
+        bool allowClientApiTokenAuth = false)
     {
-        if (!HasHouseholdAccess(config, caller))
+        if (!allowClientApiTokenAuth && !HasHouseholdAccess(config, caller))
         {
             return Task.FromResult<(bool, bool, StreamFlixProfileConfig?, string)>((false, false, null, "Sign in to StreamFlix first."));
         }
@@ -1261,6 +1281,17 @@ public partial class StreamFlixController
                 if (profile == null)
                 {
                     return Task.FromResult<(bool, bool, StreamFlixProfileConfig?, string)>((false, false, null, "Your Jellyfin account is not linked to an active StreamFlix profile."));
+                }
+            }
+
+            // A PIN/account-gated sibling claim cannot be verified on a Jellyfin user shared with a Kids profile; apply the Kids profile.
+            if (profile is { IsKids: false } && IsProfileUnlockGated(profile))
+            {
+                var kidsSibling = (config.Profiles?.ToArray() ?? Array.Empty<StreamFlixProfileConfig>())
+                    .FirstOrDefault(p => p != null && p.IsKids && IsProfileLinkedToUserId(p, callerId));
+                if (kidsSibling != null)
+                {
+                    profile = kidsSibling;
                 }
             }
         }

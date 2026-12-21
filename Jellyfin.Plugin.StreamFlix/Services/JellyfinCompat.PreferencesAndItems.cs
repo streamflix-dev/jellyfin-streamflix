@@ -924,6 +924,66 @@ public static partial class JellyfinCompat
         };
     }
 
+    internal static IReadOnlyList<string> GetConfiguredLibraryRootPaths(ILibraryManager? libraryManager)
+    {
+        var roots = new List<string>();
+        if (libraryManager == null)
+        {
+            return roots;
+        }
+
+        try
+        {
+            var method = libraryManager.GetType().GetMethod("GetVirtualFolders", Type.EmptyTypes)
+                ?? libraryManager.GetType().GetMethods(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)
+                    .FirstOrDefault(m => string.Equals(m.Name, "GetVirtualFolders", StringComparison.Ordinal)
+                        && m.GetParameters().All(p => p.IsOptional));
+            if (method == null)
+            {
+                return roots;
+            }
+
+            var parameters = method.GetParameters();
+            var args = parameters.Length == 0
+                ? null
+                : parameters.Select(p => p.HasDefaultValue ? p.DefaultValue : null).ToArray();
+            if (method.Invoke(libraryManager, args) is not System.Collections.IEnumerable folders)
+            {
+                return roots;
+            }
+
+            var seen = new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+            foreach (var folder in folders)
+            {
+                if (folder == null)
+                {
+                    continue;
+                }
+
+                var locProp = folder.GetType().GetProperty("Locations", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
+                if (locProp?.GetValue(folder) is not System.Collections.IEnumerable locations)
+                {
+                    continue;
+                }
+
+                foreach (var locObj in locations)
+                {
+                    var loc = (locObj as string)?.Trim();
+                    if (!string.IsNullOrEmpty(loc) && seen.Add(loc))
+                    {
+                        roots.Add(loc);
+                    }
+                }
+            }
+        }
+        catch
+        {
+            // Return whatever roots were resolved safely.
+        }
+
+        return roots;
+    }
+
     internal static string? ResolveSafeBookContainer(string? container, string? path)
     {
         var rawExt = !string.IsNullOrWhiteSpace(container)

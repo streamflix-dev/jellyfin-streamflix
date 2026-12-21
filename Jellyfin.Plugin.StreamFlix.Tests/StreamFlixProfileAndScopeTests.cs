@@ -33,7 +33,8 @@ public partial class StreamFlixCoreTests
 
         var newUser = new FakeUserEntity();
         newUser.Permissions.Add(new FakePerm { Kind = "EnableMediaPlayback", Value = false });
-        newUser.Permissions.Add(new FakePerm { Kind = "EnableContentDownloading", Value = false });
+        // Jellyfin's User constructor defaults EnableContentDownloading to true; plugin user init must actively revoke it.
+        newUser.Permissions.Add(new FakePerm { Kind = "EnableContentDownloading", Value = true });
         newUser.Permissions.Add(new FakePerm { Kind = "EnableRemoteAccess", Value = false });
 
         var changed = StreamFlixStartupTask.InitializeNewPluginUserPermissions(newUser, restrictedAdmin);
