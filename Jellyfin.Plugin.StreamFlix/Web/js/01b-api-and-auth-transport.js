@@ -679,6 +679,13 @@
         lan_only: 'SF-AUTH-108',
         remote_access_disabled: 'SF-AUTH-111',
         cross_origin_forbidden: 'SF-AUTH-112',
+        passkey_disabled: 'SF-AUTH-113',
+        passkey_invalid: 'SF-AUTH-114',
+        passkey_challenge_expired: 'SF-AUTH-114',
+        passkey_clone_detected: 'SF-AUTH-114',
+        passkey_https_required: 'SF-AUTH-115',
+        passkey_limit_reached: 'SF-REQ-740',
+        passkey_kids_forbidden: 'SF-PROF-307',
         quickconnect_disabled: 'SF-AUTH-107',
         quickconnect_invalid: 'SF-AUTH-102',
         quickconnect_expired: 'SF-AUTH-102',
@@ -800,6 +807,13 @@
         }
         if (p.indexOf('/oidc/') !== -1) {
             return (status === 401 || status === 403) ? 'SF-OIDC-205' : 'SF-OIDC-204';
+        }
+        if (p.indexOf('/passkeys') !== -1) {
+            if (status === 429) { return 'SF-AUTH-103'; }
+            if (status === 401) { return 'SF-AUTH-114'; }
+            if (status === 403) { return 'SF-AUTH-113'; }
+            if (status === 400) { return 'SF-REQ-740'; }
+            return status >= 500 ? 'SF-SRV-750' : 'SF-AUTH-114';
         }
         if (p.indexOf('/guest') !== -1) {
             return status === 429 ? 'SF-GUEST-503' : (status === 403 ? 'SF-GUEST-504' : 'SF-GUEST-502');

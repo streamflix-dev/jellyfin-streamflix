@@ -263,6 +263,18 @@ public partial class StreamFlixController
             {
                 minted = StreamFlixSessionService.IssueOidcSession(config, src.Email, src.Username ?? string.Empty, src.JellyfinUserId ?? src.Email ?? "oidc_tv", out tvSessionToken);
             }
+            else if (StreamFlixSessionService.IsPasskeyAuthKind(authKind))
+            {
+                var isPasskeyAdmin = string.Equals(authKind, StreamFlixSessionService.AuthKindPasskeyAdmin, StringComparison.Ordinal);
+                minted = StreamFlixSessionService.IssuePasskeySession(
+                    config,
+                    isPasskeyAdmin,
+                    src.JellyfinUserId ?? string.Empty,
+                    src.Username ?? "User",
+                    src.LockedProfileId ?? string.Empty,
+                    src.PasskeyCredentialId,
+                    out tvSessionToken);
+            }
             else if (StreamFlixSessionService.IsJellyfinAuthKind(authKind))
             {
                 minted = StreamFlixSessionService.IssueJellyfinSession(config, authKind, src.JellyfinUserId ?? string.Empty, src.Username ?? "User", out tvSessionToken);
@@ -292,6 +304,7 @@ public partial class StreamFlixController
         }
 
         var mintedIsAdmin = string.Equals(minted.AuthKind, StreamFlixSessionService.AuthKindJellyfinAdmin, StringComparison.Ordinal)
+            || string.Equals(minted.AuthKind, StreamFlixSessionService.AuthKindPasskeyAdmin, StringComparison.Ordinal)
             || ((string.Equals(minted.AuthKind, StreamFlixSessionService.AuthKindGoogle, StringComparison.Ordinal)
                     || string.Equals(minted.AuthKind, StreamFlixSessionService.AuthKindOidc, StringComparison.Ordinal))
                 && IsVerifiedSsoAdminOwner(config, minted));

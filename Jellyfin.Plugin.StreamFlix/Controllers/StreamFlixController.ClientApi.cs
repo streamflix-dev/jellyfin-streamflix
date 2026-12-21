@@ -374,7 +374,13 @@ public partial class StreamFlixController
             var scopedUid = caller.Session != null && Guid.TryParse(caller.Session.JellyfinUserId, out var parsedSessUid)
                 ? parsedSessUid
                 : caller.JellyfinUser?.Id ?? Guid.Empty;
-            visible = allProfiles.Where(p => !IsProfileLinkedToAdmin(p) && IsProfileLinkedToUserId(p, scopedUid));
+            var passkeyLockedProfileId = caller.Session != null && StreamFlixSessionService.IsPasskeyAuthKind(caller.Session.AuthKind)
+                ? caller.Session.LockedProfileId
+                : null;
+            visible = allProfiles.Where(p => !IsProfileLinkedToAdmin(p)
+                && IsProfileLinkedToUserId(p, scopedUid)
+                && (string.IsNullOrWhiteSpace(passkeyLockedProfileId)
+                    || string.Equals(p.Id, passkeyLockedProfileId, StringComparison.Ordinal)));
         }
 
         var nowLocal = DateTime.Now;
@@ -1362,7 +1368,11 @@ public partial class StreamFlixController
 
         var lockEmail = string.IsNullOrWhiteSpace(p.GoogleAccountEmail) ? null : p.GoogleAccountEmail.Trim();
         var callerOwnsLock = caller != null && lockEmail != null && DoesCallerOwnExplicitLock(config, lockEmail, p.AccountLockKind, caller);
-        var accountLockSatisfied = lockEmail == null || callerOwnsLock || caller?.IsAdmin == true;
+        var passkeyOwnsProfile = caller?.Session != null
+            && StreamFlixSessionService.IsPasskeyAuthKind(caller.Session.AuthKind)
+            && !string.IsNullOrWhiteSpace(caller.Session.LockedProfileId)
+            && string.Equals(caller.Session.LockedProfileId, p.Id, StringComparison.Ordinal);
+        var accountLockSatisfied = lockEmail == null || callerOwnsLock || passkeyOwnsProfile || caller?.IsAdmin == true;
         var exposeLinkScope = caller != null && ShouldExposeProfileLinkScope(
             CanCallerActivateProfile(config, p, linkedUser, isAdmin, caller, out _),
             accountLockSatisfied,

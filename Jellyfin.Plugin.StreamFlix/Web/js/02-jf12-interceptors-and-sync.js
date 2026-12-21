@@ -1120,6 +1120,7 @@
             maxParentalRating: p.maturityRating || p.maxParentalRating || (p.isKids ? 'Older Kids (TV-Y7 / PG)' : 'TV-MA / R (All Maturity Levels)'),
             hasPin: Boolean(p.hasPin),
             pinLength: typeof p.pinLength === 'number' ? p.pinLength : 0,
+            passkeyCount: typeof p.passkeyCount === 'number' ? p.passkeyCount : 0,
             googleLocked: googleLocked,
             accountLockKind: String(p.accountLockKind || '').toLowerCase(),
             googleAccountEmail: p.googleAccountEmail || '',
@@ -1182,7 +1183,8 @@
         var googleOn = cfg.enableGoogleSignIn !== false && Boolean(cfg.googleConfigured || cfg.googleClientId);
         var oidcOn = Boolean(cfg.enableCustomOidc && cfg.oidcConfigured);
         var stdOn = Boolean(cfg.allowStandardJellyfinLogin);
-        return googleOn || oidcOn || stdOn;
+        var passkeyOn = Boolean(cfg.enablePasskeys && cfg.passkeysConfigured);
+        return googleOn || oidcOn || stdOn || passkeyOn;
     }
 
     function isOpenWithoutLogin(cfg) {
@@ -1420,7 +1422,7 @@
         }
         var fields = ['name', 'color', 'icon', 'isAdmin', 'isOwner', 'isKids', 'kidsExitPinRequired',
             'canManageGuestPasses', 'allowLiveTv', 'useCustomAvatarImage', 'avatarImageTag', 'avatarToken',
-            'autoplayNextEpisode', 'autoplayPreviews', 'autoSkipIntroMode', 'bedtimeStart', 'bedtimeEnd', 'seerrRequestQuota'];
+            'autoplayNextEpisode', 'autoplayPreviews', 'autoSkipIntroMode', 'bedtimeStart', 'bedtimeEnd', 'seerrRequestQuota', 'passkeyCount'];
         for (var i = 0; i < fields.length; i++) {
             ap[fields[i]] = normalized[fields[i]];
         }
@@ -1486,7 +1488,8 @@
         var bypassLan = Boolean(cfg.bypassLoginGateOnLan);
         var gateConfigured = (cfg.enableGoogleSignIn !== false && Boolean(cfg.googleConfigured || cfg.googleClientId))
             || Boolean(cfg.enableCustomOidc && cfg.oidcConfigured)
-            || Boolean(cfg.allowStandardJellyfinLogin);
+            || Boolean(cfg.allowStandardJellyfinLogin)
+            || Boolean(cfg.enablePasskeys && cfg.passkeysConfigured);
         var resolvedAccess = Boolean(cfg.hasAccess) || (bypassLan && isLocalLan && gateConfigured);
         var prevScopeKey = getShowcaseCacheScopeKey(prevCfg);
         var nextScopeKey = getShowcaseCacheScopeKey(cfg);
@@ -1636,6 +1639,8 @@
             oidcRequireAllowlist: Boolean(cfg.oidcRequireAllowlist),
             hasOidcClientSecret: Boolean(cfg.hasOidcClientSecret),
             allowStandardJellyfinLogin: Boolean(cfg.allowStandardJellyfinLogin),
+            enablePasskeys: Boolean(cfg.enablePasskeys),
+            passkeysConfigured: Boolean(cfg.passkeysConfigured),
             allowTvQuickConnect: Boolean(cfg.allowTvQuickConnect),
             quickConnectEnabled: Boolean(cfg.quickConnectEnabled),
             allowAdminFallbackLogin: Boolean(cfg.allowAdminFallbackLogin),

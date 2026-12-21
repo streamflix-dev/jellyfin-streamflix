@@ -27,15 +27,23 @@ public static class StreamFlixSessionService
     public const string AuthKindJellyfin = "jellyfin";
     public const string AuthKindJellyfinAdmin = "jellyfin_admin";
     public const string AuthKindQuickConnect = "quickconnect";
+    public const string AuthKindPasskey = "passkey";
+    public const string AuthKindPasskeyAdmin = "passkey_admin";
+
+    public static bool IsPasskeyAuthKind(string? kind)
+        => string.Equals(kind, AuthKindPasskey, StringComparison.Ordinal)
+            || string.Equals(kind, AuthKindPasskeyAdmin, StringComparison.Ordinal);
 
     public static bool IsJellyfinAuthKind(string? kind)
         => string.Equals(kind, AuthKindJellyfin, StringComparison.Ordinal)
             || string.Equals(kind, AuthKindJellyfinAdmin, StringComparison.Ordinal)
-            || string.Equals(kind, AuthKindQuickConnect, StringComparison.Ordinal);
+            || string.Equals(kind, AuthKindQuickConnect, StringComparison.Ordinal)
+            || IsPasskeyAuthKind(kind);
 
     public static bool IsNonAdminJellyfinAuthKind(string? kind)
         => string.Equals(kind, AuthKindJellyfin, StringComparison.Ordinal)
-            || string.Equals(kind, AuthKindQuickConnect, StringComparison.Ordinal);
+            || string.Equals(kind, AuthKindQuickConnect, StringComparison.Ordinal)
+            || string.Equals(kind, AuthKindPasskey, StringComparison.Ordinal);
     public const string AuthKindGuestPass = "guest_pass";
     public const string GuestHandoffCookieName = "sf_guest_handoff";
     public const string GuestHandoffTokenPurpose = "guest_handoff";
@@ -72,7 +80,8 @@ public static class StreamFlixSessionService
         string? JellyfinUserId = null,
         string? Username = null,
         string? GuestPassId = null,
-        string? LockedProfileId = null);
+        string? LockedProfileId = null,
+        string? PasskeyCredentialId = null);
 
     /// <summary>
     /// Short-lived HttpOnly cookie payload used to complete 1-click Guest Pass link/QR redemption.
@@ -263,6 +272,47 @@ public static class StreamFlixSessionService
         var sig = Base64UrlEncode(Sign(key, body));
         token = body + "." + sig;
         return new SessionInfo(string.Empty, expires, cleanKind, jellyfinUserId.Trim(), username.Trim());
+    }
+
+    /// <summary>
+    /// Issues a signed household session backed by a server-verified WebAuthn / FIDO2 passkey assertion,
+    /// bound to the credential's StreamFlix profile and linked Jellyfin user.
+    /// </summary>
+    public static SessionInfo IssuePasskeySession(
+        PluginConfiguration config,
+        bool isAdmin,
+        string jellyfinUserId,
+        string username,
+        string profileId,
+        string? credentialId,
+        out string token)
+    {
+        var key = GetOrCreateKey(config);
+        var lifetimeDays = Math.Clamp(config.SessionLifetimeDays <= 0 ? 30 : config.SessionLifetimeDays, 1, 365);
+        var expires = DateTimeOffset.UtcNow.AddDays(lifetimeDays);
+        var cleanKind = isAdmin ? AuthKindPasskeyAdmin : AuthKindPasskey;
+        var cleanUid = (jellyfinUserId ?? string.Empty).Trim();
+        var cleanUser = (username ?? string.Empty).Trim();
+        var cleanProfileId = (profileId ?? string.Empty).Trim();
+        var cleanCredId = string.IsNullOrWhiteSpace(credentialId) ? null : credentialId.Trim();
+
+        var payload = JsonSerializer.SerializeToUtf8Bytes(new SessionPayload
+        {
+            K = cleanKind,
+            E = string.Empty,
+            U = cleanUid,
+            Un = cleanUser,
+            Lp = cleanProfileId,
+            Pk = cleanCredId,
+            X = expires.ToUnixTimeSeconds(),
+            V = config.SessionVersion,
+            N = Convert.ToHexString(RandomNumberGenerator.GetBytes(8)),
+        });
+
+        var body = Base64UrlEncode(payload);
+        var sig = Base64UrlEncode(Sign(key, body));
+        token = body + "." + sig;
+        return new SessionInfo(string.Empty, expires, cleanKind, cleanUid, cleanUser, null, cleanProfileId, cleanCredId);
     }
 
     /// <summary>
@@ -679,6 +729,52 @@ public static class StreamFlixSessionService
                 }
 
                 return new SessionInfo(string.Empty, expires, AuthKindJellyfinAdmin, payload.U, payload.Un);
+            }
+
+            if (IsPasskeyAuthKind(kind))
+            {
+                // Passkey sessions are always bound to a single credential; reject tokens without one (fail closed).
+                if (!config.EnablePasskeys
+                    || string.IsNullOrWhiteSpace(payload.U)
+                    || string.IsNullOrWhiteSpace(payload.Lp)
+                    || string.IsNullOrWhiteSpace(payload.Pk))
+                {
+                    return null;
+                }
+
+                var profiles = config.Profiles ?? new List<StreamFlixProfileConfig>();
+                var boundProfile = profiles.FirstOrDefault(p =>
+                    p != null && string.Equals(p.Id, payload.Lp, StringComparison.Ordinal));
+                if (boundProfile == null || boundProfile.IsKids)
+                {
+                    return null;
+                }
+
+                if (!Guid.TryParse(payload.U, out var tokenUid)
+                    || tokenUid == Guid.Empty
+                    || !Guid.TryParse(boundProfile.JellyfinUserId, out var profileUid)
+                    || profileUid != tokenUid)
+                {
+                    return null;
+                }
+
+                var passkeys = config.Passkeys ?? new List<StreamFlixPasskeyCredential>();
+                var configuredRpId = string.Empty;
+                var hasConfiguredRpId = !string.IsNullOrWhiteSpace(config.PasskeyPublicOrigin)
+                    && StreamFlixWebAuthnService.TryNormalizeOriginAndRpId(config.PasskeyPublicOrigin, out _, out configuredRpId);
+                var matchedPk = passkeys.FirstOrDefault(pk =>
+                    pk != null
+                    && string.Equals(pk.Id, payload.Pk, StringComparison.Ordinal)
+                    && string.Equals(pk.ProfileId, boundProfile.Id, StringComparison.Ordinal)
+                    && Guid.TryParse(pk.JellyfinUserId, out var pkUid)
+                    && pkUid == tokenUid
+                    && (!hasConfiguredRpId || string.Equals(pk.RpId, configuredRpId, StringComparison.OrdinalIgnoreCase)));
+                if (matchedPk == null)
+                {
+                    return null;
+                }
+
+                return new SessionInfo(string.Empty, expires, kind, payload.U, payload.Un, null, boundProfile.Id, matchedPk.Id);
             }
 
             if (string.Equals(kind, AuthKindGuestPass, StringComparison.Ordinal))
@@ -1730,6 +1826,8 @@ public static class StreamFlixSessionService
         public string? Gp { get; set; }
 
         public string? Lp { get; set; }
+
+        public string? Pk { get; set; }
 
         public long X { get; set; }
 

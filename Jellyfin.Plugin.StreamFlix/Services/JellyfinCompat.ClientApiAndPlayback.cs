@@ -810,6 +810,7 @@ public static partial class JellyfinCompat
         // SaveUserData(User, ...) exists across Jellyfin 10.9, 10.10, 10.11, and 12.x
         // (the legacy SaveUserData(Guid, ...) overload was removed in Jellyfin 10.10).
         userDataManager.SaveUserData(user, item, userData, reason, cancellationToken);
+        InvalidateSeriesUnplayedCacheForUser(user?.Id ?? Guid.Empty);
     }
 
     private static int StableDailySeed(Guid id)

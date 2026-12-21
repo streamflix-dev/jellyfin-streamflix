@@ -300,6 +300,10 @@ public class SaveAdminConfigRequest
 
     public bool AllowTvQuickConnect { get; set; }
 
+    public bool? EnablePasskeys { get; set; }
+
+    public string? PasskeyPublicOrigin { get; set; }
+
     public bool AllowAdminFallbackLogin { get; set; }
 
     public bool AdminFallbackLanOnly { get; set; }
@@ -498,6 +502,10 @@ public class ImportConfigBackupRequest
     public bool? AllowStandardJellyfinLogin { get; set; }
 
     public bool? AllowTvQuickConnect { get; set; }
+
+    public bool? EnablePasskeys { get; set; }
+
+    public string? PasskeyPublicOrigin { get; set; }
 
     public bool? AllowAdminFallbackLogin { get; set; }
 
@@ -994,4 +1002,82 @@ public class MarkRecommendationReadRequest
 
     [JsonPropertyName("markAll")]
     public bool MarkAll { get; set; }
+}
+
+public class PasskeyRegisterBeginRequest
+{
+    [JsonPropertyName("profileId")]
+    public string? ProfileId { get; set; }
+
+    [JsonPropertyName("label")]
+    public string? Label { get; set; }
+
+    [JsonPropertyName("currentPin")]
+    public string? CurrentPin { get; set; }
+}
+
+public class PasskeyRegisterCompleteRequest
+{
+    [JsonPropertyName("challengeId")]
+    public string ChallengeId { get; set; } = string.Empty;
+
+    [JsonPropertyName("label")]
+    public string? Label { get; set; }
+
+    [JsonPropertyName("clientDataJSON")]
+    public string ClientDataJson { get; set; } = string.Empty;
+
+    [JsonPropertyName("attestationObject")]
+    public string AttestationObject { get; set; } = string.Empty;
+}
+
+public class PasskeyLoginBeginRequest
+{
+    [JsonPropertyName("deviceName")]
+    public string? DeviceName { get; set; }
+}
+
+public class PasskeyLoginCompleteRequest
+{
+    [JsonPropertyName("challengeId")]
+    public string ChallengeId { get; set; } = string.Empty;
+
+    [JsonPropertyName("credentialId")]
+    public string CredentialId { get; set; } = string.Empty;
+
+    [JsonPropertyName("clientDataJSON")]
+    public string ClientDataJson { get; set; } = string.Empty;
+
+    [JsonPropertyName("authenticatorData")]
+    public string AuthenticatorData { get; set; } = string.Empty;
+
+    [JsonPropertyName("signature")]
+    public string Signature { get; set; } = string.Empty;
+
+    [JsonPropertyName("deviceId")]
+    public string? DeviceId { get; set; }
+
+    [JsonPropertyName("deviceName")]
+    public string? DeviceName { get; set; }
+
+    [JsonPropertyName("appName")]
+    public string? AppName { get; set; }
+
+    [JsonPropertyName("appVersion")]
+    public string? AppVersion { get; set; }
+}
+
+public class PasskeyRevokeRequest
+{
+    [JsonPropertyName("credentialId")]
+    public string? CredentialId { get; set; }
+
+    [JsonPropertyName("id")]
+    public string? Id { get; set; }
+
+    [JsonPropertyName("profileId")]
+    public string? ProfileId { get; set; }
+
+    [JsonPropertyName("revokeAllForProfile")]
+    public bool RevokeAllForProfile { get; set; }
 }

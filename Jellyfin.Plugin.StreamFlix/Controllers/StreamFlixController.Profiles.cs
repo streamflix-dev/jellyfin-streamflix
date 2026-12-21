@@ -570,6 +570,7 @@ public partial class StreamFlixController
 
         var autoRevokedPassIds = new List<string>();
         var revokeUserIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var callerPasskeyRevoked = false;
         await SyncLock.WaitAsync().ConfigureAwait(false);
         try
         {
@@ -764,6 +765,19 @@ public partial class StreamFlixController
                         revokeUserIds.Add(existing.JellyfinUserId);
                     }
                 }
+
+                // A PIN, lock, link, or Kids change invalidates passkeys enrolled under the previous profile protections.
+                if (existing.IsKids || linkChanged || lockChanged || pinChanged)
+                {
+                    var removedPk = RemoveProfilePasskeysNoLock(config, existing.Id);
+                    if (removedPk > 0
+                        && caller.Session != null
+                        && StreamFlixSessionService.IsPasskeyAuthKind(caller.Session.AuthKind)
+                        && string.Equals(caller.Session.LockedProfileId, existing.Id, StringComparison.OrdinalIgnoreCase))
+                    {
+                        callerPasskeyRevoked = true;
+                    }
+                }
             }
 
             // Copy-on-write: lock-free readers enumerate these lists outside SyncLock.
@@ -817,7 +831,7 @@ public partial class StreamFlixController
 
             foreach (var rUid in revokeUserIds)
             {
-                var preserve = caller.JellyfinUser != null && Guid.TryParse(rUid, out var rGuid) && caller.JellyfinUser.Id == rGuid
+                var preserve = !callerPasskeyRevoked && caller.JellyfinUser != null && Guid.TryParse(rUid, out var rGuid) && caller.JellyfinUser.Id == rGuid
                     ? callerActiveToken
                     : null;
                 await RevokeProfileUserJellyfinSessionsAsync(rUid, preserve).ConfigureAwait(false);
@@ -981,6 +995,7 @@ public partial class StreamFlixController
         var shouldDeleteUser = false;
 
         var revokedForDeletedProfile = new List<string>();
+        var removedDeletedProfilePasskeys = 0;
         await SyncLock.WaitAsync().ConfigureAwait(false);
         try
         {
@@ -1006,6 +1021,7 @@ public partial class StreamFlixController
             config.DeletedProfileIds = deletedIds;
             RemoveGuestPassManagerGrantNoLock(config, target.Id);
             revokedForDeletedProfile.AddRange(RemoveProfileGuestPassesNoLock(config, target.Id));
+            removedDeletedProfilePasskeys = RemoveProfilePasskeysNoLock(config, target.Id);
 
             currentProfiles.Remove(target);
             config.Profiles = currentProfiles;
@@ -1035,10 +1051,17 @@ public partial class StreamFlixController
         }
 
         if (!string.IsNullOrWhiteSpace(deletedUserId)
-            && !IsJellyfinUserIdStillLinked(config, deletedUserId))
+            && (!IsJellyfinUserIdStillLinked(config, deletedUserId) || removedDeletedProfilePasskeys > 0))
         {
             string? callerActiveToken = null;
-            if (caller.JellyfinUser != null && Guid.TryParse(deletedUserId, out var deletedGuid) && caller.JellyfinUser.Id == deletedGuid)
+            var callerUsedDeletedPasskey = removedDeletedProfilePasskeys > 0
+                && caller.Session != null
+                && StreamFlixSessionService.IsPasskeyAuthKind(caller.Session.AuthKind)
+                && string.Equals(caller.Session.LockedProfileId, deletedProfileId, StringComparison.OrdinalIgnoreCase);
+            if (!callerUsedDeletedPasskey
+                && caller.JellyfinUser != null
+                && Guid.TryParse(deletedUserId, out var deletedGuid)
+                && caller.JellyfinUser.Id == deletedGuid)
             {
                 try
                 {
@@ -1310,6 +1333,14 @@ public partial class StreamFlixController
     private ObjectResult? CheckGoogleLock(PluginConfiguration config, StreamFlixProfileConfig profile, CallerContext caller)
     {
         if (string.IsNullOrWhiteSpace(profile.GoogleAccountEmail) || caller.IsAdmin)
+        {
+            return null;
+        }
+
+        if (caller.Session != null
+            && StreamFlixSessionService.IsPasskeyAuthKind(caller.Session.AuthKind)
+            && !string.IsNullOrWhiteSpace(caller.Session.LockedProfileId)
+            && string.Equals(caller.Session.LockedProfileId, profile.Id, StringComparison.Ordinal))
         {
             return null;
         }
@@ -1775,6 +1806,19 @@ public partial class StreamFlixController
 
         if (IsOwnProfileScopedJellyfinCaller(config, caller))
         {
+            if (sess != null
+                && StreamFlixSessionService.IsPasskeyAuthKind(sessKind)
+                && (string.IsNullOrWhiteSpace(sess.LockedProfileId)
+                    || !string.Equals(profile.Id, sess.LockedProfileId, StringComparison.Ordinal)))
+            {
+                errorResult = StatusCode(403, new
+                {
+                    code = "profile_account_mismatch",
+                    message = "Your passkey session is locked to its own profile.",
+                });
+                return false;
+            }
+
             var callerJfUid = ResolveScopedJellyfinUserId(caller);
             if (resolvedUser == null || callerJfUid == Guid.Empty || resolvedUser.Id != callerJfUid)
             {
@@ -1922,6 +1966,25 @@ public partial class StreamFlixController
         return revokedIds;
     }
 
+    internal static int RemoveProfilePasskeysNoLock(PluginConfiguration config, string? profileId)
+    {
+        if (config.Passkeys == null || config.Passkeys.Count == 0 || string.IsNullOrWhiteSpace(profileId))
+        {
+            return 0;
+        }
+
+        var remaining = config.Passkeys
+            .Where(pk => pk != null && !string.Equals(pk.ProfileId, profileId, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        var removed = config.Passkeys.Count - remaining.Count;
+        if (removed > 0)
+        {
+            config.Passkeys = remaining;
+        }
+
+        return removed;
+    }
+
     private object MapProfilePublic(PluginConfiguration config, StreamFlixProfileConfig p, CallerContext caller)
     {
         JUser? linkedUser = null;
@@ -1940,13 +2003,21 @@ public partial class StreamFlixController
         var callerOwnsLock = lockEmail != null && DoesCallerOwnExplicitLock(config, lockEmail, p.AccountLockKind, caller);
         var effectiveLockKind = lockEmail != null ? ResolveEffectiveLockKind(config, p) : string.Empty;
         var canActivate = CanCallerActivateProfile(config, p, linkedUser, isAdmin, caller, out _);
-        var googleLockSatisfied = isGuest || lockEmail == null || callerOwnsLock || caller.IsAdmin;
+        var passkeyOwnsProfile = caller.Session != null
+            && StreamFlixSessionService.IsPasskeyAuthKind(caller.Session.AuthKind)
+            && !string.IsNullOrWhiteSpace(caller.Session.LockedProfileId)
+            && string.Equals(caller.Session.LockedProfileId, p.Id, StringComparison.Ordinal);
+        var googleLockSatisfied = isGuest || lockEmail == null || callerOwnsLock || passkeyOwnsProfile || caller.IsAdmin;
         var exposeLinkScope = ShouldExposeProfileLinkScope(
             canActivate,
             googleLockSatisfied,
             IsEffectiveActiveAdmin(caller),
             caller.JellyfinUser != null && IsProfileLinkedToUserId(p, caller.JellyfinUser.Id));
         var canManageGuestPasses = !isGuest && !p.IsKids && (isAdmin || IsProfileAllowedGuestPassManager(config, p));
+        var passkeyCount = exposeLinkScope && !isGuest && !p.IsKids
+            ? (config.Passkeys ?? new List<StreamFlixPasskeyCredential>())
+                .Count(pk => pk != null && string.Equals(pk.ProfileId, p.Id, StringComparison.OrdinalIgnoreCase))
+            : 0;
 
         return new
         {
@@ -1964,6 +2035,7 @@ public partial class StreamFlixController
             showInHouseholdPicker = !IsExternalUserProfile(p),
             canActivate,
             canManageGuestPasses,
+            passkeyCount,
             allowLiveTv = !p.IsKids && StreamFlixStartupTask.HasLiveTvAccessCompat(linkedUser),
             maturityRating = p.MaturityRating,
             hasPin = !isGuest && StreamFlixSessionService.IsConfiguredPin(p.PinCode),

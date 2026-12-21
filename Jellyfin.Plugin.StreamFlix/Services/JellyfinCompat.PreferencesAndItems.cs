@@ -1,9 +1,11 @@
 using System;
 using System.Collections;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -425,6 +427,253 @@ public static partial class JellyfinCompat
     private static readonly MethodInfo? BaseItemGetMediaStreamsMethod = typeof(BaseItem).GetMethod("GetMediaStreams", BindingFlags.Public | BindingFlags.Instance, null, Type.EmptyTypes, null);
     private static readonly MethodInfo? UserDataGetDtoMethod = typeof(IUserDataManager).GetMethod("GetUserDataDto", BindingFlags.Public | BindingFlags.Instance, null, new[] { typeof(BaseItem), typeof(JUser) }, null);
     private static readonly PropertyInfo? UserDataDtoUnplayedCountProp = UserDataGetDtoMethod?.ReturnType.GetProperty("UnplayedItemCount", BindingFlags.Public | BindingFlags.Instance);
+    private static readonly PropertyInfo? BaseItemDateModifiedProp = typeof(BaseItem).GetProperty("DateModified", BindingFlags.Public | BindingFlags.Instance);
+    private static readonly PropertyInfo? BaseItemDateLastRefreshedProp = typeof(BaseItem).GetProperty("DateLastRefreshed", BindingFlags.Public | BindingFlags.Instance);
+    private static readonly PropertyInfo? BaseItemEtagProp = typeof(BaseItem).GetProperty("ETag", BindingFlags.Public | BindingFlags.Instance);
+
+    internal readonly record struct MediaSpecsCacheKey(Guid ItemId, long ModifiedTicks, long RefreshedTicks, string ETag, int Width, int Height);
+
+    internal readonly record struct SeriesUnplayedCacheKey(Guid UserId, Guid SeriesId);
+
+    internal sealed class BoundedTtlCache<TKey, TValue>
+        where TKey : notnull
+    {
+        private readonly record struct CacheEntry(TValue Value, long ExpiresAtUtcTicks);
+
+        private readonly ConcurrentDictionary<TKey, CacheEntry> _entries = new();
+        private readonly object _pruneLock = new();
+        private readonly int _maxEntries;
+        private readonly TimeSpan _ttl;
+
+        public BoundedTtlCache(int maxEntries, TimeSpan ttl)
+        {
+            _maxEntries = Math.Max(1, maxEntries);
+            _ttl = ttl > TimeSpan.Zero ? ttl : TimeSpan.FromSeconds(1);
+        }
+
+        public int Count => _entries.Count;
+
+        public bool TryGet(TKey key, DateTimeOffset nowUtc, out TValue value)
+        {
+            if (_entries.TryGetValue(key, out var entry))
+            {
+                if (entry.ExpiresAtUtcTicks > nowUtc.UtcTicks)
+                {
+                    value = entry.Value;
+                    return true;
+                }
+
+                _entries.TryRemove(new KeyValuePair<TKey, CacheEntry>(key, entry));
+            }
+
+            value = default!;
+            return false;
+        }
+
+        public void Set(TKey key, TValue value, DateTimeOffset nowUtc)
+        {
+            var nowTicks = nowUtc.UtcTicks;
+            if (_entries.Count >= _maxEntries && !_entries.ContainsKey(key))
+            {
+                PruneIfNeeded(nowTicks);
+            }
+
+            var expiresAt = nowTicks <= long.MaxValue - _ttl.Ticks ? nowTicks + _ttl.Ticks : long.MaxValue;
+            _entries[key] = new CacheEntry(value, expiresAt);
+        }
+
+        public void RemoveWhere(Func<TKey, bool> predicate)
+        {
+            foreach (var kv in _entries)
+            {
+                if (predicate(kv.Key))
+                {
+                    _entries.TryRemove(kv.Key, out _);
+                }
+            }
+        }
+
+        public void Clear() => _entries.Clear();
+
+        private void PruneIfNeeded(long nowTicks)
+        {
+            lock (_pruneLock)
+            {
+                if (_entries.Count < _maxEntries)
+                {
+                    return;
+                }
+
+                foreach (var kv in _entries)
+                {
+                    if (kv.Value.ExpiresAtUtcTicks <= nowTicks)
+                    {
+                        _entries.TryRemove(kv);
+                    }
+                }
+
+                if (_entries.Count < _maxEntries)
+                {
+                    return;
+                }
+
+                var toEvict = Math.Max(1, _maxEntries / 4);
+                var oldest = _entries
+                    .OrderBy(kv => kv.Value.ExpiresAtUtcTicks)
+                    .Take(toEvict)
+                    .ToList();
+                foreach (var oldEntry in oldest)
+                {
+                    _entries.TryRemove(oldEntry);
+                }
+            }
+        }
+    }
+
+    internal const int MaxHubMediaSpecsCacheEntries = 2048;
+    internal const int MaxHubSeriesUnplayedCacheEntries = 2048;
+    internal static readonly TimeSpan HubMediaSpecsCacheTtl = TimeSpan.FromMinutes(10);
+    internal static readonly TimeSpan HubSeriesUnplayedCacheTtl = TimeSpan.FromSeconds(20);
+
+    internal static readonly BoundedTtlCache<MediaSpecsCacheKey, CompactMediaSpecs?> MediaSpecsTtlCache =
+        new(MaxHubMediaSpecsCacheEntries, HubMediaSpecsCacheTtl);
+
+    internal static readonly BoundedTtlCache<SeriesUnplayedCacheKey, int?> SeriesUnplayedTtlCache =
+        new(MaxHubSeriesUnplayedCacheEntries, HubSeriesUnplayedCacheTtl);
+
+    private static readonly ConditionalWeakTable<IUserDataManager, object> UserDataSavedHookedInstances = new();
+    private static readonly object UserDataHookLock = new();
+    private static readonly MethodInfo? GenericUserDataSavedHandlerMethod =
+        typeof(JellyfinCompat).GetMethod(nameof(OnUserDataSavedCompat), BindingFlags.NonPublic | BindingFlags.Static);
+
+    internal static void EnsureUserDataSavedHookRegistered(IUserDataManager? userDataManager)
+    {
+        if (userDataManager == null || GenericUserDataSavedHandlerMethod == null)
+        {
+            return;
+        }
+
+        lock (UserDataHookLock)
+        {
+            if (UserDataSavedHookedInstances.TryGetValue(userDataManager, out _))
+            {
+                return;
+            }
+
+            try
+            {
+                var ev = typeof(IUserDataManager).GetEvent("UserDataSaved", BindingFlags.Public | BindingFlags.Instance)
+                    ?? userDataManager.GetType().GetEvent("UserDataSaved", BindingFlags.Public | BindingFlags.Instance);
+                var handlerType = ev?.EventHandlerType;
+                if (ev == null || handlerType == null || !handlerType.IsGenericType)
+                {
+                    return;
+                }
+
+                var args = handlerType.GetGenericArguments();
+                if (args.Length != 1)
+                {
+                    return;
+                }
+
+                var closedMethod = GenericUserDataSavedHandlerMethod.MakeGenericMethod(args[0]);
+                var del = Delegate.CreateDelegate(handlerType, closedMethod, throwOnBindFailure: false);
+                if (del != null)
+                {
+                    ev.AddEventHandler(userDataManager, del);
+                    UserDataSavedHookedInstances.Add(userDataManager, del);
+                }
+            }
+            catch
+            {
+                // Ignore if runtime Jellyfin build alters event signature; short 20s TTL still bounds staleness.
+            }
+        }
+    }
+
+    private static class UserDataSavedArgsAccessor<TArgs>
+    {
+        public static readonly PropertyInfo? UserIdProp =
+            typeof(TArgs).GetProperty("UserId", BindingFlags.Public | BindingFlags.Instance);
+    }
+
+    private static void OnUserDataSavedCompat<TArgs>(object? sender, TArgs e)
+    {
+        if (e == null)
+        {
+            return;
+        }
+
+        try
+        {
+            var raw = UserDataSavedArgsAccessor<TArgs>.UserIdProp?.GetValue(e);
+            if (raw is Guid uid && uid != Guid.Empty)
+            {
+                InvalidateSeriesUnplayedCacheForUser(uid);
+            }
+        }
+        catch
+        {
+            // Never let a cache invalidation hook disrupt Jellyfin's UserDataSaved pipeline.
+        }
+    }
+
+    internal static void InvalidateSeriesUnplayedCacheForUser(Guid userId)
+    {
+        if (userId == Guid.Empty)
+        {
+            return;
+        }
+
+        SeriesUnplayedTtlCache.RemoveWhere(k => k.UserId == userId);
+    }
+
+    internal static void ResetHubBootstrapCachesForTests()
+    {
+        MediaSpecsTtlCache.Clear();
+        SeriesUnplayedTtlCache.Clear();
+    }
+
+    private static long ReadDateUtcTicksCompat(object target, PropertyInfo? prop)
+    {
+        if (prop == null)
+        {
+            return 0L;
+        }
+
+        try
+        {
+            var raw = prop.GetValue(target);
+            if (raw is DateTime dt)
+            {
+                return dt == default ? 0L : dt.ToUniversalTime().Ticks;
+            }
+
+            if (raw is DateTimeOffset dto)
+            {
+                return dto.UtcTicks;
+            }
+        }
+        catch
+        {
+            // Ignore reflection mismatch
+        }
+
+        return 0L;
+    }
+
+    private static MediaSpecsCacheKey BuildMediaSpecsCacheKey(BaseItem item)
+    {
+        var modTicks = ReadDateUtcTicksCompat(item, BaseItemDateModifiedProp);
+        var refTicks = ReadDateUtcTicksCompat(item, BaseItemDateLastRefreshedProp);
+        var etag = ReadStringCompat(item, BaseItemEtagProp) ?? string.Empty;
+        if (etag.Length > 64)
+        {
+            etag = etag.Substring(0, 64);
+        }
+
+        return new MediaSpecsCacheKey(item.Id, modTicks, refTicks, etag, item.Width, item.Height);
+    }
 
     private static int? ReadNullableInt(object target, PropertyInfo? prop)
     {
@@ -652,6 +901,18 @@ public static partial class JellyfinCompat
             return cached;
         }
 
+        var nowUtc = DateTimeOffset.UtcNow;
+        var ttlKey = BuildMediaSpecsCacheKey(item);
+        if (MediaSpecsTtlCache.TryGet(ttlKey, nowUtc, out var ttlCached))
+        {
+            if (cache != null)
+            {
+                cache[item.Id] = ttlCached;
+            }
+
+            return ttlCached;
+        }
+
         CompactMediaSpecs? result = null;
         try
         {
@@ -694,6 +955,7 @@ public static partial class JellyfinCompat
             }
 
             result = ParseCompactMediaSpecs(inputs, item.Width > 0 ? item.Width : null, item.Height > 0 ? item.Height : null);
+            MediaSpecsTtlCache.Set(ttlKey, result, nowUtc);
         }
         catch
         {
@@ -715,7 +977,7 @@ public static partial class JellyfinCompat
         ILibraryManager libraryManager,
         Dictionary<Guid, int?>? cache)
     {
-        if (series.Id == Guid.Empty)
+        if (series.Id == Guid.Empty || user == null || user.Id == Guid.Empty)
         {
             return null;
         }
@@ -725,7 +987,20 @@ public static partial class JellyfinCompat
             return cached;
         }
 
+        var nowUtc = DateTimeOffset.UtcNow;
+        var ttlKey = new SeriesUnplayedCacheKey(user.Id, series.Id);
+        if (SeriesUnplayedTtlCache.TryGet(ttlKey, nowUtc, out var ttlCached))
+        {
+            if (cache != null)
+            {
+                cache[series.Id] = ttlCached;
+            }
+
+            return ttlCached;
+        }
+
         int? count = null;
+        var resolvedCleanly = false;
         try
         {
             if (UserDataGetDtoMethod != null)
@@ -738,6 +1013,7 @@ public static partial class JellyfinCompat
                     if (val is int i && i >= 0)
                     {
                         count = i;
+                        resolvedCleanly = true;
                     }
                 }
             }
@@ -755,12 +1031,19 @@ public static partial class JellyfinCompat
                 if (computed >= 0)
                 {
                     count = computed;
+                    resolvedCleanly = true;
                 }
             }
         }
         catch
         {
             count = null;
+            resolvedCleanly = false;
+        }
+
+        if (resolvedCleanly)
+        {
+            SeriesUnplayedTtlCache.Set(ttlKey, count, nowUtc);
         }
 
         if (cache != null)

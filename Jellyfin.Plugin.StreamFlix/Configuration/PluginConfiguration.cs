@@ -190,6 +190,48 @@ public class StreamFlixGuestPass
 }
 
 /// <summary>
+/// Represents a WebAuthn / FIDO2 Passkey credential bound to a single non-Kids StreamFlix profile
+/// and its linked Jellyfin user account.
+/// </summary>
+public class StreamFlixPasskeyCredential
+{
+    /// <summary>
+    /// Gets or sets the Base64URL-encoded WebAuthn credential identifier.
+    /// </summary>
+    public string Id { get; set; } = string.Empty;
+
+    public string ProfileId { get; set; } = string.Empty;
+
+    public string JellyfinUserId { get; set; } = string.Empty;
+
+    public string Label { get; set; } = "Passkey";
+
+    /// <summary>
+    /// Gets or sets the Relying Party ID (canonical hostname) to which this credential is cryptographically bound.
+    /// </summary>
+    public string RpId { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the COSE public key algorithm identifier (<c>-7</c> for ES256, <c>-257</c> for RS256).
+    /// </summary>
+    public int Algorithm { get; set; }
+
+    /// <summary>
+    /// Gets or sets the Base64-encoded DER <c>SubjectPublicKeyInfo</c> public key material.
+    /// </summary>
+    public string PublicKeySpkiBase64 { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the last verified authenticator signature counter for clone/rollback detection.
+    /// </summary>
+    public uint SignCount { get; set; }
+
+    public string CreatedAtUtc { get; set; } = string.Empty;
+
+    public string? LastUsedAtUtc { get; set; }
+}
+
+/// <summary>
 /// Plugin configuration stored directly on the Jellyfin Server (`plugins/configurations/Jellyfin.Plugin.StreamFlix.xml`).
 /// Lists are initialized empty in the parameterless constructor so .NET XmlSerializer does not re-add deleted
 /// default profiles when deserializing configuration from disk.
@@ -206,6 +248,9 @@ public class PluginConfiguration : BasePluginConfiguration
         EnableGoogleSignIn = true;
         AllowStandardJellyfinLogin = false;
         AllowTvQuickConnect = false;
+        EnablePasskeys = false;
+        PasskeyPublicOrigin = string.Empty;
+        Passkeys = new List<StreamFlixPasskeyCredential>();
         AllowAdminFallbackLogin = false;
         AdminFallbackLanOnly = false;
         BypassLoginGateOnLan = false;
@@ -344,6 +389,23 @@ public class PluginConfiguration : BasePluginConfiguration
     /// on the Smart TV Sign-In Gate (disabled by default; requires Quick Connect enabled in Jellyfin).
     /// </summary>
     public bool AllowTvQuickConnect { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether native WebAuthn / FIDO2 Passkey sign-in (Face ID, Touch ID, Windows Hello, hardware keys) is enabled.
+    /// Disabled by default until enabled by an administrator over HTTPS (or localhost).
+    /// </summary>
+    public bool EnablePasskeys { get; set; }
+
+    /// <summary>
+    /// Gets or sets an optional canonical origin (for example <c>https://stream.example.com</c>) used to bind WebAuthn
+    /// ceremonies without relying on request host headers. Leave empty to derive safely from the request / trusted reverse proxy.
+    /// </summary>
+    public string PasskeyPublicOrigin { get; set; }
+
+    /// <summary>
+    /// Gets or sets registered WebAuthn / FIDO2 passkey credentials bound to non-Kids household profiles.
+    /// </summary>
+    public List<StreamFlixPasskeyCredential> Passkeys { get; set; }
 
     /// <summary>
     /// Gets or sets a value indicating whether an opt-in "Admin Sign-In" link (disabled by default) is shown on the

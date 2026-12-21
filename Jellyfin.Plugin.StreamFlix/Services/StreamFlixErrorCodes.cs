@@ -32,6 +32,9 @@ public static class StreamFlixErrorCodes
     public const string JellyfinSessionRequired = "SF-AUTH-110";
     public const string RemoteAccessDisabled = "SF-AUTH-111";
     public const string CrossOriginForbidden = "SF-AUTH-112";
+    public const string PasskeyDisabled = "SF-AUTH-113";
+    public const string PasskeyVerificationFailed = "SF-AUTH-114";
+    public const string PasskeyOriginRequired = "SF-AUTH-115";
 
     // Custom OpenID Connect / SSO (200-299)
     public const string OidcNotConfigured = "SF-OIDC-201";
@@ -139,6 +142,13 @@ public static class StreamFlixErrorCodes
         ["quickconnect_disabled"] = StandardLoginDisabled,
         ["quickconnect_invalid"] = InvalidCredentials,
         ["quickconnect_expired"] = InvalidCredentials,
+        ["passkey_disabled"] = PasskeyDisabled,
+        ["passkey_invalid"] = PasskeyVerificationFailed,
+        ["passkey_challenge_expired"] = PasskeyVerificationFailed,
+        ["passkey_clone_detected"] = PasskeyVerificationFailed,
+        ["passkey_https_required"] = PasskeyOriginRequired,
+        ["passkey_limit_reached"] = BadRequestPayload,
+        ["passkey_kids_forbidden"] = ProfileActivationForbidden,
 
         ["oidc_disabled"] = OidcNotConfigured,
         ["oidc_unconfigured"] = OidcNotConfigured,
@@ -306,6 +316,19 @@ public static class StreamFlixErrorCodes
                 400 => BadRequestPayload,
                 401 => HouseholdSignInRequired,
                 403 => ForbiddenGeneric,
+                404 => NotFoundGeneric,
+                429 => LoginRateLimited,
+                _ => InternalServerError,
+            };
+        }
+
+        if (path.Contains("/passkeys", StringComparison.Ordinal))
+        {
+            return statusCode switch
+            {
+                400 => BadRequestPayload,
+                401 => PasskeyVerificationFailed,
+                403 => PasskeyDisabled,
                 404 => NotFoundGeneric,
                 429 => LoginRateLimited,
                 _ => InternalServerError,

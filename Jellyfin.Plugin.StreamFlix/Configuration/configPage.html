@@ -720,6 +720,49 @@
                                     </div>
                                 </div>
 
+                                <!-- Method 3b: Native Passkeys (WebAuthn / FIDO2) -->
+                                <div class="bfx-method-card" id="PasskeysMethodCard">
+                                    <div class="bfx-method-top">
+                                        <div class="checkboxContainer checkboxContainer-withDescription">
+                                            <label class="emby-checkbox-label">
+                                                <input id="EnablePasskeys" name="EnablePasskeys" type="checkbox" is="emby-checkbox" />
+                                                <span>Passkeys (Face ID, Touch ID, Windows Hello &amp; Security Keys)</span>
+                                            </label>
+                                            <div class="fieldDescription checkboxFieldDescription">Passwordless WebAuthn/FIDO2 sign-in bound to each non-Kids profile. Requires HTTPS (or <code>localhost</code>) with user verification.</div>
+                                        </div>
+                                        <span class="bfx-pill" id="PasskeysCardPill">Off</span>
+                                    </div>
+
+                                    <div class="bfx-method-body hide" id="PasskeysConfigBody">
+                                        <div class="bfx-callout hide" id="PasskeysHttpsWarning">
+                                            <strong>HTTPS Required for Passkeys:</strong> This browser is currently accessing Jellyfin over plain HTTP on a non-localhost address. Configure HTTPS via a reverse proxy (or set an HTTPS <strong>Passkey Public Origin</strong> below) so household browsers can register and sign in with passkeys.
+                                        </div>
+                                        <div class="bfx-callout ok hide" id="PasskeysReadyCallout">
+                                            <strong id="PasskeysReadyTitle">Passkeys ready.</strong>
+                                            <span id="PasskeysReadyDetail">Non-Kids household members can add passkeys in Settings -&gt; Passkeys and sign in from the Sign-In screen.</span>
+                                        </div>
+
+                                        <details class="bfx-details" id="PasskeysOriginDetails">
+                                            <summary>Public HTTPS Origin Override (optional for reverse proxies)</summary>
+                                            <div class="inputContainer" style="margin:8px 0 0;">
+                                                <label class="inputLabel inputLabelUnfocused" for="PasskeyPublicOrigin">Passkey Public Origin</label>
+                                                <input id="PasskeyPublicOrigin" name="PasskeyPublicOrigin" type="text" is="emby-input" autocomplete="off" placeholder="https://stream.example.com" />
+                                                <div class="fieldDescription">Leave blank to auto-detect from your reverse proxy HTTPS headers. Changing this domain invalidates passkeys bound to the previous domain.</div>
+                                            </div>
+                                        </details>
+
+                                        <div style="margin-top:12px;">
+                                            <div class="bfx-row" style="justify-content:space-between; align-items:center; margin-bottom:6px;">
+                                                <div class="inputLabel" style="margin:0;">Registered Passkeys</div>
+                                                <button type="button" class="bfx-btn bfx-btn-sm" id="StreamFlixRefreshPasskeysBtn">Refresh</button>
+                                            </div>
+                                            <div id="StreamFlixAdminPasskeysList">
+                                                <div class="bfx-empty">No passkeys registered yet.</div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
                                 <!-- Method 4: Jellyfin Quick Connect on TVs -->
                                 <div class="bfx-method-card" id="QuickConnectMethodCard">
                                     <div class="bfx-method-top">
@@ -815,7 +858,7 @@
                             </div>
 
                             <div class="bfx-callout hide" id="StreamFlixNoAuthMethodWarning">
-                                All household sign-in methods (<strong>Google</strong>, <strong>Custom OIDC</strong>, and <strong>Jellyfin Password</strong>) are currently off or unconfigured — only Jellyfin Administrators (and Guest Pass holders, if enabled) will be able to sign in.
+                                All household sign-in methods (<strong>Google</strong>, <strong>Custom OIDC</strong>, <strong>Jellyfin Password</strong>, and <strong>Passkeys</strong>) are currently off or unconfigured — only Jellyfin Administrators (and Guest Pass holders, if enabled) will be able to sign in.
                             </div>
 
                             <div class="bfx-session-row">

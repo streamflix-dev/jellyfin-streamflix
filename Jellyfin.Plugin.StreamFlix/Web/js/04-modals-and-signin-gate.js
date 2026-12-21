@@ -4,6 +4,7 @@
        ---------------------------------------------------------------------- */
     var GOOGLE_G_SVG = '<svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>';
     var OIDC_SSO_SVG = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8.5" cy="12" r="4.2"/><path d="M12.7 12H21M18 12v3M21 12v2.2"/></svg>';
+    var PASSKEY_BTN_SVG = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9.5" cy="7.5" r="3.5"/><path d="M3.5 19a6 6 0 0 1 9.8-4.6"/><circle cx="17.5" cy="14" r="2.6"/><path d="M17.5 16.6V21M17.5 19.2h2.2"/></svg>';
     var JELLYFIN_USER_SVG = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg>';
     var GOOGLE_BADGE_SVG = '<svg width="14" height="14" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>';
     var OIDC_BADGE_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8.5" cy="12" r="4.2"/><path d="M12.7 12H21M18 12v3M21 12v2.2"/></svg>';
@@ -1026,14 +1027,14 @@
 
     function renderGoogleAuthGate(statusText, errorText) {
         var cfg = state.config || DEFAULT_CONFIG;
-        var busy = Boolean(state.verifyingGoogle || state.startingOidcRedirect || state.startingGoogleDesktopRelay);
+        var busy = Boolean(state.verifyingGoogle || state.passkeyInFlight || state.startingOidcRedirect || state.startingGoogleDesktopRelay);
         var waitingExternalBrowser = Boolean((state.startingOidcRedirect || state.startingGoogleDesktopRelay)
             && typeof canOpenExternalSystemBrowser === 'function'
             && canOpenExternalSystemBrowser());
         var stageHtml;
         var viewKey = 'auth';
 
-        if (!state.configFresh && !state.configAttempted && !cfg.googleConfigured && !cfg.oidcConfigured && !cfg.allowStandardJellyfinLogin) {
+        if (!state.configFresh && !state.configAttempted && !cfg.googleConfigured && !cfg.oidcConfigured && !cfg.allowStandardJellyfinLogin && !cfg.enablePasskeys) {
             // Server config hasn't arrived yet: show a neutral loader instead of flashing the setup card
             setGateView('loading', '', ''
                 + '<div class="streamflix-center-stage">'
@@ -1066,17 +1067,19 @@
         var isTvGate = (typeof detectTvEnvironment === 'function' && detectTvEnvironment())
             || (typeof isTvOrDpadActive === 'function' && isTvOrDpadActive());
         var isPhoneGate = !isTvGate && (typeof detectPhoneEnvironment === 'function' && detectPhoneEnvironment());
+        var passkeyEnabled = !isTvGate && typeof isPasskeySignInAvailable === 'function' && isPasskeySignInAvailable();
+        var passkeyConfigured = Boolean(cfg.enablePasskeys && cfg.passkeysConfigured);
         var tvQuickConnectReady = isTvGate && Boolean(state.config && state.config.allowTvQuickConnect && state.config.quickConnectEnabled);
         var showTvQuickConnect = tvQuickConnectReady && !state.guestPassExpanded && !state.adminLoginExpanded && Boolean(state.tvQuickConnectExpanded);
         var showQrSidePanel = isTvGate
             ? (!state.guestPassExpanded && !state.adminLoginExpanded && !showTvQuickConnect)
-            : (!state.guestPassExpanded && !state.adminLoginExpanded && (ssoEnabled || stdEnabled) && Boolean(state.tvQrExpanded));
+            : (!state.guestPassExpanded && !state.adminLoginExpanded && (ssoEnabled || stdEnabled || passkeyEnabled || passkeyConfigured) && Boolean(state.tvQrExpanded));
         var tvQcFootBtnHtml = (tvQuickConnectReady && !showTvQuickConnect)
             ? ('<button type="button" class="streamflix-admin-fallback-link streamflix-tv-qc-trigger-btn" id="streamflix-expand-tv-qc">'
                 + icon('link') + '<span>' + escapeHtml(sfT('quick_connect')) + '</span>'
                 + '</button>')
             : '';
-        var qrToggleFootBtnHtml = (!isPhoneGate && !isTvGate && (ssoEnabled || stdEnabled))
+        var qrToggleFootBtnHtml = (!isPhoneGate && !isTvGate && (ssoEnabled || stdEnabled || passkeyEnabled || passkeyConfigured))
             ? ('<button type="button" class="streamflix-admin-fallback-link" id="streamflix-toggle-tv-qr">'
                 + icon('qr') + '<span>' + escapeHtml(state.tvQrExpanded ? sfT('hide_phone_qr') : sfT('scan_phone')) + '</span>'
                 + '</button>')
@@ -1109,6 +1112,13 @@
                     + '</span></div>')
                 : '');
 
+        var passkeyBtnHtml = passkeyEnabled
+            ? '<button type="button" class="streamflix-passkey-btn' + ((!ssoEnabled && !stdEnabled) ? ' streamflix-passkey-btn-primary' : '') + '" id="streamflix-passkey-login-btn"' + (busy ? ' disabled' : '') + '>'
+              + PASSKEY_BTN_SVG
+              + '<span>' + escapeHtml(state.passkeyInFlight ? 'Verifying passkey…' : 'Sign in with Passkey') + '</span>'
+              + '</button>'
+            : '';
+
         var ssoButtonsHtml = '<div class="streamflix-sso-stack">'
             + (googleEnabled
                 ? '<button type="button" class="streamflix-google-btn" id="streamflix-google-login-btn"' + (busy ? ' disabled' : '') + '>'
@@ -1122,6 +1132,7 @@
                   + '<span>' + (state.startingOidcRedirect ? (waitingExternalBrowser ? 'Waiting for browser…' : 'Redirecting…') : (busy ? 'Verifying…' : ('Continue with ' + escapeHtml(oidcLabel)))) + '</span>'
                   + '</button>'
                 : '')
+            + passkeyBtnHtml
             + '</div>';
 
         var ssoLeadCopy = (googleEnabled && oidcEnabled)
@@ -1216,12 +1227,14 @@
                 + '    </div>'
                 + '  </div>'
                 + '</div>';
-        } else if (!ssoEnabled && !stdEnabled) {
-            // Setup / Owner-Only Mode: inline Netflix-themed Administrator login + quick setup guide
+        } else if (!ssoEnabled && !stdEnabled && !passkeyConfigured) {
+            // Unconfigured Setup / Owner-Only Mode (no SSO, no Standard login, and no registered passkeys yet)
             viewKey = 'setup';
             stageHtml = ''
                 + '<div class="streamflix-center-stage">'
-                + '  <div class="streamflix-auth-card streamflix-auth-card-setup">'
+                + '  <div class="' + (showQrSidePanel ? 'streamflix-tv-auth-split' : 'streamflix-auth-single-wrap') + '">'
+                + tvQrPanelHtml
+                + '  <div class="streamflix-auth-card streamflix-auth-card-setup' + (busy ? ' streamflix-busy' : '') + '">'
                 + '    <div class="streamflix-auth-kicker">Administrator Access</div>'
                 + '    <h1>Sign in to ' + escapeHtml(getBrandName()) + '</h1>'
                 + '    <p>Sign in with a Jellyfin <strong>Administrator</strong> account to open profiles or configure Google Sign-In &amp; household access in <strong>Dashboard → Plugins → StreamFlix</strong>.</p>'
@@ -1233,7 +1246,9 @@
                     passwordPlaceholder: 'Password',
                     adminOnly: true
                 })
-                + (guestFootBtnHtml ? ('    <div class="streamflix-auth-foot">' + guestFootBtnHtml + '</div>') : '')
+                + ((guestFootBtnHtml || qrToggleFootBtnHtml)
+                    ? ('    <div class="streamflix-auth-foot streamflix-auth-foot-row">' + guestFootBtnHtml + qrToggleFootBtnHtml + '</div>')
+                    : '')
                 + '    <details class="streamflix-setup-hint">'
                 + '      <summary>Setting up Google OAuth?</summary>'
                 + '      <div class="streamflix-setup-hint-body">'
@@ -1242,9 +1257,10 @@
                 + '      </div>'
                 + '    </details>'
                 + '  </div>'
+                + '  </div>'
                 + '</div>';
-        } else if (ssoEnabled && !stdEnabled && state.adminLoginExpanded && canAdminFallback) {
-            // Expanded Admin Sign-In fallback view on the SSO Sign-In screen
+        } else if ((ssoEnabled || passkeyConfigured) && !stdEnabled && state.adminLoginExpanded && canAdminFallback) {
+            // Expanded Admin Sign-In fallback view on SSO-Only or Passkey-Only Sign-In screen
             viewKey = 'auth-admin';
             stageHtml = ''
                 + '<div class="streamflix-center-stage">'
@@ -1263,6 +1279,32 @@
                 + '    <div class="streamflix-auth-foot">'
                 + '      <button type="button" class="streamflix-link-btn" id="streamflix-collapse-admin-login">← Back to Sign-In</button>'
                 + '    </div>'
+                + '  </div>'
+                + '</div>';
+        } else if (!ssoEnabled && !stdEnabled && passkeyConfigured) {
+            // Passkey-Only Mode (+ Guest Pass, Phone QR, and optional gated Admin Sign-In fallback)
+            var pkAdminFootBtnHtml = canAdminFallback
+                ? ('<button type="button" class="streamflix-admin-fallback-link" id="streamflix-expand-admin-login">'
+                    + icon('shield') + '<span>Admin Sign-In</span>'
+                    + '</button>')
+                : '';
+            viewKey = 'auth-passkey';
+            stageHtml = ''
+                + '<div class="streamflix-center-stage">'
+                + '  <div class="' + (showQrSidePanel ? 'streamflix-tv-auth-split' : 'streamflix-auth-single-wrap') + '">'
+                + tvQrPanelHtml
+                + '  <div class="streamflix-auth-card' + (busy ? ' streamflix-busy' : '') + '">'
+                + '    <div class="streamflix-auth-kicker">Passwordless Sign-In</div>'
+                + '    <h1>Sign in to ' + escapeHtml(getBrandName()) + '</h1>'
+                + '    <p>' + (passkeyEnabled
+                    ? ('Use a saved passkey on this device to unlock ' + escapeHtml(getBrandName()) + '.')
+                    : ('Passkeys require <strong>HTTPS</strong> (or <code>localhost</code>) in a supported browser. Use Phone QR or another enabled sign-in option below.')) + '</p>'
+                + alertsHtml
+                + (passkeyEnabled ? ('    <div class="streamflix-sso-stack">' + passkeyBtnHtml + '</div>') : '')
+                + ((guestFootBtnHtml || qrToggleFootBtnHtml || pkAdminFootBtnHtml)
+                    ? ('    <div class="streamflix-auth-foot streamflix-auth-foot-row">' + guestFootBtnHtml + qrToggleFootBtnHtml + pkAdminFootBtnHtml + '</div>')
+                    : '')
+                + '  </div>'
                 + '  </div>'
                 + '</div>';
         } else if (ssoEnabled && stdEnabled) {
@@ -1292,16 +1334,22 @@
                 + '  </div>'
                 + '</div>';
         } else if (!ssoEnabled && stdEnabled) {
-            // Standard Jellyfin Login Only (Themed Netflix-style form)
+            // Standard Jellyfin Login Only (+ optional Passkey sign-in)
             viewKey = 'auth-standard';
             stageHtml = ''
                 + '<div class="streamflix-center-stage">'
                 + '  <div class="' + (showQrSidePanel ? 'streamflix-tv-auth-split' : 'streamflix-auth-single-wrap') + '">'
                 + tvQrPanelHtml
-                + '  <div class="streamflix-auth-card">'
+                + '  <div class="streamflix-auth-card' + (busy ? ' streamflix-busy' : '') + '">'
                 + '    <h1>' + escapeHtml(sfT('sign_in')) + '</h1>'
-                + '    <p>Sign in with your Jellyfin account to unlock ' + escapeHtml(getBrandName()) + ' on this device. You\'ll choose who\'s watching next.</p>'
+                + '    <p>' + (passkeyEnabled
+                    ? ('Sign in with a passkey or your Jellyfin account to unlock ' + escapeHtml(getBrandName()) + ' on this device.')
+                    : ('Sign in with your Jellyfin account to unlock ' + escapeHtml(getBrandName()) + ' on this device. You\'ll choose who\'s watching next.')) + '</p>'
                 + alertsHtml
+                + (passkeyEnabled
+                    ? ('    <div class="streamflix-sso-stack">' + passkeyBtnHtml + '</div>'
+                        + '    <div class="streamflix-auth-divider"><span>or sign in with password</span></div>')
+                    : '')
                 + buildPasswordLoginFormHtml({
                     endpoint: '/StreamFlix/Auth/StandardLogin',
                     buttonLabel: 'Sign In',
@@ -1383,6 +1431,15 @@
         if (oidcBtn) {
             oidcBtn.addEventListener('click', function () {
                 startOidcRedirect('', '');
+            });
+        }
+
+        var passkeyBtn = root.querySelector('#streamflix-passkey-login-btn');
+        if (passkeyBtn) {
+            passkeyBtn.addEventListener('click', function () {
+                if (typeof startPasskeySignIn === 'function') {
+                    startPasskeySignIn();
+                }
             });
         }
 
@@ -1561,7 +1618,7 @@
 
         if (!busy) {
             setTimeout(function () {
-                var primarySsoBtn = loginBtn || oidcBtn;
+                var primarySsoBtn = loginBtn || oidcBtn || passkeyBtn;
                 var focusTarget;
                 if (viewKey === 'auth-guest') {
                     focusTarget = root.querySelector('#streamflix-guest-code-input');
@@ -1570,7 +1627,7 @@
                 } else if (viewKey === 'auth-tv' || viewKey === 'auth-tv-std') {
                     // Never auto-focus the username input on TVs: it pops the full-screen OS keyboard over the QR code.
                     focusTarget = root.querySelector('#streamflix-refresh-tv-qr') || root.querySelector('#streamflix-expand-tv-qc') || primarySsoBtn;
-                } else if (viewKey === 'auth' || viewKey === 'auth-hybrid') {
+                } else if (viewKey === 'auth' || viewKey === 'auth-hybrid' || viewKey === 'auth-passkey') {
                     focusTarget = primarySsoBtn || root.querySelector('#streamflix-login-username');
                 } else {
                     focusTarget = root.querySelector('#streamflix-login-username') || primarySsoBtn;

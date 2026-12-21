@@ -819,6 +819,7 @@ public partial class StreamFlixController
                 if (changed)
                 {
                     JellyfinCompat.SaveUserDataCompat(_userDataManager, targetUser, libItem, userData, saveReason, HttpContext.RequestAborted);
+                    JellyfinCompat.InvalidateSeriesUnplayedCacheForUser(targetUser.Id);
                     updatedCount++;
                 }
             }

@@ -711,6 +711,7 @@
                             + (isExt ? '<span class="bfx-badge muted" title="Hidden from the household Who\'s watching? screen; signs in independently">EXTERNAL USER</span>' : '')
                             + (p.isKids ? ('<span class="bfx-badge green">' + (p.kidsExitPinRequired !== false ? 'KIDS · EXIT LOCK' : 'KIDS') + '</span>') : '')
                             + (p.hasPin ? '<span class="bfx-badge">🔒 PIN</span>' : '')
+                            + (p.passkeyCount > 0 ? ('<span class="bfx-badge cyan" title="Registered passkeys for this profile">' + esc(String(p.passkeyCount)) + (p.passkeyCount === 1 ? ' PASSKEY' : ' PASSKEYS') + '</span>') : '')
                             + resolveProfileLockBadge(p)
                             + (!p.jellyfinUserId ? '<span class="bfx-badge red">NOT LINKED</span>' : '');
                         return ''
@@ -729,6 +730,9 @@
                             + '      <button type="button" class="bfx-btn bfx-btn-sm bfx-btn-red" data-act="switch" title="Switch to this profile">Open</button>'
                             + (!p.isOwner
                                 ? ('      <button type="button" class="bfx-btn bfx-btn-sm" data-act="toggle-household" data-show-household="' + (isExt ? '1' : '0') + '" title="' + (isExt ? 'Add to Household Who\'s watching? picker' : 'Mark as External User (hide from Household Who\'s watching? picker)') + '">' + (isExt ? '+ Household' : 'External') + '</button>')
+                                : '')
+                            + (p.passkeyCount > 0
+                                ? '      <button type="button" class="bfx-btn bfx-btn-sm bfx-btn-danger" data-act="revoke-passkeys" title="Revoke all registered passkeys for this profile">Revoke Passkeys</button>'
                                 : '')
                             + '    </div>'
                             + '    <div class="bfx-prof-foot-right">'
@@ -819,6 +823,89 @@
                         renderGuestPasses();
                     }).catch(function () {
                         renderGuestPasses();
+                    });
+                }
+
+                function renderAdminPasskeys() {
+                    var host = $('#StreamFlixAdminPasskeysList');
+                    if (!host) {
+                        return;
+                    }
+                    if (!adminPasskeys.length) {
+                        host.innerHTML = '<div class="bfx-empty">No passkeys registered yet. Household members can add passkeys in Settings -&gt; Passkeys.</div>';
+                        renderStatus();
+                        return;
+                    }
+                    host.innerHTML = adminPasskeys.map(function (pk) {
+                        var created = pk.createdAtUtc ? new Date(pk.createdAtUtc).toLocaleDateString() : '—';
+                        var lastUsed = pk.lastUsedAtUtc ? new Date(pk.lastUsedAtUtc).toLocaleString() : 'Never used';
+                        var algLabel = pk.algorithm === -257 ? 'RS256' : 'ES256';
+                        return ''
+                            + '<div class="bfx-pass-row" data-admin-pk-id="' + esc(pk.id) + '" data-admin-pk-profile="' + esc(pk.profileId) + '">'
+                            + '  <div class="bfx-pass-main">'
+                            + '    <div class="bfx-pass-title">'
+                            + '      <span>' + esc(pk.label || 'Passkey') + '</span>'
+                            + '      <span class="bfx-badge cyan">' + esc(pk.profileName || 'Profile') + '</span>'
+                            + '      <span class="bfx-badge muted">' + esc(algLabel) + '</span>'
+                            + '    </div>'
+                            + '    <div class="bfx-pass-sub">Domain: <code>' + esc(pk.rpId || '—') + '</code> · Added: ' + esc(created) + ' · Last used: ' + esc(lastUsed) + '</div>'
+                            + '  </div>'
+                            + '  <div class="bfx-prof-actions">'
+                            + '    <button type="button" class="bfx-btn bfx-btn-sm bfx-btn-danger" data-admin-pk-revoke="1">Revoke</button>'
+                            + '  </div>'
+                            + '</div>';
+                    }).join('');
+                    renderStatus();
+                }
+
+                function loadAdminPasskeys() {
+                    return streamflixApi('GET', 'Admin/Passkeys').then(function (res) {
+                        adminPasskeys = (res && Array.isArray(res.passkeys)) ? res.passkeys : [];
+                        adminPasskeysOriginSupported = Boolean(res && res.originSupported);
+                        adminPasskeysRpId = (res && res.rpId) ? String(res.rpId) : '';
+                        renderAdminPasskeys();
+                    }).catch(function () {
+                        renderAdminPasskeys();
+                    });
+                }
+
+                if ($('#StreamFlixRefreshPasskeysBtn')) {
+                    $('#StreamFlixRefreshPasskeysBtn').addEventListener('click', function () {
+                        loadAdminPasskeys();
+                    });
+                }
+                if ($('#StreamFlixAdminPasskeysList')) {
+                    $('#StreamFlixAdminPasskeysList').addEventListener('click', function (e) {
+                        var btn = e.target && e.target.closest ? e.target.closest('button[data-admin-pk-revoke]') : null;
+                        var row = btn && btn.closest('.bfx-pass-row');
+                        if (!btn || !row) {
+                            return;
+                        }
+                        var pkId = row.getAttribute('data-admin-pk-id') || '';
+                        var pkProfId = row.getAttribute('data-admin-pk-profile') || '';
+                        if (!pkId) {
+                            return;
+                        }
+                        confirmAction(
+                            'Revoke this passkey immediately? Any session using this passkey will need to sign in again.',
+                            'Revoke Passkey?',
+                            'Revoke now'
+                        ).then(function (ok) {
+                            if (!ok) {
+                                return;
+                            }
+                            btn.disabled = true;
+                            streamflixApi('POST', 'Passkeys/Revoke', { credentialId: pkId, profileId: pkProfId })
+                                .then(function () {
+                                    toast('Passkey revoked.');
+                                    loadAdminPasskeys();
+                                    loadProfiles();
+                                })
+                                .catch(function (err) {
+                                    btn.disabled = false;
+                                    toast((err && err.message) || 'Could not revoke passkey.');
+                                });
+                        });
                     });
                 }
 
@@ -1011,6 +1098,28 @@
                         switchTo(id);
                     } else if (act === 'delete') {
                         removeProfile(id);
+                    } else if (act === 'revoke-passkeys') {
+                        var pkProf = profiles.find(function (x) { return x.id === id; });
+                        confirmAction(
+                            'Revoke all passkeys for "' + ((pkProf && pkProf.name) || 'this profile') + '"? Active passkey sessions for this profile will be signed out immediately.',
+                            'Revoke Profile Passkeys?',
+                            'Revoke all passkeys'
+                        ).then(function (ok) {
+                            if (!ok) {
+                                return;
+                            }
+                            card.classList.add('busy');
+                            streamflixApi('POST', 'Passkeys/Revoke', { profileId: id, revokeAllForProfile: true })
+                                .then(function () {
+                                    toast('Passkeys revoked for ' + ((pkProf && pkProf.name) || 'profile') + '.');
+                                    loadProfiles();
+                                    loadAdminPasskeys();
+                                })
+                                .catch(function (err) {
+                                    card.classList.remove('busy');
+                                    toast((err && err.message) || 'Could not revoke passkeys.');
+                                });
+                        });
                     } else if (act === 'toggle-household') {
                         var wantHousehold = btn.getAttribute('data-show-household') === '1';
                         card.classList.add('busy');

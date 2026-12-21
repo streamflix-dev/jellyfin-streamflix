@@ -830,6 +830,26 @@
             var canSwitchSrv = !isKidsActiveNow && canSwitchJellyfinServer();
             var hasJmpSwitcher = !isKidsActiveNow && hasJmpSavedServerSwitcher();
             var savedJmpHost = hasJmpSwitcher ? getJmpSavedServerUrl() : '';
+            var passkeysOnServer = Boolean(state.config && state.config.enablePasskeys);
+            var canManagePasskeys = Boolean(!isKidsActiveNow && !isGuestPassSession() && state.activeProfile && state.activeProfile.id && passkeysOnServer);
+            var activePkCount = (state.activeProfile && typeof state.activeProfile.passkeyCount === 'number') ? state.activeProfile.passkeyCount : 0;
+            var passkeyRowDesc = (typeof isWebAuthnSecureContext === 'function' && !isWebAuthnSecureContext())
+                ? 'Requires HTTPS or localhost to add passkeys on this device'
+                : (activePkCount > 0
+                    ? (activePkCount + (activePkCount === 1 ? ' saved passkey' : ' saved passkeys') + ' · Face ID, Touch ID, Windows Hello & security keys')
+                    : 'Sign in with Face ID, Touch ID, Windows Hello, or a hardware key');
+
+            ensureSynthPrefsRow('passkeys', canManagePasskeys, {
+                kind: 'passkeys',
+                iconName: 'passkey',
+                title: 'Passkeys',
+                desc: passkeyRowDesc,
+                group: 'account',
+                rank: 15,
+                onClick: function () {
+                    openPasskeysSettingsModal();
+                }
+            });
 
             ensureSynthPrefsRow('smart-lang-subs', !isKidsActiveNow, {
                 kind: 'smart-lang-subs',
@@ -2412,5 +2432,278 @@
                 loading = false;
                 errMsg = (err && err.message) || 'Could not load watch statistics.';
                 renderStats();
+            });
+    }
+
+    function openPasskeysSettingsModal() {
+        if (isGuestPassSession() || (typeof isKidsProfileActive === 'function' && isKidsProfileActive())) {
+            showToast('Passkeys are unavailable on Kids profiles and Guest Passes.', 'info');
+            return;
+        }
+        var active = state.activeProfile;
+        if (!active || !active.id) {
+            showToast('Select a profile first to manage passkeys.', 'info');
+            return;
+        }
+        if (!state.config || !state.config.enablePasskeys) {
+            showToast('Passkeys are currently disabled by the server administrator.', 'info');
+            return;
+        }
+
+        var profileId = active.id;
+        var profName = active.name || active.jellyfinUsername || 'Your Profile';
+        var loading = true;
+        var busy = false;
+        var errMsg = '';
+        var formErr = '';
+        var passkeyList = [];
+        var originSupported = typeof isPasskeyBrowserSupported === 'function' ? isPasskeyBrowserSupported() : false;
+        var rpId = '';
+        var requiresPin = Boolean(active.hasPin);
+        var maxPerProfile = 10;
+
+        var m = openModal(''
+            + '<div class="bfx-sub-header">'
+            + '  <div class="bfx-sub-title-wrap">'
+            + '    <h2>Passkeys</h2>'
+            + '    <p class="streamflix-modal-text bfx-sub-item-label">' + escapeHtml(profName) + ' · Passwordless sign-in with Face ID, Touch ID, Windows Hello &amp; hardware keys</p>'
+            + '  </div>'
+            + '  <button type="button" class="streamflix-detail-close bfx-modal-close-inline" data-act="close" aria-label="Close">' + icon('close') + '</button>'
+            + '</div>'
+            + '<div class="bfx-passkeys-body" id="bfx-passkeys-body" aria-live="polite"></div>'
+            + '<div class="streamflix-modal-actions streamflix-modal-actions-end">'
+            + '  <button type="button" class="streamflix-ghost-btn" data-act="done">Done</button>'
+            + '</div>', { className: 'bfx-passkeys-modal' });
+
+        var bodyEl = m.modal.querySelector('#bfx-passkeys-body');
+        m.modal.querySelector('[data-act="close"]').addEventListener('click', function () { m.close(); });
+        m.modal.querySelector('[data-act="done"]').addEventListener('click', function () { m.close(); });
+
+        function syncProfilePasskeyCount(nextCount) {
+            if (state.activeProfile && state.activeProfile.id === profileId) {
+                state.activeProfile.passkeyCount = nextCount;
+                saveActiveProfileState(state.activeProfile, false);
+            }
+            if (state.config && Array.isArray(state.config.profiles)) {
+                for (var i = 0; i < state.config.profiles.length; i++) {
+                    if (state.config.profiles[i] && state.config.profiles[i].id === profileId) {
+                        state.config.profiles[i].passkeyCount = nextCount;
+                        break;
+                    }
+                }
+            }
+            var rowDescEl = document.querySelector('[data-bfx-synth-row="passkeys"] .bfx-prefs-feature-desc');
+            if (rowDescEl && (typeof isWebAuthnSecureContext !== 'function' || isWebAuthnSecureContext())) {
+                rowDescEl.textContent = nextCount > 0
+                    ? (nextCount + (nextCount === 1 ? ' saved passkey' : ' saved passkeys') + ' · Face ID, Touch ID, Windows Hello & security keys')
+                    : 'Sign in with Face ID, Touch ID, Windows Hello, or a hardware key';
+            }
+        }
+
+        function formatPkDate(isoStr) {
+            if (!isoStr) {
+                return 'Never used';
+            }
+            var rel = typeof formatRelativePast === 'function' ? formatRelativePast(isoStr) : '';
+            if (rel) {
+                return rel;
+            }
+            try {
+                return new Date(isoStr).toLocaleDateString();
+            } catch (e) {
+                return '';
+            }
+        }
+
+        function renderPasskeysModal() {
+            if (m.isClosed() || !bodyEl) {
+                return;
+            }
+            if (loading) {
+                bodyEl.innerHTML = '<div class="bfx-sub-state"><span class="streamflix-inline-spinner"></span><span>Loading passkeys…</span></div>';
+                return;
+            }
+            if (errMsg) {
+                bodyEl.innerHTML = '<div class="bfx-sub-state is-error"><span>' + escapeHtml(errMsg) + '</span></div>';
+                return;
+            }
+
+            var browserReady = typeof isPasskeyBrowserSupported === 'function' && isPasskeyBrowserSupported();
+            var secureCtx = typeof isWebAuthnSecureContext === 'function' && isWebAuthnSecureContext();
+            var canRegister = originSupported && browserReady && passkeyList.length < maxPerProfile;
+
+            var noticeHtml = '';
+            if (!secureCtx || !originSupported) {
+                noticeHtml = '<div class="bfx-passkey-notice is-warn">'
+                    + '<strong>HTTPS Required:</strong> Passkeys require an <code>https://</code> domain (or <code>http://localhost</code>). '
+                    + 'Open ' + escapeHtml(getBrandName()) + ' over HTTPS to add a passkey on this device.'
+                    + '</div>';
+            } else if (!browserReady) {
+                noticeHtml = '<div class="bfx-passkey-notice is-warn">'
+                    + '<strong>Browser Not Supported:</strong> This browser or WebView does not expose WebAuthn passkeys.'
+                    + '</div>';
+            }
+
+            var listHtml = passkeyList.length
+                ? ('<div class="bfx-passkey-list">'
+                    + passkeyList.map(function (pk) {
+                        var createdTxt = pk.createdAtUtc ? ('Added ' + formatPkDate(pk.createdAtUtc)) : '';
+                        var usedTxt = pk.lastUsedAtUtc ? ('Last used ' + formatPkDate(pk.lastUsedAtUtc)) : 'Never used yet';
+                        var metaParts = [createdTxt, usedTxt, pk.rpId ? ('Domain: ' + pk.rpId) : ''].filter(Boolean);
+                        return ''
+                            + '<div class="bfx-passkey-item" data-pk-id="' + escapeHtml(pk.id) + '">'
+                            + '  <div class="bfx-passkey-item-ico">' + icon('passkey') + '</div>'
+                            + '  <div class="bfx-passkey-item-main">'
+                            + '    <div class="bfx-passkey-item-title">' + escapeHtml(pk.label || 'Passkey') + '</div>'
+                            + '    <div class="bfx-passkey-item-meta">' + escapeHtml(metaParts.join(' · ')) + '</div>'
+                            + '  </div>'
+                            + '  <button type="button" class="streamflix-ghost-btn bfx-passkey-rm-btn" data-pk-remove="' + escapeHtml(pk.id) + '"' + (busy ? ' disabled' : '') + '>Remove</button>'
+                            + '</div>';
+                    }).join('')
+                    + '</div>')
+                : '<div class="bfx-passkey-empty">No passkeys saved for <strong>' + escapeHtml(profName) + '</strong> yet.</div>';
+
+            var defaultLbl = typeof detectDefaultPasskeyDeviceLabel === 'function' ? detectDefaultPasskeyDeviceLabel() : 'This Device';
+            var limitReached = passkeyList.length >= maxPerProfile;
+            var addSectionHtml = ''
+                + '<div class="bfx-passkey-add-card">'
+                + '  <div class="bfx-passkey-add-head">'
+                + '    <span class="bfx-passkey-add-title">Add Passkey</span>'
+                + (rpId ? ('<span class="bfx-passkey-rp-pill">' + escapeHtml(rpId) + '</span>') : '')
+                + '  </div>'
+                + (limitReached
+                    ? '<div class="bfx-passkey-empty" style="margin:0;">Maximum of ' + maxPerProfile + ' passkeys reached for this profile. Remove an older device to add a new one.</div>'
+                    : (''
+                        + '  <form class="bfx-passkey-form" id="bfx-passkey-add-form" novalidate>'
+                        + '    <div class="bfx-passkey-form-row">'
+                        + '      <label class="bfx-passkey-field">'
+                        + '        <span>Device Name</span>'
+                        + '        <input type="text" class="streamflix-login-input bfx-passkey-input" id="bfx-passkey-label-input" maxlength="48" placeholder="e.g. MacBook Touch ID, iPhone" value="' + escapeHtml(defaultLbl) + '"' + (!canRegister || busy ? ' disabled' : '') + ' />'
+                        + '      </label>'
+                        + (requiresPin
+                            ? ('      <label class="bfx-passkey-field bfx-passkey-field-pin">'
+                                + '        <span>Profile PIN</span>'
+                                + '        <input type="password" class="streamflix-login-input bfx-passkey-input" id="bfx-passkey-pin-input" inputmode="numeric" pattern="[0-9]*" autocomplete="one-time-code" maxlength="8" placeholder="Current PIN"' + (!canRegister || busy ? ' disabled' : '') + ' />'
+                                + '      </label>')
+                            : '')
+                        + '    </div>'
+                        + (formErr ? ('    <div class="bfx-passkey-err" role="alert" aria-live="assertive">' + escapeHtml(formErr) + '</div>') : '')
+                        + '    <div class="bfx-passkey-form-foot">'
+                        + '      <span class="bfx-passkey-hint">' + (passkeyList.length) + ' / ' + maxPerProfile + ' passkeys used</span>'
+                        + '      <button type="submit" class="streamflix-btn-primary bfx-passkey-add-btn" id="bfx-passkey-add-submit"' + (!canRegister || busy ? ' disabled' : '') + '>'
+                        + icon('passkey') + '<span>' + (busy ? 'Waiting for device…' : 'Register Passkey') + '</span>'
+                        + '      </button>'
+                        + '    </div>'
+                        + '  </form>'))
+                + '</div>';
+
+            bodyEl.innerHTML = noticeHtml + listHtml + addSectionHtml;
+
+            var addForm = bodyEl.querySelector('#bfx-passkey-add-form');
+            if (addForm) {
+                addForm.addEventListener('submit', function (ev) {
+                    ev.preventDefault();
+                    if (busy || !canRegister) {
+                        return;
+                    }
+                    var lblIn = addForm.querySelector('#bfx-passkey-label-input');
+                    var pinIn = addForm.querySelector('#bfx-passkey-pin-input');
+                    var lblVal = lblIn ? lblIn.value.trim() : '';
+                    var pinVal = pinIn ? pinIn.value.trim() : '';
+                    if (requiresPin && !pinVal) {
+                        formErr = 'Enter your current profile PIN to register a passkey.';
+                        renderPasskeysModal();
+                        var retryPin = bodyEl.querySelector('#bfx-passkey-pin-input');
+                        if (retryPin) { try { retryPin.focus(); } catch (eF) {} }
+                        return;
+                    }
+                    busy = true;
+                    formErr = '';
+                    renderPasskeysModal();
+                    registerProfilePasskey(profileId, lblVal, pinVal).then(function (res) {
+                        busy = false;
+                        if (res && Array.isArray(res.passkeys)) {
+                            passkeyList = res.passkeys;
+                            syncProfilePasskeyCount(passkeyList.length);
+                        } else if (res && res.passkey && res.passkey.id) {
+                            passkeyList = [res.passkey].concat(passkeyList.filter(function (x) { return x && x.id !== res.passkey.id; }));
+                            syncProfilePasskeyCount(passkeyList.length);
+                        }
+                        showToast('Passkey saved for ' + profName + '.', 'success');
+                        renderPasskeysModal();
+                    }).catch(function (err) {
+                        busy = false;
+                        formErr = (err && err.message) || 'Could not register passkey.';
+                        renderPasskeysModal();
+                    });
+                });
+            }
+
+            Array.prototype.forEach.call(bodyEl.querySelectorAll('[data-pk-remove]'), function (rmBtn) {
+                rmBtn.addEventListener('click', function () {
+                    if (busy) {
+                        return;
+                    }
+                    var targetId = rmBtn.getAttribute('data-pk-remove') || '';
+                    if (!targetId) {
+                        return;
+                    }
+                    var targetItem = passkeyList.filter(function (x) { return x && x.id === targetId; })[0];
+                    confirmDialog({
+                        title: 'Remove Passkey?',
+                        message: 'Remove "' + ((targetItem && targetItem.label) || 'this passkey') + '"? This device will no longer be able to sign in with it.',
+                        confirmText: 'Remove Passkey',
+                        danger: true
+                    }).then(function (ok) {
+                        if (!ok || m.isClosed()) {
+                            return;
+                        }
+                        busy = true;
+                        formErr = '';
+                        renderPasskeysModal();
+                        apiFetch('/StreamFlix/Passkeys/Revoke', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ credentialId: targetId, profileId: profileId })
+                        }).then(function (res) {
+                            busy = false;
+                            if (res && Array.isArray(res.passkeys)) {
+                                passkeyList = res.passkeys;
+                            } else {
+                                passkeyList = passkeyList.filter(function (x) { return x && x.id !== targetId; });
+                            }
+                            syncProfilePasskeyCount(passkeyList.length);
+                            showToast('Passkey removed.', 'success');
+                            renderPasskeysModal();
+                        }).catch(function (err) {
+                            busy = false;
+                            formErr = (err && err.message) || 'Could not remove passkey.';
+                            renderPasskeysModal();
+                        });
+                    });
+                });
+            });
+        }
+
+        renderPasskeysModal();
+        apiFetch('/StreamFlix/Passkeys?profileId=' + encodeURIComponent(profileId))
+            .then(function (res) {
+                if (m.isClosed()) { return; }
+                loading = false;
+                passkeyList = (res && Array.isArray(res.passkeys)) ? res.passkeys : [];
+                originSupported = Boolean(res && res.originSupported);
+                rpId = (res && res.rpId) ? String(res.rpId) : '';
+                requiresPin = Boolean(res && res.requiresPin);
+                if (res && typeof res.maxPerProfile === 'number' && res.maxPerProfile > 0) {
+                    maxPerProfile = res.maxPerProfile;
+                }
+                syncProfilePasskeyCount(passkeyList.length);
+                renderPasskeysModal();
+            })
+            .catch(function (err) {
+                if (m.isClosed()) { return; }
+                loading = false;
+                errMsg = (err && err.message) || 'Could not load passkeys.';
+                renderPasskeysModal();
             });
     }

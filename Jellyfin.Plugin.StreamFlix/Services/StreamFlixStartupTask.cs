@@ -103,6 +103,7 @@ public class StreamFlixStartupTask : IScheduledTask
             }
         }
 
+        JellyfinCompat.EnsureUserDataSavedHookRegistered(_userDataManager);
         Controllers.StreamFlixController.WarmServerCachesInBackground(_libraryManager, _userManager, _userDataManager);
         progress.Report(100);
     }

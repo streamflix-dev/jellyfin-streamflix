@@ -75,6 +75,21 @@ Canonical diagnostic reference for `SF-*` error codes emitted by Jellyfin Stream
 - **Meaning:** A state-changing StreamFlix request arrived from an untrusted external browser `Origin` or cross-site context.
 - **How to Fix:** Open Jellyfin directly from its configured domain/LAN address and ensure your reverse proxy passes `X-Forwarded-Host` accurately from a private proxy IP.
 
+## SF-AUTH-113
+- **Title:** Passkeys Disabled
+- **Meaning:** WebAuthn passkey sign-in or registration was requested while **Passkeys** is turned off in StreamFlix settings.
+- **How to Fix:** Enable **Passkeys** under **Dashboard -> Plugins -> StreamFlix -> Sign-In & SSO**, or sign in using another enabled household method.
+
+## SF-AUTH-114
+- **Title:** Passkey Verification Failed
+- **Meaning:** The browser passkey assertion or registration response could not be verified (expired 2-minute challenge, invalid signature, mismatched domain/origin, missing user verification, or a cloned authenticator counter rollback).
+- **How to Fix:** Retry the passkey prompt on the same HTTPS domain. If the passkey was revoked or registered on a different domain, sign in with your primary method and register a new passkey in **Settings -> Passkeys**.
+
+## SF-AUTH-115
+- **Title:** HTTPS Required for Passkeys
+- **Meaning:** Passkeys (`WebAuthn`) cannot be registered or used over plain LAN HTTP or raw IP addresses, or the configured **Passkey Public Origin** is not a valid HTTPS domain.
+- **How to Fix:** Access Jellyfin over `https://` with a valid hostname (or `http://localhost` for local testing) and configure your reverse proxy to forward `X-Forwarded-Proto: https` and `X-Forwarded-Host`, or set **Passkey Public Origin** in **Sign-In & SSO -> Passkeys**.
+
 ---
 
 ## Custom OpenID Connect / SSO (`200`–`299`)

@@ -7,6 +7,9 @@
                 var guestPasses = [];
                 var eligibleGuestProfiles = [];
                 var activeDevices = [];
+                var adminPasskeys = [];
+                var adminPasskeysOriginSupported = false;
+                var adminPasskeysRpId = '';
                 var activeDeviceFilter = 'all';
                 var devicesAutoRefreshOn = false;
                 var devicesAutoRefreshTimer = null;
@@ -240,6 +243,11 @@
                         loadServerActivity();
                     } else {
                         stopDevicesAutoRefresh();
+                    }
+                    if (next === 'signin' || next === 'all') {
+                        if (typeof loadAdminPasskeys === 'function') {
+                            loadAdminPasskeys();
+                        }
                     }
                     if (tabName === 'guests') {
                         var gpBox = $('#StreamFlixGuestPassesSection');
@@ -732,6 +740,7 @@
                     var enableOidc = $('#EnableCustomOidc').checked;
                     var oidcAllowlist = $('#OidcRequireAllowlist').checked;
                     var allowStandard = $('#AllowStandardJellyfinLogin').checked;
+                    var enablePasskeys = $('#EnablePasskeys') ? $('#EnablePasskeys').checked : false;
                     var allowTvQuickConnect = $('#AllowTvQuickConnect') ? $('#AllowTvQuickConnect').checked : false;
                     var allowAdminFallback = $('#AllowAdminFallbackLogin').checked;
                     var lanBypass = $('#BypassLoginGateOnLan').checked;
@@ -754,6 +763,11 @@
 
                     $('#StandardMethodCard').classList.toggle('is-on', allowStandard);
                     $('#StandardConfigBody').classList.toggle('hide', !allowStandard);
+
+                    if ($('#PasskeysMethodCard')) {
+                        $('#PasskeysMethodCard').classList.toggle('is-on', enablePasskeys);
+                        $('#PasskeysConfigBody').classList.toggle('hide', !enablePasskeys);
+                    }
 
                     if ($('#QuickConnectMethodCard')) {
                         $('#QuickConnectMethodCard').classList.toggle('is-on', allowTvQuickConnect);
@@ -806,6 +820,8 @@
                     var oidcReady = enableOidc && Boolean($('#OidcIssuerUrl').value.trim()) && Boolean($('#OidcClientId').value.trim());
                     var oidcLabel = ($('#OidcProviderName').value.trim() || 'OIDC');
                     var allowStandard = $('#AllowStandardJellyfinLogin').checked;
+                    var enablePasskeys = $('#EnablePasskeys') ? $('#EnablePasskeys').checked : false;
+                    var passkeyOriginVal = $('#PasskeyPublicOrigin') ? $('#PasskeyPublicOrigin').value.trim() : '';
                     var allowTvQuickConnect = $('#AllowTvQuickConnect') ? $('#AllowTvQuickConnect').checked : false;
                     var allowAdminFallback = $('#AllowAdminFallbackLogin').checked;
                     var adminLanOnly = $('#AdminFallbackLanOnly').checked;
@@ -853,6 +869,55 @@
                         setPill('StandardCardPill', 'ok', 'Standalone');
                         $('#StandardModeSummaryTitle').textContent = 'Standalone Jellyfin Password Login active. ';
                     }
+
+                    var passkeyOriginValid = false;
+                    var passkeyDisplayRpId = adminPasskeysRpId || '';
+                    if (passkeyOriginVal) {
+                        var originMatch = /^(https|http):\/\/([a-z0-9.-]+)(?::\d{1,5})?$/i.exec(passkeyOriginVal.replace(/\/+$/, ''));
+                        if (originMatch && originMatch[1] && originMatch[2]) {
+                            var oScheme = originMatch[1].toLowerCase();
+                            var oHost = originMatch[2].replace(/\.+$/, '').toLowerCase();
+                            var oIsIp = /^\d{1,3}(?:\.\d{1,3}){3}$/.test(oHost);
+                            if (oHost && !oIsIp && (oScheme === 'https' || oHost === 'localhost' || oHost.slice(-10) === '.localhost')) {
+                                passkeyOriginValid = true;
+                                passkeyDisplayRpId = oHost;
+                            }
+                        }
+                    } else if (window.location) {
+                        var locProto = String(window.location.protocol || '').toLowerCase();
+                        var locHost = String(window.location.hostname || '').replace(/\.+$/, '').toLowerCase();
+                        var locIsIp = /^\d{1,3}(?:\.\d{1,3}){3}$/.test(locHost) || locHost.indexOf(':') !== -1;
+                        if (locHost && !locIsIp
+                            && (locProto === 'https:'
+                                || (locProto === 'http:' && (locHost === 'localhost' || locHost.slice(-10) === '.localhost')))) {
+                            passkeyOriginValid = true;
+                            if (!passkeyDisplayRpId) {
+                                passkeyDisplayRpId = locHost;
+                            }
+                        }
+                    }
+                    var passkeyOriginReady = passkeyOriginValid || (!passkeyOriginVal && adminPasskeysOriginSupported);
+                    if ($('#PasskeysCardPill')) {
+                        if (!enablePasskeys) {
+                            setPill('PasskeysCardPill', '', 'Off');
+                        } else if (!passkeyOriginReady) {
+                            setPill('PasskeysCardPill', 'warn', 'Needs HTTPS');
+                        } else {
+                            setPill('PasskeysCardPill', 'ok', adminPasskeys.length > 0 ? (adminPasskeys.length + ' Active') : 'Active');
+                        }
+                    }
+                    if ($('#PasskeysHttpsWarning')) {
+                        $('#PasskeysHttpsWarning').classList.toggle('hide', !(enablePasskeys && !passkeyOriginReady));
+                    }
+                    if ($('#PasskeysReadyCallout')) {
+                        $('#PasskeysReadyCallout').classList.toggle('hide', !(enablePasskeys && passkeyOriginReady));
+                        if ($('#PasskeysReadyTitle')) {
+                            $('#PasskeysReadyTitle').textContent = passkeyDisplayRpId
+                                ? ('Passkeys ready on ' + passkeyDisplayRpId + '. ')
+                                : 'Passkeys ready. ';
+                        }
+                    }
+                    var passkeysActiveWithCreds = enablePasskeys && adminPasskeys.length > 0;
 
                     if ($('#QuickConnectCardPill')) {
                         var qcCallout = $('#QuickConnectModeCallout');
@@ -947,6 +1012,8 @@
                         setStatus('StreamFlixStatusGateDot', 'StreamFlixStatusGate', 'ok', lanBypass ? 'Jellyfin + LAN bypass' : 'Jellyfin password');
                     } else if (googleReady) {
                         setStatus('StreamFlixStatusGateDot', 'StreamFlixStatusGate', 'ok', lanBypass ? 'Google + LAN bypass' : 'Google sign-in');
+                    } else if (passkeysActiveWithCreds) {
+                        setStatus('StreamFlixStatusGateDot', 'StreamFlixStatusGate', 'ok', lanBypass ? 'Passkeys + LAN bypass' : 'Passkeys');
                     } else if (lanBypass) {
                         setStatus('StreamFlixStatusGateDot', 'StreamFlixStatusGate', 'ok', 'LAN bypass + Admin WAN');
                     } else {
@@ -970,7 +1037,7 @@
                         tabDevBadge.textContent = String(activeDevices.length);
                     }
 
-                    $('#StreamFlixNoAuthMethodWarning').classList.toggle('hide', !(!googleReady && !oidcReady && !allowStandard));
+                    $('#StreamFlixNoAuthMethodWarning').classList.toggle('hide', !(!googleReady && !oidcReady && !allowStandard && !passkeysActiveWithCreds));
                     $('#StreamFlixNoAccountsWarning').classList.toggle('hide', !(googleReady && accounts.length === 0));
 
                     var exposedOwner = profiles.some(function (p) {

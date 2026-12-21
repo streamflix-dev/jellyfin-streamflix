@@ -759,7 +759,7 @@
             && !state.activatingProfileId
             && !(state.config && state.config.isAdmin)) {
             var isScopedJfUser = Boolean(
-                (state.googleUser && state.googleUser.authKind === 'jellyfin' && !state.googleUser.isAdmin)
+                (state.googleUser && (state.googleUser.authKind === 'jellyfin' || state.googleUser.authKind === 'quickconnect' || state.googleUser.authKind === 'passkey') && !state.googleUser.isAdmin)
                 || (!state.googleUser
                     && state.config
                     && !(state.config.bypassLoginGateOnLan && state.config.isLocalLan)

@@ -4,6 +4,7 @@ import { runVmHubAndFeatureChecks } from './smoke/03-vm-hub-and-features.mjs';
 import { runV1HardeningAndTransparencyChecks } from './smoke/04-v1-hardening-and-transparency.mjs';
 import { runIssuesAndPolishChecks } from './smoke/05-issues-53-54-cast-and-polish.mjs';
 import { runDiscoverySocialRegressionChecks } from './smoke/06-discovery-social-regressions.mjs';
+import { runPasskeysAndWave1Checks } from './smoke/07-passkeys-and-wave1.mjs';
 
 runBundleAndCssChecks();
 await runSessionAndGateChecks();
@@ -11,5 +12,6 @@ await runVmHubAndFeatureChecks();
 await runV1HardeningAndTransparencyChecks();
 await runIssuesAndPolishChecks();
 runDiscoverySocialRegressionChecks();
+runPasskeysAndWave1Checks();
 
 console.log('ALL STREAMFLIX SMOKE CHECKS PASSED!');

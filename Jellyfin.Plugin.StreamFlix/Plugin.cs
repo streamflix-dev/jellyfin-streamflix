@@ -400,6 +400,13 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
                         incoming.GuestPasses = existing.GuestPasses;
                     }
 
+                    if ((incoming.Passkeys == null || incoming.Passkeys.Count == 0)
+                        && existing.Passkeys != null
+                        && existing.Passkeys.Count > 0)
+                    {
+                        incoming.Passkeys = existing.Passkeys;
+                    }
+
                     if ((incoming.GuestPassManagerProfileIds == null || incoming.GuestPassManagerProfileIds.Count == 0)
                         && existing.GuestPassManagerProfileIds != null
                         && existing.GuestPassManagerProfileIds.Count > 0)
@@ -518,6 +525,9 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
         return cfg.SetupWizardCompleted
             || (cfg.Profiles != null && cfg.Profiles.Count > 0)
             || (cfg.GuestPasses != null && cfg.GuestPasses.Count > 0)
+            || cfg.EnablePasskeys
+            || !string.IsNullOrWhiteSpace(cfg.PasskeyPublicOrigin)
+            || (cfg.Passkeys != null && cfg.Passkeys.Count > 0)
             || !string.IsNullOrWhiteSpace(cfg.GoogleClientId)
             || !string.IsNullOrWhiteSpace(cfg.GoogleClientSecret)
             || (cfg.ApprovedGoogleAccounts != null && cfg.ApprovedGoogleAccounts.Count > 0)
@@ -591,6 +601,8 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
             // Only snapshot non-blank XML that has already been migrated or populated with user settings/profiles
             if (xmlText.Contains("<StreamFlixProfileConfig>", StringComparison.OrdinalIgnoreCase)
                 || xmlText.Contains("<StreamFlixGuestPass>", StringComparison.OrdinalIgnoreCase)
+                || xmlText.Contains("<StreamFlixPasskeyCredential>", StringComparison.OrdinalIgnoreCase)
+                || xmlText.Contains("<EnablePasskeys>true</EnablePasskeys>", StringComparison.OrdinalIgnoreCase)
                 || xmlText.Contains("<SessionSigningKey>", StringComparison.OrdinalIgnoreCase)
                 || xmlText.Contains("<GoogleClientId>", StringComparison.OrdinalIgnoreCase)
                 || xmlText.Contains("<OidcIssuerUrl>", StringComparison.OrdinalIgnoreCase)
@@ -704,8 +716,25 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
                 // Fall through to tolerant XDocument element-by-element recovery
             }
 
+            return TryParseConfigurationXmlFallback(bakPath);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    internal static PluginConfiguration? TryParseConfigurationXmlFallback(string xmlPath)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(xmlPath) || !File.Exists(xmlPath))
+            {
+                return null;
+            }
+
             XDocument doc;
-            using (var stream = File.OpenRead(bakPath))
+            using (var stream = File.OpenRead(xmlPath))
             using (var reader = XmlReader.Create(stream, SafeXmlReaderSettings))
             {
                 doc = XDocument.Load(reader);
@@ -736,6 +765,8 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
                 EnableGoogleSignIn = BoolVal(root, nameof(PluginConfiguration.EnableGoogleSignIn), true),
                 AllowStandardJellyfinLogin = BoolVal(root, nameof(PluginConfiguration.AllowStandardJellyfinLogin), false),
                 AllowTvQuickConnect = BoolVal(root, nameof(PluginConfiguration.AllowTvQuickConnect), false),
+                EnablePasskeys = BoolVal(root, nameof(PluginConfiguration.EnablePasskeys), false),
+                PasskeyPublicOrigin = Services.StreamFlixWebAuthnService.NormalizePasskeyOriginSetting(Val(root, nameof(PluginConfiguration.PasskeyPublicOrigin))),
                 AllowAdminFallbackLogin = BoolVal(root, nameof(PluginConfiguration.AllowAdminFallbackLogin), false),
                 AdminFallbackLanOnly = BoolVal(root, nameof(PluginConfiguration.AdminFallbackLanOnly), false),
                 BypassLoginGateOnLan = BoolVal(root, nameof(PluginConfiguration.BypassLoginGateOnLan), false),
@@ -1013,6 +1044,40 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
                         WatchPartyRoomId = Val(gpEl, nameof(StreamFlixGuestPass.WatchPartyRoomId)) ?? string.Empty,
                         WatchPartyItemId = Val(gpEl, nameof(StreamFlixGuestPass.WatchPartyItemId)) ?? string.Empty,
                         WatchPartyItemName = Val(gpEl, nameof(StreamFlixGuestPass.WatchPartyItemName)) ?? string.Empty,
+                    });
+                }
+            }
+
+            var passkeysEl = root.Elements().FirstOrDefault(e => string.Equals(e.Name.LocalName, nameof(PluginConfiguration.Passkeys), StringComparison.OrdinalIgnoreCase));
+            if (passkeysEl != null)
+            {
+                foreach (var pkEl in passkeysEl.Elements())
+                {
+                    var pkId = Val(pkEl, nameof(StreamFlixPasskeyCredential.Id)) ?? string.Empty;
+                    var pkProfileId = Val(pkEl, nameof(StreamFlixPasskeyCredential.ProfileId)) ?? string.Empty;
+                    var pkSpki = Val(pkEl, nameof(StreamFlixPasskeyCredential.PublicKeySpkiBase64)) ?? string.Empty;
+                    var pkRpId = Val(pkEl, nameof(StreamFlixPasskeyCredential.RpId)) ?? string.Empty;
+                    if (string.IsNullOrWhiteSpace(pkId)
+                        || string.IsNullOrWhiteSpace(pkProfileId)
+                        || string.IsNullOrWhiteSpace(pkSpki)
+                        || string.IsNullOrWhiteSpace(pkRpId))
+                    {
+                        continue;
+                    }
+
+                    uint.TryParse(Val(pkEl, nameof(StreamFlixPasskeyCredential.SignCount)), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedSignCount);
+                    cfg.Passkeys.Add(new StreamFlixPasskeyCredential
+                    {
+                        Id = pkId.Trim(),
+                        ProfileId = pkProfileId.Trim(),
+                        JellyfinUserId = (Val(pkEl, nameof(StreamFlixPasskeyCredential.JellyfinUserId)) ?? string.Empty).Trim(),
+                        Label = Services.StreamFlixWebAuthnService.NormalizePasskeyLabel(Val(pkEl, nameof(StreamFlixPasskeyCredential.Label))),
+                        RpId = pkRpId.Trim().ToLowerInvariant(),
+                        Algorithm = IntVal(pkEl, nameof(StreamFlixPasskeyCredential.Algorithm), Services.StreamFlixWebAuthnService.AlgEs256),
+                        PublicKeySpkiBase64 = pkSpki.Trim(),
+                        SignCount = parsedSignCount,
+                        CreatedAtUtc = Val(pkEl, nameof(StreamFlixPasskeyCredential.CreatedAtUtc)) ?? string.Empty,
+                        LastUsedAtUtc = Val(pkEl, nameof(StreamFlixPasskeyCredential.LastUsedAtUtc)),
                     });
                 }
             }

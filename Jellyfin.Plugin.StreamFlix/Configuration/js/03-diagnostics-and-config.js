@@ -160,7 +160,7 @@
                     }
                 }
 
-                ['#GoogleClientId', '#ApprovedGoogleEmails', '#OidcProviderName', '#OidcIssuerUrl', '#OidcClientId', '#ApprovedOidcUsers', '#SeerrUrl', '#SeerrApiKey', '#WebhookUrl', '#WebhookSecretToken', '#WebhookSecondaryKey'].forEach(function (sel) {
+                ['#GoogleClientId', '#ApprovedGoogleEmails', '#OidcProviderName', '#OidcIssuerUrl', '#OidcClientId', '#ApprovedOidcUsers', '#PasskeyPublicOrigin', '#SeerrUrl', '#SeerrApiKey', '#WebhookUrl', '#WebhookSecretToken', '#WebhookSecondaryKey'].forEach(function (sel) {
                     if ($(sel)) {
                         $(sel).addEventListener('input', onAuthOrStatusChange);
                     }
@@ -523,6 +523,7 @@
                     '#EnableCustomOidc',
                     '#OidcRequireAllowlist',
                     '#AllowStandardJellyfinLogin',
+                    '#EnablePasskeys',
                     '#AllowTvQuickConnect',
                     '#AllowAdminFallbackLogin',
                     '#AdminFallbackLanOnly',
@@ -913,6 +914,15 @@
                     syncAccentUi(cfg.customAccentColor || '#E50914');
                     $('#EnableGoogleSignIn').checked = cfg.enableGoogleSignIn !== false;
                     $('#AllowStandardJellyfinLogin').checked = Boolean(cfg.allowStandardJellyfinLogin);
+                    if ($('#EnablePasskeys')) {
+                        $('#EnablePasskeys').checked = Boolean(cfg.enablePasskeys);
+                    }
+                    if ($('#PasskeyPublicOrigin')) {
+                        $('#PasskeyPublicOrigin').value = cfg.passkeyPublicOrigin || '';
+                    }
+                    if ($('#PasskeysOriginDetails')) {
+                        $('#PasskeysOriginDetails').open = Boolean(cfg.passkeyPublicOrigin);
+                    }
                     serverQuickConnectEnabled = Boolean(cfg.serverQuickConnectEnabled);
                     if ($('#AllowTvQuickConnect')) {
                         $('#AllowTvQuickConnect').checked = Boolean(cfg.allowTvQuickConnect);
@@ -1078,6 +1088,9 @@
 
                     syncEmptyPasswordRemediationUi(cfg.emptyPasswordProfiles);
                     syncSecretUi();
+                    if (typeof loadAdminPasskeys === 'function') {
+                        loadAdminPasskeys();
+                    }
                     onAuthOrStatusChange();
                 }
 

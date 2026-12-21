@@ -261,9 +261,12 @@ public partial class StreamFlixController : ControllerBase
         }
 
         List<string>? guestPassIdsToDisconnect = null;
+        HashSet<string>? passkeyUserIdsToRevoke = null;
         await SyncLock.WaitAsync().ConfigureAwait(false);
         try
         {
+            var wasPasskeysEnabled = config.EnablePasskeys;
+            var prevPasskeyOrigin = config.PasskeyPublicOrigin ?? string.Empty;
             config.EnableStreamFlixUi = request.EnableStreamFlixUi;
             if (request.EnableDashboardTheme.HasValue)
             {
@@ -282,6 +285,33 @@ public partial class StreamFlixController : ControllerBase
             config.EnableGoogleSignIn = request.EnableGoogleSignIn;
             config.AllowStandardJellyfinLogin = request.AllowStandardJellyfinLogin;
             config.AllowTvQuickConnect = request.AllowTvQuickConnect;
+            if (request.EnablePasskeys.HasValue)
+            {
+                config.EnablePasskeys = request.EnablePasskeys.Value;
+            }
+
+            if (request.PasskeyPublicOrigin != null)
+            {
+                var rawPkOrigin = request.PasskeyPublicOrigin.Trim();
+                if (rawPkOrigin.Length == 0)
+                {
+                    config.PasskeyPublicOrigin = string.Empty;
+                }
+                else if (StreamFlixWebAuthnService.TryNormalizeOriginAndRpId(rawPkOrigin, out var normPkOrigin, out _))
+                {
+                    config.PasskeyPublicOrigin = normPkOrigin;
+                }
+                else
+                {
+                    return BadRequest(new
+                    {
+                        code = "passkey_https_required",
+                        errorCode = StreamFlixErrorCodes.PasskeyOriginRequired,
+                        message = "Passkey Public Origin must be a valid https:// domain (or http://localhost for local testing).",
+                    });
+                }
+            }
+
             config.AllowAdminFallbackLogin = request.AllowAdminFallbackLogin;
             config.AdminFallbackLanOnly = request.AdminFallbackLanOnly;
             config.BypassLoginGateOnLan = request.BypassLoginGateOnLan;
@@ -681,6 +711,8 @@ public partial class StreamFlixController : ControllerBase
                     .Select(gp => gp.Id)
                     .ToList();
             }
+
+            CollectPasskeyUsersAffectedBySettingChangeNoLock(config, wasPasskeysEnabled, prevPasskeyOrigin, ref passkeyUserIdsToRevoke);
         }
         finally
         {
@@ -693,6 +725,12 @@ public partial class StreamFlixController : ControllerBase
             {
                 await RevokeGuestJellyfinSessionsAsync(gpId).ConfigureAwait(false);
             }
+        }
+
+        if (passkeyUserIdsToRevoke is { Count: > 0 })
+        {
+            var callerIsPasskey = caller.Session != null && StreamFlixSessionService.IsPasskeyAuthKind(caller.Session.AuthKind);
+            await RevokePasskeyUsersJellyfinSessionsAsync(caller, passkeyUserIdsToRevoke, preserveCallerToken: !callerIsPasskey).ConfigureAwait(false);
         }
 
         Plugin.Instance?.InjectScriptIntoDiskIndexIfWritable();
@@ -768,9 +806,11 @@ public partial class StreamFlixController : ControllerBase
 
     private static bool IsGateUnconfigured(PluginConfiguration config)
     {
+        var hasPasskeyLogin = config.EnablePasskeys && config.Passkeys != null && config.Passkeys.Count > 0;
         return (!config.EnableGoogleSignIn || string.IsNullOrWhiteSpace(config.GoogleClientId))
             && !StreamFlixOidcService.IsConfigured(config)
-            && !config.AllowStandardJellyfinLogin;
+            && !config.AllowStandardJellyfinLogin
+            && !hasPasskeyLogin;
     }
 
     internal static bool IsJellyfinUserAllowedStandardLogin(object? user, bool isLocalLan)
@@ -970,6 +1010,51 @@ public partial class StreamFlixController : ControllerBase
                     }
                 }
             }
+            else if (StreamFlixSessionService.IsPasskeyAuthKind(session.AuthKind))
+            {
+                var boundProf = FindProfile(config, session.LockedProfileId);
+                if (!config.EnablePasskeys
+                    || boundProf == null
+                    || boundProf.IsKids
+                    || !Guid.TryParse(session.JellyfinUserId, out var pkUid)
+                    || !IsProfileLinkedToUserId(boundProf, pkUid))
+                {
+                    session = null;
+                }
+                else
+                {
+                    var u = _userManager.GetUserById(pkUid);
+                    if (u == null
+                        || StreamFlixStartupTask.IsUserDisabledCompat(u)
+                        || IsJellyfinUserKidsProfile(config, u.Id))
+                    {
+                        session = null;
+                    }
+                    else
+                    {
+                        var userIsAdmin = StreamFlixStartupTask.IsUserAdminCompat(u);
+                        if (string.Equals(session.AuthKind, StreamFlixSessionService.AuthKindPasskeyAdmin, StringComparison.Ordinal))
+                        {
+                            if (!userIsAdmin)
+                            {
+                                session = null;
+                            }
+                            else
+                            {
+                                sessionIsAdmin = true;
+                            }
+                        }
+                        else if (userIsAdmin)
+                        {
+                            sessionIsAdmin = true;
+                        }
+                        else if (!IsJellyfinUserAllowedStandardLogin(u, isLocalLan))
+                        {
+                            session = null;
+                        }
+                    }
+                }
+            }
             else if (string.Equals(session.AuthKind, StreamFlixSessionService.AuthKindGuestPass, StringComparison.Ordinal))
             {
                 if (!config.EnableGuestPasses)
@@ -1074,8 +1159,14 @@ public partial class StreamFlixController : ControllerBase
             if (IsOwnProfileScopedJellyfinCaller(config, caller))
             {
                 var scopedUid = ResolveScopedJellyfinUserId(caller);
+                var passkeyLockedProfileId = caller.Session != null && StreamFlixSessionService.IsPasskeyAuthKind(caller.Session.AuthKind)
+                    ? caller.Session.LockedProfileId
+                    : null;
                 profilesSnapshot = profilesSnapshot
-                    .Where(p => IsProfileLinkedToUserId(p, scopedUid) && !IsProfileLinkedToAdmin(p))
+                    .Where(p => IsProfileLinkedToUserId(p, scopedUid)
+                        && !IsProfileLinkedToAdmin(p)
+                        && (string.IsNullOrWhiteSpace(passkeyLockedProfileId)
+                            || string.Equals(p.Id, passkeyLockedProfileId, StringComparison.Ordinal)))
                     .ToList();
             }
             else
@@ -1151,6 +1242,8 @@ public partial class StreamFlixController : ControllerBase
             hasOidcClientSecret = effectiveAdmin && !string.IsNullOrWhiteSpace(config.OidcClientSecret),
             allowStandardJellyfinLogin = config.AllowStandardJellyfinLogin,
             allowTvQuickConnect = config.AllowTvQuickConnect,
+            enablePasskeys = config.EnablePasskeys,
+            passkeysConfigured = config.EnablePasskeys && config.Passkeys is { Count: > 0 },
             quickConnectEnabled = IsQuickConnectEnabled(config),
             allowAdminFallbackLogin = config.AllowAdminFallbackLogin,
             adminFallbackLanOnly = config.AdminFallbackLanOnly,
@@ -1704,6 +1797,14 @@ public partial class StreamFlixController : ControllerBase
             enableGoogleSignIn = config.EnableGoogleSignIn,
             allowStandardJellyfinLogin = config.AllowStandardJellyfinLogin,
             allowTvQuickConnect = config.AllowTvQuickConnect,
+            enablePasskeys = config.EnablePasskeys,
+            passkeysConfigured = config.EnablePasskeys && config.Passkeys is { Count: > 0 },
+            passkeyPublicOrigin = config.PasskeyPublicOrigin ?? string.Empty,
+            passkeyCount = (config.Passkeys ?? new List<StreamFlixPasskeyCredential>()).Count,
+            passkeyCountsByProfile = (config.Passkeys ?? new List<StreamFlixPasskeyCredential>())
+                .Where(pk => pk != null && !string.IsNullOrWhiteSpace(pk.ProfileId))
+                .GroupBy(pk => pk.ProfileId, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase),
             serverQuickConnectEnabled = IsServerQuickConnectEnabled(),
             quickConnectEnabled = IsQuickConnectEnabled(config),
             allowAdminFallbackLogin = config.AllowAdminFallbackLogin,

@@ -47,6 +47,12 @@ public partial class StreamFlixController
         {
             profile = FindProfile(config, profileId) ?? FindProfileLinkedToUserId(config, caller.JellyfinUser.Id);
         }
+        else if (caller.Session != null
+            && StreamFlixSessionService.IsPasskeyAuthKind(caller.Session.AuthKind)
+            && !string.IsNullOrWhiteSpace(caller.Session.LockedProfileId))
+        {
+            profile = FindProfile(config, caller.Session.LockedProfileId);
+        }
         else
         {
             var requested = FindProfile(config, profileId);
@@ -55,6 +61,7 @@ public partial class StreamFlixController
                 : FindProfileLinkedToUserId(config, caller.JellyfinUser.Id);
         }
 
+        JellyfinCompat.EnsureUserDataSavedHookRegistered(_userDataManager);
         var scores = GetPopularScoresCached(_libraryManager, _userManager, _userDataManager);
         var displayPrefsManager = HttpContext?.RequestServices?.GetService<IDisplayPreferencesManager>();
         var mediaSourceManager = HttpContext?.RequestServices?.GetService<MediaBrowser.Controller.Library.IMediaSourceManager>();
@@ -141,6 +148,10 @@ public partial class StreamFlixController
             googleClientSecret = includeSecrets ? (config.GoogleClientSecret ?? string.Empty) : null,
             allowStandardJellyfinLogin = config.AllowStandardJellyfinLogin,
             allowTvQuickConnect = config.AllowTvQuickConnect,
+            enablePasskeys = config.EnablePasskeys,
+            passkeyPublicOrigin = config.PasskeyPublicOrigin ?? string.Empty,
+            passkeyCount = (config.Passkeys ?? new List<StreamFlixPasskeyCredential>()).Count,
+            passkeysOmittedNotice = "WebAuthn passkey credentials are cryptographically bound to this server origin and are not exported in portable JSON backups.",
             allowAdminFallbackLogin = config.AllowAdminFallbackLogin,
             adminFallbackLanOnly = config.AdminFallbackLanOnly,
             bypassLoginGateOnLan = config.BypassLoginGateOnLan,
@@ -247,10 +258,13 @@ public partial class StreamFlixController
         var isLayoutOnly = string.Equals((request.ImportScope ?? string.Empty).Trim(), "layout", StringComparison.OrdinalIgnoreCase);
         var importedProfilesCount = 0;
         List<string>? guestPassIdsToDisconnect = null;
+        HashSet<string>? passkeyUserIdsToRevoke = null;
         await SyncLock.WaitAsync().ConfigureAwait(false);
         try
         {
             var wasGuestPassesEnabled = config.EnableGuestPasses;
+            var wasPasskeysEnabled = config.EnablePasskeys;
+            var prevPasskeyOrigin = config.PasskeyPublicOrigin ?? string.Empty;
 
             if (!isLayoutOnly && request.EnableStreamFlixUi.HasValue)
             {
@@ -288,6 +302,16 @@ public partial class StreamFlixController
                 if (request.AllowTvQuickConnect.HasValue)
                 {
                     config.AllowTvQuickConnect = request.AllowTvQuickConnect.Value;
+                }
+
+                if (request.EnablePasskeys.HasValue)
+                {
+                    config.EnablePasskeys = request.EnablePasskeys.Value;
+                }
+
+                if (request.PasskeyPublicOrigin != null)
+                {
+                    config.PasskeyPublicOrigin = StreamFlixWebAuthnService.NormalizePasskeyOriginSetting(request.PasskeyPublicOrigin);
                 }
 
                 if (request.AllowAdminFallbackLogin.HasValue)
@@ -850,6 +874,53 @@ public partial class StreamFlixController
                 {
                     config.Profiles = nextProfiles;
                     importedProfilesCount = nextProfiles.Count;
+                    if (config.Passkeys != null && config.Passkeys.Count > 0)
+                    {
+                        var nextById = nextProfiles
+                            .Where(p => !string.IsNullOrWhiteSpace(p.Id))
+                            .GroupBy(p => p.Id.Trim(), StringComparer.OrdinalIgnoreCase)
+                            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+                        var keptPasskeys = new List<StreamFlixPasskeyCredential>();
+                        foreach (var pk in config.Passkeys)
+                        {
+                            if (pk == null || string.IsNullOrWhiteSpace(pk.ProfileId))
+                            {
+                                continue;
+                            }
+
+                            var pkProfId = pk.ProfileId.Trim();
+                            var canKeep = existingById.TryGetValue(pkProfId, out var prevProf)
+                                && nextById.TryGetValue(pkProfId, out var nextProf)
+                                && !nextProf.IsKids
+                                && Guid.TryParse(pk.JellyfinUserId, out var pkUid)
+                                && pkUid != Guid.Empty
+                                && IsProfileLinkedToUserId(nextProf, pkUid)
+                                && string.Equals((prevProf.JellyfinUserId ?? string.Empty).Trim(), (nextProf.JellyfinUserId ?? string.Empty).Trim(), StringComparison.OrdinalIgnoreCase)
+                                && string.Equals((prevProf.GoogleAccountEmail ?? string.Empty).Trim(), (nextProf.GoogleAccountEmail ?? string.Empty).Trim(), StringComparison.OrdinalIgnoreCase)
+                                && string.Equals((prevProf.AccountLockKind ?? string.Empty).Trim(), (nextProf.AccountLockKind ?? string.Empty).Trim(), StringComparison.OrdinalIgnoreCase)
+                                && string.Equals(prevProf.PinCode ?? string.Empty, nextProf.PinCode ?? string.Empty, StringComparison.Ordinal);
+
+                            if (canKeep)
+                            {
+                                keptPasskeys.Add(pk);
+                            }
+                            else
+                            {
+                                passkeyUserIdsToRevoke ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                                if (!string.IsNullOrWhiteSpace(pk.JellyfinUserId))
+                                {
+                                    passkeyUserIdsToRevoke.Add(pk.JellyfinUserId.Trim());
+                                }
+
+                                if (prevProf != null && !string.IsNullOrWhiteSpace(prevProf.JellyfinUserId))
+                                {
+                                    passkeyUserIdsToRevoke.Add(prevProf.JellyfinUserId.Trim());
+                                }
+                            }
+                        }
+
+                        config.Passkeys = keptPasskeys;
+                    }
                 }
             }
 
@@ -881,6 +952,8 @@ public partial class StreamFlixController
                     .Select(gp => gp.Id)
                     .ToList();
             }
+
+            CollectPasskeyUsersAffectedBySettingChangeNoLock(config, wasPasskeysEnabled, prevPasskeyOrigin, ref passkeyUserIdsToRevoke);
         }
         finally
         {
@@ -893,6 +966,12 @@ public partial class StreamFlixController
             {
                 await RevokeGuestJellyfinSessionsAsync(gpId).ConfigureAwait(false);
             }
+        }
+
+        if (passkeyUserIdsToRevoke is { Count: > 0 })
+        {
+            var callerIsPasskey = caller.Session != null && StreamFlixSessionService.IsPasskeyAuthKind(caller.Session.AuthKind);
+            await RevokePasskeyUsersJellyfinSessionsAsync(caller, passkeyUserIdsToRevoke, preserveCallerToken: !callerIsPasskey).ConfigureAwait(false);
         }
 
         Plugin.Instance?.InjectScriptIntoDiskIndexIfWritable();
