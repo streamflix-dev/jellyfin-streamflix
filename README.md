@@ -20,7 +20,7 @@ Runs entirely inside your existing Jellyfin server (root `/` or any `/jellyfin` 
 </div>
 
 > [!NOTE]
-> **StreamFlix `1.0` Stable (`v1.0.2` / `1.0.2.0`):** Available now on the `main` stable repository channel for Jellyfin `10.9.x`, `10.10.x`, `10.11.x`, and `12.x`. Release packages include `SHA256SUMS.txt` and GitHub Sigstore build provenance attestations.
+> **StreamFlix `1.0` Stable (`v1.0.3` / `1.0.3.0`):** Available now on the `main` stable repository channel for Jellyfin `10.9.x`, `10.10.x`, `10.11.x`, and `12.x`. Release packages include `SHA256SUMS.txt` and GitHub Sigstore build provenance attestations.
 
 ---
 
@@ -70,127 +70,149 @@ Open **Jellyfin Dashboard → Plugins → Repositories → `+`**, paste your pre
   </tr>
   <tr>
     <td width="50%" align="center" valign="top">
+      <img src="docs/screenshots/v103-poster-badges.jpg" alt="StreamFlix Customizable Poster and Card Media Badges with 4K, Dolby Vision, Atmos, HDR10 and DTS:X Logos" />
+      <br />
+      <sub><b>2. Customizable Poster &amp; Card Media Badges</b> — Sleek Frosted Micro-Pills, Top Spec Strip, or Corner Ribbon with authentic offline monochrome <code>4K</code>, Dolby Vision, Atmos, HDR10+, and DTS:X marks</sub>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/screenshots/v103-book-reader.jpg" alt="StreamFlix Built-In Page-by-Page EPUB Book Reader in 2-Page Spread Sepia Theme" />
+      <br />
+      <sub><b>3. Built-In Page-by-Page Book &amp; Comic Reader</b> — EPUB, PDF &amp; CBZ/CBR with 1-Page &amp; 2-Page Spreads, Dark/OLED/Sepia/Paper themes, TOC/Bookmarks &amp; <code>Aa</code> typography</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/screenshots/v103-admin-dashboard.jpg" alt="StreamFlix Restyled Jellyfin Admin Dashboard with Overview Quick Bar" />
+      <br />
+      <sub><b>4. Restyled Jellyfin Admin Dashboard (<code>#/dashboard</code>)</b> — Toggleable dark cinema theme across Jellyfin <code>10.9</code>&ndash;<code>12.x</code> with Overview Quick Bar &amp; automatic third-party plugin isolation</sub>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/screenshots/v09-admin-console.jpg" alt="StreamFlix Admin Console v1.0.3" />
+      <br />
+      <sub><b>5. Calm Admin Console (<code>v1.0.3</code>)</b> — Full-width 8-tab layout, 60-second Setup Wizard, live Poster Badge preview, 11-Point Health Doctor &amp; Custom Client API v1 controls</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top">
       <img src="docs/screenshots/v09-profile-picker.jpg" alt="StreamFlix Who's Watching Profile Picker with Custom Photo Avatars" />
       <br />
-      <sub><b>2. Who's Watching?</b> — Real Jellyfin user profiles with custom uploaded photo avatars, emoji badges, Kids mode &amp; SSO/PIN locks</sub>
+      <sub><b>6. Who's Watching?</b> — Real Jellyfin user profiles with custom uploaded photo avatars, emoji badges, Kids mode &amp; SSO/PIN locks</sub>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/screenshots/player-controls.jpg" alt="StreamFlix Cinema Video Player OSD with Skip Intro, Trickplay, Subtitle Sync and Night Mode" />
+      <br />
+      <sub><b>7. Cinema Video Player OSD</b> — Unified Skip Intro/Recap/Credits, Trickplay scrubbing, live subtitle sync &amp; Remote Subtitle Search, Stats for Nerds, Night Mode, Speed &amp; Sleep Timer</sub>
+    </td>
+  </tr>
+</table>
+
+<details>
+<summary><b>Expand Full 25-Screenshot Interactive Tour (Badge Configurator, Command Palette, Seerr Requests, Mobile Dock, Custom Client API, Kids Mode &amp; More)</b></summary>
+<br />
+<table>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/screenshots/v103-admin-badges.jpg" alt="StreamFlix Admin Console Poster and Card Media Badges Configurator with Live Preview" />
+      <br />
+      <sub><b>Poster &amp; Card Media Badges Configurator</b> — Segmented Style, Logo/Text &amp; Tone switches, category filters &amp; real-time Classic Dark poster preview</sub>
     </td>
     <td width="50%" align="center" valign="top">
       <img src="docs/screenshots/v10-command-palette.jpg" alt="StreamFlix Universal Ctrl+K Command Palette" />
       <br />
-      <sub><b>3. Universal <code>Ctrl+K</code> Command Palette</b> — Instant keyboard jump to titles, profiles, Watch Together, Media Requests &amp; shortcuts (<code>?</code>)</sub>
+      <sub><b>Universal <code>Ctrl+K</code> Command Palette</b> — Instant keyboard jump to titles, profiles, Watch Together, Media Requests &amp; shortcuts (<code>?</code>)</sub>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center" valign="top">
       <img src="docs/screenshots/v10-seerr-request-modal.jpg" alt="StreamFlix Keyless Seerr Multi-Season Request Modal" />
       <br />
-      <sub><b>4. Keyless Seerr Media Requests</b> — Search &amp; request movies or multi-season TV series with pinned action bar, 4K/HD server picker &amp; live Ready notifications</sub>
+      <sub><b>Keyless Seerr Media Requests</b> — Search &amp; request movies or multi-season TV series with pinned action bar, 4K/HD server picker &amp; live Ready notifications</sub>
     </td>
-    <td width="50%" align="center" valign="top">
-      <img src="docs/screenshots/player-controls.jpg" alt="StreamFlix Cinema Video Player OSD with Skip Intro, Speed and Sleep Timer" />
-      <br />
-      <sub><b>5. Cinema Video Player OSD</b> — Unified Skip Intro/Recap/Credits pill, <code>0.75&times;&ndash;2&times;</code> playback speed, Sleep Timer, Picture-in-Picture &amp; Chapters drawer</sub>
-    </td>
-  </tr>
-  <tr>
-    <td colspan="2" align="center">
-      <img src="docs/screenshots/v09-admin-console.jpg" alt="StreamFlix Calm 7-Tab Admin Console" />
-      <br />
-      <sub><b>6. Calm 7-Tab Admin Console</b> — Progressive-disclosure settings, 60-second Setup Wizard, 11-Point Health Doctor &amp; Custom Client API v1 controls</sub>
-    </td>
-  </tr>
-</table>
-
-<details>
-<summary><b>Expand Full 21-Screenshot Interactive Tour (Mobile Dock, Custom Client API, Franchise Timelines, SSO, Kids Mode &amp; More)</b></summary>
-<br />
-<table>
-  <tr>
     <td width="50%" align="center" valign="top">
       <img src="docs/screenshots/v10-phone-qr-signin.jpg" alt="StreamFlix Scan with Phone Instant QR Sign-In" />
       <br />
-      <sub><b>Scan with Phone QR Pairing</b> — One-tap smartphone camera unlock for TVs, browsers &amp; desktop apps</sub>
+      <sub><b>Scan with Phone QR Pairing</b> — One-tap smartphone camera unlock for TVs, browsers &amp; desktop apps with automatic tab close</sub>
     </td>
+  </tr>
+  <tr>
     <td width="50%" align="center" valign="top">
       <img src="docs/screenshots/edit-profile.jpg" alt="StreamFlix 3-Tab Profile Configurator" />
       <br />
       <sub><b>3-Tab Profile Configurator</b> — Upload custom photo avatars, configure Auto-Skip Intros/Recaps, PINs, SSO locks &amp; Kids Bedtime</sub>
     </td>
-  </tr>
-  <tr>
     <td width="50%" align="center" valign="top">
       <img src="docs/screenshots/v10-collection-showcase.jpg" alt="StreamFlix Franchise Collection Showcase" />
       <br />
       <sub><b>Franchise Collection Showcase</b> — Chronological film timelines, watched completion percentage, total runtime &amp; 1-click Continue</sub>
     </td>
+  </tr>
+  <tr>
     <td width="50%" align="center" valign="top">
       <img src="docs/screenshots/title-details.jpg" alt="StreamFlix 2-Column Editorial Title Details Modal" />
       <br />
       <sub><b>2-Column Editorial Title Details</b> — Monochrome 4K/DV/Atmos/CC badges, inline trailers, cast links &amp; episode browser</sub>
     </td>
-  </tr>
-  <tr>
     <td width="50%" align="center" valign="top">
       <img src="docs/screenshots/v09-account-menu.jpg" alt="StreamFlix Account Menu with Seerr Ready Badge" />
       <br />
       <sub><b>Account Pill Menu</b> — Instant profile switching, <i>Ready</i> request badge, Watch Together, Guest Passes &amp; Quick Connect</sub>
     </td>
+  </tr>
+  <tr>
     <td width="50%" align="center" valign="top">
       <img src="docs/screenshots/v099-user-settings.jpg" alt="StreamFlix User Settings Hub with Inline UI Size Switcher" />
       <br />
-      <sub><b>User Settings Hub</b> — Inline 1-click <code>Standard | Large</code> UI Size pills, synced visual themes &amp; GitHub Wiki diagnostics</sub>
+      <sub><b>User Settings Hub</b> — Inline 1-click <code>Standard | Large</code> UI Size pills, synced visual themes, Activity &amp; Library hub &amp; GitHub Wiki diagnostics</sub>
     </td>
-  </tr>
-  <tr>
     <td width="50%" align="center" valign="top">
       <img src="docs/screenshots/v099-visual-presets.jpg" alt="StreamFlix Visual Presets and Glass Audio Mini-Player" />
       <br />
       <sub><b>4 Visual Presets &amp; Audio Mini-Player</b> — <i>Netflix Classic</i>, <i>OLED Pure Black</i>, <i>Cinema Frosted Glass</i> &amp; <i>Prime Midnight Slate</i> plus persistent music bar</sub>
     </td>
+  </tr>
+  <tr>
     <td width="50%" align="center" valign="top">
       <img src="docs/screenshots/top-10-row.jpg" alt="StreamFlix Top 10 Today Carousel" />
       <br />
       <sub><b>Top 10 Today Carousel</b> — Server-wide engagement rankings with oversized outlined rank numerals</sub>
     </td>
-  </tr>
-  <tr>
     <td width="50%" align="center" valign="top">
       <img src="docs/screenshots/v09-watch-together.jpg" alt="StreamFlix Watch Together Live Room" />
       <br />
-      <sub><b>Watch Together Live Room</b> — Server-synced playback, drift correction, host lock &amp; 6-hour Guest Party combo links</sub>
+      <sub><b>Watch Together Live Room</b> — Server-synced playback, chat, reactions, shared Up Next queue, drift correction, host lock &amp; combo QR links</sub>
     </td>
+  </tr>
+  <tr>
     <td width="50%" align="center" valign="top">
       <img src="docs/screenshots/v09-guest-passes-qr.jpg" alt="StreamFlix Temporary QR Guest Passes" />
       <br />
       <sub><b>Temporary QR Guest Passes</b> — Expiring, device-capped SVG QR passes locked to a single non-admin viewer profile</sub>
     </td>
-  </tr>
-  <tr>
     <td width="50%" align="center" valign="top">
       <img src="docs/screenshots/v09-kids-mode.jpg" alt="StreamFlix Dedicated Kids Mode" />
       <br />
       <sub><b>Dedicated Kids Mode</b> — Curated Kids World bubbles, server-enforced Bedtime schedule &amp; Adult PIN exit lock</sub>
     </td>
+  </tr>
+  <tr>
     <td width="50%" align="center" valign="top">
       <img src="docs/screenshots/v09-mobile-showcase.jpg" alt="StreamFlix Mobile Floating Dock and Phone Account Sheet" />
       <br />
       <sub><b>Mobile Dock &amp; Phone Sheet</b> — Spring-animated floating bottom dock, 3-up touch carousels &amp; edge-to-edge account sheet</sub>
     </td>
-  </tr>
-  <tr>
     <td width="50%" align="center" valign="top">
       <img src="docs/screenshots/v10-client-api-and-proxy.jpg" alt="StreamFlix Custom Client API v1 Admin Controls" />
       <br />
       <sub><b>Custom Client API (<code>/StreamFlix/Api/v1</code>)</b> — Master switch, 6 granular capability scopes &amp; strict opt-in CORS allowlist</sub>
     </td>
+  </tr>
+  <tr>
     <td width="50%" align="center" valign="top">
       <img src="docs/screenshots/v10-health-and-backup.jpg" alt="StreamFlix 11-Point Health Check and Proxy Config Generator" />
       <br />
       <sub><b>11-Point Health Doctor &amp; Proxy Generator</b> — Subpath/HTTPS/password checks (<code>SF-HC-01</code>–<code>11</code>), Nginx/Caddy/Traefik/<code>fail2ban</code> generator &amp; JSON backup</sub>
     </td>
-  </tr>
-  <tr>
-    <td colspan="2" align="center">
+    <td width="50%" align="center" valign="top">
       <img src="docs/screenshots/v10-setup-wizard.jpg" alt="StreamFlix 60-Second Guided Setup Wizard" />
       <br />
       <sub><b>60-Second Guided First-Run Setup Wizard</b> — Configure brand, visual theme, household SSO &amp; profiles in 4 calm steps</sub>
@@ -200,7 +222,7 @@ Open **Jellyfin Dashboard → Plugins → Repositories → `+`**, paste your pre
 </details>
 
 <p align="center">
-  <sub>Showcase media courtesy of <a href="https://studio.blender.org/films/">Blender Studio Open Movies</a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>) — <i>Charge</i>, <i>Tears of Steel</i>, <i>Sintel</i>, <i>Cosmos Laundromat</i>, <i>Spring</i> &amp; <i>Sprite Fright</i> (&copy; Blender Foundation). All screenshots are captured directly from a real Chromium browser running StreamFlix.</sub>
+  <sub>Showcase media courtesy of <a href="https://studio.blender.org/films/">Blender Studio Open Movies</a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>) — <i>Charge</i>, <i>Tears of Steel</i>, <i>Sintel</i>, <i>Cosmos Laundromat</i>, <i>Spring</i> &amp; <i>Sprite Fright</i> (&copy; Blender Foundation) and public-domain <i>Moby-Dick; or, The Whale</i> (Herman Melville, 1851). All screenshots are captured directly from a real Chromium browser running StreamFlix.</sub>
 </p>
 
 ---
@@ -209,7 +231,7 @@ Open **Jellyfin Dashboard → Plugins → Repositories → `+`**, paste your pre
 
 | Pillar | Highlights |
 | :--- | :--- |
-| **Cinema Discovery & UI** | Zero-flash `IStartupFilter` boot curtain · Billboard Hero with muted trailer previews · Hybrid/touchscreen-safe Hover Video Previews · **Complete Media Hubs:** **Books** hub with built-in **EPUB/PDF/CBZ-CBR reader**, **Music & Audiobooks** hub (Artist/Album views, Queue & Playlist manager, Shuffle/Repeat/Crossfade, synced LRC lyrics, audiobook chapters & bookmarks), **Photos & Home Videos** gallery + lightbox, and **Custom Playlists** (video & audio) · **Upcoming Releases Calendar** & **Rich Cast/Director filmography** pages (with Seerr missing-title requests) · Reorderable top-bar navigation & Home rows · `Ctrl+K` Command Palette & `?` shortcut guide · Franchise Collection timelines (`BoxSet`) · **Manage Media** tools (Add to Collection, **TMDB/Fanart Artwork Editor**, Refresh Metadata & Scan Library) · **Restyled Jellyfin Admin Dashboard** (`#/dashboard`, toggleable via `EnableDashboardTheme` with automatic third-party plugin isolation) · **Admin Console Live Now Playing, Server Activity, Watch Stats & Outbound Webhooks** (`Discord`, `Ntfy`, `Gotify`, `Pushover`) · 4 Visual Presets · `Standard` & `Large` UI Sizes · 14 UI Languages |
+| **Cinema Discovery & UI** | Zero-flash `IStartupFilter` boot curtain · **Customizable Poster & Card Media Badges** (`Frosted Micro-Pills`, `Top Spec Strip`, `Corner Ribbon`, or `Off`) with offline authentic monochrome `4K`/`8K`/Dolby Vision/Atmos/HDR10+/DTS:X/TrueHD logos, category filters, per-profile overrides & Admin live preview · Billboard Hero with muted trailer previews · Hybrid/touchscreen-safe Hover Video Previews · **Complete Media Hubs:** **Books** hub with built-in **page-by-page EPUB/PDF/CBZ-CBR reader**, **Music & Audiobooks** hub (Artist/Album views, Queue & Playlist manager, Shuffle/Repeat/Crossfade, synced LRC lyrics, audiobook chapters & bookmarks), **Photos & Home Videos** gallery + lightbox, and **Custom Playlists** (video & audio) · **Upcoming Releases Calendar** & **Rich Cast/Director filmography** pages (with Seerr missing-title requests) · Reorderable top-bar navigation & Home rows · `Ctrl+K` Command Palette & `?` shortcut guide · Franchise Collection timelines (`BoxSet`) · **Manage Media** tools (Add to Collection, **TMDB/Fanart Artwork Editor**, Refresh Metadata & Scan Library) · **Restyled Jellyfin Admin Dashboard** (`#/dashboard`, toggleable via `EnableDashboardTheme` with automatic third-party plugin isolation) · **Admin Console Live Now Playing, Server Activity, Watch Stats & Outbound Webhooks** (`Discord`, `Ntfy`, `Gotify`, `Pushover`) · 4 Visual Presets · `Standard` & `Large` UI Sizes · 14 UI Languages |
 | **Cinema Player, TV & Cast** | Unified **Skip Intro / Recap / Credits** (`MediaSegments` + Intro Skipper + Chapters) · Per-profile **Auto-Skip** with 4.5s `Undo` toast · **Trickplay thumbnail scrubbing** over the seek bar · **Live subtitle sync offset (`+/- ms`)**, **subtitle appearance controls** (size, color, backdrop, position) & **Remote Subtitle Search** · **Per-profile & per-library smart audio/subtitle defaults** · **Stats for Nerds (`Shift+D`)**, **Bitrate/Quality picker** & **Night Mode (Dialogue Boost)** · Slide-in **Episodes & Chapters** drawer · `0.75×`–`2×` Speed, **Sleep Timer** (`15m`/`30m`/`60m`/`End of Ep`) & **PiP** · **Remote Casting / Play on Device** (Google Cast & Jellyfin MPV Shim compatibility with live remote control bar) · **LG webOS & Smart TV** overscan OSD & video transparency · Persistent frosted-glass **Music & Audiobook Mini-Player** with expandable Queue, synced LRC Lyrics & Chapters/Bookmarks |
 | **Household SSO & Profiles** | **Custom OIDC (`PKCE`)** (`Pocket ID`, `Authentik`, `Authelia`, `Keycloak`) · **Google OAuth 2.0** · **Scan with Phone** QR pairing (with automatic tab close) · **TV Sign-In Gate** (Scan with Phone, opt-in Jellyfin **Quick Connect**, and optional Jellyfin password) · **Multi-Server & JMP Server Switching** (`serverId`-isolated sessions) · LAN & Tailscale (`100.64.0.0/10`) auto-bypass · Real Jellyfin User per profile with library-scoped artwork · **Custom Photo Avatars** (magic-byte validated binary storage & scoped HMAC tokens) · PBKDF2-SHA256 (`210k`) PINs · Kids Mode + server-enforced Bedtime Lock |
 | **Social & Guest Access** | Server-authoritative **Watch Together** sync rooms (host lock, drift correction, **collapsible in-player & modal chat**, **live reactions**, **shared Up Next queue**, same-screen Co-Watching, single universal combo QR invites & automatic episode transitions) · **In-Household "Recommend to Profile"** sharing · **Unified Notifications Center** · **Downloads / Offline Queue** UI (with NativeShell mobile handoff) · **Movie-Scoped Watch Party & Temporary SVG QR Guest Passes** (auto-provisioned hidden external `Guest` account, 2-hour idle / active-movie extension / immediate post-movie teardown, and server-side route scoping) · Optional **Live TV** hub with **7-day EPG**, 1-click DVR & **Series Recording Rules** |
@@ -285,7 +307,8 @@ Jellyfin.Plugin.StreamFlix/
 │   ├── StreamFlixWatchPartyService.cs             # Monotonic Watch Together timeline, chat, reactions & Up Next queue
 │   └── StreamFlixWebhookService.cs                # SSRF-guarded outbound webhooks (Discord, Ntfy, Gotify, Pushover)
 ├── Web/
-│   ├── css/                                       # 01..09b modular stylesheets (17 files: presets, media hubs, social, dashboard & TV)
+│   ├── assets/badges/                             # Offline authentic monochrome SVG logos (4K, 8K, HD, Dolby, DTS, HDR10/+)
+│   ├── css/                                       # 01..09b modular stylesheets (18 files: presets, media hubs, badges, dashboard & TV)
 │   └── js/                                        # 01a..14b modular client runtime (28 balanced ES5 modules, zero deps)
 Jellyfin.Plugin.StreamFlix.Tests/                  # xUnit suites split by domain (Core, Auth, Profiles, WatchParty, Errors, Hardening)
 tests/
