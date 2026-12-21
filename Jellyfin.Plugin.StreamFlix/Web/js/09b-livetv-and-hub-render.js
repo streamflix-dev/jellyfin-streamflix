@@ -247,8 +247,22 @@
         return {
             startMs: startMs,
             endMs: endMs,
+            baseStartMs: baseStartMs,
             offsetMins: offsetMins
         };
+    }
+
+    // Local midnight (plus optional hour) of the Nth calendar day from today; DST-safe via Date field arithmetic.
+    function getEpgLocalDayStartMs(dayIdx, hour) {
+        var n = new Date();
+        return new Date(n.getFullYear(), n.getMonth(), n.getDate() + dayIdx, hour || 0).getTime();
+    }
+
+    var EPG_GUIDE_DAYS = 7;
+
+    // Furthest window start: midnight after the last guide day, so Later can step across that day's midnight.
+    function getEpgMaxOffsetMins() {
+        return Math.ceil((getEpgLocalDayStartMs(EPG_GUIDE_DAYS) - getLiveTvEpgWindowBounds().baseStartMs) / 60000);
     }
 
     function ensureLiveTvEpgLoaded(forceRefresh) {
@@ -455,8 +469,21 @@
             }).join('');
         }
 
+        var dayPillsHtml = '';
+        var activeDayIdx = 0;
+        for (var di = 0; di < EPG_GUIDE_DAYS; di++) {
+            if (startMs >= getEpgLocalDayStartMs(di)) {
+                activeDayIdx = di;
+            }
+        }
+        for (di = 0; di < EPG_GUIDE_DAYS; di++) {
+            var dLbl = di === 0 ? 'Today' : (di === 1 ? 'Tomorrow' : new Date(getEpgLocalDayStartMs(di)).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }));
+            dayPillsHtml += '<button type="button" class="streamflix-pill bfx-ml-pill' + (activeDayIdx === di ? ' active' : '') + '" data-epg-day="' + di + '">' + escapeHtml(dLbl) + '</button>';
+        }
+
         return ''
             + '<div class="bfx-epg-wrap" id="bfx-ltv-epg-wrap">'
+            + '  <div class="bfx-epg-days" role="tablist" aria-label="TV Guide day">' + dayPillsHtml + '</div>'
             + '  <div class="bfx-epg-toolbar">'
             + '    <div class="bfx-epg-window-label">' + icon('calendar') + '<span>' + escapeHtml((dateLabel ? dateLabel + ' · ' : '') + fmtSlot(startMs) + ' – ' + fmtSlot(endMs)) + '</span></div>'
             + '    <div class="bfx-epg-nav-btns">'
@@ -507,6 +534,10 @@
 
         if (tab === 'guide') {
             return buildLiveTvEpgGridHtml(channels, filterQ);
+        }
+
+        if (tab === 'series') {
+            return buildLiveTvSeriesRulesHtml();
         }
 
         if (tab === 'recordings') {
@@ -583,7 +614,8 @@
             { id: 'onnow', label: 'On Now', count: airingCount, show: airingCount > 0 || state.liveTvUi.tab === 'onnow' },
             { id: 'guide', label: 'TV Guide', count: 0, show: channels.length > 0 || state.liveTvUi.tab === 'guide' },
             { id: 'favorites', label: 'Favorites', count: favCount, show: favCount > 0 || state.liveTvUi.tab === 'favorites' },
-            { id: 'recordings', label: 'Recordings', count: recordings.length, show: recordings.length > 0 || state.liveTvUi.tab === 'recordings' }
+            { id: 'recordings', label: 'Recordings', count: recordings.length, show: recordings.length > 0 || state.liveTvUi.tab === 'recordings' },
+            { id: 'series', label: 'Series Rules', count: (state.liveTvSeriesTimers && Array.isArray(state.liveTvSeriesTimers.items)) ? state.liveTvSeriesTimers.items.length : 0, show: canManageLiveTvDvr() && (channels.length > 0 || recordings.length > 0 || state.liveTvUi.tab === 'series') }
         ];
         if (!tabs.some(function (t) { return t.id === state.liveTvUi.tab && t.show; })) {
             state.liveTvUi.tab = 'all';
@@ -680,13 +712,42 @@
                     }
                 });
             }
+            Array.prototype.forEach.call(slotEl.querySelectorAll('[data-epg-day]'), function (dBtn) {
+                if (dBtn.__bfxBound) { return; }
+                dBtn.__bfxBound = true;
+                dBtn.addEventListener('click', function () {
+                    if (!state.liveTvUi) { state.liveTvUi = { tab: 'guide', filter: '', epgOffsetMins: 0 }; }
+                    var dIdx = Math.max(0, Math.min(EPG_GUIDE_DAYS - 1, parseInt(dBtn.getAttribute('data-epg-day'), 10) || 0));
+                    // Today jumps to now; later days open at 08:00 local so the whole day is reachable with Later.
+                    state.liveTvUi.epgOffsetMins = dIdx === 0 ? 0 : Math.round((getEpgLocalDayStartMs(dIdx, 8) - getLiveTvEpgWindowBounds().baseStartMs) / 60000);
+                    renderCinemaHubContents();
+                });
+            });
+            Array.prototype.forEach.call(slotEl.querySelectorAll('[data-del-series-timer]'), function (delBtn) {
+                if (delBtn.__bfxBound) { return; }
+                delBtn.__bfxBound = true;
+                delBtn.addEventListener('click', function () {
+                    var tid = delBtn.getAttribute('data-del-series-timer');
+                    if (!tid) { return; }
+                    delBtn.disabled = true;
+                    apiFetch('/LiveTv/SeriesTimers/' + encodeURIComponent(tid), { method: 'DELETE' })
+                        .then(function () {
+                            showToast('Cancelled series recording rule.', 'success');
+                            ensureLiveTvSeriesTimersLoaded(true);
+                        })
+                        .catch(function (err) {
+                            delBtn.disabled = false;
+                            showToast(getDvrErrorMessage(err, 'Could not cancel series rule.'), 'error');
+                        });
+                });
+            });
             Array.prototype.forEach.call(slotEl.querySelectorAll('[data-epg-step]'), function (sBtn) {
                 if (sBtn.__bfxBound) { return; }
                 sBtn.__bfxBound = true;
                 sBtn.addEventListener('click', function () {
                     if (!state.liveTvUi) { state.liveTvUi = { tab: 'guide', filter: '', epgOffsetMins: 0 }; }
                     var delta = parseInt(sBtn.getAttribute('data-epg-step'), 10) || 0;
-                    var nextOff = Math.max(-720, Math.min(2880, (Number(state.liveTvUi.epgOffsetMins) || 0) + delta));
+                    var nextOff = Math.max(-720, Math.min(getEpgMaxOffsetMins(), (Number(state.liveTvUi.epgOffsetMins) || 0) + delta));
                     state.liveTvUi.epgOffsetMins = nextOff;
                     renderCinemaHubContents();
                 });
@@ -989,24 +1050,46 @@
         } else if (lb) {
             rowsHtml += buildLibraryBrowserHtml(lb);
         } else if (bf) {
-            var bfKicker = bf.kind === 'genre'
-                ? 'Genre'
-                : (bf.role === 'Director' ? 'Directed by' : (bf.role === 'Author' ? 'Written by' : 'Featuring'));
-            rowsHtml += ''
-                + '<section class="streamflix-row streamflix-row-grid streamflix-filter-view" data-row-id="browse-filter">'
-                + '  <div class="streamflix-filter-banner">'
-                + '    <div class="streamflix-filter-banner-copy">'
-                + '      <span class="streamflix-filter-kicker">' + escapeHtml(bfKicker) + '</span>'
-                + '      <h2 class="streamflix-row-title">' + escapeHtml(bf.name) + (!bf.loading ? '<span class="streamflix-row-count">' + bf.items.length + '</span>' : '') + '</h2>'
-                + '    </div>'
-                + '    <button type="button" class="streamflix-ghost-btn streamflix-filter-clear-btn" id="streamflix-clear-browse-filter">' + icon('chevronLeft') + '<span>Back to Browse</span></button>'
-                + '  </div>'
-                + (bf.loading
-                    ? '  <div class="streamflix-filter-loading"><div class="streamflix-spinner-ring"></div><span>Finding titles…</span></div>'
-                    : (bf.items.length > 0
-                        ? '  <div class="streamflix-grid">' + bf.items.map(buildPosterCardHtml).join('') + '</div>'
-                        : buildEmptyStateHtml(bf.role === 'Author' ? 'book' : 'film', 'No titles found for “' + bf.name + '”', bf.role === 'Author' ? 'Try another author, genre, or category.' : 'Try another genre, cast member, or category.')))
-                + '</section>';
+            if (bf.kind === 'person') {
+                var pMovies = (bf.items || []).filter(function (x) { return x && x.Type === 'Movie'; });
+                var pShows = (bf.items || []).filter(function (x) { return x && x.Type === 'Series'; });
+                var pBooks = (bf.items || []).filter(function (x) { return x && x.Type === 'Book'; });
+                var pOther = (bf.items || []).filter(function (x) { return x && x.Type !== 'Movie' && x.Type !== 'Series' && x.Type !== 'Book'; });
+                rowsHtml += '<section class="streamflix-row streamflix-row-grid streamflix-filter-view" data-row-id="browse-filter">'
+                    + buildPersonFilmographyHeaderHtml(bf)
+                    + (bf.loading
+                        ? '<div class="streamflix-filter-loading"><div class="streamflix-spinner-ring"></div><span>Loading filmography…</span></div>'
+                        : (bf.items.length > 0
+                            ? ((pMovies.length ? ('<h3 class="bfx-mh-sec-title">Movies in Your Library (' + pMovies.length + ')</h3><div class="streamflix-grid">' + pMovies.map(buildPosterCardHtml).join('') + '</div>') : '')
+                                + (pShows.length ? ('<h3 class="bfx-mh-sec-title">TV Shows in Your Library (' + pShows.length + ')</h3><div class="streamflix-grid">' + pShows.map(buildPosterCardHtml).join('') + '</div>') : '')
+                                + (pBooks.length ? ('<h3 class="bfx-mh-sec-title">Books in Your Library (' + pBooks.length + ')</h3><div class="streamflix-grid">' + pBooks.map(buildPosterCardHtml).join('') + '</div>') : '')
+                                + (pOther.length ? ('<div class="streamflix-grid">' + pOther.map(buildPosterCardHtml).join('') + '</div>') : ''))
+                            : buildEmptyStateHtml(bf.role === 'Author' ? 'book' : 'film', 'No library titles found for “' + bf.name + '”', 'Request missing titles below via Seerr or try another search.')))
+                    + '</section>';
+                var pSeerrMissing = getPersonSeerrMissingTitles(bf);
+                if (pSeerrMissing.length > 0) {
+                    rowsHtml += buildRowHtml('person-seerr-missing', rowTitle('Missing Titles · Request via Seerr', pSeerrMissing.length), pSeerrMissing.map(buildSeerrCardHtml).join(''));
+                }
+            } else {
+                var bfKicker = bf.kind === 'genre'
+                    ? 'Genre'
+                    : (bf.role === 'Director' ? 'Directed by' : (bf.role === 'Author' ? 'Written by' : 'Featuring'));
+                rowsHtml += ''
+                    + '<section class="streamflix-row streamflix-row-grid streamflix-filter-view" data-row-id="browse-filter">'
+                    + '  <div class="streamflix-filter-banner">'
+                    + '    <div class="streamflix-filter-banner-copy">'
+                    + '      <span class="streamflix-filter-kicker">' + escapeHtml(bfKicker) + '</span>'
+                    + '      <h2 class="streamflix-row-title">' + escapeHtml(bf.name) + (!bf.loading ? '<span class="streamflix-row-count">' + bf.items.length + '</span>' : '') + '</h2>'
+                    + '    </div>'
+                    + '    <button type="button" class="streamflix-ghost-btn streamflix-filter-clear-btn" id="streamflix-clear-browse-filter">' + icon('chevronLeft') + '<span>Back to Browse</span></button>'
+                    + '  </div>'
+                    + (bf.loading
+                        ? '  <div class="streamflix-filter-loading"><div class="streamflix-spinner-ring"></div><span>Finding titles…</span></div>'
+                        : (bf.items.length > 0
+                            ? '  <div class="streamflix-grid">' + bf.items.map(buildPosterCardHtml).join('') + '</div>'
+                            : buildEmptyStateHtml(bf.role === 'Author' ? 'book' : 'film', 'No titles found for “' + bf.name + '”', bf.role === 'Author' ? 'Try another author, genre, or category.' : 'Try another genre, cast member, or category.')))
+                    + '</section>';
+            }
         } else if (cat.indexOf('lib:') === 0 && activeLibForCat) {
             var isBookLibView = String(activeLibForCat.CollectionType || '').toLowerCase() === 'books';
             if (!libCatEntry || libCatEntry.loading) {
@@ -1238,13 +1321,28 @@
                 var sortedUpcoming = (Array.isArray(hotEx.upcomingEpisodes) ? hotEx.upcomingEpisodes.slice() : []).sort(function (a, b) {
                     return (Date.parse(a.PremiereDate || '') || Number.MAX_SAFE_INTEGER) - (Date.parse(b.PremiereDate || '') || Number.MAX_SAFE_INTEGER);
                 });
-                if (sortedUpcoming.length > 0) {
-                    rowsHtml += buildRowHtml('hot-upcoming', rowTitle('Upcoming TV Episodes', sortedUpcoming.length), sortedUpcoming.map(buildUpcomingEpisodeWideCardHtml).join(''), { className: 'streamflix-row-wide' });
+                var csView = state.comingSoonView === 'rows' ? 'rows' : 'calendar';
+                var hasAnySoon = sortedUpcoming.length > 0 || (Array.isArray(hotEx.seerrComingSoon) && hotEx.seerrComingSoon.length > 0);
+                if (hasAnySoon) {
+                    rowsHtml += '<section class="streamflix-row" data-row-id="' + (csView === 'calendar' ? 'hot-upcoming' : 'hot-cs-toolbar') + '"><div class="bfx-cal-bar">'
+                        + '<div class="streamflix-FilterPills" role="tablist">'
+                        + '  <button type="button" class="streamflix-pill bfx-ml-pill' + (csView === 'calendar' ? ' active' : '') + '" data-cs-view="calendar">' + icon('calendar') + '<span>Calendar View</span></button>'
+                        + '  <button type="button" class="streamflix-pill bfx-ml-pill' + (csView === 'rows' ? ' active' : '') + '" data-cs-view="rows">Row View</button>'
+                        + '</div></div>'
+                        + (csView === 'calendar'
+                            ? buildUpcomingCalendarHtml(sortedUpcoming, hotEx.seerrComingSoon)
+                            : '')
+                        + '</section>';
                 }
-                if (Array.isArray(hotEx.seerrComingSoon) && hotEx.seerrComingSoon.length > 0) {
-                    rowsHtml += buildRowHtml('hot-seerr-soon', rowTitle('Coming Soon · Requested via Seerr', hotEx.seerrComingSoon.length), hotEx.seerrComingSoon.map(buildSeerrCardHtml).join(''));
+                if (csView === 'rows') {
+                    if (sortedUpcoming.length > 0) {
+                        rowsHtml += buildRowHtml('hot-upcoming', rowTitle('Upcoming TV Episodes', sortedUpcoming.length), sortedUpcoming.map(buildUpcomingEpisodeWideCardHtml).join(''), { className: 'streamflix-row-wide' });
+                    }
+                    if (Array.isArray(hotEx.seerrComingSoon) && hotEx.seerrComingSoon.length > 0) {
+                        rowsHtml += buildRowHtml('hot-seerr-soon', rowTitle('Coming Soon · Requested via Seerr', hotEx.seerrComingSoon.length), hotEx.seerrComingSoon.map(buildSeerrCardHtml).join(''));
+                    }
                 }
-                if (sortedUpcoming.length === 0 && (!Array.isArray(hotEx.seerrComingSoon) || hotEx.seerrComingSoon.length === 0)) {
+                if (!hasAnySoon) {
                     rowsHtml += hotEx.loading
                         ? '<div class="streamflix-filter-loading"><div class="streamflix-spinner-ring"></div><span>Checking upcoming releases…</span></div>'
                         : buildEmptyStateHtml('calendar', 'No scheduled upcoming airings right now', 'Upcoming episodes for ongoing series in your library (and requested Seerr titles) appear here automatically.');
@@ -1541,6 +1639,8 @@
                 }
             };
 
+            ensureProfileRecommendationsLoaded(false);
+            rowsHtml += safeRenderBoundary('home-row:recommendations', buildRecommendedForYouHomeRowHtml, '');
             rowPlan.order.forEach(function (rowId) {
                 if (!rowPlan.hiddenMap[rowId] && typeof homeRowBuilders[rowId] === 'function') {
                     rowsHtml += safeRenderBoundary('home-row:' + rowId, homeRowBuilders[rowId], '');
@@ -1661,6 +1761,15 @@
                     renderCinemaHubContents();
                 });
             });
+            Array.prototype.forEach.call(rowsScope.querySelectorAll('[data-cs-view]'), function (csBtn) {
+                if (csBtn.__bfxBound) { return; }
+                csBtn.__bfxBound = true;
+                csBtn.addEventListener('click', function () {
+                    state.comingSoonView = csBtn.getAttribute('data-cs-view') === 'rows' ? 'rows' : 'calendar';
+                    renderCinemaHubContents();
+                });
+            });
+            bindRecommendedForYouHomeRow(rowsScope);
             Array.prototype.forEach.call(rowsScope.querySelectorAll('[data-books-filter]'), function (bkBtn) {
                 if (bkBtn.__bfxBound) { return; }
                 bkBtn.__bfxBound = true;

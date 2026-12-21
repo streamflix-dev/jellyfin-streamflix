@@ -1001,7 +1001,7 @@
             if (!isStreamFlixRuntimeEnabled()) {
                 return;
             }
-            if (isRemoteBackEvent(ev) && (osdState.episodesOpen || osdState.tracksOpen)) {
+            if (isRemoteBackEvent(ev) && (osdState.episodesOpen || osdState.tracksOpen || wpSocialUi.drawerOpen)) {
                 ev.preventDefault();
                 ev.stopPropagation();
                 closeOsdOverlays();

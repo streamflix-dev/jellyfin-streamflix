@@ -507,6 +507,9 @@
             finish([], []);
             return;
         }
+        if (typeof loadRichPersonFilmographyExtras === 'function') {
+            loadRichPersonFilmographyExtras(state.browseFilter, reqId);
+        }
         var personNameEnc = encodeURIComponent(state.browseFilter.name);
         var personByIdPromise = state.browseFilter.id
             ? fetchUserItems(uid, browseQuery('PersonIds=' + encodeURIComponent(state.browseFilter.id)))

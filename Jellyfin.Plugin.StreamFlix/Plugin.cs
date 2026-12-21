@@ -116,6 +116,8 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
 
     internal string AvatarsDirectoryPath => Path.Combine(_appPaths.DataPath, "StreamFlix", "Avatars");
 
+    internal string RecommendationsJsonPath => Path.Combine(_appPaths.DataPath, "StreamFlix", "recommendations.json");
+
     private static readonly Regex SafeProfileIdFileRegex = new(@"^[a-zA-Z0-9_\-]{1,64}$", RegexOptions.Compiled, TimeSpan.FromMilliseconds(100));
     private static readonly Regex SafeSubpathPrefixRegex = new(@"^/[A-Za-z0-9._/\-]+$", RegexOptions.Compiled, TimeSpan.FromMilliseconds(100));
     private static readonly Regex DelimitedBrandingCssRegex = new(

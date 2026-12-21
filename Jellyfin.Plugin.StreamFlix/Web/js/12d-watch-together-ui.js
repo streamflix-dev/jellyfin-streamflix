@@ -122,6 +122,7 @@
                 badge.parentNode.removeChild(badge);
             }
         }
+        syncInPlayerWatchPartyChat(activeGroup);
     }
 
     function capturePendingWatchPartyFromUrl() {
@@ -844,6 +845,11 @@
             }
             var focused = document.activeElement;
             var focusInRoot = Boolean(focused && rootEl.contains(focused));
+            if (focusInRoot && focused.id === 'bfx-wp-mchat-input' && watchPartyState.activeGroup) {
+                // Keep live chat flowing without re-rendering (and interrupting) the focused chat input.
+                refreshWatchPartyModalChatList(rootEl, watchPartyState.activeGroup);
+                return;
+            }
             if (focusInRoot && ((focused.tagName === 'INPUT' && !focused.readOnly) || focused.tagName === 'SELECT')) {
                 return;
             }
@@ -1169,6 +1175,8 @@
                         + guestAddPromptHtml;
                 }
 
+                var wpSocialSection = buildWatchPartyModalSocialSectionHtml(activeRoom, canControl, Boolean(getWatchPartyGuestScope()), resolvedPlayable);
+
                 html += ''
                     + '<div class="bfx-wp-active-card">'
                     + '  <div class="bfx-wp-active-top">'
@@ -1200,9 +1208,10 @@
                     + '    <div class="bfx-wp-field-label">Viewers in Room (' + participants.length + ')</div>'
                     + '    <div class="bfx-wp-members">' + partChipsHtml + '</div>'
                     + '  </div>'
-                    + nowPlayingCardHtml
-                    + switchTargetHtml
-                    + inviteBlockHtml
+                    + wpSocialSection.tabsBar
+                    + (wpSocialSection.activeTab === 'room'
+                        ? (nowPlayingCardHtml + switchTargetHtml + inviteBlockHtml)
+                        : wpSocialSection.panelHtml)
                     + '</div>'
                     + coWatchSectionHtml;
             } else {
@@ -1287,6 +1296,9 @@
             rootEl.innerHTML = html;
             syncActiveRoomQrDom();
             startLiveClockTicker();
+            if (activeRoom) {
+                bindWatchPartyModalSocialSection(rootEl, activeRoom, resolvedPlayable, renderModalBody);
+            }
 
             var closeBtn = rootEl.querySelector('#bfx-wp-close-btn');
             if (closeBtn) {

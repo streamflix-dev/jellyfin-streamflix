@@ -489,6 +489,207 @@ public class StreamFlixControllerHardeningTests
         Assert.Empty(StreamFlixController.ResolveBookReaderProfileScope(cfgNoKids, Guid.NewGuid(), null, false));
     }
 
+    [Fact]
+    public void Recommendations_ProfileResolutionFailsClosedAcrossSharedKidsPinAndLockedProfiles()
+    {
+        var uid = Guid.NewGuid();
+        var kids = new StreamFlixProfileConfig { Id = "kids", IsKids = true, JellyfinUserId = uid.ToString("N") };
+        var adultOpen = new StreamFlixProfileConfig { Id = "adult", JellyfinUserId = uid.ToString("N") };
+        var adultPinned = new StreamFlixProfileConfig { Id = "adult-pin", PinCode = "1234", JellyfinUserId = uid.ToString("N") };
+        var adultLocked = new StreamFlixProfileConfig { Id = "adult-lock", GoogleAccountEmail = "owner@example.com", JellyfinUserId = uid.ToString("N") };
+        var other = new StreamFlixProfileConfig { Id = "other", JellyfinUserId = Guid.NewGuid().ToString("N") };
+        Func<StreamFlixProfileConfig, bool> lockOk = p => string.IsNullOrWhiteSpace(p.GoogleAccountEmail);
+        StreamFlixProfileConfig? Resolve(PluginConfiguration cfg, StreamFlixProfileConfig? requested, string? requestedId = null) =>
+            StreamFlixController.ResolveRecommendationProfileForUser(cfg, uid, requested, requestedId ?? requested?.Id, lockOk);
+
+        // A Jellyfin user shared with a Kids profile can only ever act as that Kids profile.
+        var withKids = new PluginConfiguration { Profiles = new() { adultOpen, kids, adultPinned, other } };
+        Assert.Same(kids, Resolve(withKids, null));
+        Assert.Same(kids, Resolve(withKids, kids));
+        Assert.Null(Resolve(withKids, adultOpen));
+        Assert.Null(Resolve(withKids, adultPinned));
+
+        // Without Kids: unowned, unknown, PIN-protected shared, and unsatisfied account-locked claims never fall back.
+        var shared = new PluginConfiguration { Profiles = new() { adultPinned, adultLocked, adultOpen, other } };
+        Assert.Same(adultOpen, Resolve(shared, adultOpen));
+        Assert.Same(adultOpen, Resolve(shared, null));
+        Assert.Null(Resolve(shared, adultPinned));
+        Assert.Null(Resolve(shared, adultLocked));
+        Assert.Null(Resolve(shared, other));
+        Assert.Null(Resolve(shared, null, "missing-profile"));
+        Assert.Same(adultLocked, StreamFlixController.ResolveRecommendationProfileForUser(shared, uid, adultLocked, adultLocked.Id, _ => true));
+
+        // A sole PIN-protected profile is not impersonable by a sibling and stays usable; no linked profile yields null.
+        Assert.Same(adultPinned, Resolve(new PluginConfiguration { Profiles = new() { adultPinned } }, adultPinned));
+        Assert.Null(Resolve(new PluginConfiguration { Profiles = new() { other } }, null));
+    }
+
+    [Theory]
+    [InlineData("Movie", false, true)]
+    [InlineData("Episode", true, true)]
+    [InlineData("Video", false, true)]
+    [InlineData("Video", true, false)]
+    [InlineData("Book", false, true)]
+    [InlineData("Book", true, false)]
+    [InlineData("CollectionFolder", false, false)]
+    [InlineData("Person", false, false)]
+    [InlineData("Audio", false, false)]
+    [InlineData("LiveTvChannel", false, false)]
+    [InlineData(null, false, false)]
+    public void Recommendations_AllowlistRecommendableItemTypes(string? typeName, bool kids, bool expected)
+    {
+        Assert.Equal(expected, StreamFlixController.IsRecommendableItemType(typeName, kids));
+    }
+
+    [Theory]
+    [InlineData("DELETE", "/LiveTv/Recordings/0f8fad5bd9cb469fa16570867728950e", true)]
+    [InlineData("DELETE", "/jellyfin/LiveTv/Recordings/abc", true)]
+    [InlineData("POST", "/LiveTv/Timers", true)]
+    [InlineData("PATCH", "/LiveTv/SeriesTimers/abc", true)]
+    [InlineData("PUT", "/LiveTv/Recordings/abc", true)]
+    [InlineData("GET", "/LiveTv/Recordings", false)]
+    [InlineData("GET", "/LiveTv/Timers", false)]
+    [InlineData("DELETE", "/LiveTv/Channels/abc", false)]
+    public void StartupFilter_ClassifiesLiveTvRecordingMutations(string method, string path, bool expected)
+    {
+        Assert.Equal(expected, StreamFlixStartupFilter.IsLiveTvRecordingMutationRequest(method, path));
+    }
+
+    [Fact]
+    public void WatchParty_PlayNextTargetAndUpNextQueueFilteringRespectCallerScope()
+    {
+        StreamFlixWatchPartyService.RoomSnapshot NewRoom() => new()
+        {
+            UpNextQueue = new()
+            {
+                new StreamFlixWatchPartyService.QueueItemSnapshot { EntryId = "q_a", ItemId = "allowed" },
+                new StreamFlixWatchPartyService.QueueItemSnapshot { EntryId = "q_r", ItemId = "restricted" },
+            },
+        };
+        bool CanSee(string id) => id == "allowed";
+
+        var room = NewRoom();
+        Assert.Equal("q_a", StreamFlixController.FindPlayNextTarget(room, null)!.EntryId);
+        Assert.Equal("q_r", StreamFlixController.FindPlayNextTarget(room, " q_r ")!.EntryId);
+        Assert.Null(StreamFlixController.FindPlayNextTarget(room, "q_missing"));
+
+        StreamFlixController.FilterUpNextQueueForCaller(room, isGuest: false, isAdmin: false, CanSee);
+        Assert.Equal(new[] { "allowed" }, room.UpNextQueue.Select(q => q.ItemId));
+
+        var guestRoom = NewRoom();
+        StreamFlixController.FilterUpNextQueueForCaller(guestRoom, isGuest: true, isAdmin: true, _ => true);
+        Assert.Empty(guestRoom.UpNextQueue);
+
+        var adminRoom = NewRoom();
+        StreamFlixController.FilterUpNextQueueForCaller(adminRoom, isGuest: false, isAdmin: true, _ => throw new InvalidOperationException("admins skip item checks"));
+        Assert.Equal(2, adminRoom.UpNextQueue.Count);
+    }
+
+    [Fact]
+    public void WatchParty_ChatReactionsAndSharedQueueEnforceBoundsAndGuestScope()
+    {
+        var host = new StreamFlixWatchPartyService.ParticipantUpdateInput
+        {
+            ParticipantId = "wp-host-" + Guid.NewGuid().ToString("N")[..8],
+            OwnerScope = "user:host",
+            ProfileId = "prof-host",
+            DisplayName = "Host",
+        };
+        var guest = new StreamFlixWatchPartyService.ParticipantUpdateInput
+        {
+            ParticipantId = "wp-guest-" + Guid.NewGuid().ToString("N")[..8],
+            OwnerScope = "guest:gp1",
+            IsGuestSession = true,
+            ProfileId = "prof-guest",
+            DisplayName = "Guest",
+        };
+
+        var (created, err) = StreamFlixWatchPartyService.CreateRoom(
+            new StreamFlixWatchPartyService.CreateRoomInput { Name = "Movie Night", HostControlOnly = true },
+            host);
+        Assert.NotNull(created);
+        Assert.Null(err);
+        var roomId = created!.RoomId;
+
+        try
+        {
+            // Guest can chat and send allowlisted reactions even when HostControlOnly == true
+            var (chatRoom, chatStatus, _) = StreamFlixWatchPartyService.ApplyCommand(
+                roomId, guest, new StreamFlixWatchPartyService.CommandInput { Action = "chat", Message = "Hello\r\nRoom!" }, isHouseholdAdmin: false);
+            Assert.Equal(200, chatStatus);
+            Assert.Single(chatRoom!.ChatMessages);
+            Assert.Equal("Hello Room!", chatRoom.ChatMessages[0].Text);
+
+            var (_, badRxnStatus, _) = StreamFlixWatchPartyService.ApplyCommand(
+                roomId, guest, new StreamFlixWatchPartyService.CommandInput { Action = "react", Reaction = "<script>" }, isHouseholdAdmin: false);
+            Assert.Equal(400, badRxnStatus);
+
+            var (rxnRoom, rxnStatus, _) = StreamFlixWatchPartyService.ApplyCommand(
+                roomId, guest, new StreamFlixWatchPartyService.CommandInput { Action = "react", Reaction = "popcorn" }, isHouseholdAdmin: false);
+            Assert.Equal(200, rxnStatus);
+            Assert.Single(rxnRoom!.Reactions);
+            Assert.Equal("popcorn", rxnRoom.Reactions[0].Reaction);
+
+            // Guest is blocked from mutating Up Next queue
+            var qItemId = Guid.NewGuid().ToString("N");
+            var (_, guestQueueStatus, _) = StreamFlixWatchPartyService.ApplyCommand(
+                roomId, guest, new StreamFlixWatchPartyService.CommandInput { Action = "queue_add", ItemId = qItemId, ItemName = "Next Film" }, isHouseholdAdmin: false);
+            Assert.Equal(403, guestQueueStatus);
+
+            // Host can queue and advance via queue_play_next
+            var (qRoom, qAddStatus, _) = StreamFlixWatchPartyService.ApplyCommand(
+                roomId, host, new StreamFlixWatchPartyService.CommandInput { Action = "queue_add", ItemId = qItemId, ItemName = "Next Film", ItemType = "Movie" }, isHouseholdAdmin: false);
+            Assert.Equal(200, qAddStatus);
+            Assert.Single(qRoom!.UpNextQueue);
+            var entryId = qRoom.UpNextQueue[0].EntryId;
+
+            var (playNextRoom, playNextStatus, _) = StreamFlixWatchPartyService.ApplyCommand(
+                roomId, host, new StreamFlixWatchPartyService.CommandInput { Action = "queue_play_next", QueueEntryId = entryId }, isHouseholdAdmin: false);
+            Assert.Equal(200, playNextStatus);
+            Assert.Empty(playNextRoom!.UpNextQueue);
+            Assert.Equal(qItemId, playNextRoom.ItemId);
+        }
+        finally
+        {
+            StreamFlixWatchPartyService.DeleteRoom(roomId, host, isHouseholdAdmin: true, isGuestSession: false);
+        }
+    }
+
+    [Fact]
+    public void RecommendationService_PersistsDedupesCapsMarksReadAndDeletes()
+    {
+        var tempPath = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "sf_rec_test_" + Guid.NewGuid().ToString("N"), "recommendations.json");
+        try
+        {
+            StreamFlixRecommendationService.ResetInMemoryCacheForTests();
+            var item1 = Guid.NewGuid().ToString("N");
+            var first = StreamFlixRecommendationService.AddOrUpdate(tempPath, "p1", "Alice", "🎬", "#1E88E5", "p2", item1, "Dune", "Movie", "Watch\r\nthis!");
+            Assert.Equal("Watch this!", first.Note);
+
+            // Re-recommending same item from same sender replaces cleanly without duplicates
+            var updated = StreamFlixRecommendationService.AddOrUpdate(tempPath, "p1", "Alice", "🎬", "#1E88E5", "p2", item1, "Dune", "Movie", "Updated note");
+            var list = StreamFlixRecommendationService.ListForRecipient(tempPath, "p2");
+            Assert.Single(list);
+            Assert.Equal("Updated note", list[0].Note);
+            Assert.False(list[0].Read);
+
+            Assert.True(StreamFlixRecommendationService.MarkRead(tempPath, "p2", updated.Id));
+            Assert.True(StreamFlixRecommendationService.ListForRecipient(tempPath, "p2")[0].Read);
+
+            // Reload from disk verifies atomic persistence
+            StreamFlixRecommendationService.ResetInMemoryCacheForTests();
+            Assert.Single(StreamFlixRecommendationService.ListForRecipient(tempPath, "p2"));
+
+            Assert.True(StreamFlixRecommendationService.Delete(tempPath, "p2", updated.Id));
+            Assert.Empty(StreamFlixRecommendationService.ListForRecipient(tempPath, "p2"));
+        }
+        finally
+        {
+            StreamFlixRecommendationService.ResetInMemoryCacheForTests();
+            try { System.IO.Directory.Delete(System.IO.Path.GetDirectoryName(tempPath)!, recursive: true); } catch { }
+        }
+    }
+
     private static void WriteZipText(System.IO.Compression.ZipArchive zip, string entryName, string content)
     {
         var e = zip.CreateEntry(entryName);

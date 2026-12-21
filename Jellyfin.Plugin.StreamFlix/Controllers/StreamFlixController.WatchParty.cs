@@ -165,6 +165,8 @@ public partial class StreamFlixController
             return NotFound(new { code = "room_not_found", message = errorMessage ?? "That Watch Party room is no longer active." });
         }
 
+        SanitizeRoomSnapshotForCaller(caller, resolvedProfile, room);
+
         return Ok(new
         {
             active = true,
@@ -356,10 +358,11 @@ public partial class StreamFlixController
             return authError;
         }
 
-        var cmdRateKey = "wp_cmd|" + StreamFlixSessionService.GetRateLimitClientKey(HttpContext);
-        if (!StreamFlixSessionService.TryConsumeRateWindow(cmdRateKey, 120, TimeSpan.FromMinutes(1), out _))
+        var clientRateKey = StreamFlixSessionService.GetRateLimitClientKey(HttpContext, config.TreatTailscaleAsLocalLan);
+        var cmdRateError = TryConsumeWatchPartyRate("wp_cmd|" + clientRateKey, 120, TimeSpan.FromMinutes(1), "Too many Watch Party commands. Please wait a moment.");
+        if (cmdRateError != null)
         {
-            return StatusCode(429, new { active = true, code = "rate_limited", message = "Too many Watch Party commands. Please wait a moment." });
+            return cmdRateError;
         }
 
         var preRoom = StreamFlixWatchPartyService.GetRoomSnapshot(request.RoomId);
@@ -378,7 +381,24 @@ public partial class StreamFlixController
             request.PositionSeconds,
             request.IsBuffering);
 
-        var isSetMedia = string.Equals(request.Action.Trim(), "set_media", StringComparison.OrdinalIgnoreCase);
+        var actionNorm = request.Action.Trim().ToLowerInvariant();
+        var isSetMedia = actionNorm == "set_media";
+        var isQueueAdd = actionNorm == "queue_add";
+        var isPlayNext = actionNorm == "queue_play_next";
+        var isQueueMutation = isQueueAdd || isPlayNext || actionNorm == "queue_remove";
+        if (actionNorm == "chat" || actionNorm == "react")
+        {
+            var socialRateError = TryConsumeWatchPartyRate(
+                "wp_social|" + clientRateKey + "|" + participant.OwnerScope,
+                24,
+                TimeSpan.FromSeconds(30),
+                "Slow down. Too many chat messages or reactions.");
+            if (socialRateError != null)
+            {
+                return socialRateError;
+            }
+        }
+
         var scopedWpPass = GetActiveWatchPartyGuestPass(config, caller);
         if (scopedWpPass != null)
         {
@@ -386,6 +406,11 @@ public partial class StreamFlixController
             if (!string.Equals(reqRoom, scopedWpPass.WatchPartyRoomId, StringComparison.OrdinalIgnoreCase))
             {
                 return StatusCode(403, new { active = false, code = "guest_pass_restricted", message = "This Guest Pass is restricted to its assigned Watch Party." });
+            }
+
+            if (isQueueMutation)
+            {
+                return StatusCode(403, new { active = true, code = "guest_pass_restricted", message = "Watch Party Guest Passes cannot edit or advance the shared queue." });
             }
 
             if (isSetMedia)
@@ -399,6 +424,11 @@ public partial class StreamFlixController
                 }
             }
         }
+        else if (isQueueMutation && IsGuestSession(caller))
+        {
+            return StatusCode(403, new { active = true, code = "guest_pass_restricted", message = "Guest Passes cannot modify the Watch Party queue." });
+        }
+
         string? itemId = request.ItemId;
         string? itemName = request.ItemName;
         string? seriesName = request.SeriesName;
@@ -406,7 +436,7 @@ public partial class StreamFlixController
         int? episodeNum = request.EpisodeNumber;
         string? itemType = request.ItemType;
         long? runTimeTicks = request.RunTimeTicks;
-        if (isSetMedia)
+        if (isSetMedia || isQueueAdd)
         {
             var resolvedMedia = TryResolveScopedWatchPartyMedia(
                 caller,
@@ -433,6 +463,23 @@ public partial class StreamFlixController
             runTimeTicks = resolvedMedia.RunTimeTicks;
         }
 
+        // Validate the exact queue entry before it can replace room media, and pin its entry ID so a concurrent queue
+        // edit cannot swap in an entry the caller was never authorized to start.
+        var queueEntryId = request.QueueEntryId;
+        if (isPlayNext && preRoom != null)
+        {
+            var target = FindPlayNextTarget(preRoom, queueEntryId);
+            if (target != null)
+            {
+                if (!CanCallerSeeWatchPartyItem(caller, resolvedProfile, target.ItemId))
+                {
+                    return WatchPartyMediaForbidden();
+                }
+
+                queueEntryId = target.EntryId;
+            }
+        }
+
         var (room, statusCode, errorMessage) = StreamFlixWatchPartyService.ApplyCommand(
             request.RoomId,
             participant,
@@ -451,12 +498,20 @@ public partial class StreamFlixController
                 ItemType = itemType,
                 RunTimeTicks = runTimeTicks,
                 IsBuffering = request.IsBuffering,
+                Message = request.Message,
+                Reaction = request.Reaction,
+                QueueEntryId = queueEntryId,
             },
             IsEffectiveActiveAdmin(caller));
 
         if (statusCode != 200 || room == null)
         {
             var roomVisible = IsWatchPartyRoomVisibleToCaller(caller, resolvedProfile, room);
+            if (roomVisible)
+            {
+                SanitizeRoomSnapshotForCaller(caller, resolvedProfile, room!);
+            }
+
             return StatusCode(statusCode == 200 ? 404 : statusCode, new
             {
                 active = room != null,
@@ -465,12 +520,9 @@ public partial class StreamFlixController
             });
         }
 
-        if (!IsWatchPartyRoomVisibleToCaller(caller, resolvedProfile, room))
-        {
-            return WatchPartyMediaForbidden();
-        }
-
-        if (isSetMedia && !string.IsNullOrWhiteSpace(room.ItemId))
+        // Rebind or revoke Watch Party Guest Passes on every media change before any caller-visibility response.
+        var mediaChanged = isSetMedia || isPlayNext || !string.Equals(preRoom?.ItemId, room.ItemId, StringComparison.OrdinalIgnoreCase);
+        if (mediaChanged && !string.IsNullOrWhiteSpace(room.ItemId))
         {
             await BindOrRevokeWatchPartyGuestPassesOnMediaChangeAsync(config, room.RoomId, room.ItemId, room.ItemName).ConfigureAwait(false);
         }
@@ -478,6 +530,13 @@ public partial class StreamFlixController
         {
             await RevokeWatchPartyGuestPassesAsync(config, room.RoomId).ConfigureAwait(false);
         }
+
+        if (!IsWatchPartyRoomVisibleToCaller(caller, resolvedProfile, room))
+        {
+            return WatchPartyMediaForbidden();
+        }
+
+        SanitizeRoomSnapshotForCaller(caller, resolvedProfile, room);
 
         return Ok(new
         {
@@ -587,6 +646,8 @@ public partial class StreamFlixController
         {
             return WatchPartyMediaForbidden();
         }
+
+        SanitizeRoomSnapshotForCaller(caller, resolvedProfile, room);
 
         return Ok(new
         {
@@ -915,17 +976,65 @@ public partial class StreamFlixController
             return false;
         }
 
-        return IsWatchPartyRoomMediaVisible(
-            room,
-            itemId => TryResolveScopedWatchPartyMedia(caller, resolvedProfile, false, itemId, null, null, null, null, null, null).Error == null);
+        return IsWatchPartyRoomMediaVisible(room, itemId => CanCallerSeeWatchPartyItem(caller, resolvedProfile, itemId));
+    }
+
+    private bool CanCallerSeeWatchPartyItem(CallerContext caller, StreamFlixProfileConfig? resolvedProfile, string? itemId) =>
+        TryResolveScopedWatchPartyMedia(caller, resolvedProfile, false, itemId, null, null, null, null, null, null).Error == null;
+
+    /// <summary>
+    /// Strips the shared Up Next queue for Guest Pass sessions and drops queued titles outside the caller's
+    /// library, parental-rating, and profile scope so restricted item IDs and names never leak to other members.
+    /// </summary>
+    private void SanitizeRoomSnapshotForCaller(CallerContext caller, StreamFlixProfileConfig? resolvedProfile, StreamFlixWatchPartyService.RoomSnapshot room) =>
+        FilterUpNextQueueForCaller(room, IsGuestSession(caller), IsEffectiveActiveAdmin(caller), itemId => CanCallerSeeWatchPartyItem(caller, resolvedProfile, itemId));
+
+    internal static void FilterUpNextQueueForCaller(StreamFlixWatchPartyService.RoomSnapshot room, bool isGuest, bool isAdmin, Func<string, bool> canSeeItem)
+    {
+        if (isGuest)
+        {
+            room.UpNextQueue.Clear();
+        }
+        else if (!isAdmin)
+        {
+            room.UpNextQueue.RemoveAll(q => !canSeeItem(q.ItemId));
+        }
+    }
+
+    /// <summary>The queue entry <c>queue_play_next</c> would start: the requested entry, or the head of the queue when none is given.</summary>
+    internal static StreamFlixWatchPartyService.QueueItemSnapshot? FindPlayNextTarget(StreamFlixWatchPartyService.RoomSnapshot room, string? queueEntryId) =>
+        string.IsNullOrWhiteSpace(queueEntryId)
+            ? room.UpNextQueue.FirstOrDefault()
+            : room.UpNextQueue.FirstOrDefault(q => string.Equals(q.EntryId, queueEntryId.Trim(), StringComparison.Ordinal));
+
+    private ObjectResult? TryConsumeWatchPartyRate(string bucketKey, int max, TimeSpan window, string message)
+    {
+        if (StreamFlixSessionService.TryConsumeRateWindow(bucketKey, max, window, out var retryAfter))
+        {
+            return null;
+        }
+
+        var secs = Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds));
+        Response.Headers["Retry-After"] = secs.ToString(CultureInfo.InvariantCulture);
+        return StatusCode(429, new { active = true, code = "rate_limited", retryAfterSeconds = secs, message });
     }
 
     private List<StreamFlixWatchPartyService.RoomSnapshot> ListWatchPartyRoomsForCaller(
         CallerContext caller,
-        StreamFlixProfileConfig? resolvedProfile) =>
-        StreamFlixWatchPartyService.ListActiveRooms()
+        StreamFlixProfileConfig? resolvedProfile)
+    {
+        var list = StreamFlixWatchPartyService.ListActiveRooms()
             .Where(r => IsWatchPartyRoomVisibleToCaller(caller, resolvedProfile, r))
             .ToList();
+        foreach (var r in list)
+        {
+            r.ChatMessages.Clear();
+            r.Reactions.Clear();
+            r.UpNextQueue.Clear();
+        }
+
+        return list;
+    }
 
     private ObjectResult WatchPartyMediaForbidden() =>
         StatusCode(403, new { active = false, code = "watchparty_media_forbidden", message = "This Watch Party is playing a title that is not available to your profile." });
@@ -964,7 +1073,8 @@ public partial class StreamFlixController
             if (libItem == null
                 || (!effectiveAdmin && (caller.JellyfinUser == null
                     || !JellyfinCompat.IsItemVisibleCompat(libItem, caller.JellyfinUser)
-                    || !JellyfinCompat.IsItemInAllowedLibraries(_libraryManager, caller.JellyfinUser, libItem, resolvedProfile?.AllowedLibraryIds))))
+                    || !JellyfinCompat.IsItemInAllowedLibraries(_libraryManager, caller.JellyfinUser, libItem, resolvedProfile?.AllowedLibraryIds)
+                    || (resolvedProfile?.IsKids == true && !JellyfinCompat.IsKidsSafeItem(libItem)))))
             {
                 return (NotFound(new { code = "item_not_found", message = "Media item was not found." }), null, null, null, null, null, null, null);
             }

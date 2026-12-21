@@ -1853,6 +1853,9 @@
             if (typeof resetMediaHubState === 'function') {
                 resetMediaHubState();
             }
+            if (typeof resetDiscoverySocialState === 'function') {
+                resetDiscoverySocialState();
+            }
             if (activated.isKids) {
                 clearNativeUiFallbackSession();
                 var activeCat = state.activeCategory || 'all';

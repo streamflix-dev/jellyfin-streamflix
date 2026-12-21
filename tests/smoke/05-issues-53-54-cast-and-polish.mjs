@@ -2440,7 +2440,38 @@ export async function runIssuesAndPolishChecks() {
             assert.match(js08aP2, /function toggleFavoriteItem\([\s\S]{0,600}return apiFetch\('\/UserFavoriteItems\//, 'toggleFavoriteItem must return its request promise');
             assert.match(js09aP2, /excluded = \{ music: 1, audiobooks: 1, photos: 1, homevideos: 1,/, 'Home video libraries must route to the Photos hub, not a library pill');
             assert.match(js09bP2, /hubRestricted && \(ct === 'music' \|\| ct === 'audiobooks' \|\| ct === 'photos' \|\| ct === 'homevideos' \|\| ct === 'playlists'\)/, 'My Media must hide media hub libraries in Kids and Watch Party guest sessions');
+
+            // 14. Discovery, Social & Ecosystem (Watch Party Chat/Reactions/Queue, Calendar, Notifications, Filmography, Recommendations, Multi-Day EPG/Series Rules, Downloads Queue, Companion SDK docs)
+            const wpSvcP4 = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Services/StreamFlixWatchPartyService.cs'), 'utf8');
+            const wpCtrlP4 = readCtrl('WatchParty');
+            const recSvcP4 = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Services/StreamFlixRecommendationService.cs'), 'utf8');
+            const recCtrlP4 = readCtrl('Recommendations');
+            const startupFilterP4 = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Services/StreamFlixStartupFilter.cs'), 'utf8');
+            const clientApiP4 = readCtrl('ClientApi');
+            const js12eP4 = fs.readFileSync(path.join(jsDir, '12e-discovery-social-and-downloads.js'), 'utf8');
+            const css08eP4 = fs.readFileSync(path.join(cssDir, '08e-discovery-social.css'), 'utf8');
+            const sdkDocP4 = fs.readFileSync(path.join(rootDir, 'docs/wiki/Custom-Client-API.md'), 'utf8');
+
+            assert.match(wpSvcP4, /action == "chat"[\s\S]*?action == "react"[\s\S]*?case "queue_add":[\s\S]*?case "queue_play_next":/, 'Watch Party service must support chat, allowlisted reactions, and shared Up Next queue');
+            assert.match(wpCtrlP4, /isQueueMutation[\s\S]{0,600}guest_pass_restricted[\s\S]*?room\.UpNextQueue\.Clear\(\)/, 'Watch Party controller must block Guest Pass queue edits and redact Up Next queue for guests');
+            assert.match(recSvcP4, /MaxPerRecipient = 30[\s\S]*?MaxTotalEntries = 200/, 'Recommendations store must stay bounded');
+            assert.match(recCtrlP4, /var recipientUser = GetUserByIdString\(recipientProfile\.JellyfinUserId\);[\s\S]{0,120}recipientUser == null[\s\S]{0,120}IsUserDisabledCompat\(recipientUser\)[\s\S]{0,80}IsRecommendationVisibleToProfile\(libItem, recipientUser, recipientProfile\)/, 'Recommendations endpoint must fail closed on unlinked/disabled recipients and enforce recipient ACL checks');
+            assert.match(recCtrlP4, /IsRecommendableItemType\(item\.GetType\(\)\.Name, profile\.IsKids\)[\s\S]{0,80}IsKidsSafeItem\(item\)[\s\S]{0,80}IsItemVisibleCompat\(item, user\)[\s\S]{0,120}IsItemInAllowedLibraries\(/, 'Recommendation visibility must enforce item-type allowlist, Kids ratings, and library ACLs');
+            assert.match(recCtrlP4, /return requested != null && eligible\.Contains\(requested\) \? requested : null;/, 'Recommendation profile resolution must fail closed instead of falling back to another linked profile');
+            assert.doesNotMatch(recCtrlP4, /code = "invalid_targets"/, 'Recommendations must use invalid_payload, not the Watch Party invalid_targets code');
+            assert.match(clientApiP4, /\[HttpPost\("Api\/v1\/Recommendations"\)\][\s\S]*?\[HttpPost\("Api\/v1\/Recommendations\/Read"\)\][\s\S]*?\[HttpDelete\("Api\/v1\/Recommendations\/\{recommendationId\}"\)\]/, 'Custom Client API v1 must expose recommendation mutations');
+            assert.match(wpCtrlP4, /FindPlayNextTarget\(preRoom, queueEntryId\)[\s\S]{0,200}CanCallerSeeWatchPartyItem\(caller, resolvedProfile, target\.ItemId\)[\s\S]{0,120}WatchPartyMediaForbidden\(\)[\s\S]*?StreamFlixWatchPartyService\.ApplyCommand\(/, 'queue_play_next must validate the target entry before mutating room media');
+            assert.match(wpCtrlP4, /BindOrRevokeWatchPartyGuestPassesOnMediaChangeAsync[\s\S]{0,400}if \(!IsWatchPartyRoomVisibleToCaller\(caller, resolvedProfile, room\)\)/, 'Guest Pass rebind/revoke must run before the post-command visibility check');
+            assert.match(startupFilterP4, /SegmentEquals\(segments\[i \+ 1\], "Recordings"\)/, 'StartupFilter must block Guest/Kids DVR recording deletion');
+            assert.match(startupFilterP4, /IsLiveTvRecordingMutationRequest\(method, reqPath\)[\s\S]{0,180}TryRejectRestrictedUserEndpointAsync/, 'StartupFilter must block Guest Passes and Kids profiles from mutating Live TV timers or series rules');
+            assert.match(clientApiP4, /\[HttpGet\("Api\/v1\/Recommendations"\)\]/, 'Custom Client API v1 must expose profile recommendations');
+            assert.match(js12eP4, /function sendWatchPartyChatMessage\([\s\S]*?function buildUpcomingCalendarHtml\([\s\S]*?function openRecommendToProfileModal\([\s\S]*?function openNotificationsCenterModal\([\s\S]*?function loadRichPersonFilmographyExtras\([\s\S]*?function buildLiveTvSeriesRulesHtml\([\s\S]*?function openDownloadsQueueModal\(/, '12e module must provide all Discovery, Social, and Downloads features');
+            assert.match(js09bP2, /data-epg-day="[\s\S]*?id: 'series', label: 'Series Rules'[\s\S]*?data-cs-view="calendar"/, 'Hub renderer must include 7-day EPG switcher, Series Rules tab, and Upcoming Calendar toggle');
+            assert.match(js11P2, /id="streamflix-modal-record-series-btn"[\s\S]*?id="streamflix-modal-recommend-btn"/, 'Detail modal must expose Record Series and Recommend to Profile actions');
+            assert.doesNotMatch(css08eP4, /:hover,\s*[^{]*:focus-visible|:focus-visible,\s*[^{]*:hover/, '08e CSS must never combine :hover and :focus-visible');
+            assert.match(css08eP4, /html\.bfx-no-flex-gap/, '08e CSS must include flex-gap fallbacks');
+            assert.match(sdkDocP4, /class StreamFlixClient[\s\S]*?class StreamFlixCompanionClient[\s\S]*?\/StreamFlix\/Api\/v1\/Recommendations/, 'Custom Client API wiki must include TypeScript, Swift, and Kotlin SDK examples');
         }
     }
-    console.log('[PASS] 1.0 hardening audit (palette, Kids caches, #46 hover order, Admin portals, Error-Codes 1:1, wiki drift, security headers, icons, Seerr cards, co-watching, empty-password remediation, video transparency, #53 avatar & detail card fixes, Add to Collection, Watch Party QR, #54 profile switcher library scoping, remote cast, webOS TV #59, desktop/mobile UI, Books hub, Remote Subtitles, CodeQL, nav reordering, UI polish, Admin Dashboard theming, Cinema Player completeness & Complete Media Hubs) verified');
+    console.log('[PASS] 1.0 hardening audit (palette, Kids caches, #46 hover order, Admin portals, Error-Codes 1:1, wiki drift, security headers, icons, Seerr cards, co-watching, empty-password remediation, video transparency, #53 avatar & detail card fixes, Add to Collection, Watch Party QR, #54 profile switcher library scoping, remote cast, webOS TV #59, desktop/mobile UI, Books hub, Remote Subtitles, CodeQL, nav reordering, UI polish, Admin Dashboard theming, Cinema Player completeness, Complete Media Hubs & Discovery/Social/Ecosystem) verified');
 }

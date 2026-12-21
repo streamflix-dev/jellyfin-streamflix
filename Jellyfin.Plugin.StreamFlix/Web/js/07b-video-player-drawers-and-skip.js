@@ -896,7 +896,7 @@
         closeOsdEpisodesDrawer();
         closeOsdTracksPopover();
         closeOsdExtrasPopover();
-        return closed;
+        return collapseInPlayerWatchPartyChat(false) || closed;
     }
 
     function toggleOsdEpisodesDrawer() {

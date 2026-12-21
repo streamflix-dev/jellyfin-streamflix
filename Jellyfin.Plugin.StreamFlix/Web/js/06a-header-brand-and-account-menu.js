@@ -1138,7 +1138,13 @@
                     + (wpEnabled ? ddItem('streamflix-dd-watch-party', 'party', sfT('watch_together'), wpSubLabel, wpRowLive ? 'is-watchparty-live' : '', wpTrailingHtml) : '')
                     + (isCurrentProfileSeerrAllowed() ? ddItem('streamflix-dd-seerr-requests', 'seerrIcon', sfT('media_requests'), '', '', seerrTrailingHtml) : '')
                     + (canManageGuests ? ddItem('streamflix-dd-guest-passes', 'ticket', sfT('guest_passes'), '', '') : '')
+                    + (!isGuest && typeof canOpenNotificationsCenter === 'function' && canOpenNotificationsCenter()
+                        ? ddItem('streamflix-dd-notifications', 'bell', 'Notifications', '', '', (typeof getUnreadNotificationsBadgeCount === 'function' && getUnreadNotificationsBadgeCount() > 0 ? ('<span class="bfx-dd-badge">' + getUnreadNotificationsBadgeCount() + '</span>') : ''))
+                        : '')
                     + (!isGuest ? ddItem('streamflix-dd-watch-stats', 'barChart', 'Watch Stats & Year in Review', '', '') : '')
+                    + (!isGuest && typeof canViewDownloadsQueue === 'function' && canViewDownloadsQueue()
+                        ? ddItem('streamflix-dd-downloads', 'download', 'Offline Downloads', '', '')
+                        : '')
                     + ((!isGuest || showSwitchServerRow) ? '<div class="streamflix-dd-divider"></div>' : '')
                     + (!isGuest ? ddItem('streamflix-dd-user-prefs', 'gear', sfT('settings'), '', '') : '')
                     + (showClientSettingsRow ? ddItem('streamflix-dd-client-settings', 'smartphone', sfT('client_settings'), '', 'is-client-settings') : '')
@@ -1265,9 +1271,19 @@
         bind('streamflix-dd-guest-passes', function () {
             openGuestPassesModal();
         });
+        bind('streamflix-dd-notifications', function () {
+            if (typeof openNotificationsCenterModal === 'function') {
+                openNotificationsCenterModal();
+            }
+        });
         bind('streamflix-dd-watch-stats', function () {
             if (typeof openWatchStatsModal === 'function') {
                 openWatchStatsModal();
+            }
+        });
+        bind('streamflix-dd-downloads', function () {
+            if (typeof openDownloadsQueueModal === 'function') {
+                openDownloadsQueueModal();
             }
         });
         bind('streamflix-dd-manage-profiles', function () {

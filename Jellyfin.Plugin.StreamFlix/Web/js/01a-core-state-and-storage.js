@@ -38,6 +38,7 @@
     var BEDTIME_UNLOCK_PREFIX = 'streamflix_bedtime_unlock_v1_';
     var BOOK_READER_PREF_PREFIX = 'streamflix_book_reader_v1_';
     var AUDIO_BOOKMARKS_PREFIX = 'streamflix_audio_bookmarks_v1_';
+    var DOWNLOAD_QUEUE_PREFIX = 'streamflix_download_queue_v1_';
     var AUTH_BUS_CHANNEL = 'streamflix_auth_bus_v1';
     var SHOWCASE_ITEMS_KEY = 'streamflix_showcase_items_v1';
 
@@ -254,7 +255,10 @@
         libraryViewData: {},
         liveTvData: null,
         liveTvEpg: null,
+        liveTvSeriesTimers: null,
         liveTvUi: { tab: 'all', filter: '', epgOffsetMins: 0 },
+        recommendations: { loading: false, loadedFor: '', items: [], unreadCount: 0, seq: 0 },
+        comingSoonView: 'calendar',
         mediaHub: {
             musicTab: 'albums',
             musicFilter: '',
@@ -1102,7 +1106,9 @@
         folder: '<path d="M3 6.5A2.5 2.5 0 0 1 5.5 4H9l2 2.5h7.5A2.5 2.5 0 0 1 21 9v8.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/>',
         menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
         zoomIn: '<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2M11 8v6M8 11h6"/>',
-        messageSquare: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H9l-5 4z"/>'
+        messageSquare: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H9l-5 4z"/>',
+        bell: '<path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>',
+        send: '<path d="M21 3L10 14"/><path d="M21 3l-7 18-4-7-7-4z"/>'
     };
 
     function formatClockSeconds(sec, useRound) {

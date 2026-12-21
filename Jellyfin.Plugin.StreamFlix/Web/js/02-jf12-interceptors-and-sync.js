@@ -1307,6 +1307,9 @@
         if (typeof resetMediaHubState === 'function') {
             resetMediaHubState();
         }
+        if (typeof resetDiscoverySocialState === 'function') {
+            resetDiscoverySocialState();
+        }
         state.ambientCache = {};
         state.personalRowsByUser = {};
         if (state.hubData) {

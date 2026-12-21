@@ -1285,7 +1285,10 @@
             });
         });
         var map = {};
-        (state.seerrSearchResults || []).concat((state.hotTabExtra && state.hotTabExtra.seerrComingSoon) || []).forEach(function (s) {
+        var seerrPool = (state.seerrSearchResults || [])
+            .concat((state.hotTabExtra && state.hotTabExtra.seerrComingSoon) || [])
+            .concat((state.browseFilter && state.browseFilter.seerrMissing) || []);
+        seerrPool.forEach(function (s) {
             if (s && s.tmdbId) {
                 var k = (String(s.mediaType || '').toLowerCase() === 'tv' ? 'tv' : 'movie') + ':' + s.tmdbId;
                 if (!map[k]) { map[k] = s; }

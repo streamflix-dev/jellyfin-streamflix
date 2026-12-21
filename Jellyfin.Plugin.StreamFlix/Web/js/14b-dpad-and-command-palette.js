@@ -219,6 +219,10 @@
         if (osdState.upNextVisible && upNextEl) {
             return { kind: 'osd-overlay', roots: [upNextEl] };
         }
+        var wpChatEl = document.getElementById('bfx-wp-player-chat');
+        if (wpSocialUi.drawerOpen && wpChatEl) {
+            return { kind: 'osd-overlay', roots: [wpChatEl] };
+        }
         var touchSelectBackdrop = document.getElementById('bfx-touch-select-backdrop');
         if (touchSelectBackdrop) {
             return { kind: 'modal', roots: [touchSelectBackdrop] };
@@ -373,7 +377,7 @@
             return false;
         }
         if ((isVideoPlayerActive() || (document.body && document.body.classList.contains('streamflix-in-video-player')))
-            && !osdState.episodesOpen && !osdState.tracksOpen && !osdState.upNextVisible
+            && !osdState.episodesOpen && !osdState.tracksOpen && !osdState.upNextVisible && !wpSocialUi.drawerOpen
             && !document.querySelector('.streamflix-modal-backdrop.is-over-player:not(.streamflix-modal-leave)')) {
             return false;
         }
@@ -933,6 +937,12 @@
             );
             if (canViewWatchStats()) {
                 acts.push({ kind: 'action', title: 'Watch Stats & Year in Review', sub: 'Watch time, top genres & favorite shows', iconName: 'barChart', run: openWatchStatsModal });
+            }
+            if (canOpenNotificationsCenter()) {
+                acts.push({ kind: 'action', title: 'Notifications Center', sub: 'Recommendations, new arrivals & active Watch Parties', iconName: 'bell', run: openNotificationsCenterModal });
+            }
+            if (canViewDownloadsQueue()) {
+                acts.push({ kind: 'action', title: 'Offline Downloads Queue', sub: 'Review or manage queued offline titles', iconName: 'download', run: openDownloadsQueueModal });
             }
             if (state.config && state.config.enableWatchTogether !== false && !kidsActive) {
                 acts.push({ kind: 'action', title: 'Watch Together', sub: 'Host or join a synced watch party', iconName: 'users', run: function () { openWatchTogetherModal({}); } });

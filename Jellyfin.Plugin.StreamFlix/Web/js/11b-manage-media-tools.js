@@ -282,6 +282,9 @@
             } else if (typeof ns.downloadFile === 'function') {
                 ns.downloadFile(payload);
             }
+            if (typeof recordDownloadQueueEntry === 'function') {
+                recordDownloadQueueEntry(safeItem, 'Sent to App');
+            }
         }
 
         var nsNow = window.NativeShell;

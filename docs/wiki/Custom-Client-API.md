@@ -16,8 +16,8 @@ Administrators can enable or disable the Custom Client API in **three** places:
   1. `Auth` — Household sign-in, Scan-with-Phone QR Device Pairing, OIDC PKCE Relay, Guest Pass redemption, and Profile Activation (`ClientApiAllowAuth`).
   2. `Segments` — Unified Skip Intro, Recap, Commercial, Preview, Credits, and Chapter markers + Intro Skipper compatibility dictionary (`ClientApiAllowSegments`).
   3. `Discovery` — Single-request Cinema Hub bootstrap, Top 10 rankings, Hero billboard pool, Franchise Collection timelines, and Trailer resolution (`ClientApiAllowDiscovery`).
-  4. `ProfileSync` — Server-synced per-profile visual/playback preferences, custom photo avatars, and PBKDF2 PIN verification (`ClientApiAllowProfileSync`).
-  5. `WatchParty` — Cross-device Watch Together rooms, millisecond drift sync, and host-locked playback commands (`ClientApiAllowWatchParty`).
+  4. `ProfileSync` — Server-synced per-profile visual/playback preferences, custom photo avatars, household title recommendations, and PBKDF2 PIN verification (`ClientApiAllowProfileSync`).
+  5. `WatchParty` — Cross-device Watch Together rooms, millisecond drift sync, host-locked playback commands, chat, reactions, and the shared Up Next queue (`ClientApiAllowWatchParty`).
   6. `Seerr` — Keyless TMDB/Seerr discovery, request status, multi-season TV requests, and 4K/HD tier routing without exposing the server's Seerr API key (`ClientApiAllowSeerr`).
 - **Explicit Browser CORS Allowlist (`CustomClientAllowedOrigins`):** Native mobile, TV, and desktop apps do **not** send cross-site browser `Origin` headers and work out of the box. Browser-based web apps hosted on a separate origin must be explicitly listed (`https://tv.example.com`, one per line; wildcards `*` are never permitted).
 
@@ -147,8 +147,21 @@ Modeled directly on **Intro Skipper's** ergonomic segment response while unifyin
 | `GET` | `/StreamFlix/Api/v1/WatchParty/Rooms` | Lists active Watch Together rooms visible to the household. |
 | `POST` | `/StreamFlix/Api/v1/WatchParty/Create` | Creates a synchronized room (`name`, `itemId`, `startPositionSeconds`, `hostControlOnly`) and returns `{ room, inviteCode }`. |
 | `POST` | `/StreamFlix/Api/v1/WatchParty/Join` | Joins a room by `roomId` or `joinCode`. |
-| `POST` | `/StreamFlix/Api/v1/WatchParty/Sync` | Reports participant playback telemetry (`positionSeconds`, `isPlaying`, `isBuffering`) and optionally dispatches `play` / `pause` / `seek` commands, returning authoritative drift-corrected room state. |
+| `POST` | `/StreamFlix/Api/v1/WatchParty/Sync` | Reports participant playback telemetry (`positionSeconds`, `isPlaying`, `isBuffering`) and dispatches room commands: `play` / `pause` / `seek`, `chat` (`message`, max 280 chars), `react` (`reaction`: `heart`, `laugh`, `fire`, `clap`, `wow`, `popcorn`, `cry`, `thumbsup`), and shared Up Next queue commands (`queue_add`, `queue_remove`, `queue_play_next` with optional `queueEntryId`; disabled for Guest Passes). Returns authoritative drift-corrected room state; queued titles outside the caller's library scope are omitted. |
 | `POST` | `/StreamFlix/Api/v1/WatchParty/Leave` | Leaves (or closes if host) the active Watch Together room. |
+
+---
+
+### E2. Household Profile Recommendations (`Scope: Profile Sync`)
+
+All endpoints accept an optional `profileId` (query string or JSON body). A non-admin caller may only act as a profile linked to its Jellyfin user whose account lock is satisfied; PIN-protected profiles on a shared Jellyfin user and adult profiles on a Jellyfin user shared with a Kids profile are rejected instead of falling back to another profile. Guest Pass sessions receive an empty list and cannot send or dismiss recommendations.
+
+| Method | Endpoint | Description |
+| :--- | :--- | :--- |
+| `GET` | `/StreamFlix/Api/v1/Recommendations` | Returns unread and recent in-household title recommendations for the active profile, filtered server-side against Jellyfin visibility, allowed libraries, Kids ratings, and recommendable item types. |
+| `POST` | `/StreamFlix/Api/v1/Recommendations` | Sends a recommendation (`{ "fromProfileId", "toProfileId", "itemId", "note" }`) to another household profile. The recipient must be linked to an active Jellyfin user that can see the title; only movies, series, seasons, episodes, videos, and books can be recommended (video only for Kids recipients). |
+| `POST` | `/StreamFlix/Api/v1/Recommendations/Read` | Marks one (`recommendationId`) or all (`markAll: true`) incoming recommendations for the active profile as read. |
+| `DELETE` | `/StreamFlix/Api/v1/Recommendations/{recommendationId}` | Dismisses an incoming recommendation for the active profile. |
 
 ---
 
@@ -234,3 +247,133 @@ export async function requestSeriesSeasons(
   return res.json();
 }
 ```
+
+---
+
+## 5. Companion SDK Starter Clients
+
+### TypeScript / JavaScript (`StreamFlixClient`)
+```ts
+export interface StreamFlixClientOptions {
+  baseUrl: string;
+  jellyfinToken?: string;
+  sessionToken?: string;
+}
+
+export class StreamFlixClient {
+  private readonly baseUrl: string;
+  private jellyfinToken?: string;
+  private sessionToken?: string;
+
+  constructor(opts: StreamFlixClientOptions) {
+    this.baseUrl = opts.baseUrl.replace(/\/+$/, '');
+    this.jellyfinToken = opts.jellyfinToken;
+    this.sessionToken = opts.sessionToken;
+  }
+
+  private headers(extra: Record<string, string> = {}): Record<string, string> {
+    const h: Record<string, string> = { Accept: 'application/json', ...extra };
+    if (this.jellyfinToken) h['X-Emby-Token'] = this.jellyfinToken;
+    if (this.sessionToken) h['X-StreamFlix-Session'] = this.sessionToken;
+    return h;
+  }
+
+  private async request<T>(path: string, init: RequestInit = {}): Promise<T> {
+    const res = await fetch(`${this.baseUrl}${path}`, {
+      ...init,
+      headers: this.headers((init.headers as Record<string, string>) || {})
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const code = body.errorCode || body.code || `HTTP_${res.status}`;
+      throw new Error(`${code}: ${body.message || res.statusText}`);
+    }
+    return body as T;
+  }
+
+  getCapabilities() { return this.request('/StreamFlix/Api/v1/Capabilities'); }
+  getBootstrap() { return this.request('/StreamFlix/Api/v1/Discovery/Bootstrap'); }
+  getSegments(itemId: string) { return this.request(`/StreamFlix/Api/v1/Items/${encodeURIComponent(itemId)}/Segments`); }
+  getRecommendations(profileId?: string) {
+    const q = profileId ? `?profileId=${encodeURIComponent(profileId)}` : '';
+    return this.request(`/StreamFlix/Api/v1/Recommendations${q}`);
+  }
+
+  recommend(toProfileId: string, itemId: string, note?: string, fromProfileId?: string) {
+    return this.request('/StreamFlix/Api/v1/Recommendations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fromProfileId, toProfileId, itemId, note })
+    });
+  }
+
+  sendWatchPartyChat(roomId: string, participantId: string, message: string) {
+    return this.request('/StreamFlix/Api/v1/WatchParty/Sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ roomId, participantId, action: 'chat', message })
+    });
+  }
+
+  sendWatchPartyReaction(roomId: string, participantId: string, reaction: 'heart' | 'laugh' | 'fire' | 'clap' | 'wow' | 'popcorn' | 'cry' | 'thumbsup') {
+    return this.request('/StreamFlix/Api/v1/WatchParty/Sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ roomId, participantId, action: 'react', reaction })
+    });
+  }
+}
+```
+
+### Swift (iOS / tvOS Companion Helper)
+```swift
+final class StreamFlixCompanionClient {
+    let baseURL: URL
+    var jellyfinToken: String
+    var sessionToken: String?
+
+    init(baseURL: URL, jellyfinToken: String, sessionToken: String? = nil) {
+        self.baseURL = baseURL
+        self.jellyfinToken = jellyfinToken
+        self.sessionToken = sessionToken
+    }
+
+    func fetchRecommendations() async throws -> Data {
+        var req = URLRequest(url: baseURL.appendingPathComponent("StreamFlix/Api/v1/Recommendations"))
+        req.setValue(jellyfinToken, forHTTPHeaderField: "X-Emby-Token")
+        if let s = sessionToken { req.setValue(s, forHTTPHeaderField: "X-StreamFlix-Session") }
+        let (data, res) = try await URLSession.shared.data(for: req)
+        guard let http = res as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw URLError(.badServerResponse)
+        }
+        return data
+    }
+}
+```
+
+### Kotlin (Android / Android TV Companion Helper)
+```kotlin
+class StreamFlixCompanionClient(
+    private val client: OkHttpClient,
+    private val baseUrl: String,
+    private val jellyfinToken: String,
+    private val sessionToken: String? = null
+) {
+    private fun builder(path: String): Request.Builder = Request.Builder()
+        .url("${baseUrl.trimEnd('/')}$path")
+        .header("Accept", "application/json")
+        .header("X-Emby-Token", jellyfinToken)
+        .apply { if (!sessionToken.isNullOrBlank()) header("X-StreamFlix-Session", sessionToken) }
+
+    fun getRecommendations(): JSONObject =
+        client.newCall(builder("/StreamFlix/Api/v1/Recommendations").get().build()).execute().use { res ->
+            check(res.isSuccessful) { "Recommendations failed: HTTP ${res.code}" }
+            JSONObject(res.body!!.string())
+        }
+}
+```
+
+### Error Handling & Rate Limits
+- Every error payload carries both a symbolic `code` and canonical `errorCode` (`SF-API-901` through `SF-API-905`, `SF-AUTH-*`, `SF-WP-*`, `SF-REQ-749`).
+- When HTTP `429` is returned, honor the `Retry-After` response header before retrying.
+- Always present safe user messages and link diagnostic details to the [Error Codes](Error-Codes.md) catalog.

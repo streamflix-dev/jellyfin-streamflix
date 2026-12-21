@@ -887,6 +887,15 @@ public class WatchPartyCommandRequest
 
     [JsonPropertyName("isBuffering")]
     public bool? IsBuffering { get; set; }
+
+    [JsonPropertyName("message")]
+    public string? Message { get; set; }
+
+    [JsonPropertyName("reaction")]
+    public string? Reaction { get; set; }
+
+    [JsonPropertyName("queueEntryId")]
+    public string? QueueEntryId { get; set; }
 }
 
 public class DeleteWatchPartyRoomRequest
@@ -920,4 +929,31 @@ public class SyncCoWatchProgressRequest
 
     [JsonPropertyName("completed")]
     public bool Completed { get; set; }
+}
+
+public class CreateProfileRecommendationRequest
+{
+    [JsonPropertyName("fromProfileId")]
+    public string? FromProfileId { get; set; }
+
+    [JsonPropertyName("toProfileId")]
+    public string ToProfileId { get; set; } = string.Empty;
+
+    [JsonPropertyName("itemId")]
+    public string ItemId { get; set; } = string.Empty;
+
+    [JsonPropertyName("note")]
+    public string? Note { get; set; }
+}
+
+public class MarkRecommendationReadRequest
+{
+    [JsonPropertyName("profileId")]
+    public string? ProfileId { get; set; }
+
+    [JsonPropertyName("recommendationId")]
+    public string? RecommendationId { get; set; }
+
+    [JsonPropertyName("markAll")]
+    public bool MarkAll { get; set; }
 }

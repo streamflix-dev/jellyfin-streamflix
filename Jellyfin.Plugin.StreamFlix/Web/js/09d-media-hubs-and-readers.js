@@ -1069,25 +1069,25 @@
             + (album.Overview ? ('  <p class="bfx-mh-modal-overview">' + escapeHtml(album.Overview) + '</p>') : '')
             + '  <div class="bfx-mh-modal-body" id="bfx-al-tracks"><div class="streamflix-filter-loading"><div class="streamflix-spinner-ring"></div><span>Loading tracks…</span></div></div>'
             + '</div>',
-            { width: 680 }
+            { className: 'streamflix-modal-lg' }
         );
 
         var loadedTracks = [];
-        var artistBtn = modal.card.querySelector('#bfx-al-artist-btn');
+        var artistBtn = modal.modal.querySelector('#bfx-al-artist-btn');
         if (artistBtn && artistId) {
             artistBtn.addEventListener('click', function () {
                 modal.close();
                 openMusicArtistDetailModal({ Id: artistId, Name: artistName });
             });
         }
-        modal.card.querySelector('#bfx-al-play').addEventListener('click', function () {
+        modal.modal.querySelector('#bfx-al-play').addEventListener('click', function () {
             if (loadedTracks.length) { playStreamFlixAudioQueue(loadedTracks, 0, { shuffle: false }); }
             else { playStreamFlixAudioItem(album); }
         });
-        modal.card.querySelector('#bfx-al-shuffle').addEventListener('click', function () {
+        modal.modal.querySelector('#bfx-al-shuffle').addEventListener('click', function () {
             if (loadedTracks.length) { playStreamFlixAudioQueue(loadedTracks, 0, { shuffle: true }); }
         });
-        var alPlBtn = modal.card.querySelector('#bfx-al-pl');
+        var alPlBtn = modal.modal.querySelector('#bfx-al-pl');
         if (alPlBtn) {
             alPlBtn.addEventListener('click', function () {
                 if (loadedTracks.length) { openAddToPlaylistModal(loadedTracks, { defaultMediaType: 'Audio' }); }
@@ -1098,7 +1098,7 @@
             .then(function (res) {
                 if (modal.isClosed()) { return; }
                 loadedTracks = (res && Array.isArray(res.Items)) ? res.Items : [];
-                var host = modal.card.querySelector('#bfx-al-tracks');
+                var host = modal.modal.querySelector('#bfx-al-tracks');
                 if (!host) { return; }
                 if (!loadedTracks.length) {
                     host.innerHTML = '<div class="bfx-mp-drawer-empty">No tracks found in this album.</div>';
@@ -1133,15 +1133,15 @@
             + '  <p class="bfx-mh-modal-overview" id="bfx-ar-bio"' + (artist.Overview ? '' : ' style="display:none;"') + '>' + escapeHtml(artist.Overview || '') + '</p>'
             + '  <div class="bfx-mh-modal-body" id="bfx-ar-body"><div class="streamflix-filter-loading"><div class="streamflix-spinner-ring"></div><span>Loading discography…</span></div></div>'
             + '</div>',
-            { width: 740 }
+            { className: 'streamflix-modal-lg' }
         );
 
         var uid = encodeURIComponent(auth.userId);
         var topTracks = [];
-        modal.card.querySelector('#bfx-ar-play').addEventListener('click', function () {
+        modal.modal.querySelector('#bfx-ar-play').addEventListener('click', function () {
             if (topTracks.length) { playStreamFlixAudioQueue(topTracks, 0, { shuffle: false }); }
         });
-        modal.card.querySelector('#bfx-ar-shuffle').addEventListener('click', function () {
+        modal.modal.querySelector('#bfx-ar-shuffle').addEventListener('click', function () {
             if (topTracks.length) { playStreamFlixAudioQueue(topTracks, 0, { shuffle: true }); }
         });
 
@@ -1152,14 +1152,14 @@
         Promise.all([pDetail, pAlbums, pTracks]).then(function (arr) {
             if (modal.isClosed()) { return; }
             var fullAr = arr[0];
-            var bioEl = modal.card.querySelector('#bfx-ar-bio');
+            var bioEl = modal.modal.querySelector('#bfx-ar-bio');
             if (bioEl && fullAr && fullAr.Overview) {
                 bioEl.textContent = fullAr.Overview;
                 bioEl.style.display = '';
             }
             var albums = (arr[1] && Array.isArray(arr[1].Items)) ? arr[1].Items : [];
             topTracks = (arr[2] && Array.isArray(arr[2].Items)) ? arr[2].Items : [];
-            var host = modal.card.querySelector('#bfx-ar-body');
+            var host = modal.modal.querySelector('#bfx-ar-body');
             if (!host) { return; }
             var html = '';
             if (albums.length > 0) {
@@ -1744,15 +1744,15 @@
                     + '  <div id="bfx-pl-existing-list" class="bfx-pl-existing-list"><div class="bfx-mp-drawer-empty">Loading playlists…</div></div>'
                 : '')
             + '</div>',
-            { width: 480 }
+            { className: 'streamflix-modal-sm' }
         );
 
-        var form = modal.card.querySelector('#bfx-pl-create-form');
+        var form = modal.modal.querySelector('#bfx-pl-create-form');
         form.addEventListener('submit', function (ev) {
             ev.preventDefault();
-            var nameIn = modal.card.querySelector('#bfx-pl-new-name');
-            var typeSel = modal.card.querySelector('#bfx-pl-new-type');
-            var submitBtn = modal.card.querySelector('#bfx-pl-create-btn');
+            var nameIn = modal.modal.querySelector('#bfx-pl-new-name');
+            var typeSel = modal.modal.querySelector('#bfx-pl-new-type');
+            var submitBtn = modal.modal.querySelector('#bfx-pl-create-btn');
             var name = String((nameIn && nameIn.value) || '').trim();
             if (!name) { return; }
             var mType = (typeSel && typeSel.value === 'Audio') ? 'Audio' : 'Video';
@@ -1781,7 +1781,7 @@
         if (items.length > 0) {
             ensureUserPlaylistsLoaded(true).then(function (pls) {
                 if (modal.isClosed()) { return; }
-                var listEl = modal.card.querySelector('#bfx-pl-existing-list');
+                var listEl = modal.modal.querySelector('#bfx-pl-existing-list');
                 if (!listEl) { return; }
                 if (!pls || !pls.length) {
                     listEl.innerHTML = '<div class="bfx-mp-drawer-empty">No existing playlists yet. Create one above.</div>';
@@ -1842,7 +1842,7 @@
             + '  <div class="bfx-mh-modal-body" id="bfx-pld-items"><div class="streamflix-filter-loading"><div class="streamflix-spinner-ring"></div><span>Loading playlist…</span></div></div>'
             + '</div>',
             {
-                width: 680,
+                className: 'streamflix-modal-lg',
                 onClose: function () {
                     if (deleteArmTimer) { clearTimeout(deleteArmTimer); deleteArmTimer = null; }
                 }
@@ -1876,8 +1876,8 @@
         }
 
         function renderPlRows() {
-            var metaEl = modal.card.querySelector('#bfx-pld-meta');
-            var host = modal.card.querySelector('#bfx-pld-items');
+            var metaEl = modal.modal.querySelector('#bfx-pld-meta');
+            var host = modal.modal.querySelector('#bfx-pld-items');
             if (!host) { return; }
             if (metaEl) { metaEl.textContent = plItems.length + (plItems.length === 1 ? ' item' : ' items'); }
             if (!plItems.length) {
@@ -1955,9 +1955,9 @@
             });
         }
 
-        modal.card.querySelector('#bfx-pld-play').addEventListener('click', function () { playPlaylistOrder(false); });
-        modal.card.querySelector('#bfx-pld-shuffle').addEventListener('click', function () { playPlaylistOrder(true); });
-        var delBtn = modal.card.querySelector('#bfx-pld-del');
+        modal.modal.querySelector('#bfx-pld-play').addEventListener('click', function () { playPlaylistOrder(false); });
+        modal.modal.querySelector('#bfx-pld-shuffle').addEventListener('click', function () { playPlaylistOrder(true); });
+        var delBtn = modal.modal.querySelector('#bfx-pld-del');
         if (delBtn) {
             delBtn.addEventListener('click', function () {
                 if (!deleteArmed) {

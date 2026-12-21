@@ -74,9 +74,12 @@
                 }
             }
         });
-        var recordableProgram = item.Type === 'Program'
-            ? item
-            : ((item.Type === 'TvChannel' && item.CurrentProgram && item.CurrentProgram.Id) ? item.CurrentProgram : null);
+        var canManageDvr = canManageLiveTvDvr();
+        var recordableProgram = !canManageDvr
+            ? null
+            : (item.Type === 'Program'
+                ? item
+                : ((item.Type === 'TvChannel' && item.CurrentProgram && item.CurrentProgram.Id) ? item.CurrentProgram : null));
         var resolveProgramTimerId = function (prog) {
             if (!prog || !prog.Id) {
                 return '';
@@ -196,7 +199,11 @@
             && typeof canUseRemoteCastControl === 'function' && canUseRemoteCastControl();
         var canAddToPlaylist = !isLiveTvItem && !isBookItem && item.Type !== 'BoxSet'
             && typeof canManagePlaylists === 'function' && canManagePlaylists();
-        var hasInitialMoreActions = Boolean(hasWatchTogetherOpt || hasRemoteCastOpt || canAddToPlaylist || canSearchSubtitles || showModalDownload || (!isLiveTvItem && canManageMedia));
+        var canRecommendItem = !isLiveTvItem && item.Type !== 'BoxSet' && canRecommendToProfiles();
+        var canQueueOffline = !showModalDownload && !isLiveTvItem && !isBookItem
+            && (item.Type === 'Movie' || item.Type === 'Episode' || item.Type === 'Video')
+            && canViewDownloadsQueue();
+        var hasInitialMoreActions = Boolean(hasWatchTogetherOpt || hasRemoteCastOpt || canAddToPlaylist || canRecommendItem || canQueueOffline || canSearchSubtitles || showModalDownload || (!isLiveTvItem && canManageMedia));
 
         var modalBackdrop = document.createElement('div');
         modalBackdrop.className = 'streamflix-modal-backdrop';
@@ -233,6 +240,11 @@
                 : '')
             + (recordableProgram
                 ? '          <button type="button" class="streamflix-hero-secondary bfx-dvr-record-btn' + (initialTimerId ? ' is-recording' : '') + '" id="streamflix-modal-record-btn">' + iconLabel('recordDot', initialTimerId ? 'Scheduled' : 'Record') + '</button>'
+                    + (recordableProgram.IsSeries || recordableProgram.SeriesId || recordableProgram.EpisodeTitle
+                        ? (recordableProgram.SeriesTimerId
+                            ? '          <button type="button" class="streamflix-hero-secondary bfx-dvr-record-btn is-recording" id="streamflix-modal-record-series-btn" disabled>' + iconLabel('check', 'Series Scheduled') + '</button>'
+                            : '          <button type="button" class="streamflix-hero-secondary bfx-dvr-record-btn" id="streamflix-modal-record-series-btn">' + iconLabel('repeat', 'Record Series') + '</button>')
+                        : '')
                 : '')
             + (opts.fromSurprise
                 ? '          <button type="button" class="streamflix-hero-secondary streamflix-modal-reshuffle" id="streamflix-modal-reshuffle-btn">' + iconLabel('shuffle', 'Shuffle Again') + '</button>'
@@ -254,6 +266,12 @@
                 : '')
             + (canAddToPlaylist
                 ? '              <button type="button" class="bfx-more-menu-item" id="streamflix-modal-playlist-btn" role="menuitem">' + icon('listMusic') + '<span>Add to Playlist</span></button>'
+                : '')
+            + (canRecommendItem
+                ? '              <button type="button" class="bfx-more-menu-item" id="streamflix-modal-recommend-btn" role="menuitem">' + icon('send') + '<span>Recommend to Profile</span></button>'
+                : '')
+            + (canQueueOffline
+                ? '              <button type="button" class="bfx-more-menu-item" id="streamflix-modal-offline-queue-btn" role="menuitem">' + icon('download') + '<span>Add to Offline Queue</span></button>'
                 : '')
             + '              <button type="button" class="bfx-more-menu-item" id="streamflix-modal-subtitles-btn" role="menuitem"' + (canSearchSubtitles ? '' : ' style="display:none;"') + '>' + icon('subtitles') + '<span>Search Subtitles</span></button>'
             + '              <button type="button" class="bfx-more-menu-item" id="streamflix-modal-download-btn" role="menuitem"' + (showModalDownload ? '' : ' style="display:none;"') + '>' + icon('download') + '<span>Download</span></button>'
@@ -442,7 +460,7 @@
                 })
                 .catch(function (err) {
                     btnEl.disabled = false;
-                    showToast((err && err.status === 403) ? 'DVR recording management requires Live TV Management permission in Jellyfin.' : 'Could not schedule DVR recording.', 'error');
+                    showToast(getDvrErrorMessage(err, 'Could not schedule DVR recording.'), 'error');
                 });
         };
 
@@ -466,6 +484,37 @@
         if (recordModalBtn && recordableProgram) {
             recordModalBtn.addEventListener('click', function () {
                 toggleProgramDvrTimer(recordableProgram, recordModalBtn, false);
+            });
+        }
+
+        var recordSeriesModalBtn = qModal('#streamflix-modal-record-series-btn');
+        if (recordSeriesModalBtn && recordableProgram && recordableProgram.Id) {
+            recordSeriesModalBtn.addEventListener('click', function () {
+                if (recordSeriesModalBtn.disabled) { return; }
+                recordSeriesModalBtn.disabled = true;
+                apiFetch('/LiveTv/SeriesTimers/Defaults?programId=' + encodeURIComponent(recordableProgram.Id))
+                    .then(function (defaults) {
+                        var payload = {};
+                        if (defaults && typeof defaults === 'object') {
+                            Object.keys(defaults).forEach(function (k) { payload[k] = defaults[k]; });
+                        }
+                        payload.ProgramId = recordableProgram.Id;
+                        return apiFetch('/LiveTv/SeriesTimers', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify(payload)
+                        });
+                    })
+                    .then(function () {
+                        recordSeriesModalBtn.classList.add('is-recording');
+                        recordSeriesModalBtn.innerHTML = iconLabel('check', 'Series Scheduled');
+                        ensureLiveTvSeriesTimersLoaded(true);
+                        showToast('Series recording rule created for “' + (recordableProgram.Name || 'Series') + '”.', 'success');
+                    })
+                    .catch(function (err) {
+                        recordSeriesModalBtn.disabled = false;
+                        showToast(getDvrErrorMessage(err, 'Could not schedule series recording.'), 'error');
+                    });
             });
         }
 
@@ -717,6 +766,26 @@
                     openAddToPlaylistModal([targetPlItem], {
                         defaultMediaType: (targetPlItem && (targetPlItem.Type === 'Audio' || targetPlItem.Type === 'AudioBook')) ? 'Audio' : 'Video'
                     });
+                }
+            });
+        }
+
+        var recommendModalBtn = qModal('#streamflix-modal-recommend-btn');
+        if (recommendModalBtn) {
+            recommendModalBtn.addEventListener('click', function () {
+                closeMoreMenu();
+                openRecommendToProfileModal(resolvedItem || item);
+            });
+        }
+
+        var offlineQueueBtn = qModal('#streamflix-modal-offline-queue-btn');
+        if (offlineQueueBtn) {
+            offlineQueueBtn.addEventListener('click', function () {
+                closeMoreMenu();
+                var targetOq = resolvedItem || item;
+                if (targetOq && targetOq.Id) {
+                    recordDownloadQueueEntry(targetOq, 'Queued for Mobile');
+                    showToast('Added “' + (targetOq.Name || 'Title') + '” to Offline Downloads Queue.', 'success');
                 }
             });
         }
@@ -1730,7 +1799,7 @@
                                 + (airing && tWin ? ('    <div class="bfx-ltv-sched-sub">' + escapeHtml(tWin) + '</div>') : '')
                                 + (pr.Overview ? ('    <div class="bfx-ltv-sched-desc">' + escapeHtml(pr.Overview) + '</div>') : '')
                                 + '  </div>'
-                                + (pr && pr.Id
+                                + (pr && pr.Id && canManageDvr
                                     ? ('  <button type="button" class="streamflix-ghost-btn bfx-sched-rec-btn bfx-dvr-record-btn' + (hasRec ? ' is-recording' : '') + '" data-sched-rec-idx="' + pIdx + '" title="' + (hasRec ? 'Cancel scheduled recording' : 'Record this program') + '">' + icon('recordDot') + '<span>' + (hasRec ? 'REC' : 'Record') + '</span></button>')
                                     : '')
                                 + '</div>';

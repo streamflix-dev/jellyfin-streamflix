@@ -1254,7 +1254,7 @@ public partial class StreamFlixController
             Response.Headers["Vary"] = "Origin";
             Response.Headers["Access-Control-Allow-Headers"] = "Authorization, X-Emby-Token, X-MediaBrowser-Token, X-StreamFlix-Session, Content-Type";
             Response.Headers["Access-Control-Expose-Headers"] = "Retry-After";
-            Response.Headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS";
+            Response.Headers["Access-Control-Allow-Methods"] = "GET, POST, DELETE, OPTIONS";
             Response.Headers["Access-Control-Max-Age"] = "600";
             return true;
         }
@@ -1385,6 +1385,42 @@ public partial class StreamFlixController
             jellyfinUserId = exposeLinkScope ? p.JellyfinUserId : null,
             preferences = BuildEffectiveClientPreferencesDto(config, p, allowLibraries: exposeLinkScope),
         };
+    }
+
+    [HttpGet("Api/v1/Recommendations")]
+    [AllowAnonymous]
+    [Produces(MediaTypeNames.Application.Json)]
+    public async Task<ActionResult<object>> GetClientApiRecommendations([FromQuery] string? profileId = null)
+    {
+        var (ok, _, _, _, _, errResult) = await AuthenticateClientApiAsync(requiredScope: "profileSync", maxPerMinute: 120).ConfigureAwait(false);
+        return ok ? await GetProfileRecommendations(profileId).ConfigureAwait(false) : errResult!;
+    }
+
+    [HttpPost("Api/v1/Recommendations")]
+    [AllowAnonymous]
+    [Produces(MediaTypeNames.Application.Json)]
+    public async Task<ActionResult<object>> ClientApiCreateRecommendation([FromBody] CreateProfileRecommendationRequest? request)
+    {
+        var (ok, _, _, _, _, errResult) = await AuthenticateClientApiAsync(requiredScope: "profileSync", maxPerMinute: 20).ConfigureAwait(false);
+        return ok ? await CreateProfileRecommendation(request).ConfigureAwait(false) : errResult!;
+    }
+
+    [HttpPost("Api/v1/Recommendations/Read")]
+    [AllowAnonymous]
+    [Produces(MediaTypeNames.Application.Json)]
+    public async Task<ActionResult<object>> ClientApiMarkRecommendationsRead([FromBody] MarkRecommendationReadRequest? request)
+    {
+        var (ok, _, _, _, _, errResult) = await AuthenticateClientApiAsync(requiredScope: "profileSync", maxPerMinute: 60).ConfigureAwait(false);
+        return ok ? await MarkProfileRecommendationsRead(request).ConfigureAwait(false) : errResult!;
+    }
+
+    [HttpDelete("Api/v1/Recommendations/{recommendationId}")]
+    [AllowAnonymous]
+    [Produces(MediaTypeNames.Application.Json)]
+    public async Task<ActionResult<object>> ClientApiDeleteRecommendation(string recommendationId, [FromQuery] string? profileId = null)
+    {
+        var (ok, _, _, _, _, errResult) = await AuthenticateClientApiAsync(requiredScope: "profileSync", maxPerMinute: 60).ConfigureAwait(false);
+        return ok ? await DeleteProfileRecommendation(recommendationId, profileId).ConfigureAwait(false) : errResult!;
     }
 
     internal static List<string> BuildEffectiveClientNavOrder(PluginConfiguration config, StreamFlixProfileConfig? p, bool allowLibraries)

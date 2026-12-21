@@ -384,6 +384,10 @@
     }
 
     function onOsdActivity(ev) {
+        // Typing/clicking in the Watch Party chat is neither a player hotkey nor a synced player gesture.
+        if (ev && isWatchPartyChatTarget(ev.target)) {
+            return;
+        }
         if (ev && ev.type === 'keydown' && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
             var k = String(ev.key || '').toLowerCase();
             if (k === 's' && osdState.activeSkipKey && document.getElementById('streamflix-osd-skip-pill')) {
@@ -415,7 +419,7 @@
                 }
             }
         }
-        if (ev && (ev.type === 'pointerdown' || ev.type === 'touchstart' || ev.type === 'keydown') && typeof onWatchPartyUserPlayerGesture === 'function') {
+        if (ev && (ev.type === 'pointerdown' || ev.type === 'touchstart' || (ev.type === 'keydown' && !isEditableTarget(ev.target))) && typeof onWatchPartyUserPlayerGesture === 'function') {
             onWatchPartyUserPlayerGesture(ev.type);
         }
         if (!osdState.video) {

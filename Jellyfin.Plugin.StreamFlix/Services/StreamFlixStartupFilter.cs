@@ -71,6 +71,12 @@ public class StreamFlixStartupFilter : IStartupFilter
             return;
         }
 
+        if (IsLiveTvRecordingMutationRequest(method, reqPath)
+            && await TryRejectRestrictedUserEndpointAsync(context, "schedule or modify Live TV recordings").ConfigureAwait(false))
+        {
+            return;
+        }
+
         var guestRequestKind = ClassifyGuestRestrictedRequest(method, reqPath, out var mediaItemId);
         if (guestRequestKind != GuestRestrictedRequestKind.None
             && await TryRejectOutOfScopeGuestRequestAsync(context, guestRequestKind, mediaItemId).ConfigureAwait(false))
@@ -337,6 +343,35 @@ public class StreamFlixStartupFilter : IStartupFilter
             && n > 0
             && (SegmentEquals(segments[n - 1], "Items")
                 || (n > 1 && SegmentEquals(segments[n - 2], "Items") && !string.IsNullOrEmpty(StreamFlixWatchPartyService.NormalizeGuidId(segments[n - 1]))));
+    }
+
+    /// <summary>
+    /// Returns true when the request mutates Live TV recording timers, series recording rules, or recordings
+    /// (<c>POST/PUT/PATCH/DELETE /LiveTv/Timers*</c>, <c>/LiveTv/SeriesTimers*</c>, or <c>/LiveTv/Recordings*</c>),
+    /// blocking Guest Pass devices and Kids profiles from scheduling or deleting DVR recordings.
+    /// </summary>
+    internal static bool IsLiveTvRecordingMutationRequest(string? method, string? requestPath)
+    {
+        if (string.IsNullOrEmpty(method)
+            || string.IsNullOrEmpty(requestPath)
+            || (!HttpMethods.IsPost(method) && !HttpMethods.IsPut(method) && !HttpMethods.IsPatch(method) && !HttpMethods.IsDelete(method)))
+        {
+            return false;
+        }
+
+        var segments = SplitPathSegments(requestPath);
+        for (var i = 0; i + 1 < segments.Length; i++)
+        {
+            if (SegmentEquals(segments[i], "LiveTv")
+                && (SegmentEquals(segments[i + 1], "Timers")
+                    || SegmentEquals(segments[i + 1], "SeriesTimers")
+                    || SegmentEquals(segments[i + 1], "Recordings")))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
