@@ -18,18 +18,19 @@ permissions:
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
-  PLUGIN_VERSION: "1.0.2.3"
-  RELEASE_TAG: "v1.0.3-dev.3"
+  PLUGIN_VERSION: "1.0.2.4"
+  RELEASE_TAG: "v1.0.3-dev.4"
   PLUGIN_GUID: "7cc1a505-91f6-4661-b4f9-7eee8be33b19"
   PLUGIN_NAME: "StreamFlix"
   PLUGIN_OVERVIEW: "Netflix-style UI, Household Profiles, Guest Passes & Seerr Requests for Jellyfin"
   PLUGIN_DESCRIPTION: "Transforms Jellyfin Web into StreamFlix: a zero-flash cinema UI with Google/OIDC/QR sign-in, real Jellyfin user profiles with custom photo avatars, Kids Mode with bedtime enforcement, synchronized Watch Together, temporary QR Guest Passes, Skip Intro & Credits, keyless Seerr requests, and a toggleable Custom Client REST API (/StreamFlix/Api/v1)."
   PLUGIN_CHANGELOG: |
-    Pre-release (`dev` channel) build for testing ahead of the `v1.0.3` stable release (includes all changes from `v1.0.3-dev.1` and `v1.0.3-dev.2` plus the updates below).
+    Pre-release (`dev` channel) build for testing ahead of the `v1.0.3` stable release (includes all changes from `v1.0.3-dev.1` through `v1.0.3-dev.3` plus the updates below).
 
-    - **Cinema Player Enhancements:** Added Trickplay seek-bar thumbnail scrubbing with header-authenticated Blob tile caching, sprite cropping, chapter labels, and 404 suppression; added live subtitle sync offset (`+/- 250 ms`, clamped `+/- 10 s`) and allowlisted subtitle appearance controls (size, color, backdrop, position) inside the Audio & Subtitles popover; added Stats for Nerds (`Shift+D`), Bitrate/Quality picker, and Night Mode dialogue audio boost (CORS-guarded shared Web Audio graph) inside the Playback Settings popover; and added per-profile and per-library smart audio/subtitle language defaults (`Per-Series -> Per-Library -> Profile Default`) with 1-click player saving and a Settings (`Playback & Subtitles`) management modal.
-    - **Admin Dashboard Polish & Console Integration:** Polished Active Devices cards, Server Paths blocks, Scheduled Tasks action pills, Plugins/Users/Libraries cards, and mobile table scrolling in `08c-admin-dashboard-theme.css`; added live `--bfx-accent` / luminance-aware ink preview and a bidirectional `Server Dashboard` link in the StreamFlix Admin Console.
-    - **Manifest Cleanup & Documentation Sync:** Pruned pre-1.0 history entries from `manifest.json`, synced `README.md`, `CONTRIBUTING.md`, and `docs/wiki/` pages, and expanded automated smoke test coverage.
+    - **Complete Media Hubs & Built-In Readers:** Added a built-in EPUB, PDF, and CBZ/CBR Book & Comic reader with DTD-prohibited XML parsing, archive decompression limits, `Content-Security-Policy` headers, and fail-closed multi-profile/Kids/Guest ACL enforcement; added a full Music & Audiobooks hub (Albums, Artists, Songs, Audiobooks, Playlists, Album/Artist detail modals) and upgraded the frosted-glass Audio Mini-Player with Shuffle, Repeat, Crossfade, Speed, synced LRC lyrics, and audiobook chapters/bookmarks; added a Photos & Home Videos gallery with fullscreen lightbox; and added user-created Custom Playlists (video and audio) with server-side Guest Pass and Kids mutation guards.
+    - **Discovery, Social & Live TV:** Added Watch Together collapsible in-player and modal chat, allowlisted live reactions, and a shared Up Next queue (with caller ACL pre-validation, Guest Pass media-change revocation, and per-caller queue redaction); added Upcoming Releases Calendar view (`Calendar View` / `Row View`) with local-midnight date bucketing; added a Unified Notifications Center and in-household Recommend to Profile sharing with fail-closed profile, Kids, PIN, and recipient library ACL checks; added Rich Cast & Director filmography pages with Seerr missing-title requests; expanded Live TV to a DST-safe 7-day EPG with Series Recording Rules and server-side Guest/Kids blocking on Live TV timer, series-rule, and recording mutations; added a server-scoped Offline Downloads Queue UI (preserving mobile `NativeShell` handoff); and expanded `/StreamFlix/Api/v1` with Profile Recommendations endpoints plus TypeScript, Swift, and Kotlin companion SDK examples.
+    - **Admin & Curation Power Tools:** Added a live Now Playing and Recent Server Activity monitor (with remote controls and 1-click Scan All Libraries) plus Household Watch Stats & Year-in-Review insights to the Admin Console; added an admin-only Manage Media Artwork Editor (TMDB/Fanart posters, backdrops, logos) with Refresh Metadata and Scan Library actions; and added SSRF-guarded outbound webhook notifications (`Discord`, `Ntfy`, `Gotify`, `Pushover`).
+    - **LG webOS Compatibility & UI Polish (`#59`):** Fixed LG webOS (`jellyfin-webos`) authentication and CORS handling when embedded iframes emit `Origin: null`, improved Quick Connect and boot-curtain recovery watchdog handling, and tightened TV/desktop UI spacing and legacy CSS3 / `bfx-no-flex-gap` fallbacks.
 
 jobs:
   build-and-publish:

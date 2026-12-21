@@ -1,7 +1,7 @@
 ---
 name: "StreamFlix"
 guid: "7cc1a505-91f6-4661-b4f9-7eee8be33b19"
-version: "1.0.2.3"
+version: "1.0.2.4"
 targetAbi: "12.0.0.0"
 framework: "net10.0"
 owner: "StreamFlix"
@@ -21,4 +21,4 @@ imageUrl: "https://raw.githubusercontent.com/streamflix-dev/jellyfin-streamflix/
 artifacts:
   - "Jellyfin.Plugin.StreamFlix.dll"
 changelog: >
-  - StreamFlix v1.0.3-dev.3 (1.0.2.3, dev pre-release): Added Cinema Player enhancements including Trickplay seek-bar thumbnail scrubbing with header-authenticated Blob tile caching and chapter labels, live subtitle sync offset (+/- 250 ms) and subtitle appearance controls (size, color, backdrop, position) inside the Audio & Subtitles popover, Stats for Nerds (Shift+D), Bitrate/Quality picker, and Night Mode dialogue audio boost (CORS-guarded shared Web Audio graph) inside the Playback Settings popover, plus per-profile and per-library smart audio/subtitle language defaults (Per-Series -> Per-Library -> Profile Default) with a Settings management modal; polished restyled Admin Dashboard subpages (Active Devices, Server Paths, Scheduled Tasks, Plugins, mobile tables) and added live brand accent parity and bidirectional Server Dashboard links in the StreamFlix Admin Console; pruned pre-1.0 entries from manifest.json; and synced README, CONTRIBUTING, and GitHub Wiki documentation.
+  - StreamFlix v1.0.3-dev.4 (1.0.2.4, dev pre-release): Added built-in EPUB/PDF/CBZ-CBR Book & Comic reader, Music & Audiobooks hub with synced LRC lyrics/chapters/crossfade, Photos & Home Videos lightbox, and Custom Playlists; added Watch Together collapsible chat, live reactions, and shared Up Next queue, Upcoming Releases calendar, Unified Notifications Center, in-household Recommend to Profile, Rich Person Filmography with Seerr missing-title requests, 7-day Live TV EPG & Series Recording Rules, Offline Downloads Queue UI, and /StreamFlix/Api/v1 Recommendations endpoints with TypeScript/Swift/Kotlin SDK docs; added Admin Console Live Now Playing/Activity monitor, Household Watch Stats, Manage Media Artwork Editor, and SSRF-guarded outbound webhooks (Discord/Ntfy/Gotify/Pushover); and fixed LG webOS Origin: null auth, Quick Connect, watchdog recovery, and TV/UI polish (#59).
