@@ -57,6 +57,7 @@ public partial class StreamFlixController
 
         var scores = GetPopularScoresCached(_libraryManager, _userManager, _userDataManager);
         var displayPrefsManager = HttpContext?.RequestServices?.GetService<IDisplayPreferencesManager>();
+        var mediaSourceManager = HttpContext?.RequestServices?.GetService<MediaBrowser.Controller.Library.IMediaSourceManager>();
         var payload = JellyfinCompat.BuildHubBootstrap(
             _libraryManager,
             _userDataManager,
@@ -66,7 +67,8 @@ public partial class StreamFlixController
             config.HeroLibraryIds,
             scores,
             displayPrefsManager,
-            enforceKidsSafeRatings: profile?.IsKids == true);
+            enforceKidsSafeRatings: profile?.IsKids == true,
+            mediaSourceManager: mediaSourceManager);
 
         return Ok(payload);
     }
@@ -114,10 +116,12 @@ public partial class StreamFlixController
             cardDensityOverride = p.CardDensityOverride ?? string.Empty,
             uiScaleOverride = p.UiScaleOverride ?? string.Empty,
             uiLanguageOverride = p.UiLanguageOverride ?? string.Empty,
+            cardBadgeStyleOverride = p.CardBadgeStyleOverride ?? string.Empty,
             customHomeRowOrder = NormalizeHomeRowIds(p.CustomHomeRowOrder),
             customHomeHiddenRows = NormalizeHomeRowIds(p.CustomHomeHiddenRows),
             customNavHiddenBuiltIns = NormalizeNavHiddenBuiltIns(p.CustomNavHiddenBuiltIns),
             customNavLibraryIds = (p.CustomNavLibraryIds ?? new List<string>()).ToList(),
+            customNavOrder = NormalizeNavOrderIds(p.CustomNavOrder),
             customNavLibrariesConfigured = p.CustomNavLibrariesConfigured,
         }).ToList();
 
@@ -129,6 +133,7 @@ public partial class StreamFlixController
             pluginVersion = Plugin.VersionString,
             setupWizardCompleted = config.SetupWizardCompleted,
             enableStreamFlixUi = config.EnableStreamFlixUi,
+            enableDashboardTheme = config.EnableDashboardTheme,
             customBrandName = config.CustomBrandName ?? string.Empty,
             customAccentColor = SanitizeHexColor(config.CustomAccentColor),
             enableGoogleSignIn = config.EnableGoogleSignIn,
@@ -158,11 +163,21 @@ public partial class StreamFlixController
             cardDensity = NormalizeCardDensity(config.CardDensity),
             uiScale = NormalizeUiScale(config.UiScale),
             uiLanguage = NormalizeUiLanguage(config.UiLanguage),
+            cardBadgeStyle = NormalizeCardBadgeStyle(config.CardBadgeStyle),
+            cardBadgeIconMode = NormalizeCardBadgeIconMode(config.CardBadgeIconMode),
+            cardBadgeTone = NormalizeCardBadgeTone(config.CardBadgeTone),
+            cardBadgeShowResolution = config.CardBadgeShowResolution,
+            cardBadgeIncludeHd = config.CardBadgeIncludeHd,
+            cardBadgeShowVideoRange = config.CardBadgeShowVideoRange,
+            cardBadgeShowAudio = config.CardBadgeShowAudio,
+            cardBadgeIncludeSurround = config.CardBadgeIncludeSurround,
+            cardBadgeShowStatus = config.CardBadgeShowStatus,
             homeRowOrder = NormalizeHomeRowIds(config.HomeRowOrder),
             homeHiddenRows = NormalizeHomeRowIds(config.HomeHiddenRows),
             showLibrariesInNav = config.ShowLibrariesInNav,
             navHiddenBuiltIns = (config.NavHiddenBuiltIns ?? new List<string>()).ToList(),
             navLibraryIds = (config.NavLibraryIds ?? new List<string>()).ToList(),
+            navOrder = NormalizeNavOrderIds(config.NavOrder),
             enableCustomOidc = config.EnableCustomOidc,
             oidcProviderName = config.OidcProviderName ?? string.Empty,
             oidcIssuerUrl = config.OidcIssuerUrl ?? string.Empty,
@@ -196,6 +211,16 @@ public partial class StreamFlixController
             clientApiAllowWatchParty = config.ClientApiAllowWatchParty,
             clientApiAllowSeerr = config.ClientApiAllowSeerr,
             customClientAllowedOrigins = NormalizeClientAllowedOrigins(config.CustomClientAllowedOrigins),
+            enableWebhookNotifications = config.EnableWebhookNotifications,
+            webhookProvider = StreamFlixWebhookService.NormalizeProvider(config.WebhookProvider),
+            webhookUrl = includeSecrets ? (config.WebhookUrl ?? string.Empty) : null,
+            webhookSecretToken = includeSecrets ? (config.WebhookSecretToken ?? string.Empty) : null,
+            webhookSecondaryKey = includeSecrets ? (config.WebhookSecondaryKey ?? string.Empty) : null,
+            webhookAllowSelfSignedCerts = config.WebhookAllowSelfSignedCerts,
+            webhookOnSeerrRequest = config.WebhookOnSeerrRequest,
+            webhookOnGuestPassRedeemed = config.WebhookOnGuestPassRedeemed,
+            webhookOnWatchPartyCreated = config.WebhookOnWatchPartyCreated,
+            webhookOnNewDeviceLogin = config.WebhookOnNewDeviceLogin,
             profiles = exportedProfiles,
         });
     }
@@ -230,6 +255,11 @@ public partial class StreamFlixController
             if (!isLayoutOnly && request.EnableStreamFlixUi.HasValue)
             {
                 config.EnableStreamFlixUi = request.EnableStreamFlixUi.Value;
+            }
+
+            if (request.EnableDashboardTheme.HasValue)
+            {
+                config.EnableDashboardTheme = request.EnableDashboardTheme.Value;
             }
 
             if (request.CustomBrandName != null)
@@ -287,11 +317,7 @@ public partial class StreamFlixController
 
                 if (request.ApprovedGoogleAccounts != null)
                 {
-                    config.ApprovedGoogleAccounts = request.ApprovedGoogleAccounts
-                        .Select(e => (e ?? string.Empty).Trim().ToLowerInvariant())
-                        .Where(e => EmailRegex.IsMatch(e))
-                        .Distinct(StringComparer.OrdinalIgnoreCase)
-                        .ToList();
+                    config.ApprovedGoogleAccounts = NormalizeEmailList(request.ApprovedGoogleAccounts);
                     if (config.ApprovedGoogleAccounts.Count > 0)
                     {
                         config.FirstGoogleAccountClaimed = true;
@@ -331,11 +357,7 @@ public partial class StreamFlixController
 
             if (request.HeroLibraryIds != null)
             {
-                config.HeroLibraryIds = request.HeroLibraryIds
-                    .Where(id => !string.IsNullOrWhiteSpace(id))
-                    .Select(id => id.Trim())
-                    .Distinct(StringComparer.OrdinalIgnoreCase)
-                    .ToList();
+                config.HeroLibraryIds = NormalizeTrimmedList(request.HeroLibraryIds);
             }
 
             if (request.ShowLibrariesInNav.HasValue)
@@ -350,11 +372,12 @@ public partial class StreamFlixController
 
             if (request.NavLibraryIds != null)
             {
-                config.NavLibraryIds = request.NavLibraryIds
-                    .Where(id => !string.IsNullOrWhiteSpace(id))
-                    .Select(id => id.Trim())
-                    .Distinct(StringComparer.OrdinalIgnoreCase)
-                    .ToList();
+                config.NavLibraryIds = NormalizeTrimmedList(request.NavLibraryIds);
+            }
+
+            if (request.NavOrder != null)
+            {
+                config.NavOrder = NormalizeNavOrderIds(request.NavOrder);
             }
 
             if (request.EnableHeroTrailerPreview.HasValue)
@@ -486,6 +509,51 @@ public partial class StreamFlixController
                 config.UiLanguage = NormalizeUiLanguage(request.UiLanguage);
             }
 
+            if (request.CardBadgeStyle != null)
+            {
+                config.CardBadgeStyle = NormalizeCardBadgeStyle(request.CardBadgeStyle);
+            }
+
+            if (request.CardBadgeIconMode != null)
+            {
+                config.CardBadgeIconMode = NormalizeCardBadgeIconMode(request.CardBadgeIconMode);
+            }
+
+            if (request.CardBadgeTone != null)
+            {
+                config.CardBadgeTone = NormalizeCardBadgeTone(request.CardBadgeTone);
+            }
+
+            if (request.CardBadgeShowResolution.HasValue)
+            {
+                config.CardBadgeShowResolution = request.CardBadgeShowResolution.Value;
+            }
+
+            if (request.CardBadgeIncludeHd.HasValue)
+            {
+                config.CardBadgeIncludeHd = request.CardBadgeIncludeHd.Value;
+            }
+
+            if (request.CardBadgeShowVideoRange.HasValue)
+            {
+                config.CardBadgeShowVideoRange = request.CardBadgeShowVideoRange.Value;
+            }
+
+            if (request.CardBadgeShowAudio.HasValue)
+            {
+                config.CardBadgeShowAudio = request.CardBadgeShowAudio.Value;
+            }
+
+            if (request.CardBadgeIncludeSurround.HasValue)
+            {
+                config.CardBadgeIncludeSurround = request.CardBadgeIncludeSurround.Value;
+            }
+
+            if (request.CardBadgeShowStatus.HasValue)
+            {
+                config.CardBadgeShowStatus = request.CardBadgeShowStatus.Value;
+            }
+
             if (request.HomeRowOrder != null)
             {
                 config.HomeRowOrder = NormalizeHomeRowIds(request.HomeRowOrder);
@@ -500,6 +568,8 @@ public partial class StreamFlixController
             {
             var prevOidcIssuer = config.OidcIssuerUrl;
             var prevSeerrUrl = config.SeerrUrl;
+            var prevWebhookProvider = StreamFlixWebhookService.NormalizeProvider(config.WebhookProvider);
+            var prevWebhookUrl = config.WebhookUrl;
             if (request.EnableCustomOidc.HasValue)
             {
                 config.EnableCustomOidc = request.EnableCustomOidc.Value;
@@ -528,11 +598,7 @@ public partial class StreamFlixController
 
             if (request.ApprovedOidcUsers != null)
             {
-                config.ApprovedOidcUsers = request.ApprovedOidcUsers
-                    .Select(u => (u ?? string.Empty).Trim())
-                    .Where(u => !string.IsNullOrEmpty(u))
-                    .Distinct(StringComparer.OrdinalIgnoreCase)
-                    .ToList();
+                config.ApprovedOidcUsers = NormalizeTrimmedList(request.ApprovedOidcUsers);
             }
 
             if (request.EnableGuestPasses.HasValue)
@@ -576,6 +642,64 @@ public partial class StreamFlixController
                 config.AllowSelfSignedSeerrCerts = request.AllowSelfSignedSeerrCerts.Value;
             }
 
+            if (request.EnableWebhookNotifications.HasValue)
+            {
+                config.EnableWebhookNotifications = request.EnableWebhookNotifications.Value;
+            }
+
+            if (request.WebhookProvider != null)
+            {
+                config.WebhookProvider = StreamFlixWebhookService.NormalizeProvider(request.WebhookProvider);
+            }
+
+            // Sanitized backups omit the URL and routing key; never pair the previous provider's values with a new provider.
+            var whProviderChanged = !string.Equals(prevWebhookProvider, StreamFlixWebhookService.NormalizeProvider(config.WebhookProvider), StringComparison.Ordinal);
+            if (request.WebhookUrl != null)
+            {
+                config.WebhookUrl = StreamFlixWebhookService.ResolveSubmittedWebhookUrl(
+                    request.WebhookUrl,
+                    whProviderChanged ? string.Empty : prevWebhookUrl);
+            }
+            else if (whProviderChanged)
+            {
+                config.WebhookUrl = string.Empty;
+            }
+
+            if (request.WebhookSecondaryKey != null)
+            {
+                var secKey = request.WebhookSecondaryKey.Trim();
+                config.WebhookSecondaryKey = secKey.Length > 128 ? secKey.Substring(0, 128).Trim() : secKey;
+            }
+            else if (whProviderChanged)
+            {
+                config.WebhookSecondaryKey = string.Empty;
+            }
+
+            if (request.WebhookAllowSelfSignedCerts.HasValue)
+            {
+                config.WebhookAllowSelfSignedCerts = request.WebhookAllowSelfSignedCerts.Value;
+            }
+
+            if (request.WebhookOnSeerrRequest.HasValue)
+            {
+                config.WebhookOnSeerrRequest = request.WebhookOnSeerrRequest.Value;
+            }
+
+            if (request.WebhookOnGuestPassRedeemed.HasValue)
+            {
+                config.WebhookOnGuestPassRedeemed = request.WebhookOnGuestPassRedeemed.Value;
+            }
+
+            if (request.WebhookOnWatchPartyCreated.HasValue)
+            {
+                config.WebhookOnWatchPartyCreated = request.WebhookOnWatchPartyCreated.Value;
+            }
+
+            if (request.WebhookOnNewDeviceLogin.HasValue)
+            {
+                config.WebhookOnNewDeviceLogin = request.WebhookOnNewDeviceLogin.Value;
+            }
+
             if (request.SetupWizardCompleted.HasValue)
             {
                 config.SetupWizardCompleted = request.SetupWizardCompleted.Value;
@@ -595,9 +719,10 @@ public partial class StreamFlixController
                 config.GoogleClientSecret = request.GoogleClientSecret.Trim();
             }
 
-            // SEC-04: a restored backup must never carry the stored OIDC secret / Seerr key to a different origin
+            // SEC-04: a restored backup must never carry the stored OIDC secret / Seerr key / webhook token to a different origin
             config.OidcClientSecret = ResolveUrlBoundSecret(config.OidcClientSecret, request.OidcClientSecret, clear: false, prevOidcIssuer, config.OidcIssuerUrl);
             config.SeerrApiKey = ResolveUrlBoundSecret(config.SeerrApiKey, request.SeerrApiKey, clear: false, prevSeerrUrl, config.SeerrUrl);
+            config.WebhookSecretToken = ResolveWebhookSecret(config.WebhookSecretToken, request.WebhookSecretToken, clear: false, prevWebhookProvider, prevWebhookUrl, config.WebhookProvider, config.WebhookUrl);
 
             if (request.Profiles is { Count: > 0 })
             {
@@ -709,10 +834,14 @@ public partial class StreamFlixController
                         UiLanguageOverride = !string.IsNullOrWhiteSpace(src.UiLanguageOverride)
                             ? NormalizeUiLanguage(src.UiLanguageOverride)
                             : (((request.BackupSchema ?? 1) < 2 && !src.UiPrefsCustomized && prevProf is { UiPrefsCustomized: true }) ? (prevProf.UiLanguageOverride ?? string.Empty) : string.Empty),
+                        CardBadgeStyleOverride = !string.IsNullOrWhiteSpace(src.CardBadgeStyleOverride)
+                            ? NormalizeCardBadgeStyle(src.CardBadgeStyleOverride)
+                            : (((request.BackupSchema ?? 1) < 2 && !src.UiPrefsCustomized && prevProf is { UiPrefsCustomized: true }) ? (prevProf.CardBadgeStyleOverride ?? string.Empty) : string.Empty),
                         CustomHomeRowOrder = src.UiPrefsCustomized ? NormalizeHomeRowIds(src.CustomHomeRowOrder) : (((request.BackupSchema ?? 1) < 2 && prevProf is { UiPrefsCustomized: true }) ? NormalizeHomeRowIds(prevProf.CustomHomeRowOrder) : NormalizeHomeRowIds(src.CustomHomeRowOrder)),
                         CustomHomeHiddenRows = src.UiPrefsCustomized ? NormalizeHomeRowIds(src.CustomHomeHiddenRows) : (((request.BackupSchema ?? 1) < 2 && prevProf is { UiPrefsCustomized: true }) ? NormalizeHomeRowIds(prevProf.CustomHomeHiddenRows) : NormalizeHomeRowIds(src.CustomHomeHiddenRows)),
                         CustomNavHiddenBuiltIns = src.UiPrefsCustomized ? NormalizeNavHiddenBuiltIns(src.CustomNavHiddenBuiltIns) : (((request.BackupSchema ?? 1) < 2 && prevProf is { UiPrefsCustomized: true }) ? NormalizeNavHiddenBuiltIns(prevProf.CustomNavHiddenBuiltIns) : NormalizeNavHiddenBuiltIns(src.CustomNavHiddenBuiltIns)),
                         CustomNavLibraryIds = (src.UiPrefsCustomized ? src.CustomNavLibraryIds : (((request.BackupSchema ?? 1) < 2 && prevProf is { UiPrefsCustomized: true }) ? prevProf.CustomNavLibraryIds : src.CustomNavLibraryIds) ?? new List<string>()).Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+                        CustomNavOrder = src.UiPrefsCustomized ? NormalizeNavOrderIds(src.CustomNavOrder) : (((request.BackupSchema ?? 1) < 2 && prevProf is { UiPrefsCustomized: true }) ? NormalizeNavOrderIds(prevProf.CustomNavOrder) : NormalizeNavOrderIds(src.CustomNavOrder)),
                         CustomNavLibrariesConfigured = src.CustomNavLibrariesConfigured || ((request.BackupSchema ?? 1) < 2 && !src.UiPrefsCustomized && prevProf is { UiPrefsCustomized: true, CustomNavLibrariesConfigured: true }),
                     });
                 }

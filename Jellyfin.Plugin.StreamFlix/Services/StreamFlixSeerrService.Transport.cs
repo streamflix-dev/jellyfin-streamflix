@@ -281,6 +281,7 @@ public static partial class StreamFlixSeerrService
     {
         var currentUri = new Uri(url, UriKind.Absolute);
         var initialHost = currentUri.DnsSafeHost;
+        var initialWasHttps = string.Equals(currentUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase);
 
         for (var hop = 0; hop <= 3; hop++)
         {
@@ -290,8 +291,10 @@ public static partial class StreamFlixSeerrService
             var isTrustedSameHost = string.Equals(currentUri.DnsSafeHost, initialHost, StringComparison.OrdinalIgnoreCase)
                 || string.Equals(currentUri.DnsSafeHost, "www." + initialHost, StringComparison.OrdinalIgnoreCase)
                 || string.Equals("www." + currentUri.DnsSafeHost, initialHost, StringComparison.OrdinalIgnoreCase);
+            var schemeSafeForCredentials = !initialWasHttps
+                || string.Equals(currentUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase);
 
-            if (isTrustedSameHost && !string.IsNullOrEmpty(apiKey))
+            if (isTrustedSameHost && schemeSafeForCredentials && !string.IsNullOrEmpty(apiKey))
             {
                 req.Headers.TryAddWithoutValidation("X-Api-Key", apiKey);
                 if (!string.IsNullOrEmpty(apiUserHeader))
@@ -320,6 +323,11 @@ public static partial class StreamFlixSeerrService
                 && !string.Equals(nextUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
             {
                 throw new InvalidOperationException("Seerr redirect pointed to an unsupported URL scheme.");
+            }
+
+            if (initialWasHttps && !string.Equals(nextUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException("Seerr redirected from HTTPS to HTTP; refusing to downgrade TLS connection.");
             }
 
             await ResolveAndValidateHostAddressesAsync(nextUri.DnsSafeHost, cancellationToken).ConfigureAwait(false);

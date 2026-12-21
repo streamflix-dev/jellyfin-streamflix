@@ -41,12 +41,15 @@ public partial class StreamFlixController
     [HttpPost("WatchParty/Create")]
     [AllowAnonymous]
     [Produces(MediaTypeNames.Application.Json)]
-    public async Task<ActionResult<object>> CreateWatchParty([FromBody] CreateWatchPartyRoomRequest? request)
+    public Task<ActionResult<object>> CreateWatchParty([FromBody] CreateWatchPartyRoomRequest? request) =>
+        CreateWatchPartyCoreAsync(request, allowClientApiTokenAuth: false);
+
+    private async Task<ActionResult<object>> CreateWatchPartyCoreAsync(CreateWatchPartyRoomRequest? request, bool allowClientApiTokenAuth)
     {
         SetNoStoreSecurityHeaders();
         var config = Config;
         var caller = await GetCallerAsync(config).ConfigureAwait(false);
-        var authError = ValidateWatchPartyAccess(config, caller, request?.ProfileId, out var resolvedProfile);
+        var authError = ValidateWatchPartyAccess(config, caller, request?.ProfileId, out var resolvedProfile, allowClientApiTokenAuth);
         if (authError != null)
         {
             return authError;
@@ -67,7 +70,7 @@ public partial class StreamFlixController
             request?.StartPositionSeconds,
             isBuffering: false);
 
-        var (mediaError, itemId, itemName, seriesName, seasonNum, episodeNum, itemType, runTimeTicks) = TryResolveAuthorizedWatchPartyMedia(
+        var (mediaError, itemId, itemName, seriesName, seasonNum, episodeNum, itemType, runTimeTicks) = TryResolveScopedWatchPartyMedia(
             caller,
             resolvedProfile,
             allowEmptyItemId: true,
@@ -105,6 +108,14 @@ public partial class StreamFlixController
             return BadRequest(new { message = errorMessage ?? "Could not create Watch Party room." });
         }
 
+        var wpTitle = !string.IsNullOrWhiteSpace(room.ItemName) ? $" watching \"{room.ItemName}\"" : string.Empty;
+        StreamFlixWebhookService.DispatchEventBackground(
+            config,
+            StreamFlixWebhookService.EventWatchParty,
+            "Watch Together Started",
+            $"{StreamFlixWebhookService.SafeActorLabel(participant.DisplayName, "A household member")} opened room \"{room.Name}\" ({room.RoomId}){wpTitle}.",
+            _logger);
+
         return Ok(new
         {
             active = true,
@@ -117,7 +128,10 @@ public partial class StreamFlixController
     [HttpPost("WatchParty/Join")]
     [AllowAnonymous]
     [Produces(MediaTypeNames.Application.Json)]
-    public async Task<ActionResult<object>> JoinWatchParty([FromBody] JoinWatchPartyRoomRequest? request)
+    public Task<ActionResult<object>> JoinWatchParty([FromBody] JoinWatchPartyRoomRequest? request) =>
+        JoinWatchPartyCoreAsync(request, allowClientApiTokenAuth: false);
+
+    private async Task<ActionResult<object>> JoinWatchPartyCoreAsync(JoinWatchPartyRoomRequest? request, bool allowClientApiTokenAuth)
     {
         SetNoStoreSecurityHeaders();
         if (request == null || string.IsNullOrWhiteSpace(request.RoomId))
@@ -127,7 +141,7 @@ public partial class StreamFlixController
 
         var config = Config;
         var caller = await GetCallerAsync(config).ConfigureAwait(false);
-        var authError = ValidateWatchPartyAccess(config, caller, request.ProfileId, out var resolvedProfile);
+        var authError = ValidateWatchPartyAccess(config, caller, request.ProfileId, out var resolvedProfile, allowClientApiTokenAuth);
         if (authError != null)
         {
             return authError;
@@ -157,6 +171,8 @@ public partial class StreamFlixController
             return NotFound(new { code = "room_not_found", message = errorMessage ?? "That Watch Party room is no longer active." });
         }
 
+        SanitizeRoomSnapshotForCaller(caller, resolvedProfile, room);
+
         return Ok(new
         {
             active = true,
@@ -169,12 +185,15 @@ public partial class StreamFlixController
     [HttpPost("WatchParty/Leave")]
     [AllowAnonymous]
     [Produces(MediaTypeNames.Application.Json)]
-    public async Task<ActionResult<object>> LeaveWatchParty([FromBody] LeaveWatchPartyRoomRequest? request)
+    public Task<ActionResult<object>> LeaveWatchParty([FromBody] LeaveWatchPartyRoomRequest? request) =>
+        LeaveWatchPartyCoreAsync(request, allowClientApiTokenAuth: false);
+
+    private async Task<ActionResult<object>> LeaveWatchPartyCoreAsync(LeaveWatchPartyRoomRequest? request, bool allowClientApiTokenAuth)
     {
         SetNoStoreSecurityHeaders();
         var config = Config;
         var caller = await GetCallerAsync(config).ConfigureAwait(false);
-        if (!HasHouseholdAccess(config, caller))
+        if (!allowClientApiTokenAuth && !HasHouseholdAccess(config, caller))
         {
             return GoogleRequired(config);
         }
@@ -185,7 +204,7 @@ public partial class StreamFlixController
             return StatusCode(401, new { code = "jellyfin_auth_required", message = "Active Jellyfin user session is required." });
         }
 
-        var resolvedProfile = ResolveWatchPartyProfile(config, caller, request?.ProfileId);
+        var resolvedProfile = ResolveWatchPartyProfile(config, caller, request?.ProfileId, p => CheckGoogleLock(config, p, caller) == null);
         var participant = BuildParticipantIdentity(
             caller,
             resolvedProfile,
@@ -230,19 +249,25 @@ public partial class StreamFlixController
 
         var config = Config;
         var caller = await GetCallerAsync(config).ConfigureAwait(false);
-        if (!HasHouseholdAccess(config, caller))
+        var authError = ValidateWatchPartyAccess(config, caller, request.ProfileId, out var resolvedProfile);
+        if (authError != null)
         {
-            return GoogleRequired(config);
+            return authError;
         }
 
         var isGuest = IsGuestSession(caller);
-        var isAdmin = !isGuest && IsEffectiveActiveAdmin(caller);
-        if (!isAdmin && caller.JellyfinUser == null)
+        if (isGuest)
         {
-            return StatusCode(401, new { code = "jellyfin_auth_required", message = "Active Jellyfin user session is required." });
+            return StatusCode(403, new { deleted = false, code = "guest_pass_restricted", message = "Guest Passes cannot delete Watch Party rooms." });
         }
 
-        var resolvedProfile = ResolveWatchPartyProfile(config, caller, request.ProfileId);
+        var isAdmin = IsEffectiveActiveAdmin(caller);
+        var existingRoom = StreamFlixWatchPartyService.GetRoomSnapshot(request.RoomId);
+        if (existingRoom != null && !IsWatchPartyRoomVisibleToCaller(caller, resolvedProfile, existingRoom))
+        {
+            return WatchPartyMediaForbidden();
+        }
+
         var participant = BuildParticipantIdentity(
             caller,
             resolvedProfile,
@@ -293,7 +318,7 @@ public partial class StreamFlixController
 
         var config = Config;
         var caller = await GetCallerAsync(config).ConfigureAwait(false);
-        var authError = ValidateWatchPartyAccess(config, caller, request?.ProfileId, out _);
+        var authError = ValidateWatchPartyAccess(config, caller, request?.ProfileId, out var resolvedProfile);
         if (authError != null)
         {
             return authError;
@@ -307,7 +332,15 @@ public partial class StreamFlixController
             return StatusCode(429, new { code = "rate_limited", retryAfterSeconds = secs, message = "Too many Watch Party QR requests. Please wait a moment." });
         }
 
-        if (!StreamFlixWatchPartyService.IsRoomActive(cleanRoomId))
+        var scopedWpPass = GetActiveWatchPartyGuestPass(config, caller);
+        if (scopedWpPass != null
+            && !string.Equals(cleanRoomId, scopedWpPass.WatchPartyRoomId, StringComparison.OrdinalIgnoreCase))
+        {
+            return StatusCode(403, new { code = "guest_pass_restricted", message = "This Guest Pass is restricted to its assigned Watch Party." });
+        }
+
+        var roomSnap = StreamFlixWatchPartyService.GetRoomSnapshot(cleanRoomId);
+        if (roomSnap == null || !IsWatchPartyRoomVisibleToCaller(caller, resolvedProfile, roomSnap))
         {
             return NotFound(new { code = "room_not_found", message = "That Watch Party room is no longer active." });
         }
@@ -326,7 +359,10 @@ public partial class StreamFlixController
     [HttpPost("WatchParty/Command")]
     [AllowAnonymous]
     [Produces(MediaTypeNames.Application.Json)]
-    public async Task<ActionResult<object>> SendWatchPartyCommand([FromBody] WatchPartyCommandRequest? request)
+    public Task<ActionResult<object>> SendWatchPartyCommand([FromBody] WatchPartyCommandRequest? request) =>
+        SendWatchPartyCommandCoreAsync(request, allowClientApiTokenAuth: false);
+
+    private async Task<ActionResult<object>> SendWatchPartyCommandCoreAsync(WatchPartyCommandRequest? request, bool allowClientApiTokenAuth)
     {
         SetNoStoreSecurityHeaders();
         if (request == null || string.IsNullOrWhiteSpace(request.RoomId) || string.IsNullOrWhiteSpace(request.Action))
@@ -336,10 +372,23 @@ public partial class StreamFlixController
 
         var config = Config;
         var caller = await GetCallerAsync(config).ConfigureAwait(false);
-        var authError = ValidateWatchPartyAccess(config, caller, request.ProfileId, out var resolvedProfile);
+        var authError = ValidateWatchPartyAccess(config, caller, request.ProfileId, out var resolvedProfile, allowClientApiTokenAuth);
         if (authError != null)
         {
             return authError;
+        }
+
+        var clientRateKey = StreamFlixSessionService.GetRateLimitClientKey(HttpContext, config.TreatTailscaleAsLocalLan);
+        var cmdRateError = TryConsumeWatchPartyRate("wp_cmd|" + clientRateKey, 120, TimeSpan.FromMinutes(1), "Too many Watch Party commands. Please wait a moment.");
+        if (cmdRateError != null)
+        {
+            return cmdRateError;
+        }
+
+        var preRoom = StreamFlixWatchPartyService.GetRoomSnapshot(request.RoomId);
+        if (preRoom != null && !IsWatchPartyRoomVisibleToCaller(caller, resolvedProfile, preRoom))
+        {
+            return WatchPartyMediaForbidden();
         }
 
         var participant = BuildParticipantIdentity(
@@ -352,7 +401,24 @@ public partial class StreamFlixController
             request.PositionSeconds,
             request.IsBuffering);
 
-        var isSetMedia = string.Equals(request.Action.Trim(), "set_media", StringComparison.OrdinalIgnoreCase);
+        var actionNorm = request.Action.Trim().ToLowerInvariant();
+        var isSetMedia = actionNorm == "set_media";
+        var isQueueAdd = actionNorm == "queue_add";
+        var isPlayNext = actionNorm == "queue_play_next";
+        var isQueueMutation = isQueueAdd || isPlayNext || actionNorm == "queue_remove";
+        if (actionNorm == "chat" || actionNorm == "react" || isQueueMutation)
+        {
+            var socialRateError = TryConsumeWatchPartyRate(
+                "wp_social|" + clientRateKey + "|" + participant.OwnerScope,
+                24,
+                TimeSpan.FromSeconds(30),
+                "Slow down. Too many chat, reaction, or queue updates.");
+            if (socialRateError != null)
+            {
+                return socialRateError;
+            }
+        }
+
         var scopedWpPass = GetActiveWatchPartyGuestPass(config, caller);
         if (scopedWpPass != null)
         {
@@ -360,6 +426,11 @@ public partial class StreamFlixController
             if (!string.Equals(reqRoom, scopedWpPass.WatchPartyRoomId, StringComparison.OrdinalIgnoreCase))
             {
                 return StatusCode(403, new { active = false, code = "guest_pass_restricted", message = "This Guest Pass is restricted to its assigned Watch Party." });
+            }
+
+            if (isQueueMutation)
+            {
+                return StatusCode(403, new { active = true, code = "guest_pass_restricted", message = "Watch Party Guest Passes cannot edit or advance the shared queue." });
             }
 
             if (isSetMedia)
@@ -373,6 +444,11 @@ public partial class StreamFlixController
                 }
             }
         }
+        else if (isQueueMutation && IsGuestSession(caller))
+        {
+            return StatusCode(403, new { active = true, code = "guest_pass_restricted", message = "Guest Passes cannot modify the Watch Party queue." });
+        }
+
         string? itemId = request.ItemId;
         string? itemName = request.ItemName;
         string? seriesName = request.SeriesName;
@@ -380,9 +456,9 @@ public partial class StreamFlixController
         int? episodeNum = request.EpisodeNumber;
         string? itemType = request.ItemType;
         long? runTimeTicks = request.RunTimeTicks;
-        if (isSetMedia)
+        if (isSetMedia || isQueueAdd)
         {
-            var resolvedMedia = TryResolveAuthorizedWatchPartyMedia(
+            var resolvedMedia = TryResolveScopedWatchPartyMedia(
                 caller,
                 resolvedProfile,
                 allowEmptyItemId: false,
@@ -407,6 +483,23 @@ public partial class StreamFlixController
             runTimeTicks = resolvedMedia.RunTimeTicks;
         }
 
+        // Validate the exact queue entry before it can replace room media, and pin its entry ID so a concurrent queue
+        // edit cannot swap in an entry the caller was never authorized to start.
+        var queueEntryId = request.QueueEntryId;
+        if (isPlayNext && preRoom != null)
+        {
+            var target = FindPlayNextTarget(preRoom, queueEntryId);
+            if (target != null)
+            {
+                if (!CanCallerSeeWatchPartyItem(caller, resolvedProfile, target.ItemId))
+                {
+                    return WatchPartyMediaForbidden();
+                }
+
+                queueEntryId = target.EntryId;
+            }
+        }
+
         var (room, statusCode, errorMessage) = StreamFlixWatchPartyService.ApplyCommand(
             request.RoomId,
             participant,
@@ -425,12 +518,20 @@ public partial class StreamFlixController
                 ItemType = itemType,
                 RunTimeTicks = runTimeTicks,
                 IsBuffering = request.IsBuffering,
+                Message = request.Message,
+                Reaction = request.Reaction,
+                QueueEntryId = queueEntryId,
             },
             IsEffectiveActiveAdmin(caller));
 
         if (statusCode != 200 || room == null)
         {
             var roomVisible = IsWatchPartyRoomVisibleToCaller(caller, resolvedProfile, room);
+            if (roomVisible)
+            {
+                SanitizeRoomSnapshotForCaller(caller, resolvedProfile, room!);
+            }
+
             return StatusCode(statusCode == 200 ? 404 : statusCode, new
             {
                 active = room != null,
@@ -439,12 +540,9 @@ public partial class StreamFlixController
             });
         }
 
-        if (!IsWatchPartyRoomVisibleToCaller(caller, resolvedProfile, room))
-        {
-            return WatchPartyMediaForbidden();
-        }
-
-        if (isSetMedia && !string.IsNullOrWhiteSpace(room.ItemId))
+        // Rebind or revoke Watch Party Guest Passes on every media change before any caller-visibility response.
+        var mediaChanged = isSetMedia || isPlayNext || !string.Equals(preRoom?.ItemId, room.ItemId, StringComparison.OrdinalIgnoreCase);
+        if (mediaChanged && !string.IsNullOrWhiteSpace(room.ItemId))
         {
             await BindOrRevokeWatchPartyGuestPassesOnMediaChangeAsync(config, room.RoomId, room.ItemId, room.ItemName).ConfigureAwait(false);
         }
@@ -452,6 +550,13 @@ public partial class StreamFlixController
         {
             await RevokeWatchPartyGuestPassesAsync(config, room.RoomId).ConfigureAwait(false);
         }
+
+        if (!IsWatchPartyRoomVisibleToCaller(caller, resolvedProfile, room))
+        {
+            return WatchPartyMediaForbidden();
+        }
+
+        SanitizeRoomSnapshotForCaller(caller, resolvedProfile, room);
 
         return Ok(new
         {
@@ -492,6 +597,12 @@ public partial class StreamFlixController
             && !string.Equals(StreamFlixWatchPartyService.SanitizeRoomCode(roomId), scopedStatePass.WatchPartyRoomId, StringComparison.OrdinalIgnoreCase))
         {
             return StatusCode(403, new { active = false, code = "guest_pass_restricted", message = "This Guest Pass is restricted to its assigned Watch Party." });
+        }
+
+        var preStateRoom = StreamFlixWatchPartyService.GetRoomSnapshot(roomId);
+        if (preStateRoom != null && !IsWatchPartyRoomVisibleToCaller(caller, resolvedProfile, preStateRoom))
+        {
+            return WatchPartyMediaForbidden();
         }
 
         var participant = !string.IsNullOrWhiteSpace(participantId)
@@ -555,6 +666,8 @@ public partial class StreamFlixController
         {
             return WatchPartyMediaForbidden();
         }
+
+        SanitizeRoomSnapshotForCaller(caller, resolvedProfile, room);
 
         return Ok(new
         {
@@ -733,10 +846,11 @@ public partial class StreamFlixController
         PluginConfiguration config,
         CallerContext caller,
         string? requestedProfileId,
-        out StreamFlixProfileConfig? resolvedProfile)
+        out StreamFlixProfileConfig? resolvedProfile,
+        bool allowClientApiTokenAuth = false)
     {
         resolvedProfile = null;
-        if (!HasHouseholdAccess(config, caller))
+        if (!allowClientApiTokenAuth && !HasHouseholdAccess(config, caller))
         {
             return GoogleRequired(config);
         }
@@ -751,10 +865,31 @@ public partial class StreamFlixController
             return StatusCode(403, new { code = "watchparty_disabled", message = "Watch Together is turned off in StreamFlix settings." });
         }
 
-        resolvedProfile = ResolveWatchPartyProfile(config, caller, requestedProfileId);
+        if (!IsEffectiveActiveAdmin(caller) && !IsGuestSession(caller) && caller.JellyfinUser != null
+            && IsJellyfinUserKidsProfile(config, caller.JellyfinUser.Id))
+        {
+            return StatusCode(403, new { code = "kids_forbidden", message = "Watch Together is disabled for Kids profiles." });
+        }
+
+        resolvedProfile = ResolveWatchPartyProfile(config, caller, requestedProfileId, p => CheckGoogleLock(config, p, caller) == null);
         if (resolvedProfile?.IsKids == true)
         {
             return StatusCode(403, new { code = "kids_forbidden", message = "Watch Together is disabled for Kids profiles." });
+        }
+
+        if (!IsEffectiveActiveAdmin(caller) && !IsGuestSession(caller) && caller.JellyfinUser != null && resolvedProfile == null)
+        {
+            var hasLinkedProfile = (config.Profiles ?? new List<StreamFlixProfileConfig>())
+                .Any(p => IsProfileLinkedToUserId(p, caller.JellyfinUser.Id));
+            if (hasLinkedProfile)
+            {
+                return StatusCode(403, new
+                {
+                    code = "profile_account_mismatch",
+                    errorCode = StreamFlixErrorCodes.ProfileActivationForbidden,
+                    message = "Select an authorized profile before using Watch Together.",
+                });
+            }
         }
 
         return null;
@@ -763,7 +898,8 @@ public partial class StreamFlixController
     internal static StreamFlixProfileConfig? ResolveWatchPartyProfile(
         PluginConfiguration config,
         CallerContext caller,
-        string? requestedProfileId)
+        string? requestedProfileId,
+        Func<StreamFlixProfileConfig, bool>? accountLockSatisfied = null)
     {
         if (IsGuestSession(caller))
         {
@@ -779,17 +915,66 @@ public partial class StreamFlixController
 
             var callerId = caller.JellyfinUser.Id;
             var linked = (config.Profiles ?? new List<StreamFlixProfileConfig>())
-                .Where(p => IsProfileLinkedToUserId(p, callerId));
-            var matchedRequested = string.IsNullOrWhiteSpace(requestedProfileId)
-                ? null
-                : linked.FirstOrDefault(p =>
+                .Where(p => IsProfileLinkedToUserId(p, callerId))
+                .ToList();
+            if (linked.Count == 0)
+            {
+                return null;
+            }
+
+            var kidsProfile = linked.FirstOrDefault(p => p.IsKids);
+            if (kidsProfile != null)
+            {
+                return kidsProfile;
+            }
+
+            var lockCheck = accountLockSatisfied ?? (p => string.IsNullOrWhiteSpace(p.GoogleAccountEmail));
+            var eligible = linked
+                .Where(p => lockCheck(p)
+                    && !(linked.Count > 1 && IsProfileUnlockGated(p)))
+                .ToList();
+            if (eligible.Count == 0)
+            {
+                return null;
+            }
+
+            if (!string.IsNullOrWhiteSpace(requestedProfileId))
+            {
+                return eligible.FirstOrDefault(p =>
                     string.Equals(p.Id, requestedProfileId, StringComparison.OrdinalIgnoreCase)
                     || string.Equals(p.Name, requestedProfileId, StringComparison.OrdinalIgnoreCase));
-            return matchedRequested ?? linked.FirstOrDefault();
+            }
+
+            if (eligible.Count == 1)
+            {
+                return eligible[0];
+            }
+
+            // Fail closed if multiple profiles share one Jellyfin user with different AllowedLibraryIds and profileId was omitted.
+            var firstLibSig = BuildNormalizedLibraryScopeKey(eligible[0].AllowedLibraryIds);
+            return eligible.All(p => string.Equals(BuildNormalizedLibraryScopeKey(p.AllowedLibraryIds), firstLibSig, StringComparison.Ordinal))
+                ? eligible[0]
+                : null;
         }
 
         return FindProfile(config, requestedProfileId)
             ?? (caller.JellyfinUser != null ? FindProfileLinkedToUserId(config, caller.JellyfinUser.Id) : null);
+    }
+
+    private static string BuildNormalizedLibraryScopeKey(List<string>? libraryIds)
+    {
+        if (libraryIds == null || libraryIds.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        return string.Join(
+            ",",
+            libraryIds
+                .Select(id => StreamFlixWatchPartyService.NormalizeGuidId(id))
+                .Where(id => !string.IsNullOrEmpty(id))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(id => id, StringComparer.OrdinalIgnoreCase));
     }
 
     private StreamFlixWatchPartyService.ParticipantUpdateInput BuildParticipantIdentity(
@@ -883,22 +1068,70 @@ public partial class StreamFlixController
             return false;
         }
 
-        return IsWatchPartyRoomMediaVisible(
-            room,
-            itemId => TryResolveAuthorizedWatchPartyMedia(caller, resolvedProfile, false, itemId, null, null, null, null, null, null).Error == null);
+        return IsWatchPartyRoomMediaVisible(room, itemId => CanCallerSeeWatchPartyItem(caller, resolvedProfile, itemId));
+    }
+
+    private bool CanCallerSeeWatchPartyItem(CallerContext caller, StreamFlixProfileConfig? resolvedProfile, string? itemId) =>
+        TryResolveScopedWatchPartyMedia(caller, resolvedProfile, false, itemId, null, null, null, null, null, null).Error == null;
+
+    /// <summary>
+    /// Strips the shared Up Next queue for Guest Pass sessions and drops queued titles outside the caller's
+    /// library, parental-rating, and profile scope so restricted item IDs and names never leak to other members.
+    /// </summary>
+    private void SanitizeRoomSnapshotForCaller(CallerContext caller, StreamFlixProfileConfig? resolvedProfile, StreamFlixWatchPartyService.RoomSnapshot room) =>
+        FilterUpNextQueueForCaller(room, IsGuestSession(caller), IsEffectiveActiveAdmin(caller), itemId => CanCallerSeeWatchPartyItem(caller, resolvedProfile, itemId));
+
+    internal static void FilterUpNextQueueForCaller(StreamFlixWatchPartyService.RoomSnapshot room, bool isGuest, bool isAdmin, Func<string, bool> canSeeItem)
+    {
+        if (isGuest)
+        {
+            room.UpNextQueue.Clear();
+        }
+        else if (!isAdmin)
+        {
+            room.UpNextQueue.RemoveAll(q => !canSeeItem(q.ItemId));
+        }
+    }
+
+    /// <summary>The queue entry <c>queue_play_next</c> would start: the requested entry, or the head of the queue when none is given.</summary>
+    internal static StreamFlixWatchPartyService.QueueItemSnapshot? FindPlayNextTarget(StreamFlixWatchPartyService.RoomSnapshot room, string? queueEntryId) =>
+        string.IsNullOrWhiteSpace(queueEntryId)
+            ? room.UpNextQueue.FirstOrDefault()
+            : room.UpNextQueue.FirstOrDefault(q => string.Equals(q.EntryId, queueEntryId.Trim(), StringComparison.Ordinal));
+
+    private ObjectResult? TryConsumeWatchPartyRate(string bucketKey, int max, TimeSpan window, string message)
+    {
+        if (StreamFlixSessionService.TryConsumeRateWindow(bucketKey, max, window, out var retryAfter))
+        {
+            return null;
+        }
+
+        var secs = Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds));
+        Response.Headers["Retry-After"] = secs.ToString(CultureInfo.InvariantCulture);
+        return StatusCode(429, new { active = true, code = "rate_limited", retryAfterSeconds = secs, message });
     }
 
     private List<StreamFlixWatchPartyService.RoomSnapshot> ListWatchPartyRoomsForCaller(
         CallerContext caller,
-        StreamFlixProfileConfig? resolvedProfile) =>
-        StreamFlixWatchPartyService.ListActiveRooms()
+        StreamFlixProfileConfig? resolvedProfile)
+    {
+        var list = StreamFlixWatchPartyService.ListActiveRooms()
             .Where(r => IsWatchPartyRoomVisibleToCaller(caller, resolvedProfile, r))
             .ToList();
+        foreach (var r in list)
+        {
+            r.ChatMessages.Clear();
+            r.Reactions.Clear();
+            r.UpNextQueue.Clear();
+        }
+
+        return list;
+    }
 
     private ObjectResult WatchPartyMediaForbidden() =>
         StatusCode(403, new { active = false, code = "watchparty_media_forbidden", message = "This Watch Party is playing a title that is not available to your profile." });
 
-    private (ActionResult? Error, string? ItemId, string? ItemName, string? SeriesName, int? SeasonNumber, int? EpisodeNumber, string? ItemType, long? RunTimeTicks) TryResolveAuthorizedWatchPartyMedia(
+    private (ActionResult? Error, string? ItemId, string? ItemName, string? SeriesName, int? SeasonNumber, int? EpisodeNumber, string? ItemType, long? RunTimeTicks) TryResolveScopedWatchPartyMedia(
         CallerContext caller,
         StreamFlixProfileConfig? resolvedProfile,
         bool allowEmptyItemId,
@@ -932,7 +1165,8 @@ public partial class StreamFlixController
             if (libItem == null
                 || (!effectiveAdmin && (caller.JellyfinUser == null
                     || !JellyfinCompat.IsItemVisibleCompat(libItem, caller.JellyfinUser)
-                    || !JellyfinCompat.IsItemInAllowedLibraries(_libraryManager, caller.JellyfinUser, libItem, resolvedProfile?.AllowedLibraryIds))))
+                    || !JellyfinCompat.IsItemInAllowedLibraries(_libraryManager, caller.JellyfinUser, libItem, resolvedProfile?.AllowedLibraryIds)
+                    || (resolvedProfile?.IsKids == true && !JellyfinCompat.IsKidsSafeItem(libItem)))))
             {
                 return (NotFound(new { code = "item_not_found", message = "Media item was not found." }), null, null, null, null, null, null, null);
             }

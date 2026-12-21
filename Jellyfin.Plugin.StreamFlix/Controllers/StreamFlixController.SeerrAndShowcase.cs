@@ -135,14 +135,20 @@ public partial class StreamFlixController
     [HttpGet("Seerr/Search")]
     [AllowAnonymous]
     [Produces(MediaTypeNames.Application.Json)]
-    public async Task<ActionResult<object>> SearchSeerr(
+    public Task<ActionResult<object>> SearchSeerr(
         [FromQuery] string? query = null,
-        [FromQuery] string? profileId = null)
+        [FromQuery] string? profileId = null) =>
+        SearchSeerrCoreAsync(query, profileId, allowClientApiTokenAuth: false);
+
+    private async Task<ActionResult<object>> SearchSeerrCoreAsync(
+        string? query,
+        string? profileId,
+        bool allowClientApiTokenAuth)
     {
         SetNoStoreSecurityHeaders();
         var config = Config;
         var caller = await GetCallerAsync(config).ConfigureAwait(false);
-        var (allowed, isKids, resolvedProfile, denyReason) = await EvaluateSeerrPermissionAsync(config, caller, profileId).ConfigureAwait(false);
+        var (allowed, isKids, resolvedProfile, denyReason) = await EvaluateSeerrPermissionAsync(config, caller, profileId, allowClientApiTokenAuth).ConfigureAwait(false);
         if (!allowed)
         {
             return StatusCode(403, new { code = "seerr_forbidden", message = denyReason });
@@ -189,22 +195,30 @@ public partial class StreamFlixController
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "StreamFlix: Seerr search failed.");
-            return StatusCode(502, new { code = "seerr_unreachable", message = ex.Message });
+            var msg = IsEffectiveActiveAdmin(caller) ? ex.Message : "Seerr is currently unreachable. Please try again shortly.";
+            return StatusCode(502, new { code = "seerr_unreachable", message = msg });
         }
     }
 
     [HttpGet("Seerr/Details/{mediaType}/{tmdbId:int}")]
     [AllowAnonymous]
     [Produces(MediaTypeNames.Application.Json)]
-    public async Task<ActionResult<object>> GetSeerrMediaDetails(
+    public Task<ActionResult<object>> GetSeerrMediaDetails(
         [FromRoute] string mediaType,
         [FromRoute] int tmdbId,
-        [FromQuery] string? profileId = null)
+        [FromQuery] string? profileId = null) =>
+        GetSeerrMediaDetailsCoreAsync(mediaType, tmdbId, profileId, allowClientApiTokenAuth: false);
+
+    private async Task<ActionResult<object>> GetSeerrMediaDetailsCoreAsync(
+        string mediaType,
+        int tmdbId,
+        string? profileId,
+        bool allowClientApiTokenAuth)
     {
         SetNoStoreSecurityHeaders();
         var config = Config;
         var caller = await GetCallerAsync(config).ConfigureAwait(false);
-        var (allowed, _, resolvedProfile, denyReason) = await EvaluateSeerrPermissionAsync(config, caller, profileId).ConfigureAwait(false);
+        var (allowed, isKids, resolvedProfile, denyReason) = await EvaluateSeerrPermissionAsync(config, caller, profileId, allowClientApiTokenAuth).ConfigureAwait(false);
         if (!allowed)
         {
             return StatusCode(403, new { code = "seerr_forbidden", message = denyReason });
@@ -220,8 +234,12 @@ public partial class StreamFlixController
         {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(HttpContext.RequestAborted);
             cts.CancelAfter(TimeSpan.FromSeconds(10));
-            var detail = await StreamFlixSeerrService.GetMediaDetailsAsync(config, cleanType, tmdbId, cts.Token).ConfigureAwait(false);
+            var detail = await StreamFlixSeerrService.GetMediaDetailsAsync(config, cleanType, tmdbId, cts.Token, isKids).ConfigureAwait(false);
             return Ok(SerializeSeerrDetail(detail, caller, resolvedProfile));
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            return StatusCode(403, new { code = "seerr_forbidden", message = ex.Message });
         }
         catch (OperationCanceledException) when (!HttpContext.RequestAborted.IsCancellationRequested)
         {
@@ -231,7 +249,8 @@ public partial class StreamFlixController
         {
             var logMediaType = string.Equals(cleanType, "tv", StringComparison.Ordinal) ? "tv" : "movie";
             _logger.LogWarning(ex, "StreamFlix: Seerr detail lookup failed for {MediaType} TMDB {TmdbId}.", logMediaType, tmdbId);
-            return StatusCode(502, new { code = "seerr_unreachable", message = ex.Message });
+            var msg = IsEffectiveActiveAdmin(caller) ? ex.Message : "Could not load media details from Seerr right now.";
+            return StatusCode(502, new { code = "seerr_unreachable", message = msg });
         }
     }
 
@@ -248,12 +267,15 @@ public partial class StreamFlixController
     [HttpGet("Seerr/Requests")]
     [AllowAnonymous]
     [Produces(MediaTypeNames.Application.Json)]
-    public async Task<ActionResult<object>> ListSeerrRequests([FromQuery] string? profileId = null)
+    public Task<ActionResult<object>> ListSeerrRequests([FromQuery] string? profileId = null) =>
+        ListSeerrRequestsCoreAsync(profileId, allowClientApiTokenAuth: false);
+
+    private async Task<ActionResult<object>> ListSeerrRequestsCoreAsync(string? profileId, bool allowClientApiTokenAuth)
     {
         SetNoStoreSecurityHeaders();
         var config = Config;
         var caller = await GetCallerAsync(config).ConfigureAwait(false);
-        var (allowed, isKids, resolvedProfile, denyReason) = await EvaluateSeerrPermissionAsync(config, caller, profileId).ConfigureAwait(false);
+        var (allowed, isKids, resolvedProfile, denyReason) = await EvaluateSeerrPermissionAsync(config, caller, profileId, allowClientApiTokenAuth).ConfigureAwait(false);
         if (!allowed)
         {
             return StatusCode(403, new { code = "seerr_forbidden", message = denyReason });
@@ -305,14 +327,18 @@ public partial class StreamFlixController
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "StreamFlix: Seerr recent requests lookup failed.");
-            return StatusCode(502, new { code = "seerr_unreachable", message = ex.Message });
+            var msg = effectiveAdmin ? ex.Message : "Could not load requests from Seerr right now.";
+            return StatusCode(502, new { code = "seerr_unreachable", message = msg });
         }
     }
 
     [HttpPost("Seerr/Request")]
     [AllowAnonymous]
     [Produces(MediaTypeNames.Application.Json)]
-    public async Task<ActionResult<object>> SubmitSeerrRequest([FromBody] SubmitSeerrMediaRequest? request)
+    public Task<ActionResult<object>> SubmitSeerrRequest([FromBody] SubmitSeerrMediaRequest? request) =>
+        SubmitSeerrRequestCoreAsync(request, allowClientApiTokenAuth: false);
+
+    private async Task<ActionResult<object>> SubmitSeerrRequestCoreAsync(SubmitSeerrMediaRequest? request, bool allowClientApiTokenAuth)
     {
         SetNoStoreSecurityHeaders();
         if (request == null || request.TmdbId <= 0 || string.IsNullOrWhiteSpace(request.MediaType))
@@ -322,7 +348,7 @@ public partial class StreamFlixController
 
         var config = Config;
         var caller = await GetCallerAsync(config).ConfigureAwait(false);
-        var (allowed, _, resolvedProfile, denyReason) = await EvaluateSeerrPermissionAsync(config, caller, request.ProfileId).ConfigureAwait(false);
+        var (allowed, isKids, resolvedProfile, denyReason) = await EvaluateSeerrPermissionAsync(config, caller, request.ProfileId, allowClientApiTokenAuth).ConfigureAwait(false);
         if (!allowed)
         {
             return StatusCode(403, new { ok = false, code = "seerr_forbidden", message = denyReason });
@@ -363,11 +389,24 @@ public partial class StreamFlixController
                 resolvedProfile,
                 caller.Session?.Email,
                 effectiveAdmin,
-                cts.Token).ConfigureAwait(false);
+                cts.Token,
+                isKids).ConfigureAwait(false);
 
             if (res.Ok && resolvedProfile != null && !string.IsNullOrWhiteSpace(resolvedProfile.Id))
             {
                 RecordProfileSeerrRequest(resolvedProfile.Id);
+            }
+
+            if (res.Ok)
+            {
+                var who = StreamFlixWebhookService.SafeActorLabel(resolvedProfile?.Name ?? caller.JellyfinUser?.Username, "Household Member");
+                var kindLabel = string.Equals(request.MediaType, "tv", StringComparison.OrdinalIgnoreCase) ? "TV Series" : "Movie";
+                StreamFlixWebhookService.DispatchEventBackground(
+                    config,
+                    StreamFlixWebhookService.EventSeerrRequest,
+                    "New Media Request",
+                    $"{who} requested a {kindLabel} (TMDB #{request.TmdbId}) — status: {res.StatusLabel ?? "Pending"}.",
+                    _logger);
             }
 
             return Ok(new
@@ -390,7 +429,8 @@ public partial class StreamFlixController
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "StreamFlix: Seerr request failed for TMDB {TmdbId}.", request.TmdbId);
-            return StatusCode(502, new { ok = false, code = "seerr_request_failed", message = ex.Message });
+            var msg = effectiveAdmin ? ex.Message : "Could not submit your media request right now. Please try again later.";
+            return StatusCode(502, new { ok = false, code = "seerr_request_failed", message = msg });
         }
     }
 
@@ -407,7 +447,7 @@ public partial class StreamFlixController
 
         var config = Config;
         var caller = await GetCallerAsync(config).ConfigureAwait(false);
-        var (allowed, _, resolvedProfile, denyReason) = await EvaluateSeerrPermissionAsync(config, caller, request.ProfileId).ConfigureAwait(false);
+        var (allowed, isKids, resolvedProfile, denyReason) = await EvaluateSeerrPermissionAsync(config, caller, request.ProfileId).ConfigureAwait(false);
         if (!allowed)
         {
             return StatusCode(403, new { ok = false, code = "seerr_forbidden", message = denyReason });
@@ -438,7 +478,8 @@ public partial class StreamFlixController
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "StreamFlix: Seerr cancel failed for Request {RequestId}.", request.RequestId);
-            return StatusCode(502, new { ok = false, code = "seerr_cancel_failed", message = ex.Message });
+            var msg = effectiveAdmin ? ex.Message : "Could not cancel the request right now. Please try again later.";
+            return StatusCode(502, new { ok = false, code = "seerr_cancel_failed", message = msg });
         }
     }
 
@@ -905,8 +946,16 @@ public partial class StreamFlixController
     internal static bool IsProfileLinkedToUserId(StreamFlixProfileConfig? profile, Guid userId) =>
         profile != null && userId != Guid.Empty && Guid.TryParse(profile.JellyfinUserId, out var pUid) && pUid == userId;
 
-    internal static StreamFlixProfileConfig? FindProfileLinkedToUserId(PluginConfiguration? config, Guid userId) =>
-        userId == Guid.Empty ? null : config?.Profiles?.FirstOrDefault(p => IsProfileLinkedToUserId(p, userId));
+    internal static StreamFlixProfileConfig? FindProfileLinkedToUserId(PluginConfiguration? config, Guid userId)
+    {
+        if (userId == Guid.Empty)
+        {
+            return null;
+        }
+
+        var profiles = config?.Profiles;
+        return profiles?.FirstOrDefault(p => p != null && IsProfileLinkedToUserId(p, userId));
+    }
 
     // Guest Pass: only the locked profile. Otherwise the requested profile when it belongs to the user,
     // else every profile linked to the user (combined via ComputeCombinedProfileShowcaseRestrictions).
@@ -1175,9 +1224,10 @@ public partial class StreamFlixController
     private Task<(bool Allowed, bool IsKids, StreamFlixProfileConfig? Profile, string DenyReason)> EvaluateSeerrPermissionAsync(
         PluginConfiguration config,
         CallerContext caller,
-        string? requestedProfileId)
+        string? requestedProfileId,
+        bool allowClientApiTokenAuth = false)
     {
-        if (!HasHouseholdAccess(config, caller))
+        if (!allowClientApiTokenAuth && !HasHouseholdAccess(config, caller))
         {
             return Task.FromResult<(bool, bool, StreamFlixProfileConfig?, string)>((false, false, null, "Sign in to StreamFlix first."));
         }
@@ -1231,6 +1281,17 @@ public partial class StreamFlixController
                 if (profile == null)
                 {
                     return Task.FromResult<(bool, bool, StreamFlixProfileConfig?, string)>((false, false, null, "Your Jellyfin account is not linked to an active StreamFlix profile."));
+                }
+            }
+
+            // A PIN/account-gated sibling claim cannot be verified on a Jellyfin user shared with a Kids profile; apply the Kids profile.
+            if (profile is { IsKids: false } && IsProfileUnlockGated(profile))
+            {
+                var kidsSibling = (config.Profiles?.ToArray() ?? Array.Empty<StreamFlixProfileConfig>())
+                    .FirstOrDefault(p => p != null && p.IsKids && IsProfileLinkedToUserId(p, callerId));
+                if (kidsSibling != null)
+                {
+                    profile = kidsSibling;
                 }
             }
         }

@@ -121,10 +121,12 @@ public partial class StreamFlixController
                 profile.CardDensityOverride = string.Empty;
                 profile.UiScaleOverride = string.Empty;
                 profile.UiLanguageOverride = string.Empty;
+                profile.CardBadgeStyleOverride = string.Empty;
                 profile.CustomHomeRowOrder = new List<string>();
                 profile.CustomHomeHiddenRows = new List<string>();
                 profile.CustomNavHiddenBuiltIns = new List<string>();
                 profile.CustomNavLibraryIds = new List<string>();
+                profile.CustomNavOrder = new List<string>();
                 profile.CustomNavLibrariesConfigured = false;
             }
             else
@@ -158,6 +160,13 @@ public partial class StreamFlixController
                         : NormalizeUiLanguage(request.UiLanguage);
                 }
 
+                if (request.CardBadgeStyle != null)
+                {
+                    profile.CardBadgeStyleOverride = string.IsNullOrWhiteSpace(request.CardBadgeStyle)
+                        ? string.Empty
+                        : NormalizeCardBadgeStyle(request.CardBadgeStyle);
+                }
+
                 if (request.HomeRowOrder != null)
                 {
                     profile.CustomHomeRowOrder = NormalizeHomeRowIds(request.HomeRowOrder);
@@ -182,6 +191,11 @@ public partial class StreamFlixController
                         .Take(64)
                         .ToList();
                     profile.CustomNavLibrariesConfigured = request.NavLibrariesConfigured ?? true;
+                }
+
+                if (request.NavOrder != null)
+                {
+                    profile.CustomNavOrder = NormalizeNavOrderIds(request.NavOrder);
                 }
 
                 if (request.AutoSkipIntroMode != null)
@@ -222,27 +236,41 @@ public partial class StreamFlixController
         var caller = await GetCallerAsync(config).ConfigureAwait(false);
         var profile = FindProfile(config, profileId);
         // Native <img> loads carry no session headers; a scoped HMAC capability token (?t=) authorizes them instead.
-        if (!HasHouseholdAccess(config, caller)
-            && !(!string.IsNullOrWhiteSpace(t)
-                && profile != null
-                && profile.UseCustomAvatarImage
-                && StreamFlixSessionService.ValidateProfileAvatarToken(config, profile.Id, profile.AvatarImageTag, t)))
+        var hasValidCapabilityToken = !string.IsNullOrWhiteSpace(t)
+            && profile != null
+            && profile.UseCustomAvatarImage
+            && StreamFlixSessionService.ValidateProfileAvatarToken(config, profile.Id, profile.AvatarImageTag, t);
+        if (!HasHouseholdAccess(config, caller) && !hasValidCapabilityToken)
         {
+            SetNoStoreSecurityHeaders();
             return GoogleRequired(config);
         }
 
         if (profile == null || !profile.UseCustomAvatarImage || Plugin.Instance == null)
         {
+            SetNoStoreSecurityHeaders();
             return NotFound();
         }
 
         if (IsGuestSession(caller) && !string.Equals(profile.Id, caller.Session?.LockedProfileId, StringComparison.Ordinal))
         {
+            SetNoStoreSecurityHeaders();
+            return StatusCode(403);
+        }
+
+        // Non-admin direct Jellyfin callers (session or raw token) without a scoped capability token can only read their own profile's avatar.
+        if (!hasValidCapabilityToken
+            && !IsEffectiveActiveAdmin(caller)
+            && IsOwnProfileScopedJellyfinCaller(config, caller)
+            && !IsProfileLinkedToUserId(profile, ResolveScopedJellyfinUserId(caller)))
+        {
+            SetNoStoreSecurityHeaders();
             return StatusCode(403);
         }
 
         if (!Plugin.Instance.TryReadProfileAvatarBytes(profile.Id, out var bytes, out var contentType, out var etag))
         {
+            SetNoStoreSecurityHeaders();
             return NotFound();
         }
 

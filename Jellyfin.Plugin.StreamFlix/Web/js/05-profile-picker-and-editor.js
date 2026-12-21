@@ -621,6 +621,7 @@
             sessionStorage.removeItem('streamflix_pending_watchparty_v2');
             sessionStorage.removeItem('streamflix_cowatch_profiles_v1');
             sessionStorage.removeItem('sf_admin_recovery_unlocked');
+            sessionStorage.removeItem('sf_native_ui_session');
             if (document.documentElement) {
                 document.documentElement.removeAttribute('data-sf-admin-recovery');
             }

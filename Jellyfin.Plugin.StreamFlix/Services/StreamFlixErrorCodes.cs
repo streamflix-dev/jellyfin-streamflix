@@ -228,9 +228,25 @@ public static class StreamFlixErrorCodes
         ["client_api_origin_denied"] = ClientApiOriginDenied,
     };
 
+    private static readonly IReadOnlyDictionary<string, string> DocsUrlByCanonicalCode = BuildDocsUrlMap();
+
+    private static Dictionary<string, string> BuildDocsUrlMap()
+    {
+        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var field in typeof(StreamFlixErrorCodes).GetFields(BindingFlags.Public | BindingFlags.Static))
+        {
+            if (field.IsLiteral && !field.IsInitOnly && field.GetRawConstantValue() is string val && CanonicalErrorCodeRegex.IsMatch(val))
+            {
+                map[val] = $"{GitHubErrorDocsBaseUrl}#{val.ToLowerInvariant()}";
+            }
+        }
+
+        return map;
+    }
+
     /// <summary>
-    /// Builds the external GitHub reference URL for a given <c>SF-*</c> error code (or symbolic code),
-    /// validating strictly against <c>SF-[A-Z]+-\d{2,3}</c> so untrusted query strings cannot inject URLs.
+    /// Returns the static external GitHub reference URL for a known <c>SF-*</c> error code (or symbolic code),
+    /// resolving strictly from the pre-built constant catalog so untrusted query strings never enter the redirect URL.
     /// </summary>
     public static string GetDocsUrl(string? code = null)
     {
@@ -240,21 +256,14 @@ public static class StreamFlixErrorCodes
         }
 
         var trimmed = code.Trim();
-        if (BySymbolicCode.TryGetValue(trimmed, out var mapped))
+        if (BySymbolicCode.TryGetValue(trimmed, out var mapped) && DocsUrlByCanonicalCode.TryGetValue(mapped, out var mappedUrl))
         {
-            trimmed = mapped;
-        }
-        else
-        {
-            trimmed = trimmed.ToUpperInvariant();
+            return mappedUrl;
         }
 
-        if (CanonicalErrorCodeRegex.IsMatch(trimmed))
-        {
-            return $"{GitHubErrorDocsBaseUrl}#{trimmed.ToLowerInvariant()}";
-        }
-
-        return GitHubErrorDocsBaseUrl;
+        return DocsUrlByCanonicalCode.TryGetValue(trimmed, out var canonicalUrl)
+            ? canonicalUrl
+            : GitHubErrorDocsBaseUrl;
     }
 
     internal static bool HasSymbolicCode(string? symbolicCode)
@@ -517,14 +526,13 @@ public sealed class StreamFlixSameOriginGuardAttribute : ActionFilterAttribute
             : string.Empty;
         var originHdr = req.Headers["Origin"].ToString();
 
+        var hasCustomAuthHeader = HasCustomAuthHeader(req.Headers);
+
         var isAllowlistedCustomClientPost = cfg is { EnableCustomClientApi: true }
             && req.Path.Value != null
             && req.Path.Value.Contains("/StreamFlix/Api/v1/", StringComparison.OrdinalIgnoreCase)
             && IsExplicitlyAllowedClientOrigin(originHdr, cfg.CustomClientAllowedOrigins)
-            && (!string.IsNullOrWhiteSpace(req.Headers["Authorization"])
-                || !string.IsNullOrWhiteSpace(req.Headers["X-Emby-Token"])
-                || !string.IsNullOrWhiteSpace(req.Headers["X-MediaBrowser-Token"])
-                || !string.IsNullOrWhiteSpace(req.Headers["X-StreamFlix-Session"])
+            && (hasCustomAuthHeader
                 || req.Path.Value.Contains("/StreamFlix/Api/v1/Auth/", StringComparison.OrdinalIgnoreCase));
 
         if (!isAllowlistedCustomClientPost && !IsSameOriginOrNativeRequest(
@@ -533,7 +541,9 @@ public sealed class StreamFlixSameOriginGuardAttribute : ActionFilterAttribute
             originHdr,
             req.Headers["Sec-Fetch-Site"].ToString(),
             req.Headers["User-Agent"].ToString(),
-            req.Headers["Referer"].ToString()))
+            req.Headers["Referer"].ToString(),
+            req.ContentType,
+            hasCustomAuthHeader))
         {
             context.Result = new ObjectResult(new
             {
@@ -557,17 +567,51 @@ public sealed class StreamFlixSameOriginGuardAttribute : ActionFilterAttribute
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled,
         TimeSpan.FromMilliseconds(100));
 
+    // Origin: null is only trusted from packaged TV app runtimes (LG WebAppManager, Tizen .wgt shells),
+    // never from standalone TV web browsers where any visited site can frame a sandboxed iframe.
+    private static readonly Regex SmartTvPackagedAppUaRegex = new(
+        @"\b(WebAppManager|Tizen)\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled,
+        TimeSpan.FromMilliseconds(100));
+
+    private static readonly Regex SmartTvStandaloneBrowserUaRegex = new(
+        @"\b(LG\s*Browser|SamsungBrowser|Odin|Vewd|OMI|Opera|OPR|Silk|Firefox|Whale)\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled,
+        TimeSpan.FromMilliseconds(100));
+
+    public static bool HasCustomAuthHeader(IHeaderDictionary headers) =>
+        !string.IsNullOrWhiteSpace(headers["Authorization"])
+        || !string.IsNullOrWhiteSpace(headers["X-Emby-Authorization"])
+        || !string.IsNullOrWhiteSpace(headers["X-Emby-Token"])
+        || !string.IsNullOrWhiteSpace(headers["X-MediaBrowser-Token"])
+        || !string.IsNullOrWhiteSpace(headers["X-StreamFlix-Session"]);
+
     public static bool IsSameOriginOrNativeRequest(
         string? requestHost,
         string? forwardedHost,
         string? originHeader,
         string? secFetchSiteHeader,
         string? userAgentHeader = null,
-        string? refererHeader = null)
+        string? refererHeader = null,
+        string? contentTypeHeader = null,
+        bool hasCustomAuthHeader = false)
     {
         var secSite = (secFetchSiteHeader ?? string.Empty).Trim();
         var origin = (originHeader ?? string.Empty).Trim();
         var reqHostClean = (requestHost ?? string.Empty).Trim();
+
+        // Sandboxed cross-site iframes send literal "Origin: null". Only permit packaged Smart TV app runtimes
+        // on non-simple JSON / token-header requests with an empty or same-host http(s) Referer.
+        if (string.Equals(origin, "null", StringComparison.OrdinalIgnoreCase))
+        {
+            return IsAllowedSmartTvNullOrigin(
+                userAgentHeader,
+                refererHeader,
+                reqHostClean,
+                forwardedHost,
+                contentTypeHeader,
+                hasCustomAuthHeader);
+        }
 
         if (string.Equals(secSite, "cross-site", StringComparison.OrdinalIgnoreCase))
         {
@@ -584,27 +628,12 @@ public sealed class StreamFlixSameOriginGuardAttribute : ActionFilterAttribute
                 return false;
             }
 
-            var refClean = (refererHeader ?? string.Empty).Trim();
-            if (!string.IsNullOrEmpty(refClean)
-                && (!Uri.TryCreate(refClean, UriKind.Absolute, out var refUri)
-                    || !IsHttpScheme(refUri)
-                    || !MatchesRequestOrForwardedHost(refUri, reqHostClean, forwardedHost)))
-            {
-                return false;
-            }
-
-            return true;
+            return IsEmptyOrSameHostHttpReferer(refererHeader, reqHostClean, forwardedHost);
         }
 
         if (string.IsNullOrEmpty(origin))
         {
             return true;
-        }
-
-        // Sandboxed cross-site iframes send literal "Origin: null"
-        if (string.Equals(origin, "null", StringComparison.OrdinalIgnoreCase))
-        {
-            return false;
         }
 
         // Native desktop/mobile WebView shells (e.g. JMP file://, qrc://, capacitor://, tauri://)
@@ -629,6 +658,54 @@ public sealed class StreamFlixSameOriginGuardAttribute : ActionFilterAttribute
         }
 
         return string.IsNullOrEmpty(reqHostClean) && !string.IsNullOrEmpty(originAuth);
+    }
+
+    private static bool IsAllowedSmartTvNullOrigin(
+        string? userAgentHeader,
+        string? refererHeader,
+        string reqHostClean,
+        string? forwardedHost,
+        string? contentTypeHeader,
+        bool hasCustomAuthHeader)
+    {
+        if (string.IsNullOrWhiteSpace(userAgentHeader)
+            || !SmartTvEmbeddedShellUaRegex.IsMatch(userAgentHeader)
+            || !SmartTvPackagedAppUaRegex.IsMatch(userAgentHeader)
+            || SmartTvStandaloneBrowserUaRegex.IsMatch(userAgentHeader))
+        {
+            return false;
+        }
+
+        if (!hasCustomAuthHeader && !IsJsonContentType(contentTypeHeader))
+        {
+            return false;
+        }
+
+        return IsEmptyOrSameHostHttpReferer(refererHeader, reqHostClean, forwardedHost);
+    }
+
+    private static bool IsJsonContentType(string? contentTypeHeader)
+    {
+        if (string.IsNullOrWhiteSpace(contentTypeHeader))
+        {
+            return false;
+        }
+
+        var mediaType = contentTypeHeader.Split(';')[0].Trim();
+        return string.Equals(mediaType, "application/json", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsEmptyOrSameHostHttpReferer(string? refererHeader, string reqHostClean, string? forwardedHost)
+    {
+        var refClean = (refererHeader ?? string.Empty).Trim();
+        if (string.IsNullOrEmpty(refClean))
+        {
+            return true;
+        }
+
+        return Uri.TryCreate(refClean, UriKind.Absolute, out var refUri)
+            && IsHttpScheme(refUri)
+            && MatchesRequestOrForwardedHost(refUri, reqHostClean, forwardedHost);
     }
 
     private static bool IsHttpScheme(Uri uri) =>

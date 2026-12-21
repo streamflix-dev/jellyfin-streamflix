@@ -22,6 +22,7 @@
                         <div class="bfx-row">
                             <button type="button" class="bfx-btn" id="StreamFlixOpenWizardBtn">✦ Quick Setup Wizard</button>
                             <button type="button" class="bfx-btn" data-jump-tab="system" id="StreamFlixQuickBackupBtn">⇅ Backup &amp; Restore</button>
+                            <a class="bfx-btn" href="#/dashboard" id="StreamFlixOpenDashboardBtn">Server Dashboard</a>
                             <a class="bfx-btn" href="#/home" id="StreamFlixBackHomeBtn">← Back to Home</a>
                             <button type="button" class="bfx-btn bfx-btn-red" id="StreamFlixOpenPickerBtn">Who's watching?</button>
                         </div>
@@ -132,6 +133,14 @@
                             </div>
 
                             <div id="StreamFlixUiBrandingBox">
+                                <div class="checkboxContainer checkboxContainer-withDescription" style="margin:0 0 14px;">
+                                    <label class="emby-checkbox-label">
+                                        <input id="EnableDashboardTheme" name="EnableDashboardTheme" type="checkbox" is="emby-checkbox" />
+                                        <span>Style the native Jellyfin Admin Dashboard (<code>#/dashboard</code>)</span>
+                                    </label>
+                                    <div class="fieldDescription checkboxFieldDescription">Applies your active Visual Preset and brand accent to Jellyfin's server administration pages while leaving third-party plugin configuration pages untouched. Uncheck to immediately revert to Jellyfin's default Dashboard styling.</div>
+                                </div>
+
                                 <div class="bfx-grid-2" style="margin-bottom:12px;">
                                     <div class="inputContainer" style="margin:0;">
                                         <label class="inputLabel inputLabelUnfocused" for="CustomBrandName">Custom brand name (optional)</label>
@@ -209,10 +218,89 @@
                         </div>
 
                         <div id="StreamFlixHomeDetailsWrap">
+                            <div class="bfx-subbox" id="StreamFlixCardBadgesCard">
+                                <div class="bfx-badge-cfg-head">
+                                    <div style="flex:1; min-width:0;">
+                                        <div class="bfx-subbox-title" style="margin-bottom:2px;">Poster &amp; Card Media Badges</div>
+                                        <div class="fieldDescription" style="margin:0;">Sleek resolution, HDR, audio, and status indicators on Home and library cards. Profiles can override style in Settings.</div>
+                                    </div>
+                                    <span class="bfx-pill ok" id="CardBadgeStatusPill">Frosted Micro-Pills</span>
+                                </div>
+                                <div class="bfx-badge-cfg-layout">
+                                    <div class="bfx-badge-cfg-controls">
+                                        <input type="hidden" id="CardBadgeStyle" value="pills" />
+                                        <input type="hidden" id="CardBadgeIconMode" value="icons" />
+                                        <input type="hidden" id="CardBadgeTone" value="monochrome" />
+                                        <div class="bfx-seg-stack">
+                                            <div class="bfx-seg-row">
+                                                <span class="bfx-seg-label">Style</span>
+                                                <div class="bfx-seg-group" role="group" aria-label="Badge Style">
+                                                    <button type="button" class="bfx-seg-btn is-active" data-badge-seg="CardBadgeStyle" data-seg-val="pills" aria-pressed="true">Micro-Pills</button>
+                                                    <button type="button" class="bfx-seg-btn" data-badge-seg="CardBadgeStyle" data-seg-val="strip" aria-pressed="false">Spec Strip</button>
+                                                    <button type="button" class="bfx-seg-btn" data-badge-seg="CardBadgeStyle" data-seg-val="ribbon" aria-pressed="false">Ribbon</button>
+                                                    <button type="button" class="bfx-seg-btn" data-badge-seg="CardBadgeStyle" data-seg-val="off" aria-pressed="false">Off</button>
+                                                </div>
+                                            </div>
+                                            <div class="bfx-seg-row-split" id="StreamFlixCardBadgeModeToneWrap">
+                                                <div class="bfx-seg-row">
+                                                    <span class="bfx-seg-label">Display</span>
+                                                    <div class="bfx-seg-group" role="group" aria-label="Icon Mode">
+                                                        <button type="button" class="bfx-seg-btn is-active" data-badge-seg="CardBadgeIconMode" data-seg-val="icons" aria-pressed="true">Logos</button>
+                                                        <button type="button" class="bfx-seg-btn" data-badge-seg="CardBadgeIconMode" data-seg-val="text" aria-pressed="false">Text Only</button>
+                                                    </div>
+                                                </div>
+                                                <div class="bfx-seg-row">
+                                                    <span class="bfx-seg-label">Tone</span>
+                                                    <div class="bfx-seg-group" role="group" aria-label="Color Tone">
+                                                        <button type="button" class="bfx-seg-btn is-active" data-badge-seg="CardBadgeTone" data-seg-val="monochrome" aria-pressed="true">Mono</button>
+                                                        <button type="button" class="bfx-seg-btn" data-badge-seg="CardBadgeTone" data-seg-val="subtle_tint" aria-pressed="false">Tint</button>
+                                                        <button type="button" class="bfx-seg-btn" data-badge-seg="CardBadgeTone" data-seg-val="accent" aria-pressed="false">Accent</button>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div id="StreamFlixCardBadgeCategoriesWrap">
+                                            <div class="inputLabel" style="margin-bottom:6px;">Badge Categories</div>
+                                            <div class="bfx-badge-cat-grid">
+                                                <label class="bfx-lib-chip">
+                                                    <input type="checkbox" id="CardBadgeShowResolution" checked />
+                                                    <span>Resolution (4K / 8K)</span>
+                                                </label>
+                                                <label class="bfx-lib-chip" id="CardBadgeIncludeHdChip">
+                                                    <input type="checkbox" id="CardBadgeIncludeHd" />
+                                                    <span>Include 1080p / HD</span>
+                                                </label>
+                                                <label class="bfx-lib-chip">
+                                                    <input type="checkbox" id="CardBadgeShowVideoRange" checked />
+                                                    <span>Video Range (DV / HDR)</span>
+                                                </label>
+                                                <label class="bfx-lib-chip">
+                                                    <input type="checkbox" id="CardBadgeShowAudio" checked />
+                                                    <span>Audio (Atmos / DTS:X)</span>
+                                                </label>
+                                                <label class="bfx-lib-chip" id="CardBadgeIncludeSurroundChip">
+                                                    <input type="checkbox" id="CardBadgeIncludeSurround" />
+                                                    <span>Include 7.1 / 5.1</span>
+                                                </label>
+                                                <label class="bfx-lib-chip">
+                                                    <input type="checkbox" id="CardBadgeShowStatus" checked />
+                                                    <span>Status (Top 10 / Watched)</span>
+                                                </label>
+                                            </div>
+                                            <div class="fieldDescription" style="margin-top:8px;">Defaults to premium formats so 4K, Dolby Vision, Atmos, and DTS:X stand out cleanly. Auto-trims to 2 badges on phones.</div>
+                                        </div>
+                                    </div>
+                                    <div class="bfx-badge-preview-stage" id="StreamFlixCardBadgePreview" data-preview-preset="netflix" aria-live="polite"></div>
+                                </div>
+                            </div>
+
                             <div class="bfx-subbox">
                                 <div class="bfx-subbox-title">Navigation Bar &amp; Home Screen Rows</div>
                                 <div style="margin-bottom:12px;">
-                                    <div class="inputLabel" style="margin-bottom:4px;">Built-in navigation items</div>
+                                    <div class="bfx-row" style="justify-content:space-between; align-items:center; margin-bottom:4px;">
+                                        <div class="inputLabel" style="margin:0;">Built-in navigation items</div>
+                                        <div class="fieldDescription" style="margin:0; font-size:.82em;">Use arrows or drag to change order</div>
+                                    </div>
                                     <div class="bfx-libs-grid" id="StreamFlixNavBuiltInsList">
                                         <label class="bfx-lib-chip" style="opacity:.72;cursor:default;">
                                             <input type="checkbox" checked disabled />
@@ -226,6 +314,10 @@
                                         <label class="bfx-lib-chip">
                                             <input type="checkbox" data-nav-builtin="movies" checked />
                                             <span>Movies</span>
+                                        </label>
+                                        <label class="bfx-lib-chip">
+                                            <input type="checkbox" data-nav-builtin="books" checked />
+                                            <span>Books</span>
                                         </label>
                                         <label class="bfx-lib-chip hide" id="StreamFlixNavLiveTvChip">
                                             <input type="checkbox" data-nav-builtin="livetv" checked />
@@ -263,6 +355,18 @@
                                     <div class="bfx-libs-grid" id="StreamFlixNavLibrariesList">
                                         <div class="bfx-empty">Loading libraries…</div>
                                     </div>
+                                </div>
+
+                                <div class="bfx-nav-order-wrap" id="StreamFlixNavOrderPreviewWrap">
+                                    <div class="bfx-nav-order-head">
+                                        <div class="bfx-row" style="gap:8px; align-items:center;">
+                                            <div class="inputLabel" style="margin:0;">Navigation bar order</div>
+                                            <span class="bfx-pill" id="NavOrderCustomPill">Default Order</span>
+                                        </div>
+                                        <button type="button" class="bfx-btn bfx-btn-sm" id="StreamFlixResetNavOrderBtn">Reset Order</button>
+                                    </div>
+                                    <div class="fieldDescription" style="margin:0 0 8px; font-size:.82em;">Drag or nudge tabs to arrange built-in categories and Jellyfin libraries together in the top bar (Home stays pinned first).</div>
+                                    <div class="bfx-nav-order-strip" id="StreamFlixNavOrderBar"></div>
                                 </div>
 
                                 <details class="bfx-details" id="HomeRowsCollapseDetails" style="margin-top:14px;">
@@ -904,6 +1008,96 @@
                             </div>
                         </div>
 
+                        <div class="bfx-subbox" id="StreamFlixWebhooksSection">
+                            <div class="bfx-row" style="justify-content:space-between; align-items:center; margin-bottom:6px;">
+                                <div class="bfx-row" style="gap:8px;">
+                                    <div class="bfx-subbox-title" style="margin:0;">Outbound Webhook Notifications</div>
+                                    <span class="bfx-pill" id="WebhooksSectionPill">Off</span>
+                                </div>
+                                <button type="button" class="bfx-btn bfx-btn-sm hide" id="StreamFlixTestWebhookBtn">✓ Send Test Notification</button>
+                            </div>
+
+                            <div class="checkboxContainer checkboxContainer-withDescription" style="margin:6px 0 0;">
+                                <label class="emby-checkbox-label">
+                                    <input id="EnableWebhookNotifications" name="EnableWebhookNotifications" type="checkbox" is="emby-checkbox" />
+                                    <span>Send server notifications to Discord, Ntfy, Gotify, or Pushover</span>
+                                </label>
+                                <div class="fieldDescription checkboxFieldDescription">Dispatches sanitized household activity alerts (media requests, Guest Pass redemptions, Watch Together starts, and new device sign-ins) without leaking emails, IP addresses, or tokens.</div>
+                            </div>
+
+                            <div class="bfx-collapse-body hide" id="WebhooksConfigBody">
+                                <div class="bfx-oauth-results hide" id="StreamFlixWebhookTestResult" role="status" aria-live="polite" style="margin:0 0 14px;"></div>
+
+                                <div class="bfx-grid-2" style="margin-bottom:12px;">
+                                    <div class="selectContainer" style="margin:0;">
+                                        <label class="selectLabel" for="WebhookProvider">Notification Provider</label>
+                                        <select is="emby-select" id="WebhookProvider" class="emby-select-withcolor emby-select">
+                                            <option value="discord">Discord Webhook</option>
+                                            <option value="ntfy">Ntfy (Cloud or Self-Hosted)</option>
+                                            <option value="gotify">Gotify (Self-Hosted)</option>
+                                            <option value="pushover">Pushover</option>
+                                        </select>
+                                    </div>
+                                    <div class="inputContainer" id="WebhookUrlRow" style="margin:0;">
+                                        <label class="inputLabel inputLabelUnfocused" id="WebhookUrlLabel" for="WebhookUrl">Webhook URL</label>
+                                        <input id="WebhookUrl" name="WebhookUrl" type="text" is="emby-input" autocomplete="off" placeholder="https://discord.com/api/webhooks/..." />
+                                        <div class="fieldDescription" id="WebhookUrlHint">Official <code>https://discord.com/api/webhooks/...</code> URL.</div>
+                                    </div>
+                                </div>
+
+                                <div class="bfx-grid-2" style="margin-bottom:12px;">
+                                    <div class="inputContainer" id="WebhookSecretRow" style="margin:0;">
+                                        <label class="inputLabel inputLabelUnfocused" id="WebhookSecretLabel" for="WebhookSecretToken">API / Access Token (optional)</label>
+                                        <div class="bfx-secret-row">
+                                            <input id="WebhookSecretToken" name="WebhookSecretToken" type="password" is="emby-input" autocomplete="new-password" placeholder="Paste provider token" />
+                                            <button type="button" class="bfx-btn bfx-btn-sm hide" id="ClearWebhookSecretBtn">Clear</button>
+                                        </div>
+                                        <div class="bfx-secret-status hide" id="WebhookSecretSavedHint">✓ Token stored securely on server (leave blank to keep current token)</div>
+                                    </div>
+                                    <div class="inputContainer" style="margin:0;">
+                                        <label class="inputLabel inputLabelUnfocused" id="WebhookSecondaryLabel" for="WebhookSecondaryKey">Display Name / Topic / User Key</label>
+                                        <input id="WebhookSecondaryKey" name="WebhookSecondaryKey" type="text" maxlength="128" is="emby-input" autocomplete="off" placeholder="Optional custom bot username" />
+                                        <div class="fieldDescription" id="WebhookSecondaryHint">Optional username override for Discord embeds.</div>
+                                    </div>
+                                </div>
+
+                                <div class="bfx-grid-2" style="margin-bottom:10px;">
+                                    <div class="checkboxContainer" style="margin:0;">
+                                        <label class="emby-checkbox-label">
+                                            <input id="WebhookOnSeerrRequest" type="checkbox" is="emby-checkbox" checked />
+                                            <span>New Seerr / Jellyseerr media requests</span>
+                                        </label>
+                                    </div>
+                                    <div class="checkboxContainer" style="margin:0;">
+                                        <label class="emby-checkbox-label">
+                                            <input id="WebhookOnGuestPassRedeemed" type="checkbox" is="emby-checkbox" checked />
+                                            <span>Guest Pass redeemed</span>
+                                        </label>
+                                    </div>
+                                    <div class="checkboxContainer" style="margin:0;">
+                                        <label class="emby-checkbox-label">
+                                            <input id="WebhookOnWatchPartyCreated" type="checkbox" is="emby-checkbox" checked />
+                                            <span>Watch Together room started</span>
+                                        </label>
+                                    </div>
+                                    <div class="checkboxContainer" style="margin:0;">
+                                        <label class="emby-checkbox-label">
+                                            <input id="WebhookOnNewDeviceLogin" type="checkbox" is="emby-checkbox" />
+                                            <span>New device sign-in or TV QR pairing</span>
+                                        </label>
+                                    </div>
+                                </div>
+
+                                <div class="checkboxContainer checkboxContainer-withDescription" id="WebhookSelfSignedRow" style="margin-bottom:0;">
+                                    <label class="emby-checkbox-label">
+                                        <input id="WebhookAllowSelfSignedCerts" name="WebhookAllowSelfSignedCerts" type="checkbox" is="emby-checkbox" />
+                                        <span>Allow self-signed HTTPS certificates for private LAN / Docker Ntfy or Gotify</span>
+                                    </label>
+                                    <div class="fieldDescription checkboxFieldDescription">Off by default (strict TLS verification). Applies only to private LAN/local hosts.</div>
+                                </div>
+                            </div>
+                        </div>
+
                         <div class="bfx-subbox" id="StreamFlixClientApiSection">
                             <div class="bfx-row" style="justify-content:space-between; align-items:center; margin-bottom:6px;">
                                 <div class="bfx-row" style="gap:8px;">
@@ -992,13 +1186,25 @@
                         </div>
                     </div>
 
-                    <!-- 5. Active Devices & Sessions -->
+                    <!-- 5. Active Devices, Now Playing & Server Activity -->
                     <div class="bfx-section bfx-tab-hidden" id="StreamFlixDevicesSection" data-cfg-section="devices">
                         <div class="bfx-section-head" style="margin-bottom:6px;">
                             <div>
-                                <h3>Active Devices &amp; Sessions <span class="bfx-pill" id="StreamFlixDevicesCountPill">0 signed in</span></h3>
-                                <div class="fieldDescription">Signed-in TVs, phones, browsers, and Guest Passes across your server. Sign out any individual device without logging out the rest of your household.</div>
+                                <h3>Live Streams, Devices &amp; Activity <span class="bfx-pill" id="StreamFlixDevicesCountPill">0 signed in</span> <span class="bfx-pill ok hide" id="StreamFlixStreamsCountPill">0 watching</span></h3>
+                                <div class="fieldDescription">Monitor live playback streams, send remote pause/stop/message actions, inspect server activity, or sign out individual devices.</div>
                             </div>
+                            <div class="bfx-row">
+                                <button type="button" class="bfx-btn bfx-btn-sm" id="StreamFlixScanAllLibrariesBtn">↻ Scan All Libraries</button>
+                                <a class="bfx-btn bfx-btn-sm" href="#/dashboard/activity" id="StreamFlixOpenNativeActivityBtn">Full Activity Log →</a>
+                            </div>
+                        </div>
+
+                        <div class="bfx-subbox hide" id="StreamFlixNowPlayingBox">
+                            <div class="bfx-row" style="justify-content:space-between; align-items:center; margin-bottom:10px;">
+                                <div class="bfx-subbox-title" style="margin:0;">Now Playing</div>
+                                <span class="bfx-pill ok" id="StreamFlixNowPlayingLivePill">Live</span>
+                            </div>
+                            <div class="bfx-np-grid" id="StreamFlixNowPlayingList"></div>
                         </div>
 
                         <div class="bfx-devices-toolbar">
@@ -1008,6 +1214,7 @@
                                 <button type="button" class="bfx-dev-filter" data-dev-filter="guest">Guest Passes</button>
                             </div>
                             <div class="bfx-row">
+                                <button type="button" class="bfx-btn bfx-btn-sm" id="StreamFlixAutoRefreshDevicesBtn" aria-pressed="false">Auto-Refresh: Off</button>
                                 <button type="button" class="bfx-btn bfx-btn-sm" id="StreamFlixRefreshDevicesBtn">↻ Refresh</button>
                                 <button type="button" class="bfx-btn bfx-btn-sm bfx-btn-danger" id="StreamFlixDevicesRevokeAllBtn">Sign Out All Devices</button>
                             </div>
@@ -1015,6 +1222,16 @@
 
                         <div class="bfx-devices-list" id="StreamFlixActiveDevicesList">
                             <div class="bfx-empty">Loading signed-in devices…</div>
+                        </div>
+
+                        <div class="bfx-subbox" id="StreamFlixActivityBox" style="margin-top:16px;">
+                            <div class="bfx-row" style="justify-content:space-between; align-items:center; margin-bottom:10px;">
+                                <div class="bfx-subbox-title" style="margin:0;">Recent Server Activity</div>
+                                <button type="button" class="bfx-btn bfx-btn-sm" id="StreamFlixRefreshActivityBtn">↻ Refresh Activity</button>
+                            </div>
+                            <div class="bfx-activity-list" id="StreamFlixActivityList">
+                                <div class="bfx-empty">Loading recent server activity…</div>
+                            </div>
                         </div>
                     </div>
 
@@ -1117,6 +1334,7 @@
             <div class="bfx-confirm-dialog">
                 <h4 id="StreamFlixConfirmTitle">Are you sure?</h4>
                 <p id="StreamFlixConfirmBody"></p>
+                <input type="text" id="StreamFlixConfirmInput" class="bfx-confirm-input hide" maxlength="300" autocomplete="off" aria-labelledby="StreamFlixConfirmBody" />
                 <div class="bfx-confirm-actions">
                     <button type="button" class="bfx-btn" id="StreamFlixConfirmCancelBtn">Cancel</button>
                     <button type="button" class="bfx-btn bfx-btn-red" id="StreamFlixConfirmAcceptBtn">Confirm</button>

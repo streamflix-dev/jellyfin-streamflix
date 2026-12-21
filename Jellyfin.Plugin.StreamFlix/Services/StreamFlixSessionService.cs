@@ -93,10 +93,13 @@ public static class StreamFlixSessionService
         }
 
         var normalized = email.Trim();
-        return (config.ApprovedGoogleAccounts ?? new())
+        var approvedAccounts = config.ApprovedGoogleAccounts ?? new List<string>();
+        var profiles = config.Profiles ?? new List<StreamFlixProfileConfig>();
+        return approvedAccounts
                 .Any(a => string.Equals(a?.Trim(), normalized, StringComparison.OrdinalIgnoreCase))
-            || (config.Profiles ?? new())
-                .Any(p => !string.IsNullOrWhiteSpace(p.GoogleAccountEmail)
+            || profiles
+                .Any(p => p != null
+                    && !string.IsNullOrWhiteSpace(p.GoogleAccountEmail)
                     && (string.IsNullOrWhiteSpace(p.AccountLockKind)
                         || string.Equals(p.AccountLockKind.Trim(), "google", StringComparison.OrdinalIgnoreCase))
                     && string.Equals(p.GoogleAccountEmail.Trim(), normalized, StringComparison.OrdinalIgnoreCase));
@@ -154,11 +157,13 @@ public static class StreamFlixSessionService
             return true;
         }
 
+        var profiles = config.Profiles ?? new List<StreamFlixProfileConfig>();
         if (!string.IsNullOrWhiteSpace(email))
         {
             var normEmail = email.Trim();
-            if ((config.Profiles ?? new())
-                .Any(p => !string.IsNullOrWhiteSpace(p.GoogleAccountEmail)
+            if (profiles
+                .Any(p => p != null
+                    && !string.IsNullOrWhiteSpace(p.GoogleAccountEmail)
                     && (string.IsNullOrWhiteSpace(p.AccountLockKind)
                         || string.Equals(p.AccountLockKind.Trim(), "oidc", StringComparison.OrdinalIgnoreCase))
                     && string.Equals(p.GoogleAccountEmail.Trim(), normEmail, StringComparison.OrdinalIgnoreCase)))
@@ -171,10 +176,11 @@ public static class StreamFlixSessionService
         {
             var normUser = (username ?? string.Empty).Trim();
             var normSub = (subject ?? string.Empty).Trim();
-            if ((config.Profiles ?? new())
+            if (profiles
                 .Any(p =>
                 {
-                    if (string.IsNullOrWhiteSpace(p.GoogleAccountEmail)
+                    if (p == null
+                        || string.IsNullOrWhiteSpace(p.GoogleAccountEmail)
                         || !string.Equals(p.AccountLockKind?.Trim(), "oidc", StringComparison.OrdinalIgnoreCase))
                     {
                         return false;
@@ -357,8 +363,9 @@ public static class StreamFlixSessionService
         }
 
         var passId = code.Substring(0, dashIdx);
-        var pass = (config.GuestPasses ?? new())
-            .FirstOrDefault(g => string.Equals(g.Id, passId, StringComparison.Ordinal));
+        var guestPasses = config.GuestPasses ?? new List<StreamFlixGuestPass>();
+        var pass = guestPasses
+            .FirstOrDefault(g => g != null && string.Equals(g.Id, passId, StringComparison.Ordinal));
         if (pass == null || string.IsNullOrWhiteSpace(pass.SecretNonce) || string.IsNullOrWhiteSpace(pass.ProfileId))
         {
             return false;
@@ -681,8 +688,9 @@ public static class StreamFlixSessionService
                     return null;
                 }
 
-                var pass = (config.GuestPasses ?? new())
-                    .FirstOrDefault(g => string.Equals(g.Id, payload.Gp, StringComparison.Ordinal));
+                var guestPasses = config.GuestPasses ?? new List<StreamFlixGuestPass>();
+                var pass = guestPasses
+                    .FirstOrDefault(g => g != null && string.Equals(g.Id, payload.Gp, StringComparison.Ordinal));
                 var isWatchPartyPass = pass != null && !string.IsNullOrWhiteSpace(pass.WatchPartyRoomId);
                 if (pass == null
                     || pass.Revoked
@@ -694,8 +702,9 @@ public static class StreamFlixSessionService
                     return null;
                 }
 
-                var lockedProfile = (config.Profiles ?? new())
-                    .FirstOrDefault(p => string.Equals(p.Id, payload.Lp, StringComparison.Ordinal));
+                var profiles = config.Profiles ?? new List<StreamFlixProfileConfig>();
+                var lockedProfile = profiles
+                    .FirstOrDefault(p => p != null && string.Equals(p.Id, payload.Lp, StringComparison.Ordinal));
                 if (lockedProfile == null)
                 {
                     return null;
@@ -1069,6 +1078,29 @@ public static class StreamFlixSessionService
 
             var b = ip.GetAddressBytes();
             if (b[0] == 0xfd && b[1] == 0x00 && b[2] == 0x0e && b[3] == 0xc2)
+            {
+                return true;
+            }
+
+            // RFC 6052 well-known NAT64 prefix (64:ff9b::/96) embedding a blocked IPv4 address in the final 32 bits
+            if (b[0] == 0x00 && b[1] == 0x64 && b[2] == 0xff && b[3] == 0x9b
+                && b[4] == 0 && b[5] == 0 && b[6] == 0 && b[7] == 0
+                && b[8] == 0 && b[9] == 0 && b[10] == 0 && b[11] == 0
+                && IsBlockedLinkLocalOrMetadataIp(new IPAddress(new[] { b[12], b[13], b[14], b[15] })))
+            {
+                return true;
+            }
+
+            // 6to4 prefix (2002::/16) embedding a blocked IPv4 address in bytes 2..5
+            if (b[0] == 0x20 && b[1] == 0x02
+                && IsBlockedLinkLocalOrMetadataIp(new IPAddress(new[] { b[2], b[3], b[4], b[5] })))
+            {
+                return true;
+            }
+
+            // Teredo prefix (2001:0000::/32) embedding an obfuscated IPv4 address in bytes 12..15 (XOR 0xFF)
+            if (b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x00 && b[3] == 0x00
+                && IsBlockedLinkLocalOrMetadataIp(new IPAddress(new[] { (byte)(b[12] ^ 0xff), (byte)(b[13] ^ 0xff), (byte)(b[14] ^ 0xff), (byte)(b[15] ^ 0xff) })))
             {
                 return true;
             }
@@ -1664,12 +1696,12 @@ public static class StreamFlixSessionService
         return hmac.ComputeHash(Encoding.ASCII.GetBytes(body));
     }
 
-    private static string Base64UrlEncode(byte[] data)
+    internal static string Base64UrlEncode(byte[] data)
     {
         return Convert.ToBase64String(data).TrimEnd('=').Replace('+', '-').Replace('/', '_');
     }
 
-    private static byte[] Base64UrlDecode(string data)
+    internal static byte[] Base64UrlDecode(string data)
     {
         var s = data.Replace('-', '+').Replace('_', '/');
         switch (s.Length % 4)

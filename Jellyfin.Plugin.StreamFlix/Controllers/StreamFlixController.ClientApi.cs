@@ -462,6 +462,16 @@ public partial class StreamFlixController
             });
         }
 
+        if (profile.IsKids)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new
+            {
+                ok = false,
+                code = "kids_forbidden",
+                message = "Kids profiles cannot modify profile preferences.",
+            });
+        }
+
         await SyncLock.WaitAsync().ConfigureAwait(false);
         try
         {
@@ -471,6 +481,16 @@ public partial class StreamFlixController
                 return NotFound(new { ok = false, code = "profile_not_found", message = "Profile not found." });
             }
 
+            if (fresh.IsKids)
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new
+                {
+                    ok = false,
+                    code = "kids_forbidden",
+                    message = "Kids profiles cannot modify profile preferences.",
+                });
+            }
+
             if (request.ResetToDefault)
             {
                 fresh.UiPrefsCustomized = false;
@@ -478,8 +498,13 @@ public partial class StreamFlixController
                 fresh.CardDensityOverride = string.Empty;
                 fresh.UiScaleOverride = string.Empty;
                 fresh.UiLanguageOverride = string.Empty;
+                fresh.CardBadgeStyleOverride = string.Empty;
                 fresh.CustomHomeRowOrder = new List<string>();
                 fresh.CustomHomeHiddenRows = new List<string>();
+                fresh.CustomNavHiddenBuiltIns = new List<string>();
+                fresh.CustomNavLibraryIds = new List<string>();
+                fresh.CustomNavOrder = new List<string>();
+                fresh.CustomNavLibrariesConfigured = false;
                 fresh.AutoSkipIntroMode = "off";
             }
             else
@@ -505,6 +530,11 @@ public partial class StreamFlixController
                     fresh.UiLanguageOverride = string.IsNullOrWhiteSpace(request.UiLanguage) ? string.Empty : NormalizeUiLanguage(request.UiLanguage);
                 }
 
+                if (request.CardBadgeStyle != null)
+                {
+                    fresh.CardBadgeStyleOverride = string.IsNullOrWhiteSpace(request.CardBadgeStyle) ? string.Empty : NormalizeCardBadgeStyle(request.CardBadgeStyle);
+                }
+
                 if (request.HomeRowOrder != null)
                 {
                     fresh.CustomHomeRowOrder = NormalizeHomeRowIds(request.HomeRowOrder);
@@ -513,6 +543,11 @@ public partial class StreamFlixController
                 if (request.HomeHiddenRows != null)
                 {
                     fresh.CustomHomeHiddenRows = NormalizeHomeRowIds(request.HomeHiddenRows);
+                }
+
+                if (request.NavOrder != null)
+                {
+                    fresh.CustomNavOrder = NormalizeNavOrderIds(request.NavOrder);
                 }
 
                 if (request.AutoSkipIntroMode != null)
@@ -577,9 +612,25 @@ public partial class StreamFlixController
         }
 
         var isAdminUser = StreamFlixStartupTask.IsUserAdminCompat(user);
-        var hasHouseholdSession = caller?.Session != null && !IsGuestSession(caller);
+        var hasSharedHouseholdSession = caller != null
+            && !IsGuestSession(caller)
+            && (caller.Session != null
+                ? !StreamFlixSessionService.IsNonAdminJellyfinAuthKind(caller.Session.AuthKind)
+                : config.BypassLoginGateOnLan && caller.IsLocalLan && !IsGateUnconfigured(config));
         var ownsTarget = IsProfileLinkedToUserId(target, user!.Id);
-        if (!isAdminUser && !hasHouseholdSession && !ownsTarget)
+        var callerIsKids = IsJellyfinUserKidsProfile(config, user.Id);
+        if (callerIsKids && !ownsTarget)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new
+            {
+                ok = false,
+                verified = false,
+                code = "kids_forbidden",
+                message = "Kids profiles cannot verify PINs for other profiles.",
+            });
+        }
+
+        if (!isAdminUser && !hasSharedHouseholdSession && !ownsTarget)
         {
             return StatusCode(StatusCodes.Status403Forbidden, new
             {
@@ -588,6 +639,26 @@ public partial class StreamFlixController
                 code = "profile_account_mismatch",
                 message = "Not authorized to verify PIN for another profile without a household session.",
             });
+        }
+
+        if (caller != null && !isAdminUser)
+        {
+            var primaryAdmin = StreamFlixStartupTask.GetPrimaryAdminUserCompat(_userManager);
+            var targetUser = (!string.IsNullOrWhiteSpace(target.JellyfinUserId) && Guid.TryParse(target.JellyfinUserId, out var tUid))
+                ? _userManager.GetUserById(tUid)
+                : null;
+            var targetIsAdmin = (targetUser != null && ((primaryAdmin != null && targetUser.Id == primaryAdmin.Id) || StreamFlixStartupTask.IsUserAdminCompat(targetUser)))
+                || StreamFlixStartupTask.IsOwnerProfile(target);
+            if (!CanCallerActivateProfile(config, target, targetUser, targetIsAdmin, caller, out var activateErr))
+            {
+                return activateErr!;
+            }
+
+            var lockErr = CheckGoogleLock(config, target, caller);
+            if (lockErr != null)
+            {
+                return lockErr;
+            }
         }
 
         var pinErr = CheckPin(target, request?.Pin ?? string.Empty);
@@ -692,6 +763,7 @@ public partial class StreamFlixController
 
         var scores = GetPopularScoresCached(_libraryManager, _userManager, _userDataManager);
         var displayPrefsManager = HttpContext?.RequestServices?.GetService<MediaBrowser.Controller.IDisplayPreferencesManager>();
+        var mediaSourceManager = HttpContext?.RequestServices?.GetService<MediaBrowser.Controller.Library.IMediaSourceManager>();
         var payload = JellyfinCompat.BuildHubBootstrap(
             _libraryManager,
             _userDataManager,
@@ -701,7 +773,8 @@ public partial class StreamFlixController
             config.HeroLibraryIds,
             scores,
             displayPrefsManager,
-            enforceKidsSafeRatings: profile?.IsKids == true);
+            enforceKidsSafeRatings: profile?.IsKids == true,
+            mediaSourceManager: mediaSourceManager);
 
         return Ok(new
         {
@@ -901,7 +974,7 @@ public partial class StreamFlixController
 
         var req = request ?? new CreateWatchPartyRoomRequest();
         req.ProfileId = profile?.Id;
-        return await CreateWatchParty(req).ConfigureAwait(false);
+        return await CreateWatchPartyCoreAsync(req, allowClientApiTokenAuth: true).ConfigureAwait(false);
     }
 
     [HttpPost("Api/v1/WatchParty/Join")]
@@ -921,7 +994,7 @@ public partial class StreamFlixController
         }
 
         request.ProfileId = profile?.Id;
-        return await JoinWatchParty(request).ConfigureAwait(false);
+        return await JoinWatchPartyCoreAsync(request, allowClientApiTokenAuth: true).ConfigureAwait(false);
     }
 
     [HttpPost("Api/v1/WatchParty/Sync")]
@@ -941,7 +1014,7 @@ public partial class StreamFlixController
         }
 
         request.ProfileId = profile?.Id;
-        return await SendWatchPartyCommand(request).ConfigureAwait(false);
+        return await SendWatchPartyCommandCoreAsync(request, allowClientApiTokenAuth: true).ConfigureAwait(false);
     }
 
     [HttpPost("Api/v1/WatchParty/Leave")]
@@ -957,7 +1030,7 @@ public partial class StreamFlixController
 
         var req = request ?? new LeaveWatchPartyRoomRequest();
         req.ProfileId = profile?.Id;
-        return await LeaveWatchParty(req).ConfigureAwait(false);
+        return await LeaveWatchPartyCoreAsync(req, allowClientApiTokenAuth: true).ConfigureAwait(false);
     }
 
     // =========================================================================
@@ -975,7 +1048,7 @@ public partial class StreamFlixController
             return errResult!;
         }
 
-        return await SearchSeerr(query, profile?.Id).ConfigureAwait(false);
+        return await SearchSeerrCoreAsync(query, profile?.Id, allowClientApiTokenAuth: true).ConfigureAwait(false);
     }
 
     [HttpGet("Api/v1/Seerr/Requests")]
@@ -989,7 +1062,7 @@ public partial class StreamFlixController
             return errResult!;
         }
 
-        return await ListSeerrRequests(profile?.Id).ConfigureAwait(false);
+        return await ListSeerrRequestsCoreAsync(profile?.Id, allowClientApiTokenAuth: true).ConfigureAwait(false);
     }
 
     [HttpGet("Api/v1/Seerr/Details/{mediaType}/{tmdbId:int}")]
@@ -1003,7 +1076,7 @@ public partial class StreamFlixController
             return errResult!;
         }
 
-        return await GetSeerrMediaDetails(mediaType, tmdbId, profile?.Id).ConfigureAwait(false);
+        return await GetSeerrMediaDetailsCoreAsync(mediaType, tmdbId, profile?.Id, allowClientApiTokenAuth: true).ConfigureAwait(false);
     }
 
     [HttpPost("Api/v1/Seerr/Request")]
@@ -1023,7 +1096,7 @@ public partial class StreamFlixController
         }
 
         request.ProfileId = profile?.Id;
-        return await SubmitSeerrRequest(request).ConfigureAwait(false);
+        return await SubmitSeerrRequestCoreAsync(request, allowClientApiTokenAuth: true).ConfigureAwait(false);
     }
 
     // =========================================================================
@@ -1172,7 +1245,11 @@ public partial class StreamFlixController
             Request.Host.Value,
             trustedForwardedHost,
             origin,
-            Request.Headers["Sec-Fetch-Site"].ToString()))
+            Request.Headers["Sec-Fetch-Site"].ToString(),
+            Request.Headers["User-Agent"].ToString(),
+            Request.Headers["Referer"].ToString(),
+            Request.ContentType,
+            StreamFlixSameOriginGuardAttribute.HasCustomAuthHeader(Request.Headers)))
         {
             return true;
         }
@@ -1185,7 +1262,7 @@ public partial class StreamFlixController
             Response.Headers["Vary"] = "Origin";
             Response.Headers["Access-Control-Allow-Headers"] = "Authorization, X-Emby-Token, X-MediaBrowser-Token, X-StreamFlix-Session, Content-Type";
             Response.Headers["Access-Control-Expose-Headers"] = "Retry-After";
-            Response.Headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS";
+            Response.Headers["Access-Control-Allow-Methods"] = "GET, POST, DELETE, OPTIONS";
             Response.Headers["Access-Control-Max-Age"] = "600";
             return true;
         }
@@ -1314,11 +1391,60 @@ public partial class StreamFlixController
             bedtimeEnd = NormalizeTimeString(p.BedtimeEnd),
             showInHouseholdPicker = !IsExternalUserProfile(p),
             jellyfinUserId = exposeLinkScope ? p.JellyfinUserId : null,
-            preferences = BuildEffectiveClientPreferencesDto(config, p),
+            preferences = BuildEffectiveClientPreferencesDto(config, p, allowLibraries: exposeLinkScope),
         };
     }
 
-    private static object BuildEffectiveClientPreferencesDto(PluginConfiguration config, StreamFlixProfileConfig? p)
+    [HttpGet("Api/v1/Recommendations")]
+    [AllowAnonymous]
+    [Produces(MediaTypeNames.Application.Json)]
+    public async Task<ActionResult<object>> GetClientApiRecommendations([FromQuery] string? profileId = null)
+    {
+        var (ok, _, _, _, _, errResult) = await AuthenticateClientApiAsync(requiredScope: "profileSync", maxPerMinute: 120).ConfigureAwait(false);
+        return ok ? await GetProfileRecommendationsCoreAsync(profileId, allowClientApiTokenAuth: true).ConfigureAwait(false) : errResult!;
+    }
+
+    [HttpPost("Api/v1/Recommendations")]
+    [AllowAnonymous]
+    [Produces(MediaTypeNames.Application.Json)]
+    public async Task<ActionResult<object>> ClientApiCreateRecommendation([FromBody] CreateProfileRecommendationRequest? request)
+    {
+        var (ok, _, _, _, _, errResult) = await AuthenticateClientApiAsync(requiredScope: "profileSync", maxPerMinute: 20).ConfigureAwait(false);
+        return ok ? await CreateProfileRecommendationCoreAsync(request, allowClientApiTokenAuth: true).ConfigureAwait(false) : errResult!;
+    }
+
+    [HttpPost("Api/v1/Recommendations/Read")]
+    [AllowAnonymous]
+    [Produces(MediaTypeNames.Application.Json)]
+    public async Task<ActionResult<object>> ClientApiMarkRecommendationsRead([FromBody] MarkRecommendationReadRequest? request)
+    {
+        var (ok, _, _, _, _, errResult) = await AuthenticateClientApiAsync(requiredScope: "profileSync", maxPerMinute: 60).ConfigureAwait(false);
+        return ok ? await MarkProfileRecommendationsReadCoreAsync(request, allowClientApiTokenAuth: true).ConfigureAwait(false) : errResult!;
+    }
+
+    [HttpDelete("Api/v1/Recommendations/{recommendationId}")]
+    [AllowAnonymous]
+    [Produces(MediaTypeNames.Application.Json)]
+    public async Task<ActionResult<object>> ClientApiDeleteRecommendation(string recommendationId, [FromQuery] string? profileId = null)
+    {
+        var (ok, _, _, _, _, errResult) = await AuthenticateClientApiAsync(requiredScope: "profileSync", maxPerMinute: 60).ConfigureAwait(false);
+        return ok ? await DeleteProfileRecommendationCoreAsync(recommendationId, profileId, allowClientApiTokenAuth: true).ConfigureAwait(false) : errResult!;
+    }
+
+    internal static List<string> BuildEffectiveClientNavOrder(PluginConfiguration config, StreamFlixProfileConfig? p, bool allowLibraries)
+    {
+        var navOrder = FilterNavOrderForPublicScope(
+            p is { UiPrefsCustomized: true, CustomNavOrder.Count: > 0 } ? p.CustomNavOrder : config.NavOrder,
+            allowLibraries);
+        if (p?.IsKids == true)
+        {
+            navOrder.RemoveAll(id => id == "books" || id == "livetv");
+        }
+
+        return navOrder;
+    }
+
+    private static object BuildEffectiveClientPreferencesDto(PluginConfiguration config, StreamFlixProfileConfig? p, bool allowLibraries = true)
     {
         var preset = p is { UiPrefsCustomized: true } && !string.IsNullOrWhiteSpace(p.VisualPresetOverride)
             ? NormalizeVisualPreset(p.VisualPresetOverride)
@@ -1332,12 +1458,16 @@ public partial class StreamFlixController
         var lang = p is { UiPrefsCustomized: true } && !string.IsNullOrWhiteSpace(p.UiLanguageOverride)
             ? NormalizeUiLanguage(p.UiLanguageOverride)
             : NormalizeUiLanguage(config.UiLanguage);
+        var badgeStyle = p is { UiPrefsCustomized: true } && !string.IsNullOrWhiteSpace(p.CardBadgeStyleOverride)
+            ? NormalizeCardBadgeStyle(p.CardBadgeStyleOverride)
+            : NormalizeCardBadgeStyle(config.CardBadgeStyle);
         var rowOrder = p is { UiPrefsCustomized: true, CustomHomeRowOrder.Count: > 0 }
             ? NormalizeHomeRowIds(p.CustomHomeRowOrder)
             : NormalizeHomeRowIds(config.HomeRowOrder);
         var hiddenRows = p is { UiPrefsCustomized: true }
             ? NormalizeHomeRowIds(p.CustomHomeHiddenRows)
             : NormalizeHomeRowIds(config.HomeHiddenRows);
+        var navOrder = BuildEffectiveClientNavOrder(config, p, allowLibraries);
         var autoSkip = config.AllowAutoSkipSegments && p != null
             ? NormalizeAutoSkipIntroMode(p.AutoSkipIntroMode)
             : "off";
@@ -1348,11 +1478,13 @@ public partial class StreamFlixController
             cardDensity = density,
             uiScale = scale,
             uiLanguage = lang,
+            cardBadgeStyle = badgeStyle,
             autoplayNextEpisode = p?.AutoplayNextEpisode ?? true,
             autoplayPreviews = p?.AutoplayPreviews ?? true,
             autoSkipIntroMode = autoSkip,
             homeRowOrder = rowOrder,
             homeHiddenRows = hiddenRows,
+            navOrder,
         };
     }
 }

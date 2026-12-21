@@ -7,7 +7,8 @@
                     if (!host) {
                         return;
                     }
-                    if (!availableLibraries.length) {
+                    var heroLibs = availableLibraries.filter(function (lib) { return lib.rawType !== 'books'; });
+                    if (!heroLibs.length) {
                         host.innerHTML = '<div class="bfx-empty">No media libraries found yet.</div>';
                         return;
                     }
@@ -15,7 +16,7 @@
                     selectedHeroLibIds.forEach(function (id) {
                         selectedMap[normalizeIdKey(id)] = true;
                     });
-                    host.innerHTML = availableLibraries.map(function (lib) {
+                    host.innerHTML = heroLibs.map(function (lib) {
                         var checked = Boolean(selectedMap[normalizeIdKey(lib.id)]);
                         return ''
                             + '<label class="bfx-lib-chip">'
@@ -40,24 +41,334 @@
                     return out;
                 }
 
-                function isSmartDuplicateLibraryName(libName) {
-                    var low = String(libName || '').trim().toLowerCase();
-                    var moviesChecked = Boolean(($('input[data-nav-builtin="movies"]') || {}).checked);
-                    var seriesChecked = Boolean(($('input[data-nav-builtin="series"]') || {}).checked);
-                    var colsChecked = Boolean(($('input[data-nav-builtin="collections"]') || {}).checked);
-                    if (moviesChecked && (low === 'movies' || low === 'films')) {
-                        return true;
+                var CANONICAL_NAV_BUILTINS = [
+                    { id: 'series', label: 'Shows' },
+                    { id: 'movies', label: 'Movies' },
+                    { id: 'books', label: 'Books' },
+                    { id: 'hot', label: 'New & Popular' },
+                    { id: 'livetv', label: 'Live TV' },
+                    { id: 'collections', label: 'Collections' },
+                    { id: 'top10', label: 'Top 10' },
+                    { id: 'mylist', label: 'My List' }
+                ];
+
+                function normalizeNavOrderToken(raw) {
+                    var clean = String(raw || '').trim();
+                    if (!clean) {
+                        return '';
                     }
-                    if (seriesChecked && (low === 'shows' || low === 'tv shows' || low === 'tv' || low === 'series')) {
-                        return true;
+                    var lower = clean.toLowerCase();
+                    for (var i = 0; i < CANONICAL_NAV_BUILTINS.length; i++) {
+                        if (CANONICAL_NAV_BUILTINS[i].id === lower) {
+                            return lower;
+                        }
                     }
-                    if (colsChecked && (low === 'collections' || low === 'boxsets' || low === 'box sets')) {
-                        return true;
+                    if (lower.indexOf('lib:') === 0) {
+                        var norm = normalizeIdKey(clean.slice(4));
+                        return /^[0-9a-f]{32}$/.test(norm) ? ('lib:' + norm) : '';
                     }
-                    return false;
+                    return '';
                 }
 
-                function renderNavLibraries() {
+                function buildDefaultAdminNavOrder() {
+                    var pre = ['series', 'movies', 'books', 'hot', 'livetv'];
+                    var libs = availableLibraries
+                        .map(function (lib) {
+                            var norm = normalizeIdKey(lib.id);
+                            return /^[0-9a-f]{32}$/.test(norm) ? ('lib:' + norm) : '';
+                        })
+                        .filter(Boolean);
+                    var post = ['collections', 'top10', 'mylist'];
+                    return pre.concat(libs, post);
+                }
+
+                function normalizeAdminNavOrder(rawOrder) {
+                    var seen = {};
+                    var next = [];
+                    (Array.isArray(rawOrder) ? rawOrder : []).forEach(function (tok) {
+                        var norm = normalizeNavOrderToken(tok);
+                        if (norm && !seen[norm]) {
+                            seen[norm] = true;
+                            next.push(norm);
+                        }
+                    });
+                    var defOrder = buildDefaultAdminNavOrder();
+                    defOrder.forEach(function (tok) {
+                        if (!seen[tok]) {
+                            seen[tok] = true;
+                            if (tok.indexOf('lib:') === 0) {
+                                var colIdx = next.indexOf('collections');
+                                if (colIdx !== -1) {
+                                    next.splice(colIdx, 0, tok);
+                                    return;
+                                }
+                            }
+                            next.push(tok);
+                        }
+                    });
+                    currentNavOrder = next;
+                }
+
+                function isAdminNavOrderDefault() {
+                    if (!heroLibrariesLoaded && currentNavOrder.some(function (tok) { return tok.indexOf('lib:') === 0; })) {
+                        return false;
+                    }
+                    var defOrder = buildDefaultAdminNavOrder();
+                    var knownMap = {};
+                    defOrder.forEach(function (t) { knownMap[t] = true; });
+                    var active = currentNavOrder.filter(function (t) { return Boolean(knownMap[t]); });
+                    return active.join(',') === defOrder.join(',');
+                }
+
+                function getNavOrderForSave() {
+                    if (!heroLibrariesLoaded) {
+                        return navOrderCustomized ? currentNavOrder.slice(0, 64) : [];
+                    }
+                    return isAdminNavOrderDefault() ? [] : currentNavOrder.slice(0, 64);
+                }
+
+                function swapAdminNavTokens(tokA, tokB) {
+                    var idxA = currentNavOrder.indexOf(tokA);
+                    var idxB = currentNavOrder.indexOf(tokB);
+                    if (idxA === -1 || idxB === -1 || idxA === idxB) {
+                        return false;
+                    }
+                    var tmp = currentNavOrder[idxA];
+                    currentNavOrder[idxA] = currentNavOrder[idxB];
+                    currentNavOrder[idxB] = tmp;
+                    navOrderCustomized = !isAdminNavOrderDefault();
+                    return true;
+                }
+
+                function moveAdminNavTokenBefore(dragTok, targetTok) {
+                    var fromIdx = currentNavOrder.indexOf(dragTok);
+                    var toIdx = currentNavOrder.indexOf(targetTok);
+                    if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) {
+                        return false;
+                    }
+                    currentNavOrder.splice(fromIdx, 1);
+                    var insertIdx = currentNavOrder.indexOf(targetTok);
+                    if (insertIdx === -1) {
+                        currentNavOrder.push(dragTok);
+                    } else {
+                        currentNavOrder.splice(fromIdx < toIdx ? insertIdx + 1 : insertIdx, 0, dragTok);
+                    }
+                    navOrderCustomized = !isAdminNavOrderDefault();
+                    return true;
+                }
+
+                function bindAdminNavDrag(host, selector, attrName, onDropToken) {
+                    var dragTok = '';
+                    Array.prototype.forEach.call(host.querySelectorAll(selector), function (el) {
+                        el.addEventListener('dragstart', function (ev) {
+                            dragTok = el.getAttribute(attrName) || '';
+                            el.classList.add('is-dragging');
+                            if (ev.dataTransfer) {
+                                ev.dataTransfer.effectAllowed = 'move';
+                                try { ev.dataTransfer.setData('text/plain', dragTok); } catch (e) {}
+                            }
+                        });
+                        el.addEventListener('dragend', function () {
+                            dragTok = '';
+                            el.classList.remove('is-dragging');
+                            Array.prototype.forEach.call(host.querySelectorAll('.is-drag-over'), function (x) {
+                                x.classList.remove('is-drag-over');
+                            });
+                        });
+                        el.addEventListener('dragover', function (ev) {
+                            if (!dragTok) {
+                                return;
+                            }
+                            var targetTok = el.getAttribute(attrName) || '';
+                            if (targetTok && targetTok !== dragTok) {
+                                ev.preventDefault();
+                                el.classList.add('is-drag-over');
+                            }
+                        });
+                        el.addEventListener('dragleave', function () {
+                            el.classList.remove('is-drag-over');
+                        });
+                        el.addEventListener('drop', function (ev) {
+                            var targetTok = el.getAttribute(attrName) || '';
+                            el.classList.remove('is-drag-over');
+                            if (!dragTok || !targetTok || dragTok === targetTok) {
+                                return;
+                            }
+                            ev.preventDefault();
+                            onDropToken(dragTok, targetTok);
+                        });
+                    });
+                }
+
+                // Mirrors Web client matchBuiltInKindForView / isDuplicateBuiltInLibraryName so the preview matches the live nav bar.
+                function matchAdminBuiltInKindForName(name) {
+                    var nm = String(name || '').trim().toLowerCase();
+                    if (nm === 'movies' || nm === 'films') { return 'movies'; }
+                    if (nm === 'shows' || nm === 'tv shows' || nm === 'tv' || nm === 'series') { return 'series'; }
+                    if (nm === 'books' || nm === 'ebooks' || nm === 'e-books') { return 'books'; }
+                    if (nm === 'collections' || nm === 'boxsets' || nm === 'box sets') { return 'collections'; }
+                    return '';
+                }
+
+                function matchAdminBuiltInKindForLibrary(lib) {
+                    if (!lib) {
+                        return '';
+                    }
+                    return matchAdminBuiltInKindForName(lib.name) || (String(lib.rawType || '').toLowerCase() === 'boxsets' ? 'collections' : '');
+                }
+
+                function bindAdminNavMoveButtons(host, moveAttr, orderedTokens, onMoved) {
+                    Array.prototype.forEach.call(host.querySelectorAll('button[' + moveAttr + ']'), function (btn) {
+                        btn.addEventListener('click', function (ev) {
+                            ev.preventDefault();
+                            ev.stopPropagation();
+                            var tok = btn.getAttribute('data-nav-token') || '';
+                            var dir = parseInt(btn.getAttribute(moveAttr), 10) || 0;
+                            var curPos = orderedTokens.indexOf(tok);
+                            var targetTok = curPos === -1 ? '' : (orderedTokens[curPos + dir] || '');
+                            if (targetTok && swapAdminNavTokens(tok, targetTok)) {
+                                onMoved(tok, dir);
+                            }
+                        });
+                    });
+                }
+
+                function focusAdminNavMoveButton(host, moveAttr, focusToken, focusDir) {
+                    if (!focusToken) {
+                        return;
+                    }
+                    var fBtn = host.querySelector('button[data-nav-token="' + focusToken + '"][' + moveAttr + '="' + focusDir + '"]');
+                    if (!fBtn || fBtn.disabled) {
+                        fBtn = host.querySelector('button[data-nav-token="' + focusToken + '"]:not(:disabled)');
+                    }
+                    if (fBtn) {
+                        try { fBtn.focus(); } catch (e) {}
+                    }
+                }
+
+                function getAdminOrderedBuiltIns(includeHiddenLiveTv) {
+                    var liveTvOn = Boolean($('#EnableLiveTv') && $('#EnableLiveTv').checked);
+                    var labelMap = {};
+                    CANONICAL_NAV_BUILTINS.forEach(function (b) { labelMap[b.id] = b.label; });
+                    var ordered = [];
+                    currentNavOrder.forEach(function (tok) {
+                        if (labelMap[tok] && (includeHiddenLiveTv || tok !== 'livetv' || liveTvOn)) {
+                            ordered.push({ id: tok, label: labelMap[tok], visible: tok !== 'livetv' || liveTvOn });
+                        }
+                    });
+                    CANONICAL_NAV_BUILTINS.forEach(function (b) {
+                        var exists = ordered.some(function (x) { return x.id === b.id; });
+                        if (!exists && (includeHiddenLiveTv || b.id !== 'livetv' || liveTvOn)) {
+                            ordered.push({ id: b.id, label: b.label, visible: b.id !== 'livetv' || liveTvOn });
+                        }
+                    });
+                    return ordered;
+                }
+
+                function getAdminOrderedLibraries() {
+                    var rank = {};
+                    currentNavOrder.forEach(function (tok, idx) {
+                        if (tok.indexOf('lib:') === 0) {
+                            rank[tok] = idx;
+                        }
+                    });
+                    return availableLibraries.slice().sort(function (a, b) {
+                        var ta = 'lib:' + normalizeIdKey(a.id);
+                        var tb = 'lib:' + normalizeIdKey(b.id);
+                        var ra = Object.prototype.hasOwnProperty.call(rank, ta) ? rank[ta] : 9999;
+                        var rb = Object.prototype.hasOwnProperty.call(rank, tb) ? rank[tb] : 9999;
+                        if (ra !== rb) {
+                            return ra - rb;
+                        }
+                        return availableLibraries.indexOf(a) - availableLibraries.indexOf(b);
+                    });
+                }
+
+                function renderNavBuiltIns(focusToken, focusDir) {
+                    var host = $('#StreamFlixNavBuiltInsList');
+                    if (!host) {
+                        return;
+                    }
+                    var hiddenMap = {};
+                    selectedNavHiddenBuiltIns.forEach(function (id) { hiddenMap[String(id || '').toLowerCase()] = true; });
+                    var allItems = getAdminOrderedBuiltIns(true);
+                    var visibleItems = allItems.filter(function (item) { return item.visible; });
+
+                    host.innerHTML = ''
+                        + '<label class="bfx-lib-chip" style="opacity:.72;cursor:default;">'
+                        + '  <input type="checkbox" checked disabled />'
+                        + '  <span>Home</span>'
+                        + '  <span class="bfx-lib-type">PINNED</span>'
+                        + '</label>'
+                        + allItems.map(function (item) {
+                            var checked = !hiddenMap[item.id];
+                            var vIdx = -1;
+                            for (var k = 0; k < visibleItems.length; k++) {
+                                if (visibleItems[k].id === item.id) {
+                                    vIdx = k;
+                                    break;
+                                }
+                            }
+                            var isFirst = vIdx <= 0;
+                            var isLast = vIdx === -1 || vIdx >= visibleItems.length - 1;
+                            var cls = 'bfx-lib-chip is-sortable' + (item.visible ? '' : ' hide') + (checked ? '' : ' is-unchecked');
+                            var extraId = item.id === 'livetv' ? ' id="StreamFlixNavLiveTvChip"' : '';
+                            return ''
+                                + '<label class="' + cls + '"' + extraId + ' draggable="true" data-nav-sort-token="' + esc(item.id) + '">'
+                                + '  <input type="checkbox" data-nav-builtin="' + esc(item.id) + '"' + (checked ? ' checked' : '') + ' />'
+                                + '  <span>' + esc(item.label) + '</span>'
+                                + '  <span class="bfx-chip-move-group">'
+                                + '    <button type="button" class="bfx-chip-move-btn" data-nav-builtin-move="-1" data-nav-token="' + esc(item.id) + '"' + (isFirst ? ' disabled' : '') + ' title="Move left" aria-label="Move ' + esc(item.label) + ' left">&#8249;</button>'
+                                + '    <button type="button" class="bfx-chip-move-btn" data-nav-builtin-move="1" data-nav-token="' + esc(item.id) + '"' + (isLast ? ' disabled' : '') + ' title="Move right" aria-label="Move ' + esc(item.label) + ' right">&#8250;</button>'
+                                + '  </span>'
+                                + '</label>';
+                        }).join('');
+
+                    Array.prototype.forEach.call(host.querySelectorAll('input[data-nav-builtin]'), function (cb) {
+                        cb.addEventListener('change', function () {
+                            var bid = String(cb.getAttribute('data-nav-builtin') || '').toLowerCase();
+                            var chip = cb.closest ? cb.closest('.bfx-lib-chip') : null;
+                            if (chip) {
+                                chip.classList.toggle('is-unchecked', !cb.checked);
+                            }
+                            selectedNavHiddenBuiltIns = getUncheckedNavBuiltIns();
+                            if (!navLibsTouched && selectedNavLibIds.length === 0) {
+                                renderNavLibraries();
+                            }
+                            renderNavOrderPreview();
+                        });
+                    });
+
+                    bindAdminNavMoveButtons(host, 'data-nav-builtin-move', visibleItems.map(function (item) { return item.id; }), function (tok, dir) {
+                        renderNavBuiltIns(tok, dir);
+                        renderNavOrderPreview();
+                    });
+
+                    bindAdminNavDrag(host, '[data-nav-sort-token]', 'data-nav-sort-token', function (dragTok, targetTok) {
+                        if (moveAdminNavTokenBefore(dragTok, targetTok)) {
+                            renderNavBuiltIns();
+                            renderNavOrderPreview();
+                        }
+                    });
+
+                    focusAdminNavMoveButton(host, 'data-nav-builtin-move', focusToken, focusDir);
+                }
+
+                function syncSelectedNavLibsFromDom() {
+                    if (!heroLibrariesLoaded) {
+                        return;
+                    }
+                    var checkedIds = [];
+                    Array.prototype.forEach.call(page.querySelectorAll('input[data-nav-lib-id]:checked'), function (cb) {
+                        var id = cb.getAttribute('data-nav-lib-id');
+                        if (id) {
+                            checkedIds.push(id);
+                        }
+                    });
+                    selectedNavLibIds = checkedIds.length > 0 ? checkedIds : ['__NONE__'];
+                }
+
+                function renderNavLibraries(focusToken, focusDir) {
                     var wrap = $('#StreamFlixNavLibrariesWrap');
                     var showLibsEl = $('#ShowLibrariesInNav');
                     if (wrap && showLibsEl) {
@@ -69,6 +380,7 @@
                     }
                     if (!availableLibraries.length) {
                         host.innerHTML = '<div class="bfx-empty">No media libraries found yet.</div>';
+                        renderNavOrderPreview();
                         return;
                     }
                     var hasExplicit = selectedNavLibIds.length > 0;
@@ -77,22 +389,137 @@
                     selectedNavLibIds.forEach(function (id) {
                         selectedMap[normalizeIdKey(id)] = true;
                     });
-                    host.innerHTML = availableLibraries.map(function (lib) {
+                    var orderedLibs = getAdminOrderedLibraries();
+                    host.innerHTML = orderedLibs.map(function (lib, idx) {
+                        var tok = 'lib:' + normalizeIdKey(lib.id);
                         var checked = hasExplicit
                             ? (!explicitNone && Boolean(selectedMap[normalizeIdKey(lib.id)]))
                             : true;
                         return ''
-                            + '<label class="bfx-lib-chip">'
+                            + '<label class="bfx-lib-chip is-sortable' + (checked ? '' : ' is-unchecked') + '" draggable="true" data-nav-lib-token="' + esc(tok) + '">'
                             + '  <input type="checkbox" data-nav-lib-id="' + esc(lib.id) + '"' + (checked ? ' checked' : '') + ' />'
                             + '  <span>' + esc(lib.name) + '</span>'
                             + (lib.type ? '<span class="bfx-lib-type">' + esc(lib.type) + '</span>' : '')
+                            + '  <span class="bfx-chip-move-group">'
+                            + '    <button type="button" class="bfx-chip-move-btn" data-nav-lib-move="-1" data-nav-token="' + esc(tok) + '"' + (idx === 0 ? ' disabled' : '') + ' title="Move left" aria-label="Move ' + esc(lib.name) + ' left">&#8249;</button>'
+                            + '    <button type="button" class="bfx-chip-move-btn" data-nav-lib-move="1" data-nav-token="' + esc(tok) + '"' + (idx === orderedLibs.length - 1 ? ' disabled' : '') + ' title="Move right" aria-label="Move ' + esc(lib.name) + ' right">&#8250;</button>'
+                            + '  </span>'
                             + '</label>';
                     }).join('');
                     Array.prototype.forEach.call(host.querySelectorAll('input[data-nav-lib-id]'), function (cb) {
                         cb.addEventListener('change', function () {
                             navLibsTouched = true;
+                            var chip = cb.closest ? cb.closest('.bfx-lib-chip') : null;
+                            if (chip) {
+                                chip.classList.toggle('is-unchecked', !cb.checked);
+                            }
+                            syncSelectedNavLibsFromDom();
+                            renderNavOrderPreview();
                         });
                     });
+                    bindAdminNavMoveButtons(host, 'data-nav-lib-move', orderedLibs.map(function (lib) { return 'lib:' + normalizeIdKey(lib.id); }), function (tok, dir) {
+                        renderNavLibraries(tok, dir);
+                        renderNavOrderPreview();
+                    });
+                    bindAdminNavDrag(host, '[data-nav-lib-token]', 'data-nav-lib-token', function (dragTok, targetTok) {
+                        if (moveAdminNavTokenBefore(dragTok, targetTok)) {
+                            renderNavLibraries();
+                            renderNavOrderPreview();
+                        }
+                    });
+                    focusAdminNavMoveButton(host, 'data-nav-lib-move', focusToken, focusDir);
+                    renderNavOrderPreview();
+                }
+
+                function renderNavOrderPreview(focusToken, focusDir) {
+                    var host = $('#StreamFlixNavOrderBar');
+                    if (!host) {
+                        return;
+                    }
+                    var showLibsOn = Boolean($('#ShowLibrariesInNav') && $('#ShowLibrariesInNav').checked);
+                    var liveTvOn = Boolean($('#EnableLiveTv') && $('#EnableLiveTv').checked);
+                    var hiddenMap = {};
+                    getUncheckedNavBuiltIns().forEach(function (id) { hiddenMap[id] = true; });
+
+                    var libByTok = {};
+                    var visibleLibMap = {};
+                    var suppressBuiltIn = {};
+                    var hasExplicit = selectedNavLibIds.length > 0;
+                    var explicitNone = selectedNavLibIds.indexOf('__NONE__') !== -1;
+                    var selectedMap = {};
+                    selectedNavLibIds.forEach(function (id) { selectedMap[normalizeIdKey(id)] = true; });
+
+                    if (showLibsOn) {
+                        availableLibraries.forEach(function (lib) {
+                            var norm = normalizeIdKey(lib.id);
+                            var tok = 'lib:' + norm;
+                            var nameKind = matchAdminBuiltInKindForName(lib.name);
+                            // Uncustomized default: keep built-in tabs and hide same-named duplicate libraries (Web client parity).
+                            var isChecked = hasExplicit ? (!explicitNone && Boolean(selectedMap[norm])) : !(nameKind && !hiddenMap[nameKind]);
+                            libByTok[tok] = lib;
+                            var matchedKind = matchAdminBuiltInKindForLibrary(lib);
+                            if (isChecked) {
+                                visibleLibMap[tok] = true;
+                                if (matchedKind) {
+                                    suppressBuiltIn[matchedKind] = true;
+                                }
+                            } else if (hasExplicit && matchedKind) {
+                                suppressBuiltIn[matchedKind] = true;
+                            }
+                        });
+                    }
+
+                    var builtInLabelMap = {};
+                    CANONICAL_NAV_BUILTINS.forEach(function (b) { builtInLabelMap[b.id] = b.label; });
+
+                    var activePills = [];
+                    currentNavOrder.forEach(function (tok) {
+                        if (builtInLabelMap[tok]) {
+                            if (tok === 'livetv' && !liveTvOn) {
+                                return;
+                            }
+                            if (!hiddenMap[tok] && !suppressBuiltIn[tok]) {
+                                activePills.push({ token: tok, label: builtInLabelMap[tok], tag: '' });
+                            }
+                        } else if (visibleLibMap[tok] && libByTok[tok]) {
+                            activePills.push({ token: tok, label: libByTok[tok].name, tag: libByTok[tok].type || 'Library' });
+                        }
+                    });
+
+                    host.innerHTML = ''
+                        + '<span class="bfx-nav-order-pill is-pinned"><span>Home</span><span class="bfx-nav-pill-tag">PINNED</span></span>'
+                        + activePills.map(function (p, idx) {
+                            return ''
+                                + '<span class="bfx-nav-order-pill" draggable="true" data-nav-preview-token="' + esc(p.token) + '">'
+                                + '  <span>' + esc(p.label) + '</span>'
+                                + (p.tag ? '<span class="bfx-nav-pill-tag">' + esc(p.tag) + '</span>' : '')
+                                + '  <button type="button" class="bfx-chip-move-btn" data-nav-preview-move="-1" data-nav-token="' + esc(p.token) + '"' + (idx === 0 ? ' disabled' : '') + ' title="Move left" aria-label="Move ' + esc(p.label) + ' left">&#8249;</button>'
+                                + '  <button type="button" class="bfx-chip-move-btn" data-nav-preview-move="1" data-nav-token="' + esc(p.token) + '"' + (idx === activePills.length - 1 ? ' disabled' : '') + ' title="Move right" aria-label="Move ' + esc(p.label) + ' right">&#8250;</button>'
+                                + '</span>';
+                        }).join('');
+
+                    bindAdminNavMoveButtons(host, 'data-nav-preview-move', activePills.map(function (p) { return p.token; }), function (tok, dir) {
+                        renderNavBuiltIns();
+                        renderNavLibraries();
+                        renderNavOrderPreview(tok, dir);
+                    });
+
+                    bindAdminNavDrag(host, '[data-nav-preview-token]', 'data-nav-preview-token', function (dragTok, targetTok) {
+                        if (moveAdminNavTokenBefore(dragTok, targetTok)) {
+                            renderNavBuiltIns();
+                            renderNavLibraries();
+                            renderNavOrderPreview();
+                        }
+                    });
+
+                    var isDef = isAdminNavOrderDefault();
+                    setPill('NavOrderCustomPill', isDef ? '' : 'ok', isDef ? 'Default Order' : 'Customized');
+                    var resetNavBtn = $('#StreamFlixResetNavOrderBtn');
+                    if (resetNavBtn) {
+                        resetNavBtn.disabled = isDef;
+                    }
+
+                    focusAdminNavMoveButton(host, 'data-nav-preview-move', focusToken, focusDir);
                 }
 
                 function getUncheckedNavBuiltIns() {
@@ -143,15 +570,17 @@
                                 return {
                                     id: String(f.ItemId || f.Id || '').trim(),
                                     name: String(f.Name || 'Library').trim(),
-                                    type: cType === 'tvshows' ? 'TV' : (cType === 'movies' ? 'Movies' : (cType || 'Mixed')),
+                                    type: cType === 'tvshows' ? 'TV' : (cType === 'movies' ? 'Movies' : (cType === 'books' ? 'Books' : (cType || 'Mixed'))),
                                     rawType: cType
                                 };
                             })
                             .filter(function (f) {
-                                return f.id && f.rawType !== 'music' && f.rawType !== 'books' && f.rawType !== 'photos' && f.rawType !== 'playlists' && f.rawType !== 'livetv';
+                                return f.id && f.rawType !== 'music' && f.rawType !== 'photos' && f.rawType !== 'playlists' && f.rawType !== 'livetv';
                             });
                         heroLibrariesLoaded = true;
+                        normalizeAdminNavOrder(currentNavOrder);
                         renderHeroLibraries();
+                        renderNavBuiltIns();
                         renderNavLibraries();
                     }).catch(function () {
                         $('#StreamFlixHeroLibrariesList').innerHTML = '<div class="bfx-empty">Could not load library list.</div>';
@@ -715,12 +1144,191 @@
                     return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="11.5" rx="1.8"/><path d="M2 19h20"/></svg>';
                 }
 
+                function formatTicksClock(ticks) {
+                    var secs = Math.floor((Number(ticks) || 0) / 10000000);
+                    if (!(secs > 0)) {
+                        return '0:00';
+                    }
+                    var h = Math.floor(secs / 3600);
+                    var m = Math.floor((secs % 3600) / 60);
+                    var s = secs % 60;
+                    var ss = (s < 10 ? '0' : '') + s;
+                    return h > 0 ? (h + ':' + (m < 10 ? '0' : '') + m + ':' + ss) : (m + ':' + ss);
+                }
+
+                function jellyfinAdminAjax(method, relPath, bodyObj) {
+                    if (window.ApiClient && typeof window.ApiClient.ajax === 'function') {
+                        var opts = {
+                            type: method,
+                            url: ApiClient.getUrl(relPath)
+                        };
+                        if (bodyObj !== undefined) {
+                            opts.data = JSON.stringify(bodyObj);
+                            opts.contentType = 'application/json';
+                        }
+                        if (method === 'GET') {
+                            opts.dataType = 'json';
+                        }
+                        return ApiClient.ajax(opts);
+                    }
+                    return Promise.reject(new Error('Jellyfin ApiClient is unavailable.'));
+                }
+
+                function renderNowPlayingPanel() {
+                    var box = $('#StreamFlixNowPlayingBox');
+                    var host = $('#StreamFlixNowPlayingList');
+                    var pill = $('#StreamFlixStreamsCountPill');
+                    if (!box || !host) {
+                        return;
+                    }
+                    var streams = activeDevices.filter(function (d) { return Boolean(d && d.nowPlaying); });
+                    if (pill) {
+                        pill.classList.toggle('hide', streams.length === 0);
+                        pill.textContent = streams.length + ' watching';
+                    }
+                    if (!streams.length) {
+                        box.classList.add('hide');
+                        host.innerHTML = '';
+                        return;
+                    }
+                    box.classList.remove('hide');
+                    setPill('StreamFlixNowPlayingLivePill', 'ok', streams.length + (streams.length === 1 ? ' Active Stream' : ' Active Streams'));
+                    host.innerHTML = streams.map(function (d) {
+                        var pos = Number(d.positionTicks) || 0;
+                        var dur = Number(d.runTimeTicks) || 0;
+                        var pct = dur > 0 ? Math.max(0, Math.min(100, Math.round((pos / dur) * 100))) : 0;
+                        var pm = String(d.playMethod || '').trim();
+                        var pmClass = pm.toLowerCase() === 'transcode' ? 'amber' : 'green';
+                        var pmLabel = pm === 'DirectPlay' ? 'Direct Play' : (pm === 'DirectStream' ? 'Direct Stream' : (pm || 'Playing'));
+                        var codecPart = (d.transcodeVideoCodec || d.transcodeAudioCodec)
+                            ? (' · ' + [d.transcodeVideoCodec, d.transcodeAudioCodec].filter(Boolean).join('/').toUpperCase())
+                            : '';
+                        var who = d.profileName
+                            ? ((d.profileEmoji ? d.profileEmoji + ' ' : '') + d.profileName)
+                            : (d.jellyfinUsername || 'User');
+                        var sidAttr = d.sessionId ? esc(d.sessionId) : '';
+                        var controlsHtml = sidAttr
+                            ? ('<div class="bfx-row" style="gap:5px;">'
+                                + '<button type="button" class="bfx-btn bfx-btn-sm" data-np-cmd="PlayPause" data-np-sid="' + sidAttr + '">' + (d.isPaused ? 'Resume' : 'Pause') + '</button>'
+                                + '<button type="button" class="bfx-btn bfx-btn-sm" data-np-cmd="Message" data-np-sid="' + sidAttr + '">Message</button>'
+                                + '<button type="button" class="bfx-btn bfx-btn-sm bfx-btn-danger" data-np-cmd="Stop" data-np-sid="' + sidAttr + '">Stop</button>'
+                                + '</div>')
+                            : '';
+                        return ''
+                            + '<div class="bfx-np-card">'
+                            + '  <div class="bfx-np-title">' + esc(d.nowPlaying) + '</div>'
+                            + '  <div class="bfx-np-meta">'
+                            + '    <span><strong>' + esc(who) + '</strong></span>'
+                            + '    <span>· ' + esc(d.deviceName || 'Device') + ' (' + esc(d.appName || 'Client') + ')</span>'
+                            + '    <span class="bfx-badge ' + pmClass + '">' + esc(pmLabel + codecPart) + '</span>'
+                            + (d.isPaused ? '<span class="bfx-badge muted">PAUSED</span>' : '')
+                            + '  </div>'
+                            + (dur > 0
+                                ? ('<div class="bfx-np-bar-track"><div class="bfx-np-bar-fill" style="width:' + pct + '%;"></div></div>')
+                                : '')
+                            + '  <div class="bfx-np-foot">'
+                            + '    <span class="bfx-np-time">' + (dur > 0 ? (esc(formatTicksClock(pos)) + ' / ' + esc(formatTicksClock(dur)) + ' (' + pct + '%)') : 'Live stream') + '</span>'
+                            + controlsHtml
+                            + '  </div>'
+                            + '</div>';
+                    }).join('');
+                }
+
+                function renderServerActivityList() {
+                    var host = $('#StreamFlixActivityList');
+                    if (!host) {
+                        return;
+                    }
+                    if (!serverActivityEntries.length) {
+                        host.innerHTML = '<div class="bfx-empty">No recent server activity entries reported.</div>';
+                        return;
+                    }
+                    host.innerHTML = serverActivityEntries.slice(0, 20).map(function (entry) {
+                        var sev = String(entry.Severity || entry.severity || 'Information').toLowerCase();
+                        var badgeCls = sev.indexOf('err') !== -1 || sev.indexOf('crit') !== -1 ? 'red'
+                            : (sev.indexOf('warn') !== -1 ? 'amber' : 'muted');
+                        var badgeTxt = badgeCls === 'red' ? 'ERROR' : (badgeCls === 'amber' ? 'WARN' : 'INFO');
+                        var title = String(entry.Name || entry.name || entry.Type || entry.type || 'Server event');
+                        var detail = String(entry.ShortOverview || entry.Overview || entry.shortOverview || entry.overview || '');
+                        var rawDate = entry.Date || entry.date || '';
+                        var when = rawDate ? new Date(rawDate).toLocaleString() : '';
+                        return ''
+                            + '<div class="bfx-activity-row">'
+                            + '  <span class="bfx-badge ' + badgeCls + '">' + badgeTxt + '</span>'
+                            + '  <div class="bfx-activity-main">'
+                            + '    <div><strong>' + esc(title) + '</strong></div>'
+                            + (detail ? ('<div class="bfx-activity-sub">' + esc(detail) + '</div>') : '')
+                            + '  </div>'
+                            + (when ? ('<div class="bfx-activity-time">' + esc(when) + '</div>') : '')
+                            + '</div>';
+                    }).join('');
+                }
+
+                function loadServerActivity() {
+                    var host = $('#StreamFlixActivityList');
+                    if (host && !serverActivityEntries.length) {
+                        host.innerHTML = '<div class="bfx-empty">Loading recent server activity…</div>';
+                    }
+                    return jellyfinAdminAjax('GET', 'System/ActivityLog/Entries?startIndex=0&limit=20')
+                        .then(function (res) {
+                            serverActivityEntries = (res && Array.isArray(res.Items)) ? res.Items : [];
+                            renderServerActivityList();
+                        })
+                        .catch(function () {
+                            if (host) {
+                                host.innerHTML = '<div class="bfx-empty">Server activity log unavailable right now. Use Full Activity Log above to view it in Jellyfin Dashboard.</div>';
+                            }
+                        });
+                }
+
+                function stopDevicesAutoRefresh() {
+                    devicesAutoRefreshOn = false;
+                    if (devicesAutoRefreshTimer) {
+                        clearInterval(devicesAutoRefreshTimer);
+                        devicesAutoRefreshTimer = null;
+                    }
+                    var btn = $('#StreamFlixAutoRefreshDevicesBtn');
+                    if (btn) {
+                        btn.textContent = 'Auto-Refresh: Off';
+                        btn.setAttribute('aria-pressed', 'false');
+                        btn.classList.remove('bfx-btn-red');
+                    }
+                }
+
+                function toggleDevicesAutoRefresh() {
+                    if (devicesAutoRefreshOn) {
+                        stopDevicesAutoRefresh();
+                        return;
+                    }
+                    devicesAutoRefreshOn = true;
+                    var btn = $('#StreamFlixAutoRefreshDevicesBtn');
+                    if (btn) {
+                        btn.textContent = 'Auto-Refresh: 10s';
+                        btn.setAttribute('aria-pressed', 'true');
+                        btn.classList.add('bfx-btn-red');
+                    }
+                    loadActiveDevices();
+                    loadServerActivity();
+                    devicesAutoRefreshTimer = setInterval(function () {
+                        if (!page.isConnected || (activeConfigTab !== 'devices' && activeConfigTab !== 'all')) {
+                            stopDevicesAutoRefresh();
+                            return;
+                        }
+                        if (document.hidden) {
+                            return;
+                        }
+                        loadActiveDevices();
+                        loadServerActivity();
+                    }, 10000);
+                }
+
                 function renderActiveDevicesList() {
                     var host = $('#StreamFlixActiveDevicesList');
                     if (!host) {
                         return;
                     }
                     setPill('StreamFlixDevicesCountPill', activeDevices.length > 0 ? 'ok' : '', activeDevices.length + ' signed in');
+                    renderNowPlayingPanel();
                     renderStatus();
 
                     Array.prototype.forEach.call(page.querySelectorAll('[data-dev-filter]'), function (fBtn) {
@@ -797,7 +1405,79 @@
                 });
                 $('#StreamFlixRefreshDevicesBtn').addEventListener('click', function () {
                     loadActiveDevices();
+                    loadServerActivity();
                 });
+                if ($('#StreamFlixRefreshActivityBtn')) {
+                    $('#StreamFlixRefreshActivityBtn').addEventListener('click', function () {
+                        loadServerActivity();
+                    });
+                }
+                if ($('#StreamFlixAutoRefreshDevicesBtn')) {
+                    $('#StreamFlixAutoRefreshDevicesBtn').addEventListener('click', toggleDevicesAutoRefresh);
+                }
+                if ($('#StreamFlixScanAllLibrariesBtn')) {
+                    $('#StreamFlixScanAllLibrariesBtn').addEventListener('click', function () {
+                        var btn = $('#StreamFlixScanAllLibrariesBtn');
+                        btn.disabled = true;
+                        jellyfinAdminAjax('POST', 'Library/Refresh')
+                            .then(function () {
+                                btn.disabled = false;
+                                toast('Library scan queued on Jellyfin server.');
+                                setTimeout(loadServerActivity, 1200);
+                            })
+                            .catch(function (err) {
+                                btn.disabled = false;
+                                toast((err && err.message) || 'Could not queue library scan.');
+                            });
+                    });
+                }
+                if ($('#StreamFlixNowPlayingList')) {
+                    $('#StreamFlixNowPlayingList').addEventListener('click', function (e) {
+                        var cmdBtn = e.target.closest('button[data-np-cmd]');
+                        if (!cmdBtn) {
+                            return;
+                        }
+                        var cmd = cmdBtn.getAttribute('data-np-cmd');
+                        var sid = cmdBtn.getAttribute('data-np-sid');
+                        if (!cmd || !sid) {
+                            return;
+                        }
+                        if (cmd === 'Message') {
+                            promptText('Send an on-screen message to this active player.', 'Message Player', 'Send', 'Message text').then(function (text) {
+                                if (!text) {
+                                    return;
+                                }
+                                cmdBtn.disabled = true;
+                                jellyfinAdminAjax('POST', 'Sessions/' + encodeURIComponent(sid) + '/Message', {
+                                    Header: ($('#CustomBrandName').value || '').trim() || 'StreamFlix',
+                                    Text: text.slice(0, 300),
+                                    TimeoutMs: 8000
+                                }).then(function () {
+                                    cmdBtn.disabled = false;
+                                    toast('Message sent to player.');
+                                }).catch(function (err) {
+                                    cmdBtn.disabled = false;
+                                    toast((err && err.message) || 'Could not send message to player.');
+                                });
+                            });
+                            return;
+                        }
+                        if (cmd !== 'PlayPause' && cmd !== 'Stop') {
+                            return;
+                        }
+                        cmdBtn.disabled = true;
+                        jellyfinAdminAjax('POST', 'Sessions/' + encodeURIComponent(sid) + '/Playing/' + encodeURIComponent(cmd))
+                            .then(function () {
+                                cmdBtn.disabled = false;
+                                toast(cmd === 'Stop' ? 'Playback stopped on remote client.' : 'Toggled pause/resume on remote client.');
+                                setTimeout(loadActiveDevices, 650);
+                            })
+                            .catch(function (err) {
+                                cmdBtn.disabled = false;
+                                toast((err && err.message) || 'Could not control remote session.');
+                            });
+                    });
+                }
                 $('#StreamFlixActiveDevicesList').addEventListener('click', function (e) {
                     var btn = e.target.closest('button[data-dev-revoke]');
                     if (!btn) {

@@ -6,6 +6,7 @@ import {
     rootDir,
     jsDir,
     cssDir,
+    cssFiles,
     ctrlDir,
     combinedJs,
     configJs,
@@ -307,7 +308,7 @@ export async function runIssuesAndPolishChecks() {
             'applyConfigFromServerResponse must resync the #itemDetailPage kicker on live brand changes');
         assert.match(js11, /backdropOwnerId === item\.Id/, 'Hero modal must not overwrite #itemBackdrop owned by a different active #itemDetailPage item');
         const detailSrc = js06.slice(js06.indexOf('    var DETAIL_KICKER_TYPES'), js06.indexOf('    /* Jellyfin Quick Connect'));
-        const backdropUrlSrc = (js08.match(/function getItemBackdropUrl\([\s\S]*?\n {4}\}\n/) || [])[0];
+        const backdropUrlSrc = (js08.match(/function buildItemImageUrl\([\s\S]*?function getItemBackdropUrl\([\s\S]*?\n {4}\}\n/) || [])[0];
         assert.ok(detailSrc.includes('function enhanceItemDetailPage()') && backdropUrlSrc);
 
         const parseSimple = (s) => {
@@ -421,7 +422,7 @@ export async function runIssuesAndPolishChecks() {
         assert.match(detailCss, /\.bfx-col-row\.is-member\b/, 'Add to collection styles must be present');
 
         assert.match(wpCs, /\[HttpPost\("WatchParty\/InviteQr"\)\]/, 'Server must expose POST /StreamFlix/WatchParty/InviteQr');
-        assert.match(wpCs, /StreamFlixWatchPartyService\.IsRoomActive\(cleanRoomId\)/, 'InviteQr must verify room is active');
+        assert.match(wpCs, /StreamFlixWatchPartyService\.GetRoomSnapshot\(cleanRoomId\)[\s\S]{0,160}IsWatchPartyRoomVisibleToCaller\(caller,\s*resolvedProfile,\s*roomSnap\)/, 'InviteQr must verify room is active and visible to caller');
         assert.match(wpCs, /BuildExternalServerBaseUrl\(request\?\.ClientOrigin\)/, 'InviteQr must build trusted external/LAN base URL');
         assert.match(gpCs, /WatchPartyRoomId[\s\S]*?comboQrSvg/, 'GuestPasses/Create must return comboUrl and comboQrSvg for active Watch Party rooms');
         assert.match(wpJs, /\/StreamFlix\/WatchParty\/InviteQr/, 'Watch Together modal must fetch local SVG QR for Household invite link');
@@ -430,7 +431,7 @@ export async function runIssuesAndPolishChecks() {
         assert.match(wpJs, /mountSanitizedQrSvg\(/, 'Watch Party QR rendering must sanitize SVG via mountSanitizedQrSvg');
         assert.match(wpCss, /\.bfx-wp-qr-zoom-frame\b/, 'Watch Party enlarged QR CSS must be present');
         assert.match(wpCs, /\/web\/index\.html\?watchparty=/, 'Household invite URL must target /web/index.html so proxies keep ?watchparty=');
-        assert.match(gpCs, /ResolveGuestPassWatchPartyRoom\(cleanWpRoom[\s\S]*?config\.GuestPasses\.Insert\(0, pass\)/, 'GuestPasses/Create must reject ended Watch Party rooms before persisting the pass');
+        assert.match(gpCs, /ResolveGuestPassWatchPartyRoom\(cleanWpRoom[\s\S]*?nextPasses\.Insert\(0, pass\);\s*config\.GuestPasses = nextPasses;/, 'GuestPasses/Create must reject ended Watch Party rooms before persisting the pass');
         assert.match(gpCs, /ActionResult\? ResolveGuestPassWatchPartyRoom\([\s\S]*?room_not_found/, 'Watch Party room validation must return room_not_found for ended rooms');
         assert.match(css01, /body\.streamflix-in-video-player \.streamflix-modal-backdrop:not\(\.is-over-player\),/, 'In-player modal hiding must exempt .is-over-player backdrops');
         assert.match(js14, /\.streamflix-modal-backdrop\.is-over-player:not\(\.streamflix-modal-leave\)/, 'D-pad arrows must work for modals opened over the video player');
@@ -968,6 +969,10 @@ export async function runIssuesAndPolishChecks() {
         castCtx.icon = (name) => '<svg data-icon="' + name + '"></svg>';
         castCtx.escapeHtml = (s) => String(s);
         castCtx.safeHttpOrRelativeUrl = (u) => u;
+        const core01a = fs.readFileSync(path.join(jsDir, '01a-core-state-and-storage.js'), 'utf8');
+        const fmtStart = core01a.indexOf('    function formatClockSeconds(');
+        const fmtEnd = core01a.indexOf('\n    function formatDurationMinutes(', fmtStart);
+        vm.runInContext(core01a.slice(fmtStart, fmtEnd), castCtx);
         vm.runInContext(barSlice, castCtx);
 
         castCtx.state.remoteCastState = Object.assign({}, sortedSessions[0], {
@@ -1081,8 +1086,8 @@ export async function runIssuesAndPolishChecks() {
         assert.match(css09Full, /\.bfx-wp-modal\s*\{[^}]*padding:\s*0\s*!important;[^}]*overflow:\s*hidden\s*!important;/, 'Watch Together modal outer shell must clip rounded corners cleanly');
         assert.match(css09Full, /#bfx-wp-modal-root\s*\{[^}]*overflow-y:\s*auto;/, 'Watch Together modal scrolling must live on #bfx-wp-modal-root');
         assert.doesNotMatch(js12cFull, /SYNCED CINEMA/, 'Watch Together idle kicker copy bloat must stay trimmed');
-        assert.match(js12cFull, /function getEligibleGuestProfiles\(\)\s*\{[\s\S]{0,300}String\(p\.id\)\s*!==\s*activePid/, 'Guest Party dropdown must exclude active profile');
-        assert.match(css06Full, /\.bfx-modal-more-menu\s*\{[\s\S]*?right:\s*0;\s*left:\s*auto;/, 'Detail modal More menu must right-align to avoid right-edge clipping');
+        assert.match(js12cFull, /function getEligibleGuestProfiles\(\)\s*\{[\s\S]{0,700}String\(p\.id\)\s*!==\s*activePid[\s\S]{0,300}guestProfileRules\.canUseAutoGuest\) \? others : eligible;/, 'Guest Party dropdown must exclude the active profile unless it is the only eligible target for a restricted manager');
+        assert.match(css06Full, /\.bfx-modal-more-menu\s*\{[\s\S]*?position:\s*fixed;[\s\S]*?max-height:\s*calc\(100vh - 24px\);[\s\S]*?overflow-y:\s*auto;/, 'Detail modal More menu must use viewport-clamped fixed positioning to avoid top/edge clipping');
         assert.doesNotMatch(css01, /::-webkit-scrollbar-thumb\s*\{[^}]*var\(--streamflix-red\)\s*!important/, 'Global scrollbar thumb must not force bright red !important');
         assert.doesNotMatch(hubJs, /state\.searchRecentTimer\s*=\s*setTimeout/, 'Search input must not auto-save partial mid-typing queries');
 
@@ -1185,7 +1190,7 @@ export async function runIssuesAndPolishChecks() {
         assert.match(css08aFull, /body\.bfx-server-select-route:not\(\.bfx-settings-offset-header\) #selectServerPage:not\(\.hide\) \{\s*padding-top: 72px !important;/, 'Classic #selectServerPage must clear the fixed header');
         assert.match(css07Full, /body\.bfx-active:not\(\.bfx-settings-route\):has\(\.MuiToolbar-root svg\[data-testid="ArrowBackIcon"\]\) #bfx-fixed-corner-brand/, 'ArrowBackIcon corner-brand shift must not apply on Settings');
         assert.match(css08aFull, /body\.bfx-active\.bfx-settings-route #bfx-fixed-corner-brand \{\s*left: max\(16px, var\(--bfx-gutter, 4%\)\) !important;[\s\S]*?@media \(max-width: 600px\) \{\s*body\.bfx-active\.bfx-settings-route #bfx-fixed-corner-brand \{\s*left: 14px !important;/, 'Settings must restore the default corner-brand offset on desktop and phones');
-        assert.match(css09bFull, /html\.bfx-no-flex-gap \.bfx-dd-tile > \* \+ \* \{\s*margin-left: 10px;/, 'Row-direction .bfx-dd-tile flex-gap fallback must use a horizontal margin');
+        assert.match(css09bFull, /html\.bfx-no-flex-gap \.bfx-dd-tile > \* \+ \* \{\s*margin-left: 7px;/, 'Row-direction .bfx-dd-tile flex-gap fallback must use a horizontal margin');
         assert.match(js06aFull, /\(\(!isGuest \|\| showSwitchServerRow\) \? '<div class="streamflix-dd-divider"><\/div>' : ''\)/, 'Guest Pass dropdown must keep a divider above Switch Server');
         assert.match(js03Full, /if \(!window\.closed\) \{\s*showToast\('Your screen is signed in\. You can close this tab\.'/, 'TV QR approval must tell the user to close the tab when window.close() is blocked');
         assert.match(js04Full, /streamflix-gate-switch-server-btn/, 'Sign-In Gate must expose Switch Server button on JMP/multi-server clients');
@@ -1232,7 +1237,30 @@ export async function runIssuesAndPolishChecks() {
         assert.match(wpCtrlCs, /var resolvedTicks = libItem\.RunTimeTicks is > 0 \? libItem\.RunTimeTicks : \(runTimeTicks is > 0 \? runTimeTicks : null\);/, 'Watch Party runtime must prefer server library metadata over client-supplied ticks');
         assert.match(gpCtrlCs, /movieCompleted\s*\? BadRequest\(new \{ message = "Start the next title before creating a Watch Party Guest Pass\." \}\)/, 'CreateGuestPass must reject movie-completed Watch Party rooms');
         assert.equal((gpCtrlCs.match(/ResolveGuestPassWatchPartyRoom\(cleanWpRoom, out wpItemId, out wpItemName\)/g) || []).length, 2, 'CreateGuestPass must validate the room both before and under SyncLock');
-        assert.equal((gpCtrlCs.match(/config\.Profiles\?\.ToArray\(\) \?\? Array\.Empty<StreamFlixProfileConfig>\(\)/g) || []).length, 2, 'Guest profile helpers must snapshot config.Profiles');
+        assert.ok((gpCtrlCs.match(/config\.Profiles\?\.ToArray\(\) \?\? Array\.Empty<StreamFlixProfileConfig>\(\)/g) || []).length >= 3, 'Guest profile helpers must snapshot config.Profiles');
+
+        // 9b. Auto-guest gating, delegated-manager target rules, copy-on-write profile writers & scoping parity
+        const profilesCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Controllers/StreamFlixController.Profiles.cs'), 'utf8');
+        const avatarsCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Controllers/StreamFlixController.AvatarsAndPrefs.cs'), 'utf8');
+        const clientApiCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Controllers/StreamFlixController.ClientApi.cs'), 'utf8');
+        const mainCtrlCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Controllers/StreamFlixController.cs'), 'utf8');
+        const compatPlaybackCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Services/JellyfinCompat.ClientApiAndPlayback.cs'), 'utf8');
+        assert.match(gpCtrlCs, /if \(IsAutoGuestProfileRequest\(request\.ProfileId\)\)\s*\{[\s\S]{0,200}if \(!CanCallerUseAutoGuest\(config, caller\)\)[\s\S]{0,500}EnsureOrResolveAutoGuestProfileAsync\(config\)/, 'CreateGuestPass must reject unauthorized auto_guest requests before provisioning a Jellyfin user');
+        assert.equal((gpCtrlCs.match(/ResolveGuestPassProfileOptions\(config, caller\)/g) || []).length, 2, 'List and Create Guest Pass responses must share one profile-options resolver');
+        assert.match(gpCtrlCs, /defaultGuestProfileId,\s*canUseAutoGuest,\s*\}\);/, 'GET /StreamFlix/GuestPasses must return canUseAutoGuest');
+        assert.match(gpCtrlCs, /canUseAutoGuest = nextCanUseAutoGuest,/, 'POST /StreamFlix/GuestPasses/Create must return canUseAutoGuest');
+        assert.match(gpCtrlCs, /\|\| !string\.IsNullOrWhiteSpace\(targetProfile\.GoogleAccountEmail\)\)\s*\{\s*return false;\s*\}[\s\S]{0,200}return IsAutoProvisionedGuestProfile\(targetProfile\) \|\| !IsExternalUserProfile\(targetProfile\);/, 'Delegated managers must never bypass PIN/SSO locks on Guest-named profiles');
+        assert.match(gpCtrlCs, /FindGuestPassManagerProfile[\s\S]{0,400}IsProfileLinkedToUserId\(p, uid\) && IsProfileAllowedGuestPassManager\(config, p\)/, 'Guest Pass target checks must resolve only an allowed manager profile');
+        assert.match(gpCtrlCs, /if \(callerProfile == null\s*\|\| targetProfile == null/, 'Delegated target check must fail closed without a manager profile');
+        assert.match(js12Full, /canUseAutoGuest && !hasDefaultGuest/, 'Guest Passes modal must only offer auto_guest when the server permits it');
+        assert.match(js12Full, /canUseAutoGuest = Boolean\(res && res\.canUseAutoGuest\);/, 'Guest Passes modal must hydrate canUseAutoGuest from the list response');
+        assert.match(js12cFull, /var source = guestProfileRules\.profiles \|\| \(isAdmin \? getProfiles\(\) : \[\]\);/, 'Watch Party Guest Pass picker must use server-scoped eligible profiles for non-admins');
+        assert.match(js12cFull, /var profOpts = \(canAutoGuest\s*\?\s*'<option value="auto_guest"/, 'Watch Party Guest Pass picker must only render auto_guest when permitted');
+        assert.doesNotMatch(profilesCs, /(GuestPassManagerProfileIds|GuestPasses|DeletedProfileIds)\??\.(RemoveAll|Remove|Add|Insert|Clear)\(/, 'Profile writers must replace shared config lists copy-on-write');
+        assert.match(mainCtrlCs, /IsOwnProfileScopedJellyfinCaller\(PluginConfiguration config, CallerContext caller\) =>\s*caller\.Session != null[\s\S]{0,200}: !\(config\.BypassLoginGateOnLan && caller\.IsLocalLan\) && caller\.IsJellyfinAuthenticated && caller\.JellyfinUser != null;/, 'Own-profile scoping must cover raw non-admin Jellyfin tokens outside LAN bypass');
+        assert.match(avatarsCs, /IsOwnProfileScopedJellyfinCaller\(config, caller\)\s*&& !IsProfileLinkedToUserId\(profile, ResolveScopedJellyfinUserId\(caller\)\)\)/, 'Profile avatar reads must scope raw non-admin Jellyfin tokens to their own profile');
+        assert.match(compatPlaybackCs, /if \(enforceKidsSafeRatings && children\.Count == 0\)\s*\{\s*return null;/, 'Kids collection showcase must hide BoxSets with no kids-safe children');
+        assert.match(clientApiCs, /var hasSharedHouseholdSession = caller != null[\s\S]{0,300}: config\.BypassLoginGateOnLan && caller\.IsLocalLan && !IsGateUnconfigured\(config\)\);/, 'Client API VerifyPin must honor LAN bypass household parity');
         assert.doesNotMatch(js12cFull, /\/StreamFlix\/Auth\/Logout/, 'Guest teardown must not call a non-existent logout route');
         assert.match(js12SyncFull, /function detachEndedWatchPartyCleanly\(notifyViewer, customMessage, opts\)[\s\S]*?if \(wpGuestScope \|\| options\.forceGuestTeardown\)[\s\S]*?apiBase\(\) \+ '\/Sessions\/Logout'[\s\S]*?keepalive: true[\s\S]*?'X-Emby-Token': guestTok[\s\S]*?if \(options\.skipEndedGate\)/, 'Guest teardown must revoke the Jellyfin token via /Sessions/Logout and support forced/gate-less teardown');
         const applyCfgSrc = js02Full.slice(js02Full.indexOf('    function applyConfigFromServerResponse'), js02Full.indexOf('        if (!resolvedAccess) {\n            clearAdminAuth();'));
@@ -1248,6 +1276,1374 @@ export async function runIssuesAndPolishChecks() {
         assert.equal((js12dFull.match(/!isVideoPlayerActive\(\)[^\n]*&& !document\.getElementById\('bfx-wp-modal-root'\)\) \{\s*openWatchTogetherModal\(\{\}\);/g) || []).length, 2, 'Pending Watch Party auto-open must not stack duplicate modals');
         assert.match(js12dFull, /var switchTargetHtml = \(hasDifferentTarget && canControl && !guestTitleLocked\)/, 'Scoped Guest Passes must not see Switch Party once the title is locked');
         assert.match(js12dFull, /if \(leavingWpGuest\) \{[\s\S]*?m\.close\(\);\s*detachEndedWatchPartyCleanly\(false, 'You left the Watch Party\.', \{ forceGuestTeardown: true \}\);/, 'Scoped Guest Pass Leave must end the guest session instead of auto-rejoining');
+
+        // 10. Full Books Library Support, Remote Subtitle Search & UI Polish / Bloat Removal
+        {
+            const compatCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Services/JellyfinCompat.cs'), 'utf8');
+            const filterCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Services/StreamFlixStartupFilter.cs'), 'utf8');
+            const js01aFull = fs.readFileSync(path.join(jsDir, '01a-core-state-and-storage.js'), 'utf8');
+            const js01bFull = fs.readFileSync(path.join(jsDir, '01b-api-and-auth-transport.js'), 'utf8');
+            const js07bFull = fs.readFileSync(path.join(jsDir, '07b-video-player-drawers-and-skip.js'), 'utf8');
+            const js08bFull = fs.readFileSync(path.join(jsDir, '08b-search-and-hub-cards.js'), 'utf8');
+            const js09aFull = fs.readFileSync(path.join(jsDir, '09a-smart-collections-and-catalog.js'), 'utf8');
+            const js09bFull = fs.readFileSync(path.join(jsDir, '09b-livetv-and-hub-render.js'), 'utf8');
+            const js11Full = fs.readFileSync(path.join(jsDir, '11-media-detail-modal.js'), 'utf8');
+            const js11bFull = fs.readFileSync(path.join(jsDir, '11b-manage-media-tools.js'), 'utf8');
+            const js14bFull = fs.readFileSync(path.join(jsDir, '14b-dpad-and-command-palette.js'), 'utf8');
+            const css05Full = fs.readFileSync(path.join(cssDir, '05-phone-tv-and-player-drawers.css'), 'utf8');
+            const css06Full = fs.readFileSync(path.join(cssDir, '06-login-top10-and-detail-modal.css'), 'utf8');
+            const css09aFull = fs.readFileSync(path.join(cssDir, '09a-kids-and-watch-together.css'), 'utf8');
+            const cfgHtml = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Configuration/configPage.html'), 'utf8');
+
+            // 10a. Books support & Kids fail-closed gating
+            assert.match(compatCs, /var totalBooksCount = enforceKidsSafeRatings \? 0 : SafeGetCount\(libraryManager, booksCountQuery\);/, 'HubBootstrap Books count must fail closed in Kids Mode');
+            assert.match(compatCs, /if \(!enforceKidsSafeRatings && totalBooksCount > 0\)/, 'HubBootstrap Books query must fail closed in Kids Mode');
+            assert.match(compatCs, /BaseItemKind\.Book/, 'HubBootstrap must query BaseItemKind.Book');
+            assert.equal((js01bFull.match(/nav_books:/g) || []).length, 14, 'All 14 locales must define nav_books');
+            assert.match(js08aFull, /function openBookReaderItem\(/, 'Book reader launch helper must exist');
+            assert.match(js08bFull, /function getBookFormatLabel\(/, 'Book format badge helper must exist');
+            assert.match(js09aFull, /if \(kidsOn && ct === 'books'\)/, 'Book libraries must stay hidden in Kids Mode');
+            assert.match(js09aFull, /pills\.push\(\{ id: 'books', label: sfT\('nav_books'\), hide: !hasBooksTab \}\);/, 'Built-in Books nav pill must exist');
+            assert.match(js09aFull, /d\.allBooks \|\| \[\]/, 'Interactive card binding must index d.allBooks');
+            assert.match(js09bFull, /else if \(cat === 'books'\)/, 'Hub must render dedicated Books category view');
+            assert.match(js09bFull, /data-mylist-filter="books"[\s\S]*?sfT\('nav_books'\)/, 'My List must support Books filter chip');
+            assert.match(js11Full, /var isBookItem =[\s\S]*?playBtnInitialLabel = isBookItem[\s\S]*?'Continue Reading' : 'Read'/, 'Detail modal must customize layout for Books');
+            assert.match(cfgHtml, /data-nav-builtin="books"/, 'Admin Console must include Books built-in nav toggle');
+
+            // 10b. Remote Subtitle Search & security gating
+            assert.match(filterCs, /IsSubtitleManagementRequest\(method, reqPath\)[\s\S]*?TryRejectRestrictedUserEndpointAsync\(context, "search or modify subtitles"\)/, 'StartupFilter must block Guest and Kids users from remote subtitle search/modification');
+            assert.match(js11bFull, /function canManageSubtitlesForItem\(item, onPolicyLoaded\)/, 'Subtitle permission helper must exist');
+            assert.match(js11bFull, /function openRemoteSubtitleSearchModal\(item, opts\)/, 'Remote Subtitle Search modal must exist');
+            assert.match(js11bFull, /\/RemoteSearch\/Subtitles\//, 'Remote Subtitle Search must call Jellyfin RemoteSearch/Subtitles API');
+            assert.match(js11bFull, /\/Videos\/' \+ encodeURIComponent\(itemId\) \+ '\/Subtitles\//, 'External subtitle delete must call Jellyfin DELETE /Videos/{id}/Subtitles/{idx}');
+            assert.match(js11Full, /id="streamflix-modal-sub-search-btn"/, 'Detail modal must include inline Find Subtitles trigger');
+            assert.match(js07bFull, /id="bfx-tracks-sub-search-btn"/, 'Video Player Audio & Subtitles popover must include Search Subtitles button');
+            assert.match(css06Full, /\.bfx-sub-modal\s*\{/, 'Remote Subtitle Search modal CSS must exist');
+            assert.match(css05Full, /\.bfx-tracks-sub-search-btn\s*\{/, 'Video player OSD subtitle search button CSS must exist');
+
+            // 10c. UI polish & verified bloat removal + runtime formatter checks
+            assert.doesNotMatch(js01aFull, /\bheroPaused\b|\bnotificationsLoadedForUser\b|\bnotificationsLoading\b/, 'Dead state properties must stay removed');
+            assert.doesNotMatch(js01bFull, /\bnew_badge:|\bquick_jump:/, 'Unused i18n keys must stay removed');
+            assert.match(js14bFull, /function openShortcutsGuideModal\(\)[\s\S]*?openModal\([\s\S]*?onClose:[\s\S]*?document\.removeEventListener\('keydown', onQuestionKey\)/, 'Shortcuts Guide modal must use openModal to prevent keydown listener leaks');
+            assert.match(js14bFull, /function openCommandPaletteModal\(\)[\s\S]*?openModal\([\s\S]*?onClose:[\s\S]*?document\.removeEventListener\('keydown', onPaletteKey, true\)/, 'Command Palette modal must use openModal to prevent keydown listener leaks');
+            assert.match(css09aFull, /#streamflix-account-dropdown \.bfx-dd-tile-label\s*\{[\s\S]*?overflow:\s*hidden !important;[\s\S]*?text-overflow:\s*ellipsis !important;/, 'Account menu quick tile labels must clip cleanly with ellipsis');
+            assert.match(css05Full, /\.streamflix-detail-close:focus-visible/, 'Desktop :focus-visible outline rules must cover interactive StreamFlix controls');
+
+            // 10d. Book reader dispatch, mid-playback subtitle tracks, Kids Books fail-closed, hover preview & palette Books
+            const js07aFull = fs.readFileSync(path.join(jsDir, '07a-video-player-osd-core.js'), 'utf8');
+            const js10Full = fs.readFileSync(path.join(jsDir, '10-personalized-rows-and-hover.js'), 'utf8');
+            const js12bFull = fs.readFileSync(path.join(jsDir, '12b-kids-mode.js'), 'utf8');
+            assert.match(js08aFull, /var mediaTypeAttr = itemType === 'Book'\s*\? 'Book'/, 'Shortcut dispatch must tag Books with data-mediatype="Book"');
+            assert.match(js08aFull, /function openBookReaderItem\([\s\S]*?if \(tryInPlaceJellyfinShortcutPlay\(id, [^\n]*\)\) \{\s*return;\s*\}[\s\S]*?var pm = /, 'Book reader must dispatch through Jellyfin shortcuts before playbackManager/details fallbacks');
+            assert.match(js07bFull, /function showOsdDynamicSubtitleTrack\(idx\)[\s\S]*?'\/Subtitles\/' \+ encodeURIComponent\(String\(idx\)\) \+ '\/0\/Stream\.vtt'[\s\S]*?buildJellyfinAuthHeaders\([\s\S]*?new Blob\(\[vtt\], \{ type: 'text\/vtt' \}\)[\s\S]*?trackEl\.track\.mode = 'showing'/, 'Mid-playback subtitles must load as an authenticated WebVTT Blob track');
+            assert.match(js07bFull, /function clearOsdDynamicSubtitleTrack\(\)[\s\S]*?removeChild\(dyn\.el\)[\s\S]*?URL\.revokeObjectURL\(dyn\.url\)/, 'Dynamic subtitle track teardown must remove the <track> and revoke its Blob URL');
+            assert.match(js07bFull, /clearOsdDynamicSubtitleTrack\(\);\s*if \(safeIdx >= 0 && isOsdDynamicSubtitleIndex\(safeIdx\)\) \{\s*playerIdx = -1;/, 'Track switches must tear down the dynamic track and turn native subtitles off for dynamic indices');
+            assert.match(js07aFull, /function unbindOsdVideo\(\)[\s\S]*?clearOsdDynamicSubtitleTrack\(\);/, 'Exiting playback must tear down the dynamic subtitle track');
+            assert.match(js07bFull, /onSubtitleDeleted: function \(deletedIdx\)[\s\S]*?applyOsdTrackSelection\('subtitle', -1, true\)/, 'Deleting the active external subtitle must reset the OSD selection');
+            assert.match(js07bFull, /var wasPlaying = Boolean\(!inWatchParty && /, 'Subtitle search must not pause/resume during Watch Party playback');
+            assert.doesNotMatch(js07bFull, /Subtitle downloaded and selected\./, 'Subtitle download must not double-toast in the video player');
+            assert.match(js11bFull, /opts\.onSubtitleDeleted\(safeIdx\)/, 'Subtitle modal must notify callers about deleted external subtitles');
+            assert.match(js09aFull, /IncludeItemTypes=Movie,Series' \+ \(allowBooks \? ',Book' : ''\)/, 'Browse filters must include Books outside Kids Mode');
+            assert.match(js09aFull, /state\.browseFilter\.items = filterItemsForKidsMode\(/, 'Browse filter results must pass through the Kids filter');
+            assert.match(js10Full, /item\.Type === 'Book'\s*\|\| item\.Type === 'Audio' \|\| item\.Type === 'AudioBook'[^\n]*resolveItemTrailerDescriptor/, 'Hover preview must never resolve trailers for Books or audio');
+            assert.match(js10Full, /isBook \? \(inProgress \? 'Continue Reading' : 'Read'\)/, 'Hover preview CTA must use reading labels for Books');
+            assert.match(js14bFull, /!isKidsProfileActive\(\) && state\.hubData && state\.hubData\.allBooks/, 'Command Palette must search local Books outside Kids Mode');
+            assert.match(js14bFull, /it\.Type === 'Book' \? 'Book' : 'Movie'/, 'Command Palette must label Books as Book');
+            assert.match(js14bFull, /if \(!m\.isClosed\(\)\) \{ renderList\(\); \}/, 'Command Palette async results must not render into a closed modal');
+
+            const kidsFilterStart = js12bFull.indexOf('    function filterItemsForKidsMode(');
+            const kidsFilterEnd = js12bFull.indexOf('\n    function itemMatchesKidsWorld(', kidsFilterStart);
+            const kidsCtx = vm.createContext({ kidsOn: true });
+            vm.runInContext('function isKidsProfileActive() { return kidsOn; }\n' + js12bFull.slice(kidsFilterStart, kidsFilterEnd), kidsCtx);
+            const kidsPool = [{ Type: 'Book', Name: 'Dune' }, { Type: 'Movie', OfficialRating: 'G' }, { Type: 'Movie', OfficialRating: 'R' }];
+            const kidsKept = kidsCtx.filterItemsForKidsMode(kidsPool);
+            assert.equal(kidsKept.length, 1, 'Kids filter must reject Books and adult ratings');
+            assert.equal(kidsKept[0].Type, 'Movie');
+            kidsCtx.kidsOn = false;
+            assert.equal(kidsCtx.filterItemsForKidsMode(kidsPool).length, 3, 'Non-Kids profiles must keep Books');
+
+            const fmtCtx = vm.createContext({});
+            const fmtSliceStart = js01aFull.indexOf('    function formatClockSeconds(');
+            const fmtSliceEnd = js01aFull.indexOf('\n    var SVG_NS =', fmtSliceStart);
+            vm.runInContext(js01aFull.slice(fmtSliceStart, fmtSliceEnd), fmtCtx);
+            assert.equal(fmtCtx.formatClockSeconds(65, false), '1:05');
+            assert.equal(fmtCtx.formatClockSeconds(3661, true), '1:01:01');
+            assert.equal(fmtCtx.formatDurationMinutes(120), '2h', 'Exact hours must not leave trailing whitespace');
+            assert.equal(fmtCtx.formatDurationMinutes(125), '2h 5m');
+            assert.equal(fmtCtx.formatDurationMinutes(42), '42m');
+        }
+
+        // 11. CodeQL remediation & security/stability hardening
+        {
+            const js01bFull = fs.readFileSync(path.join(jsDir, '01b-api-and-auth-transport.js'), 'utf8');
+            const js04Full = fs.readFileSync(path.join(jsDir, '04-modals-and-signin-gate.js'), 'utf8');
+            const js09cFull = fs.readFileSync(path.join(jsDir, '09c-hero-billboard-and-trailers.js'), 'utf8');
+            const js10Full = fs.readFileSync(path.join(jsDir, '10-personalized-rows-and-hover.js'), 'utf8');
+            const js11Full = fs.readFileSync(path.join(jsDir, '11-media-detail-modal.js'), 'utf8');
+            const js12cSync = fs.readFileSync(path.join(jsDir, '12c-watch-together-sync.js'), 'utf8');
+            const js14aBoot = fs.readFileSync(path.join(jsDir, '14a-bootstrap-and-lifecycle.js'), 'utf8');
+            const cfg04Js = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Configuration/js/04-wizard-proxy-and-save.js'), 'utf8');
+            const authCtrlCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Controllers/StreamFlixController.Auth.cs'), 'utf8');
+            const oidcCtrlCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Controllers/StreamFlixController.OidcAndRelay.cs'), 'utf8');
+            const wpCtrlCs2 = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Controllers/StreamFlixController.WatchParty.cs'), 'utf8');
+            const profCtrlCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Controllers/StreamFlixController.Profiles.cs'), 'utf8');
+            const clientApiCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Controllers/StreamFlixController.ClientApi.cs'), 'utf8');
+            const seerrReqCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Services/StreamFlixSeerrService.Requests.cs'), 'utf8');
+            const seerrTrCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Services/StreamFlixSeerrService.Transport.cs'), 'utf8');
+            const trailersCtrlCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Controllers/StreamFlixController.Trailers.cs'), 'utf8');
+
+            // CodeQL js/xss-through-dom: no DOM attribute read into apiBase / BootGuard; strict subpath normalization
+            assert.doesNotMatch(js01bFull, /getAttribute\(['"]data-sf-base['"]\)/, 'Client JS must not read DOM data-sf-base into apiBase()');
+            assert.doesNotMatch(authCtrlCs, /getAttribute\(['"]data-sf-base['"]\)/, 'BootGuard must not read DOM data-sf-base');
+            assert.match(authCtrlCs, /window\.__SF_BASE_PREFIX__ = SERVER_BASE;/, 'BootGuard must expose server-resolved subpath prefix');
+            const normStart = js01bFull.indexOf('    function normalizeSafeSubpathPrefix(');
+            const normEnd = js01bFull.indexOf('\n    function resolveDetectedSubpathPrefix(', normStart);
+            const normCtx = vm.createContext({});
+            vm.runInContext(js01bFull.slice(normStart, normEnd), normCtx);
+            assert.equal(normCtx.normalizeSafeSubpathPrefix('/jellyfin/'), '/jellyfin');
+            assert.equal(normCtx.normalizeSafeSubpathPrefix('/media/jf'), '/media/jf');
+            assert.equal(normCtx.normalizeSafeSubpathPrefix('/../evil'), '');
+            assert.equal(normCtx.normalizeSafeSubpathPrefix('/a?b=1'), '');
+            assert.equal(normCtx.normalizeSafeSubpathPrefix('/a<script>'), '');
+
+            // CodeQL cs/user-controlled-bypass & Seerr TLS downgrade guard
+            assert.doesNotMatch(seerrReqCs, /\bResolveApiAuthContextAsync\b/, 'Seerr outbound header resolver must not use misleading Auth method name');
+            assert.match(seerrTrCs, /initialWasHttps && !string\.Equals\(nextUri\.Scheme, Uri\.UriSchemeHttps/, 'Seerr redirects must reject HTTPS-to-HTTP TLS downgrade');
+
+            // Security hardening assertions
+            assert.match(authCtrlCs, /AdminRecoveryLogin[\s\S]*?config\.AdminFallbackLanOnly && !isUnconfiguredGate && !isLocalLan[\s\S]*?var lockKey = "adm\|"/, 'AdminRecoveryLogin must honor AdminFallbackLanOnly and share adm| lockout keys');
+            assert.match(oidcCtrlCs, /StartOidcSignIn[\s\S]*?oidc_begin\|[\s\S]*?TryConsumeRateWindow/, 'GET Oidc/Start must enforce rate limiting');
+            assert.match(wpCtrlCs2, /DeleteWatchParty[\s\S]*?ValidateWatchPartyAccess[\s\S]*?GetRoomSnapshot[\s\S]*?IsWatchPartyRoomVisibleToCaller/, 'DeleteWatchParty must enforce ValidateWatchPartyAccess and room visibility before deleting');
+            assert.match(wpCtrlCs2, /GetWatchPartyState[\s\S]*?GetRoomSnapshot\(roomId\)[\s\S]*?IsWatchPartyRoomVisibleToCaller[\s\S]*?WaitForRoomStateAsync/, 'GetWatchPartyState must verify room visibility before inserting participants');
+            assert.match(profCtrlCs, /VerifyPin[\s\S]*?CanCallerActivateProfile\(/, 'Profiles/VerifyPin must enforce CanCallerActivateProfile');
+            assert.match(clientApiCs, /VerifyClientApiProfilePin[\s\S]*?IsNonAdminJellyfinAuthKind[\s\S]*?CanCallerActivateProfile\(/, 'Client API VerifyPin must enforce household scoping and CanCallerActivateProfile');
+            assert.match(clientApiCs, /UpdateClientApiMyPreferences[\s\S]*?if \(profile\.IsKids\)/, 'Client API preferences update must block Kids profiles');
+            assert.match(profCtrlCs, /DeleteProfileAvatarBytes\(deletedProfileId\)/, 'DeleteProfile must remove orphaned avatar bytes from disk');
+
+            // Stability & postMessage origin assertions
+            assert.match(cfg04Js, /streamflixApi\('POST', 'Profiles\/Save'/, 'Setup Wizard must post Kids profile to Profiles/Save');
+            assert.doesNotMatch(cfg04Js, /streamflixApi\('POST', 'Profiles'/, 'Setup Wizard must not call non-existent POST Profiles route');
+            assert.match(js12cSync, /timeoutMs: waitMs \+ 10000/, 'Watch Party long-poll must override default 12s apiFetch timeout');
+            assert.match(js12cSync, /wpSync\.pollTimer = setTimeout\(/, 'Watch Party long-poll must track pollTimer for clean cancellation');
+            assert.match(js12cSync, /wpSync\.loopEpoch !== myEpoch/, 'Watch Party long-poll must guard against duplicate loops via loopEpoch');
+            assert.match(js04Full, /backdrop\.__bfxClose = close;/, 'openModal must expose __bfxClose for leak-free bulk teardown');
+            assert.match(js12cSync, /typeof mEl\.__bfxClose === 'function'/, 'Watch Party detach must invoke __bfxClose to clean keydown listeners');
+            assert.match(js14aBoot, /var isSameActiveProfile = function \(\)[\s\S]*?state\.activeProfile\.accessToken === token/, 'Boot session verification must guard against concurrent profile switches');
+            assert.match(js09cFull, /function getYouTubeRelayExpectedOrigin\(\)/, 'YouTube relay messaging must derive expected origin');
+            assert.match(js10Full, /ev\.origin !== expectedOrigin/, 'Hover preview message handler must check ev.origin');
+            assert.match(js11Full, /ev\.origin !== expectedOrigin/, 'Detail modal trailer message handler must check ev.origin');
+            assert.match(trailersCtrlCs, /ev\.origin !== YT_ORIGIN/, 'YouTube relay embed must verify YouTube message origin');
+        }
+
+        // 12. Nav Bar Ordering, Books Polish & Focused UI / Preset / Legacy WebView Polish
+        {
+            const cfgHtml = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Configuration/configPage.html'), 'utf8');
+            const cfgJs02 = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Configuration/js/02-profiles-and-devices.js'), 'utf8');
+            const cfgJs04 = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Configuration/js/04-wizard-proxy-and-save.js'), 'utf8');
+            const ctrlMain = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Controllers/StreamFlixController.cs'), 'utf8');
+            const js08a = fs.readFileSync(path.join(jsDir, '08a-playback-and-hub-data.js'), 'utf8');
+            const js08b = fs.readFileSync(path.join(jsDir, '08b-search-and-hub-cards.js'), 'utf8');
+            const js09a = fs.readFileSync(path.join(jsDir, '09a-smart-collections-and-catalog.js'), 'utf8');
+            const js09b = fs.readFileSync(path.join(jsDir, '09b-livetv-and-hub-render.js'), 'utf8');
+            const js10 = fs.readFileSync(path.join(jsDir, '10-personalized-rows-and-hover.js'), 'utf8');
+            const js11 = fs.readFileSync(path.join(jsDir, '11-media-detail-modal.js'), 'utf8');
+            const js11b = fs.readFileSync(path.join(jsDir, '11b-manage-media-tools.js'), 'utf8');
+            const js12 = fs.readFileSync(path.join(jsDir, '12-guest-passes-seerr-and-devices.js'), 'utf8');
+            const js12d = fs.readFileSync(path.join(jsDir, '12d-watch-together-ui.js'), 'utf8');
+            const js14b = fs.readFileSync(path.join(jsDir, '14b-dpad-and-command-palette.js'), 'utf8');
+            const css01 = fs.readFileSync(path.join(cssDir, '01-base-and-native-detail.css'), 'utf8');
+            const css03a = fs.readFileSync(path.join(cssDir, '03a-header-and-account-menu.css'), 'utf8');
+            const css03b = fs.readFileSync(path.join(cssDir, '03b-hub-browser-and-search.css'), 'utf8');
+            const css04 = fs.readFileSync(path.join(cssDir, '04-hover-preview-and-player-osd.css'), 'utf8');
+            const css05 = fs.readFileSync(path.join(cssDir, '05-phone-tv-and-player-drawers.css'), 'utf8');
+            const css06 = fs.readFileSync(path.join(cssDir, '06-login-top10-and-detail-modal.css'), 'utf8');
+            const css09b = fs.readFileSync(path.join(cssDir, '09b-livetv-fallbacks-and-safeguards.css'), 'utf8');
+            const allWebCss = fs.readdirSync(cssDir)
+                .filter((f) => f.endsWith('.css'))
+                .map((f) => fs.readFileSync(path.join(cssDir, f), 'utf8'))
+                .join('\n');
+
+            // 12a. Nav bar item reordering (C#, Admin Console, Per-Profile Modal)
+            assert.match(ctrlMain, /NormalizeNavOrderIds\(/, 'Server must validate and normalize NavOrder tokens');
+            assert.match(ctrlMain, /FilterNavOrderForPublicScope\(config\.NavOrder, allowLibraries: hasAccess\)/, 'PublicConfig navOrder must strip library GUIDs when caller lacks access');
+            assert.match(cfgHtml, /id="StreamFlixNavOrderBar"/, 'Admin Console must render live Navigation bar order strip');
+            assert.match(cfgJs02, /function renderNavOrderPreview\(/, 'Admin Console must wire live NavOrder preview and reordering');
+            assert.match(cfgJs04, /navOrder:\s*getNavOrderForSave\(\)/, 'Admin Console save payload must include navOrder');
+            assert.match(js09a, /id="bfx-prof-nav-order-strip"/, 'Per-profile Appearance modal must expose top-bar nav order strip');
+            assert.match(js09a, /navOrder:\s*nextNavOrder/, 'Per-profile UI preference sync must submit custom navOrder');
+
+            // 12b. P0 Visual Presets, Accent Variables, Mobile Subtitles/Tracks, Library Browser & Continue Reading fixes
+            assert.equal((css01.match(/data-bfx-preset="(?:oled|glass|midnight)"\] \.streamflix-modal,[\s\S]{0,360}?background-image:\s*none !important;/g) || []).length, 3, 'OLED, Glass & Midnight presets must clear .streamflix-modal gradient background-image');
+            assert.doesNotMatch(allWebCss, /--streamflix-accent\b/, 'Undefined --streamflix-accent CSS variable must not exist in Web/css');
+            assert.doesNotMatch(css04, /:hover:not\(:focus-visible\)/, 'Hover preview overlay suppression must not use Chromium-83-incompatible :hover:not(:focus-visible)');
+            assert.match(css06, /@media \(max-width: 640px\)[\s\S]*?\.bfx-sub-lang-wrap\s*\{\s*flex:\s*0 0 auto;/, 'Subtitle Search language picker must reset flex-basis on mobile column layout');
+            assert.match(css05, /\.bfx-tracks-heading-row\s*\{[\s\S]*?flex-wrap:\s*wrap;/, 'Player Audio & Subtitles heading row must wrap cleanly on narrow phones');
+            assert.match(js09a, /var stWrap = document\.getElementById\('bfx-lb-studio-wrap'\);/, 'Library Browser must toggle display on #bfx-lb-studio-wrap');
+            assert.match(js08a, /var listKey = isBookItem \? 'resumeBookItems' : 'resumeItems';/, 'Continue Reading removal and undo must target resumeBookItems for Books');
+
+            // 12c. Books Polish (cards, hub filters, search tab, hover preview, detail cover showcase, command palette)
+            assert.match(js08b, /class="bfx-book-fmt-pill"/, 'Book cards must show corner format badge pill');
+            assert.match(js08b, /id:\s*'book',\s*label:\s*'Books'/, 'Search page must include Books filter tab');
+            assert.match(js08b, /icon\(isBook \? 'book' : 'play'\)/, 'Card quick actions must use book icon and Read label for Books');
+            assert.match(js09b, /data-books-filter="reading"/, 'Books hub must expose reading-status filter pills');
+            assert.match(js10, /is-book-preview/, 'Book hover preview must use ambient blurred cover stage when no widescreen backdrop exists');
+            assert.match(js11, /is-book-detail/, 'Book detail modal must use portrait cover showcase when no widescreen backdrop exists');
+            assert.match(js14b, /closeLibraryBrowser\(true\)/, 'Command Palette category navigation must exit any active Library Browser');
+            assert.match(css03a, /\.bfx-book-fmt-pill\b/, 'Book format badge styles must be defined');
+
+            // 12d. Subtitles, Guest Passes, Watch Party & Home Row polish
+            assert.match(js11b, /data-sub-retry="1"/, 'Remote Subtitle Search error state must provide inline Retry action');
+            assert.match(js11b, /pendingDeleteTimer = setTimeout/, '2-tap external subtitle delete confirm must auto-reset on timeout');
+            assert.match(js12, /class="bfx-gp-disabled-hint"/, 'Guest Pass form must explain why creation is disabled for restricted managers');
+            assert.match(js12d, /bfx-wp-guest-card is-unavailable/, 'Watch Party must show unavailable note when a restricted manager has no eligible guest profiles');
+            assert.doesNotMatch(css09b, /\.bfx-home-rows-cust-list\s*\{[^}]*max-height:\s*260px/, 'Home screen row customizer must not trap scrolling in a nested 260px box');
+            assert.match(css03b, /\.bfx-nav-preview-pill\.is-pinned\b/, 'Per-profile top-bar order preview styles must be present');
+
+            // 12e. Nav order scoping, admin preview parity, modal defaults & Books edge cases
+            const ctrlClientApi = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Controllers/StreamFlixController.ClientApi.cs'), 'utf8');
+            assert.match(ctrlClientApi, /BuildEffectiveClientPreferencesDto\(config, p, allowLibraries: exposeLinkScope\)/, 'Client API profile list must scope navOrder library tokens to callers allowed to see link scope');
+            assert.match(ctrlClientApi, /FilterNavOrderForPublicScope\([\s\S]{0,160}?allowLibraries\)/, 'Client API navOrder must filter lib:<guid> tokens via FilterNavOrderForPublicScope');
+            assert.match(ctrlClientApi, /p\?\.IsKids == true\)\s*\{\s*navOrder\.RemoveAll\(id => id == "books" \|\| id == "livetv"\)/, 'Client API navOrder must strip books/livetv for Kids profiles');
+            assert.match(cfgJs02, /if \(!heroLibrariesLoaded\) \{\s*return navOrderCustomized \? currentNavOrder\.slice\(0, 64\) : \[\];/, 'Admin nav order save must not wipe lib:<guid> order before libraries load');
+            assert.match(cfgJs02, /!heroLibrariesLoaded && currentNavOrder\.some\(function \(tok\) \{ return tok\.indexOf\('lib:'\) === 0; \}\)/, 'Admin nav order default check must treat unloaded lib tokens as customized');
+            assert.doesNotMatch(cfgJs02, /if \(isAdminNavOrderDefault\(\)\) \{\s*return \[\];\s*\}/, 'Duplicate dead isAdminNavOrderDefault save branch must be removed');
+            assert.match(cfgJs02, /=== 'boxsets' \? 'collections' : ''/, 'Admin built-in library matching must mirror Web client boxsets handling');
+            assert.match(cfgJs02, /: !\(nameKind && !hiddenMap\[nameKind\]\)/, 'Admin nav preview default must keep built-ins and hide duplicate-named libraries like the Web client');
+            assert.match(js09a, /function isMoviesBeforeSeriesInHomeOrder\(d, eligibleViews\)/, 'Movies-before-Shows ordering must be shared between nav pills and the customize modal');
+            assert.match(js09a, /var buildDefaultModalNavOrder = function \(\) \{[\s\S]{0,700}?isMoviesBeforeSeriesInHomeOrder\([\s\S]{0,900}?cfg\.navOrder/, 'Customize modal default order must honor orderedViews and server navOrder');
+            assert.match(js09a, /\? profPrefs\.order\s*: defaultModalNavOrder;/, 'Customize modal must seed the draft order from the effective server default');
+            assert.match(js09a, /var nextNavOrder = isDraftNavOrderCustom\(\) \? draftNavOrder\.slice\(0, 64\) : \[\];/, 'Customize modal must save [] when the draft equals the server default');
+            assert.match(js09a, /libraryIds: showLibsInNav \? nextLibs : \(profPrefs && Array\.isArray\(profPrefs\.libraryIds\) \? profPrefs\.libraryIds : undefined\)/, 'Local nav prefs must preserve library IDs when libraries are hidden from nav');
+            assert.match(js09a, /d\.allSeries \|\| \[\], !isKids \? \(d\.allBooks \|\| \[\]\) : \[\]/, 'Surprise Me fallback pool must include Books outside Kids Mode');
+            assert.match(js09a, /cat === 'books' && !isKids &&/, 'Surprise Me Books category must be blocked for Kids profiles');
+            assert.match(js08a, /isBookItem \? \['allBooks', 'recentBooks', 'favoriteItems'\]/, 'Continue Reading removal must sync progress on all Books hub copies');
+            assert.match(js08a, /forEachSiblingCopy\(clearItemProgress\);[\s\S]*?forEachSiblingCopy\(restoreProgress\);/, 'Continue Reading removal and undo must update sibling hub copies');
+            assert.match(js10, /useBookCoverStage \? getItemPosterUrl\(item, 420\) : getItemBackdropUrl\(item, 780\);/, 'Book hover preview must not fall back to a guaranteed-404 backdrop URL');
+            assert.match(js11, /\(isBookItem && !bookHasWidescreenBackdrop\) \? '' : safeCssUrl\(getItemBackdropUrl\(item, 1600\)\)/, 'Book detail modal must not request a backdrop when none exists');
+            assert.match(js11, /heroBanner && betterBg && !useBookCoverHero/, 'Enriched detail must not overwrite the Book cover showcase hero');
+            assert.match(css06, /\.bfx-detail-book-cover-wrap \{[^}]*height: 243px;/, 'Book cover wrap must set an explicit height for Chromium < 88');
+            assert.match(css06, /@media \(max-width: 640px\)[\s\S]*?width: 132px;\s*height: 198px;/, 'Mobile Book cover wrap must set an explicit height for Chromium < 88');
+            assert.match(css06, /html\.bfx-no-flex-gap \.streamflix-detail-hero\.is-book-detail \.bfx-detail-book-cover-wrap \{\s*margin-left: 24px;/, 'Book detail hero must provide a flex-gap margin fallback');
+
+            // 12f. Native Jellyfin Admin Dashboard Redesign, Kill-Switch & Third-Party Plugin Isolation
+            const css08cPath = path.join(cssDir, '08c-admin-dashboard-theme.css');
+            assert.ok(fs.existsSync(css08cPath), 'Dedicated 08c-admin-dashboard-theme.css stylesheet must exist');
+            const css08c = fs.readFileSync(css08cPath, 'utf8');
+            const idx08c = cssFiles.indexOf('08c-admin-dashboard-theme.css');
+            const idx09b = cssFiles.indexOf('09b-livetv-fallbacks-and-safeguards.css');
+            assert.ok(idx08c >= 0 && idx08c < idx09b, '08c-admin-dashboard-theme.css must load before 09b video transparency safeguards');
+            assert.doesNotMatch(css08c, /:hover,\s*[^{]*:focus-visible|:focus-visible,\s*[^{]*:hover/, '08c must never combine :hover and :focus-visible in one selector list');
+            assert.doesNotMatch(css08c, /:hover:not\(:focus-visible\)|:has\(|--streamflix-accent\b/, '08c must stay Chromium-83/JMP safe and use --bfx-accent');
+            assert.match(css08c, /html:not\(\.bfx-in-video\):not\(\.transparentDocument\):not\(\.backgroundContainer-transparent\):not\(\.bfx-native-exo-playing\) body\.bfx-active\.bfx-dashboard-theme:not\(\.streamflix-in-video-player\):not\(\.bfx-native-exo-playing\)/, '08c canvas background must include full video playback transparency exclusions');
+            assert.match(css08c, /html\.bfx-no-flex-gap body\.bfx-active\.bfx-dashboard-theme:not\(\.bfx-dashboard-plugin-page\) \.bfx-dash-qb-actions/, '08c Quick Bar must include Chromium 83 flex-gap fallback');
+            for (const preset of ['oled', 'glass', 'midnight']) {
+                assert.match(css08c, new RegExp(`body\\.bfx-active\\.bfx-dashboard-theme\\[data-bfx-dash-preset="${preset}"\\]`), `08c must define tokens for data-bfx-dash-preset="${preset}"`);
+            }
+            for (const sel of css08c.replace(/\/\*[\s\S]*?\*\//g, '').match(/[^{}]+(?=\{)/g) || []) {
+                const trimmed = sel.trim();
+                if (trimmed.startsWith('@')) continue;
+                for (const part of splitTopLevel(trimmed)) {
+                    assert.match(part, /body\.bfx-active\.bfx-dashboard-theme\b/, `Every selector in 08c must be scoped under body.bfx-active.bfx-dashboard-theme (found: ${part})`);
+                }
+            }
+            for (const innerToken of ['.paperList', '.MuiOutlinedInput-root', '.MuiTableContainer-root', '.MuiDialog-paper', '.MuiSwitch-switchBase', 'form > .verticalSection:not(.hide)', '.bfx-dash-quickbar']) {
+                assert.ok(css08c.includes(`:not(.bfx-dashboard-plugin-page) ${innerToken}`) || css08c.includes(`:not(.bfx-dashboard-plugin-page) .MuiDialog-root ${innerToken}`),
+                    `Inner admin rule ${innerToken} must exclude .bfx-dashboard-plugin-page so third-party plugins stay untouched`);
+            }
+            const pluginCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Plugin.cs'), 'utf8');
+            const cfgCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Configuration/PluginConfiguration.cs'), 'utf8');
+            const dtosCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Controllers/StreamFlixDtos.cs'), 'utf8');
+            const hubCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Controllers/StreamFlixController.HubBootstrap.cs'), 'utf8');
+            const cfgJs03 = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Configuration/js/03-diagnostics-and-config.js'), 'utf8');
+            const js01b = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Web/js/01b-api-and-auth-transport.js'), 'utf8');
+            const js06a = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Web/js/06a-header-brand-and-account-menu.js'), 'utf8');
+            assert.match(cfgCs, /EnableDashboardTheme = true;/, 'PluginConfiguration must default EnableDashboardTheme = true');
+            assert.match(pluginCs, /EnableDashboardTheme = BoolVal\(root, nameof\(PluginConfiguration\.EnableDashboardTheme\), true\)/, 'Plugin XML fallback must parse EnableDashboardTheme');
+            assert.match(dtosCs, /public bool\? EnableDashboardTheme \{ get; set; \}/, 'DTOs must expose nullable EnableDashboardTheme so omitted payloads never disable it');
+            assert.match(ctrlMain, /enableDashboardTheme = config\.EnableDashboardTheme,/, 'Controller must expose enableDashboardTheme in PublicConfig and AdminConfig');
+            assert.match(hubCs, /if \(request\.EnableDashboardTheme\.HasValue\)/, 'Backup import must restore EnableDashboardTheme');
+            assert.match(cfgHtml, /id="EnableDashboardTheme"[^>]*type="checkbox"/, 'Admin Console must expose #EnableDashboardTheme kill-switch checkbox');
+            assert.match(cfgJs03, /'#EnableDashboardTheme'/, 'Admin Console JS must bind #EnableDashboardTheme');
+            assert.match(cfgJs04, /enableDashboardTheme:/, 'Admin Console save payload must include enableDashboardTheme');
+
+            // VM verification of route classification, third-party plugin isolation, kill-switch, video guard & non-destructive Quick Bar
+            const adminRouteFnSrc = (js01b.match(/function isAdminRouteHash\(includeEmbedded, hashStr\) \{[\s\S]*?\n    \}/) || [])[0];
+            const dashSyncFnSrc = (js06a.match(/function isAdminConfigRoute\(\) \{[\s\S]*?function syncDashboardThemeClasses\(overridePreset\) \{[\s\S]*?\n    \}/) || [])[0];
+            assert.ok(adminRouteFnSrc && dashSyncFnSrc, 'Dashboard route and theme-class helpers must be present in 01b and 06a');
+            const makeDashCtx = ({ hash = '#/home', enableDashboardTheme = true, embeddedAdminModalOpen = false, videoActive = false, pluginDisabled = false, hasPluginDom = false, hasDashboardDoc = false, preset = 'oled', mainHost = false } = {}) => {
+                const classes = new Set(hasDashboardDoc ? ['dashboardDocument'] : []);
+                const attrs = {};
+                const hostChildren = [];
+                const spacer = { classList: { contains: (c) => c === 'MuiToolbar-root' } };
+                if (mainHost) hostChildren.push(spacer);
+                const hostEl = {
+                    tagName: mainHost ? 'MAIN' : 'DIV',
+                    get firstChild() { return hostChildren[0] || null; },
+                    get firstElementChild() { return hostChildren[0] || null; },
+                    insertBefore: (n, ref) => {
+                        const idx = ref ? hostChildren.indexOf(ref) : -1;
+                        hostChildren.splice(idx >= 0 ? idx : hostChildren.length, 0, n);
+                        n.parentNode = hostEl;
+                    },
+                    removeChild: (n) => { const idx = hostChildren.indexOf(n); if (idx >= 0) hostChildren.splice(idx, 1); n.parentNode = null; },
+                };
+                spacer.parentNode = hostEl;
+                Object.defineProperty(spacer, 'nextSibling', { get: () => hostChildren[hostChildren.indexOf(spacer) + 1] || null });
+                const nodesById = {};
+                const ctx = vm.createContext({
+                    state: { pluginDisabled, embeddedAdminModalOpen, config: { enableDashboardTheme } },
+                    isVideoPlayerActive: () => videoActive,
+                    getBrandLogoText: () => 'STREAMFLIX',
+                    getEffectiveVisualPrefs: () => ({ preset }),
+                    escapeHtml: (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'),
+                    window: { location: { hash } },
+                    document: {
+                        body: {
+                            classList: {
+                                contains: (c) => classes.has(c),
+                                toggle: (c, force) => { if (force) classes.add(c); else classes.delete(c); return classes.has(c); },
+                            },
+                            getAttribute: (k) => (k in attrs ? attrs[k] : null),
+                            setAttribute: (k, v) => { attrs[k] = String(v); },
+                            removeAttribute: (k) => { delete attrs[k]; },
+                        },
+                        getElementById: (id) => nodesById[id] || null,
+                        createElement: () => {
+                            const elAttrs = {};
+                            return {
+                                set id(v) { this._id = v; nodesById[v] = this; },
+                                get id() { return this._id; },
+                                setAttribute: (k, v) => { elAttrs[k] = String(v); },
+                                getAttribute: (k) => elAttrs[k] || null,
+                                addEventListener: () => {},
+                            };
+                        },
+                        querySelector: (sel) => {
+                            if (sel.includes('pluginConfigurationPage')) return hasPluginDom ? {} : null;
+                            if (mainHost) return sel === 'main' ? hostEl : null;
+                            if (sel.includes('#dashboardPage') || sel.includes('main')) return hostEl;
+                            return null;
+                        },
+                        querySelectorAll: () => [
+                            { getAttribute: () => '#/dashboard/users', click: () => {} },
+                            { getAttribute: () => '#/dashboard/libraries', click: () => {} },
+                        ],
+                    },
+                });
+                vm.runInContext(`${adminRouteFnSrc}\n${dashSyncFnSrc}`, ctx);
+                const sync = (nextHash, overridePreset) => {
+                    if (nextHash) ctx.window.location.hash = nextHash;
+                    const res = vm.runInContext('({ isHash: isAdminRouteHash(), isCfg: isAdminConfigRoute(), isPlugin: isPluginConfigurationRoute() })', ctx);
+                    res.themeOn = ctx.syncDashboardThemeClasses(overridePreset);
+                    const bar = nodesById['bfx-dash-quickbar'];
+                    return { ...res, classes: [...classes], dashPreset: attrs['data-bfx-dash-preset'] || null, quickBarMounted: Boolean(bar && hostChildren.includes(bar)), barHtml: (bar && bar.innerHTML) || '', hostChildren, spacer };
+                };
+                return { ctx, sync };
+            };
+            const probeDash = (opts = {}) => makeDashCtx(opts).sync();
+            const overviewRes = probeDash({ hash: '#/dashboard' });
+            assert.equal(overviewRes.themeOn, true, '#/dashboard must enable bfx-dashboard-theme');
+            assert.equal(overviewRes.quickBarMounted, true, '#/dashboard overview must mount non-destructive Quick Bar');
+            for (const h of ['#/dashboard/users', '#/dashboard/libraries', '#/encodingsettings', '#/scheduledtasks', '#/installedplugins', '#/library', '#/serveractivity.html', '#/device.html?id=1', '#/dlnasettings.html', '#/dlnaprofiles.html', '#/dlnaprofile.html?id=1', '#/cinemamodeconfiguration.html', '#/metadata']) {
+                const r = probeDash({ hash: h });
+                assert.equal(r.isHash, true, `${h} must be recognized by isAdminRouteHash() so admin auth applies`);
+                assert.equal(r.themeOn, true, `${h} must enable bfx-dashboard-theme`);
+                assert.equal(r.classes.includes('bfx-dashboard-plugin-page'), false, `${h} must not be marked as a plugin config page`);
+                assert.equal(r.quickBarMounted, false, `Subpage ${h} must not mount Overview Quick Bar`);
+            }
+            for (const h of ['#/configurationpage?name=StreamFlix', '#/configurationpage?name=IntroSkipper']) {
+                const r = probeDash({ hash: h });
+                assert.equal(r.themeOn, true, `${h} must enable outer shell theme`);
+                assert.equal(r.classes.includes('bfx-dashboard-plugin-page'), true, `${h} must mark bfx-dashboard-plugin-page to protect plugin forms`);
+                assert.equal(r.quickBarMounted, false, `Plugin page ${h} must never mount Overview Quick Bar`);
+            }
+            for (const h of ['#/home', '#/livetv?tab=0', '#/userprofile', '#/movies', '#/details?id=1', '#/logout']) {
+                const r = probeDash({ hash: h });
+                assert.equal(r.themeOn, false, `User route ${h} must never enable bfx-dashboard-theme`);
+                assert.equal(r.dashPreset, null, `User route ${h} must not carry data-bfx-dash-preset`);
+            }
+            assert.equal(probeDash({ hash: '#/dashboard', enableDashboardTheme: false }).themeOn, false, 'Kill-switch enableDashboardTheme=false must immediately disable bfx-dashboard-theme');
+            assert.equal(probeDash({ hash: '#/dashboard', enableDashboardTheme: false }).quickBarMounted, false, 'Kill-switch enableDashboardTheme=false must remove Quick Bar');
+            assert.equal(probeDash({ hash: '#/dashboard', videoActive: true }).themeOn, false, 'Active video playback must immediately disable bfx-dashboard-theme');
+            const emb = probeDash({ hash: '#/home', embeddedAdminModalOpen: true });
+            assert.equal(emb.isHash, true, 'Embedded admin modal must keep isAdminRouteHash() true for admin auth');
+            assert.equal(emb.isCfg, false, 'Embedded admin modal over #/home must not mark #/home as isAdminConfigRoute()');
+            assert.equal(emb.themeOn, false, 'Embedded admin modal over #/home must not turn on bfx-dashboard-theme');
+            // Real #/home -> #/dashboard navigation sets data-bfx-dash-preset before the Quick Bar renders its preset label
+            const nav = makeDashCtx({ hash: '#/home', preset: 'midnight' });
+            assert.equal(nav.sync().dashPreset, null, '#/home must not set data-bfx-dash-preset');
+            const navDash = nav.sync('#/dashboard');
+            assert.equal(navDash.dashPreset, 'midnight', '#/home -> #/dashboard must set data-bfx-dash-preset from the effective preset');
+            assert.match(navDash.barHtml, /Midnight Slate/, 'Quick Bar must render the active preset label on first render after navigation');
+            const navOverride = nav.sync(null, 'glass');
+            assert.equal(navOverride.dashPreset, 'glass', 'overridePreset must update data-bfx-dash-preset');
+            assert.match(navOverride.barHtml, /Cinema Glass/, 'Quick Bar label must follow overridePreset');
+            assert.equal(nav.sync('#/home').dashPreset, null, '#/dashboard -> #/home must remove data-bfx-dash-preset');
+            // React <main> fallback host mounts the Quick Bar after the leading .MuiToolbar-root AppBar spacer
+            const mainRes = makeDashCtx({ hash: '#/dashboard', mainHost: true }).sync();
+            assert.equal(mainRes.quickBarMounted, true, 'Quick Bar must mount on a React <main> host');
+            assert.equal(mainRes.hostChildren[0], mainRes.spacer, 'Quick Bar must never be inserted above the .MuiToolbar-root spacer');
+            assert.equal(mainRes.hostChildren[1] && mainRes.hostChildren[1].id, 'bfx-dash-quickbar', 'Quick Bar must be inserted directly after the .MuiToolbar-root spacer');
+            assert.match(js06a, /var node = ev\.target && ev\.target\.nodeType === 3 \? ev\.target\.parentNode : ev\.target;/, 'Quick Bar click handler must normalize Text-node targets before .closest()');
+
+            // Kids Mode route guard & exit-PIN lock cover every admin hash recognized by isAdminRouteHash()
+            const js12b = fs.readFileSync(path.join(jsDir, '12b-kids-mode.js'), 'utf8');
+            const kidsBlockSrc = (js12b.match(/function isBlockedRouteInKidsMode\(hashStr\) \{[\s\S]*?\n    \}/) || [])[0];
+            assert.ok(kidsBlockSrc, 'isBlockedRouteInKidsMode must be present in 12b');
+            const kidsCtx = vm.createContext({ state: { embeddedAdminModalOpen: false }, window: { location: { hash: '#/home' } }, getValidKidsExitSession: () => null });
+            vm.runInContext(`${adminRouteFnSrc}\n${kidsBlockSrc}`, kidsCtx);
+            for (const h of ['#/dashboard', '#/configurationpage?name=StreamFlix', '#/general', '#/library', '#/installedplugins', '#/apikeys', '#/devices', '#/metadata', '#/serveractivity.html', '#/dlnaprofiles.html', '#/cinemamodeconfiguration.html', '#!/useredit.html?userId=1', '#/mypreferencesmenu', '#/userprofile', '#/quickconnect', '#/livetv', '#/selectserver']) {
+                assert.equal(kidsCtx.isBlockedRouteInKidsMode(h), true, `Kids Mode must block ${h}`);
+            }
+            for (const h of ['#/home', '#/movies', '#/details?id=1', '#/video', '']) {
+                assert.equal(kidsCtx.isBlockedRouteInKidsMode(h), false, `Kids Mode must not block ${h || '(empty)'}`);
+            }
+            assert.equal(kidsCtx.isAdminRouteHash(false, '#/general'), true, 'isAdminRouteHash must accept an explicit hash string');
+            assert.equal(kidsCtx.isAdminRouteHash(false, '#/home'), false, 'Explicit non-admin hash must not fall back to window.location.hash');
+            assert.match(js14b, /window\.__STREAMFLIX_OPEN_PROFILE_PICKER__ = function \(manage\) \{[\s\S]*?if \(typeof isKidsExitLockRequired === 'function' && isKidsExitLockRequired\(\)\) \{\s*return requestExitKidsVerification\(null\)/, 'Profile picker must always require Kids exit verification, including on admin routes');
+            assert.doesNotMatch(js14b, /!isAdminConfigRoute\(\) && typeof isKidsExitLockRequired/, 'Admin routes must never skip Kids exit verification');
+
+            // Toolbar items hidden on StreamFlix views are restored on #/home -> #/dashboard
+            const toolbarSrc = (js06a.match(/function hideRedundantJellyfinAvatarIcon\(\) \{[\s\S]*?\n    \}\n\n    function hideRedundantHeaderNodes\(selector, nonAdminOnly\) \{[\s\S]*?\n    \}\n/) || [])[0];
+            assert.ok(toolbarSrc, 'hideRedundantJellyfinAvatarIcon and hideRedundantHeaderNodes must be present in 06a');
+            const mkToolbarEl = (cls) => {
+                const elAttrs = {};
+                const style = {};
+                return {
+                    id: '',
+                    classList: { contains: (c) => cls.includes(c) },
+                    style: { setProperty: (k, v) => { style[k] = v; }, removeProperty: (k) => { delete style[k]; } },
+                    display: () => style.display || '',
+                    getAttribute: (k) => (k in elAttrs ? elAttrs[k] : null),
+                    setAttribute: (k, v) => { elAttrs[k] = String(v); },
+                    removeAttribute: (k) => { delete elAttrs[k]; },
+                    closest: () => null,
+                };
+            };
+            const tabsEl = mkToolbarEl(['headerTabs']);
+            const stackEl = mkToolbarEl(['MuiIconButton-root']);
+            const avatarEl = mkToolbarEl(['MuiAvatar-root']);
+            const toolbarEls = [tabsEl, stackEl, avatarEl];
+            const toolbarCtx = vm.createContext({
+                state: { cinemaHubEnabled: true },
+                adminRoute: false,
+                document: {
+                    body: { classList: { toggle: () => {} } },
+                    querySelectorAll: (sel) => {
+                        if (sel === '[data-bfx-nonadmin-hidden="1"]') return toolbarEls.filter((el) => el.getAttribute('data-bfx-nonadmin-hidden') === '1');
+                        if (sel.includes('.skinHeader .headerTabs')) return [tabsEl, stackEl];
+                        if (sel.includes('.MuiToolbar-root .MuiAvatar-root')) return [avatarEl];
+                        return [];
+                    },
+                },
+            });
+            vm.runInContext(`function isAdminConfigRoute() { return adminRoute; }\n${toolbarSrc}`, toolbarCtx);
+            toolbarCtx.hideRedundantJellyfinAvatarIcon();
+            for (const el of [tabsEl, stackEl, avatarEl]) assert.equal(el.display(), 'none', '#/home must hide redundant native toolbar items');
+            assert.equal(tabsEl.getAttribute('data-bfx-nonadmin-hidden'), '1', 'Non-admin-only hidden headerTabs must be tagged');
+            assert.equal(stackEl.getAttribute('data-bfx-nonadmin-hidden'), '1', 'Non-admin-only hidden MuiStack items must be tagged');
+            assert.equal(avatarEl.getAttribute('data-bfx-nonadmin-hidden'), null, 'Always-hidden toolbar items must not be tagged');
+            toolbarCtx.adminRoute = true;
+            toolbarCtx.hideRedundantJellyfinAvatarIcon();
+            assert.equal(tabsEl.display(), '', '#/home -> #/dashboard must restore headerTabs');
+            assert.equal(stackEl.display(), '', '#/home -> #/dashboard must restore MuiStack toolbar items');
+            assert.equal(stackEl.getAttribute('data-bfx-nonadmin-hidden'), null, 'Restored toolbar items must drop the non-admin tag');
+            assert.equal(avatarEl.display(), 'none', 'Redundant avatar must stay hidden on admin routes');
+        }
+
+        // Manifest pre-1.0 prune, Admin Console accent parity & Cinema Player Completeness checks
+        {
+            const manifestArr = JSON.parse(fs.readFileSync(path.join(rootDir, 'manifest.json'), 'utf8'));
+            assert.ok(Array.isArray(manifestArr) && manifestArr[0] && Array.isArray(manifestArr[0].versions), 'manifest.json must contain a versions array');
+            assert.ok(manifestArr[0].versions.length > 0, 'manifest.json must keep 1.0+ versions');
+            for (const entry of manifestArr[0].versions) {
+                assert.match(String(entry.version || ''), /^1\./, `Pre-1.0 entry must be pruned from manifest.json: ${entry.version}`);
+            }
+
+            const cfgHtml = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Configuration/configPage.html'), 'utf8');
+            const cfgCss = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Configuration/configPage.css'), 'utf8');
+            const css08c = fs.readFileSync(path.join(cssDir, '08c-admin-dashboard-theme.css'), 'utf8');
+            const css05 = fs.readFileSync(path.join(cssDir, '05-phone-tv-and-player-drawers.css'), 'utf8');
+            const js07a = fs.readFileSync(path.join(jsDir, '07a-video-player-osd-core.js'), 'utf8');
+            const js07b = fs.readFileSync(path.join(jsDir, '07b-video-player-drawers-and-skip.js'), 'utf8');
+            const js09a = fs.readFileSync(path.join(jsDir, '09a-smart-collections-and-catalog.js'), 'utf8');
+            const js13 = fs.readFileSync(path.join(jsDir, '13-user-settings.js'), 'utf8');
+            const js14a = fs.readFileSync(path.join(jsDir, '14a-bootstrap-and-lifecycle.js'), 'utf8');
+
+            assert.match(cfgHtml, /id="StreamFlixOpenDashboardBtn"[^>]*href="#\/dashboard"|href="#\/dashboard"[^>]*id="StreamFlixOpenDashboardBtn"/, 'Admin Console header must link back to #/dashboard');
+            assert.match(cfgCss, /var\(--bfx-accent,\s*#E50914\)/, 'Admin Console CSS must follow active --bfx-accent token');
+            assert.match(configJs, /page\.style\.setProperty\('--bfx-accent-ink', lum > 0\.45 \? '#0a0a0a' : '#ffffff'\)/, 'Admin Console accent picker must live-preview --bfx-accent and a contrast-safe ink');
+            assert.doesNotMatch(configJs, /StreamFlixConfigLogo'\)\.style\.background/, 'Admin Console logo must follow --bfx-accent instead of an inline background');
+            assert.match(cfgCss, /\.bfx-accent-light \.bfx-lib-chip input\[type="checkbox"\]:checked/, 'Checked checkbox ink must flip to dark on light accents');
+            assert.match(css08c, /\.sessionNowPlayingContent/, '08c must polish native Active Devices cards');
+            assert.match(css08c, /\.serverPaths/, '08c must polish Server Paths blocks');
+            assert.match(css08c, /\.MuiTableContainer-root/, '08c must polish mobile admin tables');
+
+            // Trickplay, Subtitle Style, Subtitle Sync, Night Mode, Bitrate, Stats HUD & Smart Language wiring
+            assert.match(js07a, /Trickplay/, 'refreshOsdInfo must request Trickplay field');
+            assert.match(js07a, /bindOsdTrickplayScrubber\(/, 'enhanceVideoOsd must bind Trickplay scrubber');
+            assert.match(js07a, /k\s*===\s*'d'\s*&&\s*ev\.shiftKey/, 'OSD keyboard handler must bind Shift+D for Stats for Nerds');
+            assert.match(js07b, /'\/Trickplay\/' \+ spec\.width \+ '\/' \+ Math\.floor\(thumbIdx \/ perTile\) \+ '\.jpg'/, 'Trickplay URL must target Jellyfin /Videos/{id}/Trickplay/{w}/{tile}.jpg');
+            assert.match(js07b, /isOsdGuid\(spec\.mediaSourceId\) \? \('\?mediaSourceId='/, 'Trickplay must only send mediaSourceId when it is a valid GUID');
+            assert.match(js07b, /trickplayFailedForId = normId/, 'Trickplay loader must suppress repeated 404 requests per item');
+            assert.doesNotMatch(js07b, /api_key=|ApiKey=/i, '07b must never put access tokens in URLs');
+            assert.doesNotMatch(js07b, /data-bfx-src/, 'Trickplay must not mirror tile URLs into DOM attributes');
+            assert.match(js07b, /'touchend', 'touchcancel', 'pointercancel'/, 'Interrupted touch scrubs must hide the Trickplay preview');
+            assert.doesNotMatch(js07b, /className = 'bfx-osd-(?:trickplay|stats)'/, 'Unused Trickplay/Stats class names must stay removed');
+            assert.doesNotMatch(js07b, /appSettings\.maxStreamingBitrate/, 'Bitrate picker must not call appSettings.maxStreamingBitrate with the wrong arity');
+            assert.match(js07a, /if \(osdState\.subOffsetMs\) \{\s*applyOsdSubtitleOffset\(0\);\s*\}\s*clearOsdTrickplayTileCache\(\);/, 'loadstart must reset the player subtitle offset and revoke Trickplay Blob URLs');
+            assert.match(js07b, /clearOsdTrickplayTileCache\(\);\s*if \(osdState\.subOffsetMs\) \{\s*applyOsdSubtitleOffset\(0\);\s*\}[\s\S]{0,200}osdState\.maxBitrate = null;/, 'teardownVideoOsd must revoke Trickplay Blob URLs, reset the subtitle offset and the bitrate cap');
+            assert.match(js07a, /function unbindOsdVideo\(\)[\s\S]*?releaseOsdAudioGraphs\(\);/, 'unbindOsdVideo must release Night Mode audio graphs of detached elements');
+            assert.match(js07a, /var carryNight = osdState\.nightMode;[\s\S]*?canplay: function \(\) \{\s*applyCarriedNight\(\);/, 'Night Mode must carry over to swapped <video> elements');
+            assert.match(js07b, /function setOsdNightMode\(enabled\)/, '07b must define Night Mode audio boost');
+            assert.match(js07b, /function setOsdMaxBitrate\(bps\)/, '07b must define Bitrate / Quality picker');
+            assert.match(js07b, /clearInterval\(osdState\.statsTimer\)/, 'Stats HUD must clear its interval timer on close/teardown');
+            assert.match(js07b, /setOsdNightMode\(false\);\s*unbindOsdVideo\(\);[\s\S]*?closeOsdStatsHud\(\);\s*hideOsdTrickplayPreview\(\);/, 'teardownVideoOsd must bypass Night Mode before unbindOsdVideo and clean up Stats HUD and Trickplay');
+            assert.match(js09a, /applySubtitleStylePrefs\(\)/, 'applyVisualPresetAndDensity must sync per-profile subtitle styles');
+            assert.match(js14a, /removeAttribute\('data-bfx-sub-size'\)/, 'Plugin disable lifecycle must clean up subtitle style attributes');
+            assert.match(js13, /ensureSynthPrefsRow\('smart-lang-subs', !isKidsActiveNow,/, 'Settings must expose Smart Audio, Subtitles & Style row (hidden for Kids profiles)');
+            assert.match(js13, /function openSmartLanguageAndSubtitleModal\(\)/, '13-user-settings.js must define Smart Language & Subtitle modal');
+            assert.match(js13, /skipTypes = \{ books: true, music: true, playlists: true, boxsets: true, audiobooks: true, photos: true, livetv: true \}/, 'Smart Language library picker must skip non-video libraries');
+            assert.match(js13, /normalizeGuid\(hub\.userId\) === activeUid/, 'Smart Language modal must ignore hub views cached for another user');
+            assert.match(js13, /!lazyViews && activeUid && !wpScoped\) \{[\s\S]*?fetchUserViews\(encodeURIComponent\(activeUid\)\)[\s\S]*?!modalRef\.isClosed\(\)/, 'Direct Settings loads must lazy-fetch libraries (never for Watch Party Guest Passes) and skip closed modals');
+            assert.match(js13, /libIdSel\.addEventListener\('change', syncLibRuleSelects\)/, 'Picking a library must pre-populate its saved rule');
+            assert.match(js07b, /clearSmartLanguageRule\(scope, libId\);[\s\S]{0,200}else if \(!aLang && !sLang && !subOff\)/, 'In-player Smart Default must toggle-clear identical rules and skip empty no-op rules');
+            assert.equal((`${js07b}\n${js13}`.match(/buildSubtitleStyleRowsHtml\(/g) || []).length, 3, 'Subtitle Appearance rows must come from one shared builder');
+            assert.doesNotMatch(css05, /min\(600px/, 'Smart Language modal width must not rely on CSS min()');
+            assert.match(css05, /html\.bfx-no-flex-gap \.bfx-sub-sync-row > \* \+ \*,[\s\S]*?html\.bfx-no-flex-gap \.bfx-smart-lib-row > \* \+ \*/, 'Subtitle/Smart rows need flex-gap fallbacks');
+            assert.match(css05, /html\.bfx-no-flex-gap \.bfx-smart-field > \* \+ \* \{\s*margin-top: 5px;/, 'Smart field columns need a flex-gap fallback');
+            assert.match(css05, /\.bfx-tracks-card \{[^}]*overflow-y: auto;/, 'Audio & Subtitles card must scroll vertically instead of clipping');
+            assert.match(css05, /\.bfx-extras-card \{[^}]*max-height: calc\(100vh - 128px\);[^}]*overflow-y: auto;/, 'Extras card must scroll on short viewports');
+            assert.match(css05, /\.bfx-tracks-memory-bar \{[^}]*flex-wrap: wrap;/, 'Memory bar must wrap');
+            assert.match(css05, /html\[data-bfx-sub-size="xl"\] \.videoSubtitles/, '05 CSS must style subtitles via allowlisted data-bfx-sub-* attributes');
+            assert.match(css05, /#bfx-osd-trickplay/, '05 CSS must style #bfx-osd-trickplay');
+            assert.match(css05, /#bfx-osd-stats/, '05 CSS must style #bfx-osd-stats');
+            assert.match(css05, /\.bfx-smart-lang-modal/, '05 CSS must style Smart Language Settings modal');
+
+            // Behavioral VM check: Subtitle Style allowlist, Subtitle Sync clamping/idempotency & Trickplay spec selection
+            const playerHelpersSrc = js07b.slice(
+                js07b.indexOf('    var SUB_STYLE_DEFAULTS ='),
+                js07b.indexOf('    function hideOsdTrickplayPreview(')
+            );
+            const docAttrs = {};
+            const pmCalls = [];
+            const pmBitrateCalls = [];
+            const appSettingsCalls = [];
+            const timers = [];
+            const cues = [
+                { startTime: 10.0, endTime: 12.5 },
+                { startTime: 0.2, endTime: 1.0 },
+            ];
+            const subTrack = { mode: 'showing', cues };
+            const attachedEls = new Set();
+            const audioCtxs = [];
+            class FakeNode { constructor() { this.out = []; } connect(n) { this.out.push(n); } disconnect() { this.out = []; } }
+            class FakeAudioContext {
+                constructor() { this.state = 'running'; this.destination = new FakeNode(); audioCtxs.push(this); }
+                createMediaElementSource(el) { if (el.__srcNode) throw new Error('InvalidStateError'); el.__srcNode = new FakeNode(); return el.__srcNode; }
+                createBiquadFilter() { return Object.assign(new FakeNode(), { frequency: {}, Q: {}, gain: {} }); }
+                createDynamicsCompressor() { return Object.assign(new FakeNode(), { threshold: {}, knee: {}, ratio: {}, attack: {}, release: {} }); }
+                createGain() { return Object.assign(new FakeNode(), { gain: {} }); }
+                suspend() { this.state = 'suspended'; return Promise.resolve(); }
+                resume() { this.state = 'running'; return Promise.resolve(); }
+            }
+            const playerCtx = vm.createContext({
+                SUBTITLE_STYLE_PREF_PREFIX: 'sf_sub_',
+                URL,
+                state: { activeProfile: { id: 'p1' } },
+                osdState: {
+                    subOffsetMs: 0,
+                    statsOpen: false,
+                    maxBitrate: null,
+                    nightMode: false,
+                    playState: null,
+                    video: { textTracks: [subTrack] },
+                },
+                window: {
+                    AudioContext: FakeAudioContext,
+                    location: { href: 'https://jf.example.com/web/index.html', origin: 'https://jf.example.com' },
+                    appSettings: { maxStreamingBitrate: (...a) => appSettingsCalls.push(a) },
+                    playbackManager: {
+                        // Simulates the player shifting the same cues itself before StreamFlix rewrites them
+                        setSubtitleOffset: (sec) => { pmCalls.push(sec); cues.forEach((c) => { c.startTime += 100; c.endTime += 100; }); },
+                        getMaxStreamingBitrate: () => 4000000,
+                        setMaxStreamingBitrate: (o) => pmBitrateCalls.push(o),
+                    },
+                },
+                document: {
+                    documentElement: {
+                        setAttribute: (k, v) => { docAttrs[k] = String(v); },
+                        contains: (el) => attachedEls.has(el),
+                    },
+                },
+                setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; },
+                clearTimeout: () => {},
+                normalizeGuid: (s) => String(s || '').replace(/-/g, '').toLowerCase(),
+                refreshOsdInfo: () => {},
+                loadJson: () => null,
+                saveJson: () => {},
+                isWebGpuCustomPlaybackActive: () => false,
+                renderOsdStatsHud: () => {},
+                showToast: () => {},
+            });
+            vm.runInContext(playerHelpersSrc, playerCtx);
+
+            // Allowlist strips invalid/XSS values
+            const normBad = playerCtx.normalizeSubtitleStylePrefs({ size: '999px;background:red', color: 'javascript:x', bg: '<img', pos: 'top' });
+            assert.deepEqual(JSON.parse(JSON.stringify(normBad)), { size: 'md', color: 'white', bg: 'shadow', pos: 'default' }, 'Subtitle style allowlist must reject invalid values');
+            playerCtx.applySubtitleStylePrefs({ size: 'lg', color: 'yellow', bg: 'pill', pos: 'raised' });
+            assert.deepEqual(docAttrs, { 'data-bfx-sub-size': 'lg', 'data-bfx-sub-color': 'yellow', 'data-bfx-sub-bg': 'pill', 'data-bfx-sub-pos': 'raised' });
+
+            // Subtitle offset clamps to [-10000, 10000] and shifts cues idempotently without drift
+            assert.equal(playerCtx.applyOsdSubtitleOffset(25000), 10000);
+            assert.equal(playerCtx.applyOsdSubtitleOffset(-25000), -10000);
+            assert.equal(playerCtx.applyOsdSubtitleOffset(500), 500);
+            assert.equal(cues[0].startTime, 10.5);
+            assert.equal(cues[0].endTime, 13.0);
+            assert.equal(playerCtx.applyOsdSubtitleOffset(750), 750);
+            assert.equal(cues[0].startTime, 10.75, 'Repeated subtitle offset nudges must not accumulate drift');
+            assert.equal(playerCtx.applyOsdSubtitleOffset(0), 0);
+            assert.equal(cues[0].startTime, 10.0, 'Resetting subtitle offset to 0 must restore exact original cue times');
+            assert.equal(pmCalls[pmCalls.length - 1], 0);
+            // Tracks that stop showing are restored to their original timing on the next offset change
+            playerCtx.applyOsdSubtitleOffset(500);
+            subTrack.mode = 'hidden';
+            playerCtx.applyOsdSubtitleOffset(500);
+            assert.equal(cues[0].startTime, 10.0, 'Previously shifted tracks that are no longer showing must be restored');
+            assert.equal(subTrack.__bfxShifted, false);
+            subTrack.mode = 'showing';
+
+            // Bitrate picker: Auto (0) stays selected after a preset; no wrong-arity appSettings call; Stats refresh scheduled
+            assert.equal(playerCtx.getOsdCurrentMaxBitrate(), 4000000, 'Unset cap must fall back to the player bitrate');
+            playerCtx.setOsdMaxBitrate(4000000);
+            assert.deepEqual({ ...pmBitrateCalls[0] }, { maxBitrate: 4000000, enableAutomaticBitrateDetection: false });
+            playerCtx.setOsdMaxBitrate(0);
+            assert.equal(playerCtx.getOsdCurrentMaxBitrate(), 0, 'Auto (0) must stay selected after picking a preset');
+            assert.deepEqual({ ...pmBitrateCalls[1] }, { maxBitrate: 120000000, enableAutomaticBitrateDetection: true });
+            assert.equal(appSettingsCalls.length, 0, 'appSettings.maxStreamingBitrate must not be called');
+            assert.ok(timers.some((t) => t.ms === 2500), 'Bitrate changes must schedule a Stats for Nerds refresh');
+
+            // Night Mode: only blob:, same-origin or CORS-enabled media may be routed through Web Audio
+            const nightVideo = (src, extra = {}) => Object.assign({ currentSrc: src, src, textTracks: [] }, extra);
+            const canNight = (v) => { playerCtx.osdState.video = v; return playerCtx.canUseOsdNightMode(); };
+            assert.equal(canNight(nightVideo('https://cdn.other.example/Videos/1/stream.mp4')), false, 'Cross-origin DirectPlay without CORS must never enable Night Mode');
+            assert.equal(canNight(nightVideo('https://cdn.other.example/Videos/1/stream.mp4', { crossOrigin: 'anonymous' })), true);
+            assert.equal(canNight(nightVideo('/Videos/1/stream.mp4')), true);
+            assert.equal(canNight(nightVideo('blob:https://jf.example.com/abc')), true);
+            assert.equal(canNight(nightVideo('')), false, 'Elements without media must not enable Night Mode');
+            // One shared AudioContext; detached elements are released and the context suspended once unused
+            const vidA = nightVideo('/Videos/a/stream.mp4');
+            const vidB = nightVideo('/Videos/b/stream.mp4');
+            attachedEls.add(vidA).add(vidB);
+            playerCtx.osdState.video = vidA;
+            assert.equal(playerCtx.setOsdNightMode(true), true);
+            playerCtx.osdState.video = vidB;
+            assert.equal(playerCtx.setOsdNightMode(true), true);
+            assert.equal(audioCtxs.length, 1, 'Night Mode must reuse one shared AudioContext');
+            assert.equal(vidB.__srcNode.out[0], vidB.__bfxAudioGraph.voiceEq, 'Night Mode routes the source through the voice EQ chain');
+            assert.equal(playerCtx.setOsdNightMode(false), false);
+            assert.equal(vidB.__srcNode.out[0], audioCtxs[0].destination, 'Turning Night Mode off must bypass the chain');
+            attachedEls.delete(vidA);
+            playerCtx.releaseOsdAudioGraphs();
+            assert.equal(vidA.__bfxAudioGraph, null);
+            assert.equal(audioCtxs[0].state, 'running', 'Context must keep running while an attached element uses it');
+            attachedEls.delete(vidB);
+            playerCtx.releaseOsdAudioGraphs();
+            assert.equal(audioCtxs[0].state, 'suspended', 'Context must be suspended once no attached element uses it');
+            playerCtx.osdState.video = { textTracks: [subTrack] };
+
+            // Trickplay spec chooses resolution closest to 280px and ignores corrupt entries
+            const tpSpec = playerCtx.resolveOsdTrickplaySpec({
+                Id: 'mov1',
+                MediaSources: [{ Id: 'ms1' }],
+                Trickplay: {
+                    ms1: {
+                        bad: { Width: 0, Height: 0 },
+                        '640': { Width: 640, Height: 360, TileWidth: 5, TileHeight: 5, ThumbnailCount: 20, Interval: 10000 },
+                        '320': { Width: 320, Height: 180, TileWidth: 10, TileHeight: 10, ThumbnailCount: 120, Interval: 10000 },
+                    },
+                },
+            });
+            assert.equal(tpSpec.width, 320);
+            assert.equal(tpSpec.mediaSourceId, 'ms1');
+            assert.equal(tpSpec.intervalMs, 10000);
+            playerCtx.osdState.playState = { MediaSourceId: 'ms2' };
+            assert.equal(playerCtx.resolveOsdTrickplaySpec({
+                Id: 'mov1',
+                MediaSources: [{ Id: 'ms1' }],
+                Trickplay: {
+                    ms1: { '320': { Width: 320, Height: 180, TileWidth: 10, TileHeight: 10, ThumbnailCount: 120, Interval: 10000 } },
+                    ms2: { '320': { Width: 320, Height: 136, TileWidth: 10, TileHeight: 10, ThumbnailCount: 120, Interval: 10000 } },
+                },
+            }).mediaSourceId, 'ms2', 'Trickplay must prefer the media source that is actually playing');
+            assert.equal(playerCtx.isOsdGuid('ms1'), false);
+            assert.equal(playerCtx.isOsdGuid('0123456789ABCDEF0123456789abcdef'), true);
+
+            // Behavioral VM check: Trickplay tiles load via authenticated fetch into bounded, revocable Blob URLs
+            {
+                const tileSrc = js07b.slice(js07b.indexOf('    function clearOsdTrickplayTileCache('), js07b.indexOf('    function bindOsdTrickplayScrubber('));
+                const fetches = [];
+                const created = [];
+                const revoked = [];
+                const tileCtx = vm.createContext({
+                    OSD_TRICKPLAY_CACHE_MAX: 8,
+                    osdState: { trickplayTileCache: {}, trickplayFailedForId: '' },
+                    nativeFetch: (url, init) => { fetches.push({ url, init }); return Promise.resolve({ ok: !url.includes('/404.jpg'), status: 404, blob: () => Promise.resolve('blob') }); },
+                    window: {},
+                    URL: { createObjectURL: () => { created.push(`blob:tile-${created.length}`); return created[created.length - 1]; }, revokeObjectURL: (u) => revoked.push(u) },
+                    apiBase: () => 'https://jf.example.com',
+                    buildJellyfinAuthHeaders: (extra) => ({ ...extra, Authorization: 'MediaBrowser Token="tok1"' }),
+                    Date,
+                });
+                vm.runInContext(tileSrc, tileCtx);
+                let ready = 0;
+                for (let i = 0; i < 10; i++) {
+                    tileCtx.fetchOsdTrickplayTile(`/Videos/mov1/Trickplay/320/${i}.jpg`, 'mov1', () => { ready++; });
+                }
+                tileCtx.fetchOsdTrickplayTile('/Videos/mov1/Trickplay/320/9.jpg', 'mov1', () => { ready++; });
+                await new Promise((r) => setImmediate(r));
+                assert.equal(fetches.length, 10, 'Cached/pending tiles must not be fetched twice');
+                assert.ok(fetches.every((f) => !/ApiKey=|api_key=/i.test(f.url) && f.init.headers.Authorization), 'Trickplay tiles must authenticate via headers, never URL tokens');
+                assert.equal(Object.keys(tileCtx.osdState.trickplayTileCache).length, 8, 'Trickplay tile cache must stay bounded');
+                assert.equal(ready, 8, 'Evicted pending tiles must not create Blob URLs');
+                tileCtx.fetchOsdTrickplayTile('/Videos/mov1/Trickplay/320/404.jpg', 'mov1', () => {});
+                await new Promise((r) => setImmediate(r));
+                assert.equal(tileCtx.osdState.trickplayFailedForId, 'mov1', 'Failed tiles must suppress further Trickplay requests for the item');
+                tileCtx.clearOsdTrickplayTileCache();
+                assert.deepEqual([...revoked].sort(), [...created].sort(), 'Clearing the cache must revoke every Blob URL');
+                assert.equal(Object.keys(tileCtx.osdState.trickplayTileCache).length, 0);
+            }
+
+            // Behavioral VM check: Smart Language 3-tier precedence (Per-Series > Per-Library > Profile Default)
+            const smartSrc = js07a.slice(
+                js07a.indexOf('    var ISO_LANG_ALIASES = {'),
+                js07a.indexOf('    function getOsdItemChapters(')
+            );
+            const trackStoreMem = {};
+            const appliedSelections = [];
+            const smartCtx = vm.createContext({
+                SERIES_TRACK_PREF_PREFIX: 'sf_tr_',
+                state: { activeProfile: { id: 'p1' }, hubData: { views: [{ Id: 'lib-anime', Name: 'Anime' }] } },
+                osdState: {
+                    info: { Id: 'ep1', SeriesId: 'ser1', ParentId: 'lib-anime' },
+                    seriesTracksAppliedForItemId: '',
+                    libraryAncestorCache: {},
+                    osdItemLibraryId: 'lib-anime',
+                    osdItemLibraryName: 'Anime',
+                    audioIndex: 1,
+                    subtitleIndex: -1,
+                },
+                normalizeGuid: (s) => String(s || '').replace(/-/g, '').toLowerCase(),
+                loadJson: (k, fb) => (k in trackStoreMem ? JSON.parse(trackStoreMem[k]) : fb),
+                saveJson: (k, v) => { trackStoreMem[k] = JSON.stringify(v); },
+                getJellyfinAuthContext: () => ({ userId: 'u1', token: 'tok1' }),
+                getActiveUserId: () => 'u1',
+                apiFetch: () => Promise.resolve([]),
+                getOsdMediaStreams: () => [
+                    { Type: 'Audio', Index: 1, Language: 'eng', DisplayTitle: 'English' },
+                    { Type: 'Audio', Index: 2, Language: 'jpn', DisplayTitle: 'Japanese' },
+                    { Type: 'Subtitle', Index: 3, Language: 'eng', DisplayTitle: 'English' },
+                    { Type: 'Subtitle', Index: 4, Language: 'spa', DisplayTitle: 'Spanish' },
+                ],
+                applyOsdTrackSelection: (kind, idx, isAuto) => { appliedSelections.push({ kind, idx, isAuto }); },
+            });
+            vm.runInContext(smartSrc, smartCtx);
+            const testAudios = smartCtx.getOsdMediaStreams().filter((s) => s.Type === 'Audio');
+            const testSubs = smartCtx.getOsdMediaStreams().filter((s) => s.Type === 'Subtitle');
+
+            // 1) Profile Default applies when neither Series nor Library rule exists
+            smartCtx.saveSmartLanguageRule('profile', '', '', 'eng', 'spa', false);
+            smartCtx.maybeApplyRememberedSeriesTracks(smartCtx.osdState.info, testAudios, testSubs);
+            assert.deepEqual(appliedSelections.map((s) => `${s.kind}:${s.idx}`), ['subtitle:4'], 'Profile default must apply Spanish subtitles');
+
+            // 2) Per-Library override beats Profile Default
+            appliedSelections.length = 0;
+            smartCtx.saveSmartLanguageRule('library', 'lib-anime', 'Anime', 'jpn', 'eng', false);
+            smartCtx.maybeApplyRememberedSeriesTracks(smartCtx.osdState.info, testAudios, testSubs);
+            assert.deepEqual(appliedSelections.map((s) => `${s.kind}:${s.idx}`), ['audio:2', 'subtitle:3'], 'Per-library override must beat profile default');
+
+            // 3) Per-Series memory beats Per-Library override (including subOff -> -1)
+            appliedSelections.length = 0;
+            smartCtx.osdState.audioIndex = 2;
+            smartCtx.osdState.subtitleIndex = 3;
+            const stNow = smartCtx.loadProfileSeriesTrackStore();
+            stNow.bySeries.ser1 = { audio: { lang: 'en', isCommentary: false }, sub: { off: true } };
+            smartCtx.saveProfileSeriesTrackStore(stNow);
+            smartCtx.maybeApplyRememberedSeriesTracks(smartCtx.osdState.info, testAudios, testSubs);
+            assert.deepEqual(appliedSelections.map((s) => `${s.kind}:${s.idx}`), ['audio:1', 'subtitle:-1'], 'Per-series preference must beat per-library override');
+
+            // Canonical 2-letter codes: every Settings option is a canonical fixed point and its English name maps onto it
+            const langOpts = [...js13.matchAll(/\['([a-z]{2})', '([A-Za-z]+)'\]/g)].map((m) => [m[1], m[2]]);
+            assert.equal(langOpts.length, 16, 'Smart Language picker must list 16 canonical 2-letter codes');
+            for (const [code, name] of langOpts) {
+                assert.equal(smartCtx.canonicalizeStreamLang(code), code, `${code} must be canonical`);
+                assert.equal(smartCtx.canonicalizeStreamLang(name.toLowerCase()), code, `${name} must canonicalize to ${code}`);
+            }
+            assert.doesNotMatch(js13, /\['(?:eng|jpn|spa|hin|swe)', /, 'Smart Language picker must not use 3-letter codes');
+            for (const [raw, want] of [['hin', 'hi'], ['swe', 'sv'], ['eng', 'en'], ['jpn', 'ja'], ['pt-BR', 'pt'], ['und', '']]) {
+                assert.equal(smartCtx.canonicalizeStreamLang(raw), want, `${raw} must canonicalize to ${want}`);
+            }
+            smartCtx.saveSmartLanguageRule('profile', '', '', 'hin', 'swe', false);
+            const profRule = smartCtx.loadProfileSeriesTrackStore().profileDefault;
+            assert.deepEqual([profRule.audioLang, profRule.subLang], ['hi', 'sv'], 'Saved rules must store canonical 2-letter codes');
+
+            // Hub views cached for another Jellyfin user must never resolve the playing item's library
+            smartCtx.state.hubData.userId = 'other-user';
+            assert.equal(smartCtx.resolveOsdItemLibrarySync({ Id: 'ep9', ParentId: 'lib-anime' }), null, 'Library lookup must ignore another user\'s hub views');
+            smartCtx.state.hubData.userId = 'U1';
+            assert.equal(smartCtx.resolveOsdItemLibrarySync({ Id: 'ep9', ParentId: 'lib-anime' }).name, 'Anime');
+        }
+
+        // Issue #59: LG webOS Origin: null, Quick Connect, Watchdog auto-dismiss, stale PublicConfig race & Native UI fallback
+        {
+            const errCs = readSvc('StreamFlixErrorCodes');
+            const authCs = readCtrl('Auth');
+            const sfCs = readSvc('StreamFlixStartupFilter');
+            const js01a = fs.readFileSync(path.join(jsDir, '01a-core-state-and-storage.js'), 'utf8');
+            const js01b = fs.readFileSync(path.join(jsDir, '01b-api-and-auth-transport.js'), 'utf8');
+            const js02 = fs.readFileSync(path.join(jsDir, '02-jf12-interceptors-and-sync.js'), 'utf8');
+            const js03 = fs.readFileSync(path.join(jsDir, '03-auth-flows-and-activation.js'), 'utf8');
+            const js04 = fs.readFileSync(path.join(jsDir, '04-modals-and-signin-gate.js'), 'utf8');
+            const js14a = fs.readFileSync(path.join(jsDir, '14a-bootstrap-and-lifecycle.js'), 'utf8');
+            const js14b = fs.readFileSync(path.join(jsDir, '14b-dpad-and-command-palette.js'), 'utf8');
+            const js05 = fs.readFileSync(path.join(jsDir, '05-profile-picker-and-editor.js'), 'utf8');
+            const css02b = fs.readFileSync(path.join(cssDir, '02b-profile-picker-and-editor.css'), 'utf8');
+
+            assert.match(errCs, /IsAllowedSmartTvNullOrigin\(/, 'SameOriginGuard must gate Smart TV Origin: null requests cleanly (#59)');
+            assert.match(authCs, /data-sf-explicit-recovery/, 'BootGuard must distinguish explicit admin recovery from timeout watchdog (#59)');
+            assert.match(authCs, /id=""sf-dm-native""/, 'BootGuard watchdog must offer 1-click Use Native Jellyfin UI button (#59)');
+            assert.match(authCs, /isSmartTvBoot\(\) \? 12000 : 6500/, 'BootGuard must allow 12s boot window on Smart TVs (#59)');
+            assert.match(authCs, /authInfo \?\?= new AuthorizationInfo\(\);/, 'BeginQuickConnectSignIn must handle missing Authorization headers cleanly (#59)');
+            assert.match(sfCs, /if \(config != null && !config\.EnableStreamFlixUi\)\s*\{/, 'StartupFilter must keep the server-side UI disable switch (#59)');
+            assert.doesNotMatch(sfCs, /sf_native/, 'StartupFilter must not skip bundle injection on unauthenticated ?sf_native=1; BootGuard/ClientScript enforce Kids & Guest scoping (#59)');
+            assert.match(js01a, /function isLocalStoragePersistent\(\)/, '01a must probe localStorage persistence for opaque webOS WebViews (#59)');
+            assert.match(js01b, /isNativeUiFallbackRequested\(\)/, 'isStreamFlixRuntimeEnabled must honor sf_native session opt-out (#59)');
+            assert.match(js01b, /function resolveWindowHttpOrigin\(\)[\s\S]*?loc\.origin !== 'null'/, 'apiBase must never prepend literal "null" origin (#59)');
+            assert.doesNotMatch(js01b, /new URL\([^)]*window\.location\.origin\)/, 'URL resolution must never use an opaque "null" base (#59)');
+            assert.match(js02, /function clearHouseholdSession\(\) \{[^}]*invalidateInFlightPublicConfig\(\);/, 'Sign-out must invalidate in-flight authenticated PublicConfig (#59)');
+            assert.match(js02, /function setHouseholdSession\(session\) \{[\s\S]*?authKind === 'guest_pass'\) \{\s*clearNativeUiFallbackSession\(\);/, 'Guest Pass sign-in must clear the Native UI fallback session (#59)');
+            assert.match(js02, /invalidateInFlightPublicConfig\(\)/, 'setHouseholdSession must invalidate in-flight pre-login PublicConfig (#59)');
+            assert.match(js02, /if \(sentSessionToken !== undefined && sentSessionToken !== \(\(state\.googleUser && state\.googleUser\.token\) \|\| ''\)\) \{\s*return state\.config;/, 'applyConfigFromServerResponse must drop PublicConfig fetched under a different session (#59)');
+            assert.match(js03, /sendAnonEmbyAuth:\s*true/, 'QuickConnect/Begin must send anonymous MediaBrowser device header (#59)');
+            assert.match(js03, /canReloadSafely = isLocalStoragePersistent\(\);/, 'activateServerProfile must skip page reload when localStorage is non-persistent (#59)');
+            assert.match(js03, /if \(reloadMarked && isLocalStoragePersistent\(\)\) \{\s*window\.location\.reload\(\);/, 'Guest Pass redemption must not reload on non-persistent storage (#59)');
+            assert.match(js03, /if \(activated\.isKids\) \{\s*clearNativeUiFallbackSession\(\);/, 'Kids activation must clear the Native UI fallback session (#59)');
+            assert.match(js03, /completePendingTvPairApprovalIfAny\(\);\s*\}\s*fetchPublicConfig\(true\)\.catch/, 'No-reload activation path must force a fresh PublicConfig (#59)');
+            assert.match(js05, /sessionStorage\.removeItem\('sf_native_ui_session'\);/, 'Household sign-out must clear the Native UI fallback session (#59)');
+            assert.match(authCs, /clearNativeSession\(\);\s*unlockAdminRecoveryDom\(\);/, 'Admin recovery sign-in must clear the Native UI fallback session (#59)');
+            assert.match(js04, /icon\('link'\) \+ '<span>' \+ escapeHtml\(sfT\('quick_connect'\)\) \+ '<\/span>'/, 'TV Quick Connect trigger label must be fully localized (#59)');
+            assert.match(js14b, /if \(isNativeUiFallbackRequested\(\)\) \{\s*teardownStreamFlixUi\(\);\s*return;/, 'bootstrap must fully skip StreamFlix in Native UI fallback (#59)');
+            assert.match(js14a, /if \(state\.pluginDisabled \|\| isNativeUiFallbackRequested\(\)\) \{\s*Array\.prototype\.forEach\.call\(document\.querySelectorAll\('link\[href\*="\/StreamFlix\/ClientStyles"\]'\)/, 'teardown must disable ClientStyles in Native UI fallback (#59)');
+            assert.match(js14a, /document\.addEventListener\('keydown', function \(ev\) \{\s*if \(!isStreamFlixRuntimeEnabled\(\)\) \{\s*return;/, 'Global key handler must be inert when the runtime is off (#59)');
+            assert.match(js14a, /isAdminConfigRoute\(\) \|\| !skewMarked \|\| !isLocalStoragePersistent\(\)/, 'Version-skew reload must not loop on non-persistent storage (#59)');
+            assert.equal((js14a.match(/window\.location\.reload\(\);\s*return true;/g) || []).length, 1, 'Deferred version reload must be centralized in runPendingVersionReload (#59)');
+            assert.match(authCs, /try \{\{ reloadBtn\.focus\(\); \}\} catch/, 'Watchdog must focus Reload for D-pad remotes (#59)');
+            const bootGuardSrc = authCs.slice(authCs.indexOf('BuildBootGuardJavaScript('), authCs.indexOf('[HttpPost("VerifyGoogle")]'));
+            assert.doesNotMatch(bootGuardSrc, /gap:\d/, 'BootGuard must use margins instead of flex gap for Chromium 68/83 (#59)');
+            assert.match(bootGuardSrc, /var btnGap = 'margin:0 8px 8px 0;';/, 'BootGuard buttons must carry margin spacing (#59)');
+            assert.match(bootGuardSrc, /\(allowNative \? '    <button id=""sf-dm-native""/, 'BootGuard must omit Native UI button for Kids/Guest sessions (#59)');
+            assert.match(bootGuardSrc, /var srvAddr = resolveHttpOrigin\(\) \+ base;/, 'BootGuard must not write a "null" server address (#59)');
+            assert.match(js04, /return fetchPublicConfig\(true\);/, 'Password login must force a fresh PublicConfig after sign-in (#59)');
+            assert.match(js14b, /window\.webOS\s*!==\s*'undefined'/, 'detectTvEnvironment must detect webOS runtime globals (#59)');
+            assert.match(js14b, /Stats for Nerds/, 'Shortcuts modal must list Shift+D Stats for Nerds shortcut');
+            assert.match(css02b, /\.streamflix-tv-qc-trigger-btn:focus/, 'TV Quick Connect trigger button must have explicit focus styling');
+
+            // Behavioral VM check: dismissStreamFlixBootCurtain auto-dismisses timeout watchdog but preserves explicit recovery
+            const dismissSrc = js14a.slice(js14a.indexOf('    function dismissStreamFlixBootCurtain()'), js14a.indexOf('    function teardownStreamFlixUi()'));
+            const runDismissTest = (attrs) => {
+                let removed = false;
+                const docAttrs = {};
+                const curtain = {
+                    style: {},
+                    classList: { add: () => {} },
+                    getAttribute: (k) => (k in attrs ? attrs[k] : null),
+                    parentNode: { removeChild: () => { removed = true; } },
+                };
+                const dCtx = vm.createContext({
+                    document: {
+                        documentElement: {
+                            getAttribute: (k) => (k in docAttrs ? docAttrs[k] : null),
+                            setAttribute: (k, v) => { docAttrs[k] = String(v); },
+                        },
+                        getElementById: (id) => (id === 'sf-boot-curtain' ? curtain : null),
+                    },
+                    setTimeout: (fn) => { fn(); return 1; },
+                });
+                vm.runInContext(dismissSrc, dCtx);
+                dCtx.dismissStreamFlixBootCurtain();
+                return { removed, ready: docAttrs['data-sf-ready'] };
+            };
+            assert.equal(runDismissTest({ 'data-sf-deadman-mounted': '1' }).removed, true, 'Late ClientScript boot must auto-dismiss timeout watchdog overlay (#59)');
+            assert.equal(runDismissTest({ 'data-sf-deadman-mounted': '1', 'data-sf-explicit-recovery': '1' }).removed, false, 'Explicit ?sf_admin_recovery=1 overlay must remain open (#59)');
+
+            const memStore = (init) => {
+                const m = Object.assign({}, init || {});
+                return {
+                    m,
+                    getItem: (k) => (Object.prototype.hasOwnProperty.call(m, k) ? m[k] : null),
+                    setItem: (k, v) => { m[k] = String(v); },
+                    removeItem: (k) => { delete m[k]; },
+                };
+            };
+
+            // Behavioral VM check: opaque Origin: null never throws or emits "null/..." URLs
+            const originSrc = js01b.slice(js01b.indexOf('    function apiBase()'), js01b.indexOf('    function getJellyfinDeviceInfo()'));
+            const runOrigin = (loc, apiClient) => {
+                const oCtx = vm.createContext({
+                    window: { location: loc },
+                    URL,
+                    resolveActiveApiClient: () => apiClient || null,
+                    resolveDetectedSubpathPrefix: () => '',
+                });
+                vm.runInContext(originSrc, oCtx);
+                return oCtx;
+            };
+            const opaque = runOrigin({ origin: 'null', protocol: 'https:', host: 'jf.example.com', pathname: '/web/' });
+            assert.equal(opaque.resolveWindowHttpOrigin(), 'https://jf.example.com');
+            assert.equal(opaque.apiBase(), 'https://jf.example.com', 'apiBase must rebuild http(s) origin from protocol/host when origin is "null" (#59)');
+            assert.equal(opaque.isSafeSameOriginUrl('/Items?Limit=1'), true, 'Interceptors must keep working in opaque-origin webOS contexts (#59)');
+            assert.equal(opaque.isSafeSameOriginUrl('https://jf.example.com/Users/Me'), true);
+            assert.equal(opaque.isSafeSameOriginUrl('https://evil.example.com/Users/Me'), false);
+            assert.equal(opaque.isSafeSameOriginUrl('//evil.example.com/x'), false);
+            const opaqueFile = runOrigin({ origin: 'null', protocol: 'file:', host: '', pathname: '/index.html' });
+            assert.equal(opaqueFile.resolveWindowHttpOrigin(), '');
+            assert.equal(opaqueFile.isSafeSameOriginUrl('/Items'), false, 'Relative URLs must fail closed without an http(s) origin (#59)');
+            const opaqueApi = runOrigin({ origin: 'null', protocol: 'file:', host: '', pathname: '/index.html' }, { serverAddress: () => 'https://media.example.com:8920/jf' });
+            assert.equal(opaqueApi.resolveWindowHttpOrigin(), 'https://media.example.com:8920');
+            assert.equal(opaqueApi.isSafeSameOriginUrl('https://media.example.com:8920/jf/Items'), true);
+
+            // Behavioral VM check: opaque origins are never treated as persistent storage
+            const lsSrc = 'var localStoragePersistentCache = null;\n' + js01a.slice(js01a.indexOf('    function isLocalStoragePersistent()'), js01a.indexOf('    function loadJson('));
+            const lsCtx = vm.createContext({ window: { location: { origin: 'null' } }, localStorage: memStore() });
+            vm.runInContext(lsSrc, lsCtx);
+            assert.equal(lsCtx.isLocalStoragePersistent(), false, 'Opaque-origin storage must be treated as non-persistent (#59)');
+            const lsCtx2 = vm.createContext({ window: { location: { origin: 'https://jf.example.com' } }, localStorage: memStore() });
+            vm.runInContext(lsSrc, lsCtx2);
+            assert.equal(lsCtx2.isLocalStoragePersistent(), true);
+
+            // Behavioral VM check: Kids profiles & Guest Passes can never enter the Native UI fallback
+            const nativeSrc = js01b.slice(js01b.indexOf('    function clearNativeUiFallbackSession()'), js01b.indexOf('    function isStreamFlixRuntimeEnabled()'));
+            const runNative = (opts) => {
+                const ls = memStore(opts.ls);
+                const ss = memStore(opts.ss);
+                const parse = (store) => (k, fb) => { const raw = store.getItem(k); return raw ? JSON.parse(raw) : fb; };
+                const nCtx = vm.createContext({
+                    window: { location: { search: opts.search || '', hash: opts.hash || '#/home' } },
+                    state: opts.state || { activeProfile: null, googleUser: null, config: null },
+                    localStorage: ls,
+                    sessionStorage: ss,
+                    loadJson: parse(ls),
+                    loadSessionJson: parse(ss),
+                    PROFILE_KEY: 'streamflix_active_profile_v64',
+                    TAB_PROFILE_KEY: 'streamflix_tab_profile_v1',
+                    GOOGLE_KEY: 'streamflix_session_v7',
+                });
+                vm.runInContext(nativeSrc, nCtx);
+                return { result: nCtx.isNativeUiFallbackRequested(), flag: ss.getItem('sf_native_ui_session') };
+            };
+            assert.deepEqual(runNative({ search: '?sf_native=1' }), { result: true, flag: '1' }, 'Adult sessions may opt into Native UI (#59)');
+            assert.deepEqual(runNative({}), { result: false, flag: null });
+            assert.deepEqual(runNative({ search: '?sf_native=1', ls: { streamflix_active_profile_v64: JSON.stringify({ id: 'k', isKids: true }) } }), { result: false, flag: null }, 'Kids household profile must refuse ?sf_native=1 (#59)');
+            assert.deepEqual(runNative({ ss: { sf_native_ui_session: '1', streamflix_tab_profile_v1: JSON.stringify({ id: 'k', isKids: true }) } }), { result: false, flag: null }, 'Kids tab profile must clear a stale Native UI session (#59)');
+            assert.deepEqual(runNative({ search: '?sf_native=1', ls: { streamflix_session_v7: JSON.stringify({ token: 't', authKind: 'guest_pass' }) } }), { result: false, flag: null }, 'Guest Pass must refuse ?sf_native=1 (#59)');
+            assert.deepEqual(runNative({ hash: '#/home?sf_native=1', ls: { _deviceId2: 'streamflix-guest-abc-123' } }), { result: false, flag: null }, 'Guest device must refuse sf_native (#59)');
+            assert.deepEqual(runNative({ search: '?sf_native=1', state: { activeProfile: null, googleUser: null, config: { isGuestPass: true } } }), { result: false, flag: null });
+
+            // Behavioral VM check: BootGuard restricted-session detection mirrors ClientScript
+            const bgRestrictSrc = authCs.slice(authCs.indexOf('  function readStoredJson(storeName, key){{'), authCs.indexOf('  function clearNativeSession(){{'))
+                .replace(/\{\{/g, '{').replace(/\}\}/g, '}');
+            const runBgRestricted = (ls, ss) => {
+                const bCtx = vm.createContext({});
+                bCtx.window = { localStorage: memStore(ls), sessionStorage: memStore(ss) };
+                vm.runInContext(bgRestrictSrc, bCtx);
+                return bCtx.isRestrictedSession();
+            };
+            assert.equal(runBgRestricted({}, {}), false);
+            assert.equal(runBgRestricted({ streamflix_active_profile_v64: JSON.stringify({ isKids: true }) }, {}), true);
+            assert.equal(runBgRestricted({}, { streamflix_tab_profile_v1: JSON.stringify({ isKids: true }) }), true);
+            assert.equal(runBgRestricted({ streamflix_session_v7: JSON.stringify({ authKind: 'guest_pass' }) }, {}), true);
+            assert.equal(runBgRestricted({ _deviceId2: 'streamflix-guest-p1-x' }, {}), true);
+            assert.match(authCs, /if \(isRestrictedSession\(\)\) \{\{\s*clearNativeSession\(\);\s*\}\} else if \(!explicitRecovery/, 'BootGuard must refuse sf_native for Kids/Guest sessions (#59)');
+
+            // Behavioral VM check: stale PublicConfig responses are dropped on both sign-in and sign-out races
+            const applyHead = js02.slice(js02.indexOf('    function applyConfigFromServerResponse(cfg, sentSessionToken) {'), js02.indexOf('        // Only full PublicConfig')) + '        return "applied";\n    }\n';
+            const aCtx = vm.createContext({ state: { config: 'CURRENT', googleUser: null } });
+            vm.runInContext(applyHead, aCtx);
+            const fullCfg = { hasAccess: true, profiles: [] };
+            aCtx.state.googleUser = { token: 'NEW' };
+            assert.equal(aCtx.applyConfigFromServerResponse(fullCfg, ''), 'CURRENT', 'Pre-login PublicConfig must not overwrite a newly minted session (#59)');
+            aCtx.state.googleUser = null;
+            assert.equal(aCtx.applyConfigFromServerResponse(fullCfg, 'OLD'), 'CURRENT', 'Authenticated PublicConfig resolving after sign-out must not restore access (#59)');
+            assert.equal(aCtx.applyConfigFromServerResponse(fullCfg, ''), 'applied');
+            assert.equal(aCtx.applyConfigFromServerResponse(fullCfg), 'applied');
+            aCtx.state.googleUser = { token: 'T' };
+            assert.equal(aCtx.applyConfigFromServerResponse(fullCfg, 'T'), 'applied');
+
+            // 12i. Admin & Curation Power Tools (Now Playing/Activity, Artwork Editor, Watch Stats, Outbound Webhooks)
+            const ctrlMainP3 = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Controllers/StreamFlixController.cs'), 'utf8');
+            const webhookSvcCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Services/StreamFlixWebhookService.cs'), 'utf8');
+            const devicesCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Controllers/StreamFlixController.DevicesAndSessions.cs'), 'utf8');
+            const cfgHtmlP3 = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Configuration/configPage.html'), 'utf8');
+            const cfgJs01P3 = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Configuration/js/01-core-and-api.js'), 'utf8');
+            const cfgJs02P3 = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Configuration/js/02-profiles-and-devices.js'), 'utf8');
+            const js06aP3 = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Web/js/06a-header-brand-and-account-menu.js'), 'utf8');
+            const js11bP3 = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Web/js/11b-manage-media-tools.js'), 'utf8');
+            const js13P3 = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Web/js/13-user-settings.js'), 'utf8');
+            const css06P3 = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Web/css/06-login-top10-and-detail-modal.css'), 'utf8');
+            const css08aP3 = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Web/css/08a-user-settings-and-theme.css'), 'utf8');
+            assert.match(webhookSvcCs, /AllowAutoRedirect = false/, 'Webhook HttpClient must disable redirects');
+            assert.match(webhookSvcCs, /ConnectSafeExternalSocketAsync/, 'Webhook socket transport must route through SSRF-safe socket guard');
+            assert.match(webhookSvcCs, /X-Gotify-Key/, 'Gotify must send app token via X-Gotify-Key header, never query string');
+            assert.match(ctrlMainP3, /\[HttpPost\("Admin\/Webhooks\/Test"\)\][\s\S]{0,600}?IsEffectiveActiveAdmin\(caller\)/, 'Webhook test endpoint must enforce admin authorization');
+            assert.match(ctrlMainP3, /hasWebhookSecretToken = !string\.IsNullOrWhiteSpace\(config\.WebhookSecretToken\)/, 'AdminConfig must mask WebhookSecretToken as boolean');
+            assert.doesNotMatch(ctrlMainP3, /webhookSecretToken\s*=\s*config\.WebhookSecretToken/, 'AdminConfig/PublicConfig must never echo raw WebhookSecretToken');
+            assert.match(devicesCs, /playMethod = rec\.PlayMethod/, 'Active Devices must expose live playback telemetry via reflection');
+            assert.match(cfgHtmlP3, /id="StreamFlixNowPlayingBox"[\s\S]*?id="StreamFlixActivityBox"/, 'Admin Console must render Now Playing and Recent Server Activity panels');
+            assert.match(cfgHtmlP3, /id="StreamFlixWebhooksSection"[\s\S]*?id="StreamFlixTestWebhookBtn"/, 'Admin Console must expose Outbound Webhook Notifications settings and test button');
+            assert.match(cfgJs01P3, /syncWebhookProviderUi/, 'Admin Console JS must adapt fields per webhook provider');
+            assert.match(cfgJs02P3, /renderNowPlayingPanel\(\);[\s\S]*?loadServerActivity/, 'Admin Console must load Now Playing controls and Server Activity feed');
+            assert.match(js11bP3, /act:\s*'artwork'[\s\S]*?act:\s*'scan_library'/, 'Manage Media must offer Edit artwork and Scan libraries actions');
+            assert.doesNotMatch(js11bP3, /\/Images\/Remote\?imageUrl=/, 'Artwork editor must not use removed Jellyfin /Images/Remote endpoint');
+            assert.match(js11bP3, /referrerpolicy="no-referrer"[\s\S]{0,200}data-art-fallback=/, 'Artwork editor must render validated provider previews with no-referrer and clean fallback');
+            assert.match(js11bP3, /\/RemoteImages\/Download\?type=/, 'Artwork editor must apply artwork via Jellyfin RemoteImages/Download API');
+            assert.doesNotMatch(js06aP3, /streamflix-dd-watch-stats|streamflix-dd-notifications|streamflix-dd-downloads/, 'Account menu must stay minimal (Watch Stats, Notifications & Offline Downloads belong in Settings)');
+            assert.match(js13P3, /data-bfx-notifications-card="1"[\s\S]*?data-bfx-watch-stats-card="1"[\s\S]*?data-bfx-downloads-card="1"/, 'Settings menu must house Notifications, Watch Stats, and Offline Downloads under Activity & Library');
+            assert.match(js13P3, /function openWatchStatsModal\(\)/, 'User Settings must provide Watch Stats & Year in Review modal');
+            assert.doesNotMatch(css06P3, /:hover,\s*[^{]*:focus-visible|:focus-visible,\s*[^{]*:hover/, '06 CSS must never combine :hover and :focus-visible');
+            assert.doesNotMatch(css08aP3, /:hover,\s*[^{]*:focus-visible|:focus-visible,\s*[^{]*:hover/, '08a CSS must never combine :hover and :focus-visible');
+
+            // Watch Stats: valid ItemFields, JF12 /Items routing, working click-throughs, Guest/Kids isolation, prototype-safe maps
+            const statsSrcP3 = js13P3.slice(js13P3.indexOf('function canViewWatchStats()'));
+            const js14bP3 = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Web/js/14b-dpad-and-command-palette.js'), 'utf8');
+            assert.match(statsSrcP3, /return !isGuestPassSession\(\) && !isKidsProfileActive\(\);/, 'Watch Stats must be blocked for every Guest Pass and Kids profile');
+            assert.match(statsSrcP3, /function openWatchStatsModal\(\) \{\s*if \(!canViewWatchStats\(\)\)/, 'openWatchStatsModal must fail closed for Guest/Kids sessions');
+            assert.match(js13P3, /showStats = canViewWatchStats\(\);[\s\S]{0,2400}showStats \? \(''\s*\+ '\s*<div class="bfx-prefs-feature-card" data-bfx-watch-stats-card="1"/, 'Settings Watch Stats card must be hidden for Guest/Kids sessions');
+            assert.match(js14bP3, /if \(canViewWatchStats\(\)\) \{\s*acts\.push\(\{ kind: 'action', title: 'Watch Stats/, 'Command palette must hide Watch Stats for Guest/Kids sessions');
+            assert.match(statsSrcP3, /fetchUserItems\(encodeURIComponent\(uid\), 'Filters=IsPlayed&[^']*&Fields=Genres,People,PrimaryImageAspectRatio&/, 'Watch Stats must use fetchUserItems with valid ItemFields only');
+            assert.doesNotMatch(statsSrcP3, /apiFetch\('\/Users\/|Fields=[^'&]*(RunTimeTicks|UserData|SeriesName)/, 'Watch Stats must not hit removed JF12 routes or invalid ItemFields');
+            assert.match(statsSrcP3, /normalizeGuid\(getActiveUserId\(\)\) !== normalizeGuid\(uid\)/, 'Watch Stats must drop responses after a profile switch');
+            assert.match(statsSrcP3, /playedItems = filterItemsForKidsMode\(/, 'Watch Stats must pass played items through the Kids filter');
+            assert.match(statsSrcP3, /openHeroDetailModalById\(tid\)/, 'Recently Completed must open the detail modal');
+            assert.match(statsSrcP3, /applyBrowseFilter\(\{ kind: 'person', name: pName, id: personBtn\.getAttribute\('data-stats-person-id'\)/, 'Top Cast chips must browse by person id');
+            assert.doesNotMatch(statsSrcP3, /openTitleDetailModal|openBrowseFilterView/, 'Watch Stats must not reference nonexistent navigation helpers');
+            assert.equal((statsSrcP3.match(/Object\.create\(null\)/g) || []).length, 6, 'Watch Stats count maps must be prototype-free');
+            assert.match(statsSrcP3, /uniqueSeries\[it\.SeriesId \|\| it\.SeriesName\] = true;[\s\S]*?seriesCounts\[it\.SeriesName\]/, 'Unique shows must key by SeriesId while Most-Watched lists human-readable names');
+
+            // Artwork editor / Manage Media guards
+            assert.match(js11bP3, /function fetchCurrentImages\(\) \{\s*if \(m\.isClosed\(\)\) \{\s*return;/, 'Delayed fetchCurrentImages must no-op after the artwork editor closes');
+            assert.match(js11bP3, /includeAllLangs = Boolean\(allLangsCb\.checked\);\s*setPendingDel\(''\);/, 'Language toggle must disarm pending artwork delete');
+            assert.match(js11bP3, /applyBusyUrl = String\(chosen\.Url\);\s*setPendingDel\(''\);/, 'Applying artwork must disarm pending artwork delete');
+            assert.match(js11bP3, /pendingDelTimer = setTimeout\(function \(\) \{\s*setPendingDel\(''\);/, 'Armed artwork delete must auto-expire');
+            assert.match(js11bP3, /function manageRefreshMetadata\(item\) \{\s*if \(!item \|\| !item\.Id \|\| !canManageMediaItems\(\)\) \{/, 'Refresh metadata must check item and admin capability upfront');
+            assert.match(js11bP3, /function manageScanLibrary\(\) \{\s*if \(!canManageMediaItems\(\)\) \{/, 'Library scan must check admin capability upfront');
+            assert.match(js11bP3, /var imgMode = \(mode === 'scan' && !repImgs\) \? 'Default' : 'FullRefresh';/, 'ReplaceAllImages must use FullRefresh image mode');
+            const js11P3 = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Web/js/11-media-detail-modal.js'), 'utf8');
+            assert.match(js11P3, /modalBackdrop\.appendChild\(moreMenuEl\);[\s\S]{0,900}positionMoreMenu\(\);/, 'Detail modal More menu must portal onto modalBackdrop and position within viewport bounds');
+            assert.match(js11P3, /safeCssUrl\(getItemBackdropUrl\(updatedItem, 1600\)\)[\s\S]{0,600}?getItemLogoUrl\(updatedItem, 720\)/, 'onItemEdited must refresh the open detail modal backdrop and logo');
+
+            // Tagged image URLs bust Jellyfin's long-lived image cache after artwork edits
+            const js08aP3 = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Web/js/08a-playback-and-hub-data.js'), 'utf8').replace(/\r\n/g, '\n');
+            const imgUrlSrcP3 = (js08aP3.match(/function buildItemImageUrl\([\s\S]*?function getItemPosterUrl\([\s\S]*?\n {4}\}\n/) || [])[0];
+            assert.ok(imgUrlSrcP3, 'Image URL builders must be extractable');
+            const imgCtxP3 = vm.createContext({ apiBase: () => '' });
+            vm.runInContext(imgUrlSrcP3, imgCtxP3);
+            assert.equal(imgCtxP3.getItemPosterUrl({ Id: 'a1', Type: 'Movie', ImageTags: { Primary: 't 1' } }, 300), '/Items/a1/Images/Primary?maxWidth=300&quality=85&tag=t%201');
+            assert.equal(imgCtxP3.getItemPosterUrl({ Id: 'e1', Type: 'Episode', SeriesId: 's1', SeriesPrimaryImageTag: 'sp', ImageTags: {} }), '/Items/s1/Images/Primary?maxWidth=420&quality=85&tag=sp');
+            assert.equal(imgCtxP3.getItemPosterUrl({ Id: 'a2', Type: 'Movie', ImageTags: {} }), '', 'Untagged items must not request a guaranteed-404 poster');
+            assert.equal(imgCtxP3.getItemBackdropUrl({ Id: 'a1', BackdropImageTags: ['b0'] }), '/Items/a1/Images/Backdrop/0?maxWidth=1280&quality=85&tag=b0');
+            assert.equal(imgCtxP3.getItemBackdropUrl({ Id: 'e1', Type: 'Episode', SeriesId: 's1' }), '/Items/s1/Images/Backdrop/0?maxWidth=1280&quality=85');
+
+            // Chromium 83 / QtWebEngine 5.15 fallbacks
+            assert.match(css06P3, /html\.bfx-no-flex-gap \.bfx-art-card-foot > \* \+ \*/, 'Artwork cards need flex-gap fallbacks');
+            assert.match(css06P3, /@supports not \(aspect-ratio: 1 \/ 1\) \{\s*\.bfx-art-cur-thumb \{ height:/, 'Artwork thumbs need aspect-ratio fallbacks');
+            assert.match(css08aP3, /html\.bfx-no-flex-gap \.bfx-stats-body > \* \+ \*/, 'Watch Stats layout needs flex-gap fallbacks');
+            assert.match(css08aP3, /@supports not \(aspect-ratio: 1 \/ 1\) \{\s*\.bfx-stats-recent-item img \{ height:/, 'Watch Stats posters need aspect-ratio fallbacks');
+
+            // Webhook secret hygiene, TLS policy pools, header safety, and session-merge correctness
+            const hubCsP3 = readCtrl('HubBootstrap');
+            const cfgJs03P3 = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Configuration/js/03-diagnostics-and-config.js'), 'utf8');
+            assert.match(hubCsP3, /webhookUrl = includeSecrets \? [^\n]* : null,[\s\S]{0,200}webhookSecondaryKey = includeSecrets \? [^\n]* : null,/, 'Sanitized backups must redact webhook URL and routing key');
+            assert.match(hubCsP3, /else if \(whProviderChanged\)\s*\{\s*config\.WebhookUrl = string\.Empty;/, 'Sanitized imports that switch provider must drop the previous webhook URL');
+            assert.match(ctrlMainP3, /webhookUrl = StreamFlixWebhookService\.MaskWebhookUrlForDisplay\(config\.WebhookUrl\)/, 'AdminConfig must mask Discord webhook tokens');
+            assert.match(ctrlMainP3, /clear \|\| \(providerChanged && !hasExplicitNewToken\)/, 'Provider changes must drop the stored webhook token unless a new one is supplied');
+            assert.match(ctrlMainP3, /request\?\.WebhookAllowSelfSignedCerts \?\? config\.WebhookAllowSelfSignedCerts/, 'Webhook test must honor the unsaved self-signed checkbox');
+            assert.match(webhookSvcCs, /StrictTlsHttpClient = CreateWebhookHttpClient\(allowSelfSignedCerts: false\)[\s\S]*?LanSelfSignedHttpClient = CreateWebhookHttpClient\(allowSelfSignedCerts: true\)/, 'Webhook TLS policies must use separate connection pools');
+            assert.doesNotMatch(webhookSvcCs, /Plugin\.Instance\?\.Configuration\?\.WebhookAllowSelfSignedCerts/, 'Certificate validation must not read live config mid-request');
+            assert.match(webhookSvcCs, /catch \(HttpRequestException ex\) when \(ex\.InnerException is InvalidOperationException blocked\)/, 'SSRF socket rejections must surface as 400');
+            assert.match(webhookSvcCs, /=\?UTF-8\?B\?/, 'Non-ASCII Ntfy titles must be RFC 2047 encoded');
+            assert.match(cfgJs03P3, /webhookAllowSelfSignedCerts: Boolean\(\$\('#WebhookAllowSelfSignedCerts'\)/, 'Admin Console must send the self-signed checkbox with webhook tests');
+            assert.match(devicesCs, /sess\.NowPlayingItem != null \|\| string\.IsNullOrEmpty\(rec\.NowPlaying\)/, 'Idle sessions must never replace the playing session id');
+            assert.match(devicesCs, /rec\.IsPaused = false;\s*rec\.PlayMethod = string\.Empty;\s*rec\.PositionTicks = 0;\s*rec\.TranscodeVideoCodec = string\.Empty;\s*rec\.TranscodeAudioCodec = string\.Empty;/, 'Playback telemetry must reset per playing session');
+            for (const part of ['Auth', 'OidcAndRelay', 'SeerrAndShowcase', 'WatchParty', 'GuestPasses']) {
+                assert.match(readCtrl(part), /SafeActorLabel\(/, part + ' webhook payloads must mask email-like actor labels');
+            }
+            assert.equal((fs.readFileSync(path.join(ctrlDir, 'StreamFlixController.Auth.cs'), 'utf8').match(/EventDeviceLogin/g) || []).length, 5, 'Every password, Google, recovery, and Quick Connect sign-in must emit device-login webhooks');
+
+            // Admin Console: Show All loads activity, timer stops on unmount, no window.prompt, validation-aligned readiness
+            assert.match(cfgJs01P3, /if \(next === 'devices' \|\| next === 'all'\) \{\s*loadActiveDevices\(\);\s*loadServerActivity\(\);/, 'Show All must load devices and server activity');
+            assert.match(cfgJs02P3, /if \(!page\.isConnected \|\| \(activeConfigTab !== 'devices' && activeConfigTab !== 'all'\)\)[\s\S]{0,300}if \(document\.hidden\)/, 'Auto-refresh must stop on unmount and pause while hidden');
+            assert.doesNotMatch(configJs, /window\.prompt\('Send an on-screen/, 'Now Playing messages must use the in-page prompt');
+            assert.match(cfgHtmlP3, /id="StreamFlixConfirmInput"/, 'Confirm modal must provide an inline text input');
+            assert.match(cfgJs01P3, /function isWebhookSecretBound\(\)[\s\S]{0,400}webhookSavedProvider[\s\S]{0,200}webhookSavedOrigin/, 'Saved-token hint must follow provider and origin changes');
+
+            // 13. Complete Media Hubs (Book/Comic Reader, Music & Audiobooks, Photos Lightbox, Custom Playlists)
+            const bookSvcCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Services/StreamFlixBookReaderService.cs'), 'utf8');
+            const bookCtrlCs = readCtrl('Books');
+            const filterP2 = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Services/StreamFlixStartupFilter.cs'), 'utf8');
+            const js07cP2 = fs.readFileSync(path.join(jsDir, '07c-mobile-dock-and-audio-miniplayer.js'), 'utf8');
+            const js09dP2 = fs.readFileSync(path.join(jsDir, '09d-media-hubs-and-readers.js'), 'utf8');
+            const js09bP2 = fs.readFileSync(path.join(jsDir, '09b-livetv-and-hub-render.js'), 'utf8');
+            const js11P2 = fs.readFileSync(path.join(jsDir, '11-media-detail-modal.js'), 'utf8');
+            const css08dP2 = fs.readFileSync(path.join(cssDir, '08d-media-hubs-and-readers.css'), 'utf8');
+
+            assert.match(bookSvcCs, /DtdProcessing = DtdProcessing\.Prohibit[\s\S]{0,120}XmlResolver = null/, 'Book reader XML parser must prohibit DTDs and null XmlResolver');
+            assert.match(bookCtrlCs, /IsGuestSession\(caller\)[\s\S]*?scope\.Any\(p => p\.IsKids\)[\s\S]*?IsItemVisibleCompat\(item, user\)[\s\S]*?IsItemInAllowedLibraries\(/, 'Book reader endpoints must enforce Guest, Kids, visibility, and allowed-library ACLs');
+            assert.match(bookCtrlCs, /errorCode = StreamFlixErrorCodes\.ProfileActivationForbidden/, 'Book reader Kids denial must use the profile error code, not the Watch Together mapping');
+            assert.equal((bookCtrlCs.match(/Response\.Headers\["Content-Security-Policy"\]/g) || []).length, 3, 'Book reader Page, Asset, and Pdf responses must send a Content-Security-Policy');
+            assert.match(bookSvcCs, /WebUtility\.HtmlDecode/, 'EPUB named HTML entities must be decoded to numeric references');
+            assert.match(filterP2, /HttpMethods\.IsDelete\(method\)[\s\S]{0,120}SegmentEquals\(segments\[n - 1\], "Items"\)[\s\S]{0,200}NormalizeGuidId\(segments\[n - 1\]\)/, 'StartupFilter must block Guest and Kids DELETE /Items and /Items/{id}');
+            assert.doesNotMatch(bookCtrlCs, /path\s*=\s*bookItem\.Path|bookItem\.Path\s*\}/, 'Book reader responses must never leak local filesystem paths');
+            assert.match(filterP2, /IsPlaylistMutationRequest\(method, reqPath\)[\s\S]{0,200}TryRejectRestrictedUserEndpointAsync\(context, "create or modify playlists"\)/, 'StartupFilter must block Guest and Kids playlist mutations');
+            assert.match(js09dP2, /function openStreamFlixBookReader\([\s\S]*?URL\.revokeObjectURL/, 'Built-in Book Reader must clean up Blob URLs on teardown');
+            assert.match(js09dP2, /function buildMusicHubHtml\(\)[\s\S]*?function openMusicAlbumDetailModal\([\s\S]*?function openMusicArtistDetailModal\(/, 'Music & Audiobooks hub must provide Albums, Artists, Songs, and Audiobooks views');
+            assert.match(js09dP2, /function buildPhotosHubHtml\(\)[\s\S]*?function openPhotoLightbox\(/, 'Photos & Home Videos hub must provide gallery and fullscreen lightbox');
+            assert.match(js09dP2, /function openAddToPlaylistModal\([\s\S]*?function openPlaylistDetailModal\(/, 'Custom Playlists must support creation, addition, reordering, and deletion');
+            assert.match(js07cP2, /id="bfx-audio-drawer"[\s\S]*?id="bfx-mp-shuffle"[\s\S]*?id="bfx-mp-repeat"[\s\S]*?id="bfx-mp-speed"[\s\S]*?id="bfx-mp-xfade"/, 'Audio mini-player must include Shuffle, Repeat, Speed, Crossfade, and expandable Queue/Lyrics/Chapters drawer');
+            assert.match(js07cP2, /\/Audio\/' \+ encodeURIComponent\(item\.Id\) \+ '\/Lyrics/, 'Audio mini-player must fetch synced Jellyfin lyrics');
+            assert.match(js09bP2, /cat === 'music'[\s\S]*?cat === 'photos'[\s\S]*?cat === 'playlists'/, 'Hub renderer must mount Music, Photos, and Playlists views');
+            assert.match(js11P2, /id="streamflix-modal-playlist-btn"/, 'Detail modal More menu must include Add to Playlist');
+            assert.doesNotMatch(css08dP2, /:hover,\s*[^{]*:focus-visible|:focus-visible,\s*[^{]*:hover/, '08d CSS must never combine :hover and :focus-visible');
+            assert.match(css08dP2, /@supports not \(aspect-ratio: 1 \/ 1\)/, '08d CSS must include legacy aspect-ratio fallbacks');
+            assert.match(css08dP2, /html\.bfx-no-flex-gap/, '08d CSS must include flex-gap fallbacks');
+            assert.match(css08dP2, /body\.bfx-has-miniplayer #streamflix-cinema-hub/, '08d CSS must reserve scroll clearance for the audio mini-player');
+            assert.match(css08dP2, /html\.bfx-in-video [^{]*\.bfx-br-overlay[\s\S]{0,400}display: none !important/, 'Reader, lightbox, and mini-player must hide during video playback');
+
+            // 13a. Media hub hardening: SSO binary fetches, stale-response guards, Blob cleanup, playlist/queue sync
+            const js08aP2 = fs.readFileSync(path.join(jsDir, '08a-playback-and-hub-data.js'), 'utf8');
+            const js09aP2 = fs.readFileSync(path.join(jsDir, '09a-smart-collections-and-catalog.js'), 'utf8');
+            assert.match(js09dP2, /function fetchAuthenticatedBlobUrl\([\s\S]{0,400}'Accept': '\*\/\*'[\s\S]{0,300}X-StreamFlix-Session[\s\S]{0,200}init\.signal = o\.signal[\s\S]{0,600}o\.isStale\(\)[\s\S]{0,80}URL\.revokeObjectURL/, 'Book reader binary fetches must send the StreamFlix session, accept any type, abort, and revoke late Blob URLs');
+            assert.match(js09dP2, /function openStreamFlixBookReader\([\s\S]{0,800}state\.activeBookReaderClose\(\)/, 'Re-opening the reader must tear down the previous instance');
+            assert.match(js09dP2, /function openPhotoLightbox\([\s\S]{0,800}state\.activeLightboxClose\(\)/, 'Re-opening the lightbox must tear down the previous instance');
+            assert.match(js09dP2, /var seq = \+\+chapterReqSeq;[\s\S]{0,120}seq !== chapterReqSeq/, 'EPUB chapter loads must drop out-of-order responses');
+            assert.match(js09dP2, /if \(pageInFlight\[key\]\)[\s\S]{0,1200}isStrip \? 16 : 14[\s\S]{0,200}isStrip \? 13 : 6/, 'CBZ page fetches must dedupe and keep the vertical strip window alive');
+            ['music', 'photos', 'playlists'].forEach((k) => {
+                assert.match(js09dP2, new RegExp(`var seq = \\+\\+mediaHubReqSeq\\.${k};[\\s\\S]*?seq !== mediaHubReqSeq\\.${k}[\\s\\S]{0,200}isMediaHubUserCurrent\\(auth\\.userId\\)`), `${k} hub loader must ignore stale or cross-profile responses`);
+            });
+            assert.match(js09dP2, /function resetMediaHubState\(\) \{\s*mediaHubReqSeq\.music\+\+;\s*mediaHubReqSeq\.photos\+\+;\s*mediaHubReqSeq\.playlists\+\+;\s*mediaHubPlaylistsPromise = null;/, 'Profile reset must invalidate in-flight media hub loads');
+            assert.match(js09dP2, /mh\.playlistsLoadingFor === key && mediaHubPlaylistsPromise\)\s*\{\s*return mediaHubPlaylistsPromise;/, 'Concurrent playlist loads must share the in-flight promise');
+            assert.match(js09dP2, /playStreamFlixAudioQueue\(audioOnly, audioOnly\.indexOf\(target\)/, 'Playlist rows must map the clicked index into the audio-only queue');
+            assert.match(js09dP2, /playStreamFlixAudioQueue\(plItems\.slice\(\), [^;]*\{ shuffle: Boolean\(shuffled\) \}\)/, 'Audio playlist shuffle must be owned by the mini-player');
+            assert.doesNotMatch(js09dP2, /setTimeout\(renderSlide/, 'Lightbox favorite must update from the request result, not a timer');
+            assert.doesNotMatch(js09dP2, /getItemPosterUrl\(m, 520\) \|\| buildItemImageUrl/, 'Gallery tiles without artwork must use an icon fallback');
+            assert.match(js07cP2, /\/Audio\/' \+ encodeURIComponent\(cur\.Id\) \+ '\/stream\?static=true/, 'Mini-player fallback must use the static audio stream');
+            assert.doesNotMatch(js07cP2, /\/Download' \+/, 'Mini-player fallback must not require download permission');
+            assert.match(js07cP2, /if \(!isAutoAdvance \|\| !audioMiniState\.crossfadeFading/, 'Manual track starts must reset crossfade volume');
+            assert.match(js07cP2, /audioMiniState\.origQueue\.indexOf\(removed\)/, 'Queue removal must also update the un-shuffle order');
+            assert.match(js08aP2, /function fetchUserItems\([\s\S]{0,1200}ChildCount[\s\S]{0,200}fetchUserItems\(uid, stripped\)/, 'Item queries must retry without ChildCount on stricter servers');
+            assert.match(js08aP2, /function toggleFavoriteItem\([\s\S]{0,600}return apiFetch\('\/UserFavoriteItems\//, 'toggleFavoriteItem must return its request promise');
+            assert.match(js09aP2, /excluded = \{ music: 1, audiobooks: 1, photos: 1, homevideos: 1,/, 'Home video libraries must route to the Photos hub, not a library pill');
+            assert.match(js09bP2, /hubRestricted && \(ct === 'music' \|\| ct === 'audiobooks' \|\| ct === 'photos' \|\| ct === 'homevideos' \|\| ct === 'playlists'\)/, 'My Media must hide media hub libraries in Kids and Watch Party guest sessions');
+
+            // 14. Discovery, Social & Ecosystem (Watch Party Chat/Reactions/Queue, Calendar, Notifications, Filmography, Recommendations, Multi-Day EPG/Series Rules, Downloads Queue, Companion SDK docs)
+            const wpSvcP4 = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Services/StreamFlixWatchPartyService.cs'), 'utf8');
+            const wpCtrlP4 = readCtrl('WatchParty');
+            const recSvcP4 = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Services/StreamFlixRecommendationService.cs'), 'utf8');
+            const recCtrlP4 = readCtrl('Recommendations');
+            const startupFilterP4 = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Services/StreamFlixStartupFilter.cs'), 'utf8');
+            const clientApiP4 = readCtrl('ClientApi');
+            const js12eP4 = fs.readFileSync(path.join(jsDir, '12e-discovery-social-and-downloads.js'), 'utf8');
+            const css08eP4 = fs.readFileSync(path.join(cssDir, '08e-discovery-social.css'), 'utf8');
+            const sdkDocP4 = fs.readFileSync(path.join(rootDir, 'docs/wiki/Custom-Client-API.md'), 'utf8');
+
+            assert.match(wpSvcP4, /action == "chat"[\s\S]*?action == "react"[\s\S]*?case "queue_add":[\s\S]*?case "queue_play_next":/, 'Watch Party service must support chat, allowlisted reactions, and shared Up Next queue');
+            assert.match(wpCtrlP4, /isQueueMutation[\s\S]{0,600}guest_pass_restricted[\s\S]*?room\.UpNextQueue\.Clear\(\)/, 'Watch Party controller must block Guest Pass queue edits and redact Up Next queue for guests');
+            assert.match(recSvcP4, /MaxPerRecipient = 30[\s\S]*?MaxTotalEntries = 200/, 'Recommendations store must stay bounded');
+            assert.match(recCtrlP4, /var recipientUser = GetUserByIdString\(recipientProfile\.JellyfinUserId\);[\s\S]{0,120}recipientUser == null[\s\S]{0,120}IsUserDisabledCompat\(recipientUser\)[\s\S]{0,80}IsRecommendationVisibleToProfile\(libItem, recipientUser, recipientProfile\)/, 'Recommendations endpoint must fail closed on unlinked/disabled recipients and enforce recipient ACL checks');
+            assert.match(recCtrlP4, /IsRecommendableItemType\(item\.GetType\(\)\.Name, profile\.IsKids\)[\s\S]{0,80}IsKidsSafeItem\(item\)[\s\S]{0,80}IsItemVisibleCompat\(item, user\)[\s\S]{0,120}IsItemInAllowedLibraries\(/, 'Recommendation visibility must enforce item-type allowlist, Kids ratings, and library ACLs');
+            assert.match(recCtrlP4, /return requested != null && eligible\.Contains\(requested\) \? requested : null;/, 'Recommendation profile resolution must fail closed instead of falling back to another linked profile');
+            assert.doesNotMatch(recCtrlP4, /code = "invalid_targets"/, 'Recommendations must use invalid_payload, not the Watch Party invalid_targets code');
+            assert.match(clientApiP4, /\[HttpPost\("Api\/v1\/Recommendations"\)\][\s\S]*?\[HttpPost\("Api\/v1\/Recommendations\/Read"\)\][\s\S]*?\[HttpDelete\("Api\/v1\/Recommendations\/\{recommendationId\}"\)\]/, 'Custom Client API v1 must expose recommendation mutations');
+            assert.match(wpCtrlP4, /FindPlayNextTarget\(preRoom, queueEntryId\)[\s\S]{0,200}CanCallerSeeWatchPartyItem\(caller, resolvedProfile, target\.ItemId\)[\s\S]{0,120}WatchPartyMediaForbidden\(\)[\s\S]*?StreamFlixWatchPartyService\.ApplyCommand\(/, 'queue_play_next must validate the target entry before mutating room media');
+            assert.match(wpCtrlP4, /BindOrRevokeWatchPartyGuestPassesOnMediaChangeAsync[\s\S]{0,400}if \(!IsWatchPartyRoomVisibleToCaller\(caller, resolvedProfile, room\)\)/, 'Guest Pass rebind/revoke must run before the post-command visibility check');
+            assert.match(startupFilterP4, /SegmentEquals\(segments\[i \+ 1\], "Recordings"\)/, 'StartupFilter must block Guest/Kids DVR recording deletion');
+            assert.match(startupFilterP4, /IsLiveTvRecordingMutationRequest\(method, reqPath\)[\s\S]{0,180}TryRejectRestrictedUserEndpointAsync/, 'StartupFilter must block Guest Passes and Kids profiles from mutating Live TV timers or series rules');
+            assert.match(clientApiP4, /\[HttpGet\("Api\/v1\/Recommendations"\)\]/, 'Custom Client API v1 must expose profile recommendations');
+            assert.match(js12eP4, /function sendWatchPartyChatMessage\([\s\S]*?function buildUpcomingCalendarHtml\([\s\S]*?function openRecommendToProfileModal\([\s\S]*?function openNotificationsCenterModal\([\s\S]*?function loadRichPersonFilmographyExtras\([\s\S]*?function buildLiveTvSeriesRulesHtml\([\s\S]*?function openDownloadsQueueModal\(/, '12e module must provide all Discovery, Social, and Downloads features');
+            assert.match(js09bP2, /data-epg-day="[\s\S]*?id: 'series', label: 'Series Rules'[\s\S]*?data-cs-view="calendar"/, 'Hub renderer must include 7-day EPG switcher, Series Rules tab, and Upcoming Calendar toggle');
+            assert.match(js11P2, /id="streamflix-modal-record-series-btn"[\s\S]*?id="streamflix-modal-recommend-btn"/, 'Detail modal must expose Record Series and Recommend to Profile actions');
+            assert.doesNotMatch(css08eP4, /:hover,\s*[^{]*:focus-visible|:focus-visible,\s*[^{]*:hover/, '08e CSS must never combine :hover and :focus-visible');
+            assert.match(css08eP4, /html\.bfx-no-flex-gap/, '08e CSS must include flex-gap fallbacks');
+            assert.match(sdkDocP4, /class StreamFlixClient[\s\S]*?class StreamFlixCompanionClient[\s\S]*?\/StreamFlix\/Api\/v1\/Recommendations/, 'Custom Client API wiki must include TypeScript, Swift, and Kotlin SDK examples');
+
+            // 15. Page-by-page Book Reader, HTML5 video black letterbox canvas, hero YouTube visibility, wizard gate & OSD header isolation
+            const js09dBr = fs.readFileSync(path.join(jsDir, '09d-media-hubs-and-readers.js'), 'utf8');
+            const js07cVid = fs.readFileSync(path.join(jsDir, '07c-mobile-dock-and-audio-miniplayer.js'), 'utf8').replace(/\r\n/g, '\n');
+            const js01bWiz = fs.readFileSync(path.join(jsDir, '01b-api-and-auth-transport.js'), 'utf8');
+            const css08dBr = fs.readFileSync(path.join(cssDir, '08d-media-hubs-and-readers.css'), 'utf8');
+            const css03aHdr = fs.readFileSync(path.join(cssDir, '03a-header-and-account-menu.css'), 'utf8');
+            const css09bSaf = fs.readFileSync(path.join(cssDir, '09b-livetv-fallbacks-and-safeguards.css'), 'utf8');
+            assert.match(js09dBr, /function turnEpubPage\(delta\)[\s\S]*?function goToEpubPage\([\s\S]*?function relayoutEpubPages\(/, 'Book Reader must implement true page-by-page EPUB pagination');
+            assert.match(js09dBr, /popEl\.addEventListener\('click', function \(ev\) \{\s*ev\.stopPropagation\(\);\s*\}\);/, 'Book Reader Aa popover must stop click propagation so inner re-renders do not auto-close the popover');
+            assert.match(js09dBr, /var stageW = Math\.floor\(stageEl\.clientWidth \|\| window\.innerWidth \|\| 0\);[\s\S]{0,220}shellEl\.classList\.toggle\('is-spread', useSpread\);[\s\S]{0,160}var vw = Math\.floor\(viewportEl\.clientWidth\);/, 'Book Reader spread relayout must toggle is-spread before measuring viewport width');
+            assert.match(css08dBr, /body\.bfx-active #bfx-book-reader \.bfx-br-epub-article h1[\s\S]{0,400}font-family: inherit !important;[\s\S]{0,120}color: var\(--bfx-br-heading\) !important;/, 'Book Reader headings must beat global Netflix Sans !important rules across all themes');
+            assert.match(css03aHdr, /body\.bfx-active:not\(\.streamflix-on-home\):not\(\.bfx-admin-route\):not\(\.streamflix-in-video-player\) \.skinHeader/, 'Scrolled/non-home frosted header rule must not paint a stuck bar over #/video');
+            assert.match(css03aHdr, /\.bfx-hero-yt-wrap\s*\{[\s\S]{0,260}opacity:\s*0;\s*visibility:\s*hidden;[\s\S]{0,160}\.bfx-hero-yt-wrap\.is-playing\s*\{\s*opacity:\s*1;\s*visibility:\s*visible;/, 'Hero YouTube preview iframe must stay visibility:hidden until playback starts');
+            assert.match(css09bSaf, /html:not\(\.bfx-native-exo-playing\):not\(\.layout-tv\) body\.bfx-active\.streamflix-in-video-player\.bfx-html5-video-surface:not\(\.bfx-native-exo-playing\):not\(\.bfx-tv-mode\) \.videoPlayerContainer:not\(\.hide\):not\(\.backdropPlayerContainer\)[\s\S]{0,360}background-color: #000000 !important;/, 'Standard browser HTML5 <video> letterbox canvas must stay pitch-black even with Jellyfin html.transparentDocument');
+            assert.match(css09bSaf, /html:not\(\.bfx-native-exo-playing\):not\(\.layout-tv\) body\.bfx-active\.streamflix-in-video-player:not\(\.bfx-native-exo-playing\):not\(\.bfx-tv-mode\):not\(\.bfx-native-shell\) \.videoPlayerContainer:not\(\.hide\):not\(\.backdropPlayerContainer\):has\(video\.htmlvideoplayer\[src\]:not\(\[src=""\]\):not\(\.hide\)\)/, 'Frame-0 :has() HTML5 letterbox rule must exclude native-shell WebViews and empty placeholder <video> nodes');
+            assert.match(js01bWiz, /function isJellyfinStartupWizardRoute\(\)[\s\S]{0,220}state\.config\.startupWizardPending !== true/, 'First-run Jellyfin wizard bypass must fail closed unless server reports startupWizardPending === true');
+
+            // VM verification of hasActiveHtml5VideoSurface() across standard browser (with Jellyfin transparentDocument), iOS WKWebView native shell, empty <video>, JMP, ExoPlayer, and Smart TV
+            const html5HostSrc = (js07cVid.match(/function isNativeHybridVideoHost\(\) \{[\s\S]*?\n {4}\}\n/) || [])[0];
+            const html5SurfSrc = (js07cVid.match(/function hasActiveHtml5VideoSurface\(inVideo\) \{[\s\S]*?\n {4}\}\n/) || [])[0];
+            assert.ok(html5HostSrc && html5SurfSrc, 'isNativeHybridVideoHost() and hasActiveHtml5VideoSurface() must exist in 07c-mobile-dock-and-audio-miniplayer.js');
+            const probeHtml5Surface = ({ inVideo = true, docClasses = [], bodyClasses = [], isTv = false, isJmp = false, winProps = {}, videos = [] } = {}) => {
+                const docSet = new Set(docClasses);
+                const bodySet = new Set(bodyClasses);
+                const ctx = vm.createContext({
+                    window: { ...winProps },
+                    isSmartTvEnvironment: () => isTv,
+                    isJellyfinMediaPlayerApp: () => isJmp,
+                    isVideoPlayerActive: () => inVideo,
+                    syncHtml5VideoSurfaceClass: () => {},
+                    document: {
+                        documentElement: { classList: { contains: (c) => docSet.has(c) } },
+                        body: { classList: { contains: (c) => bodySet.has(c), toggle: () => {} } },
+                        querySelectorAll: () => videos.map((v) => ({
+                            currentSrc: '',
+                            srcObject: null,
+                            readyState: 0,
+                            videoWidth: 0,
+                            offsetWidth: 1280,
+                            offsetHeight: 720,
+                            attrs: {},
+                            getAttribute(k) { return this.attrs[k] || null; },
+                            setAttribute(k, val) { this.attrs[k] = String(val); },
+                            closest: () => null,
+                            querySelector: () => null,
+                            addEventListener: () => {},
+                            ...v,
+                        })),
+                    },
+                });
+                return vm.runInContext(`${html5HostSrc}\n${html5SurfSrc}\nhasActiveHtml5VideoSurface(${Boolean(inVideo)});`, ctx);
+            };
+            assert.equal(probeHtml5Surface({ docClasses: ['transparentDocument'], videos: [{ currentSrc: 'blob:http://localhost/1', readyState: 4, videoWidth: 1920 }] }), true, 'Desktop/mobile browser HTML5 <video> must activate black letterbox surface even when Jellyfin sets html.transparentDocument');
+            assert.equal(probeHtml5Surface({ docClasses: ['transparentDocument'], videos: [{ attrs: { src: 'http://localhost:18096/Videos/1/stream' }, readyState: 0 }] }), true, 'Populated src browser HTML5 <video> must activate black letterbox surface before first frame');
+            assert.equal(probeHtml5Surface({ docClasses: ['transparentDocument'], videos: [{}] }), false, 'Empty placeholder <video class="htmlvideoplayer"> must never activate black letterbox surface');
+            assert.equal(probeHtml5Surface({ docClasses: ['transparentDocument'], videos: [{ currentSrc: 'blob:http://localhost/1', offsetWidth: 0, offsetHeight: 0 }] }), false, 'Collapsed 0x0 hidden <video> must never activate black letterbox surface');
+            assert.equal(probeHtml5Surface({ docClasses: ['transparentDocument'], winProps: { NativeShell: {} }, videos: [{ attrs: { src: 'http://localhost/stub' }, readyState: 0, videoWidth: 0 }] }), false, 'Native WebView shell (iOS WKWebView) with unloaded/empty video.htmlvideoplayer stub must stay transparent');
+            assert.equal(probeHtml5Surface({ docClasses: ['transparentDocument'], winProps: { webkit: { messageHandlers: {} } }, videos: [{}] }), false, 'iOS WKWebView mounting an empty video.htmlvideoplayer node must stay transparent');
+            assert.equal(probeHtml5Surface({ docClasses: ['transparentDocument'], winProps: { NativeShell: {} }, videos: [{ currentSrc: 'http://localhost/1', readyState: 4, videoWidth: 1280 }] }), true, 'Native WebView actually decoding HTML5 video frames (videoWidth > 0 && readyState >= 2) gets black letterbox bars');
+            assert.equal(probeHtml5Surface({ docClasses: ['transparentDocument'], isJmp: true, videos: [{ currentSrc: 'http://localhost/1', readyState: 4, videoWidth: 1280 }] }), false, 'Jellyfin Media Player (mpv) must always stay transparent');
+            assert.equal(probeHtml5Surface({ docClasses: ['bfx-native-exo-playing'], videos: [{ currentSrc: 'blob:http://localhost/1', readyState: 4, videoWidth: 1920 }] }), false, 'Android ExoPlayer must stay transparent');
+            assert.equal(probeHtml5Surface({ docClasses: ['layout-tv'], videos: [{ currentSrc: 'blob:http://localhost/1', readyState: 4, videoWidth: 1920 }] }), false, 'TV layout must stay transparent');
+            assert.equal(probeHtml5Surface({ isTv: true, videos: [{ currentSrc: 'blob:http://localhost/1', readyState: 4, videoWidth: 1920 }] }), false, 'Smart TV environment must stay transparent');
+
+            // Poster & Card Media Badges: CSS order, legacy CSS3 safety, full config persistence, shared parser, and VM rendering
+            const idx08f = cssFiles.indexOf('08f-poster-media-badges.css');
+            const idx09bLast = cssFiles.indexOf('09b-livetv-fallbacks-and-safeguards.css');
+            assert.ok(idx08f >= 0 && idx08f < idx09bLast, '08f-poster-media-badges.css must load before 09b transparency safeguards');
+            const css08f = fs.readFileSync(path.join(cssDir, '08f-poster-media-badges.css'), 'utf8');
+            assert.doesNotMatch(css08f, /:hover,\s*[^{]*:focus-visible|:focus-visible,\s*[^{]*:hover/, '08f badge CSS must split :hover and :focus-visible');
+            assert.doesNotMatch(css08f, /:not\([^)]*,[^)]*\)/, '08f badge CSS must not use CSS4 :not(a, b)');
+            assert.match(css08f, /html\.bfx-no-flex-gap \.bfx-spec-pills/, '08f badge CSS must include html.bfx-no-flex-gap fallbacks');
+            assert.match(css08f, /@media \(max-width: 640px\)[\s\S]*?\.bfx-spec-item\.is-rank-3/, '08f badge CSS must auto-trim 3rd badge on phones <= 640px');
+
+            const js08bBadges = fs.readFileSync(path.join(jsDir, '08b-search-and-hub-cards.js'), 'utf8').replace(/\r\n/g, '\n');
+            const js11Badges = fs.readFileSync(path.join(jsDir, '11-media-detail-modal.js'), 'utf8');
+            const js09aBadges = fs.readFileSync(path.join(jsDir, '09a-smart-collections-and-catalog.js'), 'utf8');
+            const cfgHtmlBadges = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Configuration/configPage.html'), 'utf8');
+            const cfgJs03Badges = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Configuration/js/03-diagnostics-and-config.js'), 'utf8');
+            const cfgJs04Badges = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Configuration/js/04-wizard-proxy-and-save.js'), 'utf8');
+            const pluginCsBadges = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Plugin.cs'), 'utf8');
+            const hubBootCsBadges = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Controllers/StreamFlixController.HubBootstrap.cs'), 'utf8');
+
+            assert.match(js11Badges, /extractItemMediaSpecs\(fullItem\)/, 'Detail modal must reuse shared extractItemMediaSpecs parser');
+            assert.match(js09aBadges, /data-vis-badge-style=/, 'Appearance modal must expose per-profile Poster Badges override');
+            assert.match(cfgHtmlBadges, /id="StreamFlixCardBadgePreview"[\s\S]*?id="CardBadgeStyle"|id="CardBadgeStyle"[\s\S]*?id="StreamFlixCardBadgePreview"/, 'Admin Console must expose CardBadgeStyle controls and live preview');
+            assert.match(cfgJs03Badges, /function renderCardBadgePreview\(\)/, 'Admin Console JS must render live poster badge preview');
+            assert.match(cfgJs04Badges, /cardBadgeStyle:[\s\S]*?cardBadgeShowStatus:/, 'Admin Console Save must persist all CardBadge settings');
+            assert.match(pluginCsBadges, /nameof\(PluginConfiguration\.CardBadgeStyle\)[\s\S]*?nameof\(PluginConfiguration\.CardBadgeShowStatus\)/, 'Plugin.cs XML recovery must restore all CardBadge settings');
+            assert.match(hubBootCsBadges, /cardBadgeStyle = NormalizeCardBadgeStyle\(config\.CardBadgeStyle\)[\s\S]*?cardBadgeShowStatus = config\.CardBadgeShowStatus/, 'Backup Export must include all CardBadge settings');
+
+            const badgeHelpersMatch = js08bBadges.match(/var CARD_BADGE_GLYPHS = \{[\s\S]*?function buildPosterCardHtml\(item\)/);
+            assert.ok(badgeHelpersMatch, 'Card badge helpers must be extractable from 08b-search-and-hub-cards.js');
+            const badgeHelpersSrc = badgeHelpersMatch[0].replace(/\n    function buildPosterCardHtml\(item\)$/, '');
+            const runBadgeVm = (cfgOverride, profStyle, itemObj, optsObj) => {
+                const ctx = vm.createContext({
+                    state: { config: { cardBadgeStyle: 'pills', cardBadgeIconMode: 'icons', cardBadgeTone: 'monochrome', cardBadgeShowResolution: true, cardBadgeIncludeHd: false, cardBadgeShowVideoRange: true, cardBadgeShowAudio: true, cardBadgeIncludeSurround: false, cardBadgeShowStatus: true, ...cfgOverride }, itemCache: {} },
+                    getEffectiveVisualPrefs: () => ({ cardBadgeStyle: profStyle || '' }),
+                    normalizeGuid: (s) => String(s || '').replace(/-/g, '').toLowerCase(),
+                    escapeHtml: (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
+                });
+                vm.runInContext(badgeHelpersSrc, ctx);
+                return {
+                    specs: ctx.extractItemMediaSpecs(itemObj),
+                    res: ctx.buildCardMediaBadgesResult(itemObj, optsObj || {}),
+                };
+            };
+            const sample4k = { Id: 'm1', Type: 'Movie', MediaSpecs: { res: '4K', hdr: 'DV', audio: 'ATMOS' } };
+            const sampleHd = { Id: 'm2', Type: 'Movie', MediaStreams: [{ Type: 'Video', Width: 1920, Height: 1080, VideoRange: 'SDR' }, { Type: 'Audio', Channels: 6, Codec: 'ac3' }] };
+            const rPills = runBadgeVm({}, '', sample4k);
+            assert.match(rPills.res.html, /bfx-spec-pills tone-monochrome/, 'Default style renders monochrome frosted micro-pills');
+            assert.match(rPills.res.html, /is-mark-4k[\s\S]*is-mark-dolby[\s\S]*VISION[\s\S]*is-mark-dolby[\s\S]*ATMOS/, 'Default iconMode=icons renders authentic downloaded 4K, Dolby Vision, and Dolby Atmos SVG marks');
+            assert.match(rPills.res.html, /is-rank-1[\s\S]*data-spec-label="4K"[\s\S]*is-rank-2[\s\S]*data-spec-label="DV"[\s\S]*is-rank-3[\s\S]*data-spec-label="ATMOS"/, 'Renders up to 3 ranked specs on desktop');
+            const rDtsHdr = runBadgeVm({}, '', { Id: 'm4', Type: 'Movie', MediaSpecs: { res: '4K', hdr: 'HDR10', audio: 'DTS:X' } });
+            assert.match(rDtsHdr.res.html, /is-mark-hdr10[\s\S]*is-mark-dts[\s\S]*:X/, 'Renders authentic downloaded HDR10 and DTS:X monochrome SVG marks');
+            const rText = runBadgeVm({ cardBadgeIconMode: 'text', cardBadgeTone: 'subtle_tint' }, '', sample4k);
+            assert.doesNotMatch(rText.res.html, /<svg/, 'iconMode=text omits SVG glyphs');
+            assert.match(rText.res.html, /tone-subtle_tint/, 'subtle_tint tone class applied');
+            const rStrip = runBadgeVm({ cardBadgeStyle: 'strip' }, '', sample4k);
+            assert.equal(rStrip.res.hasStrip, true, 'strip style sets hasStrip=true so Top-Left flags shift cleanly');
+            assert.match(rStrip.res.html, /bfx-spec-strip/, 'strip style renders top spec strip');
+            const rRibbon = runBadgeVm({ cardBadgeStyle: 'ribbon' }, '', sample4k);
+            assert.match(rRibbon.res.html, /bfx-spec-ribbon[\s\S]*4K · DV/, 'ribbon style renders compact top-2 corner ribbon');
+            const rRibbonLong = runBadgeVm({ cardBadgeStyle: 'ribbon' }, '', { Id: 'm3', Type: 'Movie', MediaSpecs: { res: '4K', hdr: 'HDR10', audio: 'DTS:X' } });
+            assert.match(rRibbonLong.res.html, /bfx-spec-ribbon[\s\S]*4K HDR10/, 'ribbon style omits middot for longer pairs so text never clips');
+            const rOff = runBadgeVm({}, 'off', sample4k);
+            assert.equal(rOff.res.html, '', 'Per-profile off override hides all media-spec badges');
+            const rHdDefault = runBadgeVm({}, '', sampleHd);
+            assert.equal(rHdDefault.specs.res, 'HD', 'extractItemMediaSpecs parses 1080p stream to HD');
+            assert.equal(rHdDefault.specs.audio, '5.1', 'extractItemMediaSpecs parses 6-ch stream to 5.1');
+            assert.equal(rHdDefault.res.html, '', 'Premium-only defaults hide 1080p HD and 5.1 surround badges');
+            const rHdIncluded = runBadgeVm({ cardBadgeIncludeHd: true, cardBadgeIncludeSurround: true }, '', sampleHd);
+            assert.match(rHdIncluded.res.html, /data-spec-label="HD"[\s\S]*is-mark-hd[\s\S]*data-spec-label="5\.1"[\s\S]*is-mark-surround/, 'Enabling includeHd and includeSurround displays HD and 5.1 badges');
+
+            // Verify downloaded local badge SVGs exist, contain no external URLs, and stay synced with client & admin preview registries
+            const badgeAssetsDir = path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Web/assets/badges');
+            for (const svgFile of ['dolby.svg', 'dts.svg', 'hdr10.svg', 'hdr10plus.svg', 'uhd-4k.svg', 'uhd-8k.svg', 'hd.svg', 'hdr.svg', 'surround.svg']) {
+                const rawSvg = fs.readFileSync(path.join(badgeAssetsDir, svgFile), 'utf8');
+                assert.doesNotMatch(rawSvg.replace('xmlns="http://www.w3.org/2000/svg"', ''), /https?:\/\/|<script|\bon[a-z]+\s*=/i, svgFile + ' must be a clean offline monochrome SVG');
+                const pathMatch = rawSvg.match(/<path d="([^"]+)"/);
+                assert.ok(pathMatch && js08bBadges.includes(pathMatch[1]), '08b CARD_BADGE_GLYPHS must include path from ' + svgFile);
+                assert.ok(cfgJs03Badges.includes(pathMatch[1]), 'Admin preview ADMIN_BADGE_GLYPHS must include path from ' + svgFile);
+            }
+            assert.doesNotMatch(cfgJs03Badges, /preset\.toUpperCase\(\)/, 'Admin badge preview must not render raw NETFLIX preset label');
+            assert.match(cfgHtmlBadges, /data-badge-seg="CardBadgeStyle"/, 'Admin badge controls must use sleek segmented buttons');
+            const cfgCssBadges = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Configuration/configPage.css'), 'utf8');
+            const dashCssBadges = fs.readFileSync(path.join(cssDir, '08c-admin-dashboard-theme.css'), 'utf8');
+            assert.match(cfgCssBadges, /#StreamFlixConfigPage \.selectArrowContainer[\s\S]*?display:none !important;/, 'Admin Console CSS must hide double-line native selectArrowContainer');
+            assert.match(dashCssBadges, /\.selectArrowContainer\s*\{\s*display: none !important;/, 'Dashboard theme CSS must hide double-line native selectArrowContainer');
+
+            const js01aBadges = fs.readFileSync(path.join(jsDir, '01a-core-state-and-storage.js'), 'utf8').replace(/\r\n/g, '\n');
+            const putCacheMatch = js01aBadges.match(/function putCachedItem\(id, item\) \{[\s\S]*?\n    \}\n/);
+            assert.ok(putCacheMatch, 'putCachedItem must be extractable');
+            const cacheCtx = vm.createContext({
+                state: { itemCache: { abc123: { Id: 'abc-123', MediaSpecs: { res: '4K', hdr: 'DV', audio: 'ATMOS' } } } },
+                normalizeGuid: (s) => String(s || '').replace(/-/g, '').toLowerCase(),
+            });
+            vm.runInContext(putCacheMatch[0] + '\n' + badgeHelpersSrc, cacheCtx);
+            const strippedItem = { Id: 'abc-123', Name: 'Dune' };
+            cacheCtx.putCachedItem('abc-123', strippedItem);
+            assert.deepEqual(strippedItem.MediaSpecs, { res: '4K', hdr: 'DV', audio: 'ATMOS' }, 'putCachedItem must preserve MediaSpecs when /Items response omits MediaStreams');
+            const normMissItem = { Id: 'def-456', Name: 'Blade Runner' };
+            cacheCtx.state.itemCache['def-456'] = normMissItem;
+            cacheCtx.state.itemCache['def456'] = { Id: 'def456', MediaSpecs: { res: '4K', hdr: 'HDR10', audio: 'DTS:X' } };
+            assert.equal(cacheCtx.extractItemMediaSpecs(normMissItem).hdr, 'HDR10', 'extractItemMediaSpecs must fall back to normalized-GUID cache entry when direct entry lacks specs');
+            assert.match(js08bBadges, /PrimaryImageAspectRatio,Container,MediaStreams/, 'Search query must request MediaStreams for card badges');
+            assert.match(js09aBadges, /OfficialRating,Container,MediaStreams[\s\S]*cardBadgeStyle:[\s\S]*ChildCount,Container,MediaStreams[\s\S]*CommunityRating,Container,MediaStreams/, 'Browse, Library, Library Browser, and local UI migration must support MediaStreams and cardBadgeStyle');
+            assert.match(js11Badges, /PrimaryImageAspectRatio,DateCreated,MediaStreams[\s\S]*Overview,Genres,Container,MediaStreams/, 'Collection and Similar queries must request MediaStreams for card badges');
+        }
     }
-    console.log('[PASS] 1.0 hardening audit (palette, Kids caches, #46 hover order, Admin portals, Error-Codes 1:1, wiki drift, security headers, icons, Seerr cards, co-watching, empty-password remediation, video transparency, #53 avatar & detail card fixes, Add to Collection, Watch Party QR, #54 profile switcher library scoping, remote cast, webOS TV, desktop/mobile UI & debloat) verified');
+    console.log('[PASS] 1.0 hardening audit (palette, Kids caches, #46 hover order, Admin portals, Error-Codes 1:1, wiki drift, security headers, icons, Seerr cards, co-watching, empty-password remediation, video transparency, #53 avatar & detail card fixes, Add to Collection, Watch Party QR, #54 profile switcher library scoping, remote cast, webOS TV #59, desktop/mobile UI, Books hub, Remote Subtitles, CodeQL, nav reordering, UI polish, Admin Dashboard theming, Cinema Player completeness, Complete Media Hubs & Discovery/Social/Ecosystem) verified');
 }

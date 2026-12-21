@@ -57,7 +57,7 @@ public static partial class StreamFlixSeerrService
         TimeSpan.FromMilliseconds(250));
 
     private static readonly ConcurrentDictionary<string, CachedHostAddresses> DnsCache = new(StringComparer.OrdinalIgnoreCase);
-    private static readonly ConcurrentDictionary<string, CachedApiAuthContext> ApiAuthCache = new(StringComparer.Ordinal);
+    private static readonly ConcurrentDictionary<string, CachedSeerrApiUserContext> ApiUserContextCache = new(StringComparer.Ordinal);
     private static readonly ConcurrentDictionary<string, CachedSeerrUsers> UsersCache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly ConcurrentDictionary<string, CachedServiceServers> ServersCache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly ConcurrentDictionary<string, CachedPublicSettings> PublicSettingsCache = new(StringComparer.OrdinalIgnoreCase);
@@ -70,7 +70,7 @@ public static partial class StreamFlixSeerrService
 
     private sealed record CachedHostAddresses(IPAddress[] Addresses, DateTime ExpiresAtUtc);
 
-    private sealed record CachedApiAuthContext(string? ApiUserHeader, int AdminUserId, DateTime ExpiresAtUtc, bool Verified = true);
+    private sealed record CachedSeerrApiUserContext(string? ApiUserHeader, int AdminUserId, DateTime ExpiresAtUtc, bool Verified = true);
 
     private sealed record SeerrUserSummary(int Id, string JellyfinUserIdNorm, string Username, string Email, int Permissions);
 
@@ -187,7 +187,7 @@ public static partial class StreamFlixSeerrService
         Interlocked.Exchange(ref _unreachableUntilTicks, 0);
         _unreachableBaseUrl = string.Empty;
         DnsCache.Clear();
-        ApiAuthCache.Clear();
+        ApiUserContextCache.Clear();
         UsersCache.Clear();
         ServersCache.Clear();
         PublicSettingsCache.Clear();
@@ -286,14 +286,14 @@ public static partial class StreamFlixSeerrService
                         ? "Connected to Seerr /api/v1/status."
                         : $"Connected to Seerr v{ver}."));
 
-                    var authCtx = await ResolveApiAuthContextAsync(baseUrl, apiKey, cancellationToken).ConfigureAwait(false);
-                    if (authCtx != null)
+                    var apiCtx = await ResolveSeerrApiUserContextAsync(baseUrl, apiKey, cancellationToken).ConfigureAwait(false);
+                    if (apiCtx != null)
                     {
-                        var extra = authCtx.ApiUserHeader != null ? $" (auto-bound to Seerr admin user #{authCtx.AdminUserId})" : string.Empty;
+                        var extra = apiCtx.ApiUserHeader != null ? $" (auto-bound to Seerr admin user #{apiCtx.AdminUserId})" : string.Empty;
                         checks.Add(new("ok", "API Key Authentication", $"API key verified against Seerr{extra}."));
 
-                        var radarr = await GetServiceServersAsync(baseUrl, apiKey, authCtx.ApiUserHeader, "movie", cancellationToken).ConfigureAwait(false);
-                        var sonarr = await GetServiceServersAsync(baseUrl, apiKey, authCtx.ApiUserHeader, "tv", cancellationToken).ConfigureAwait(false);
+                        var radarr = await GetServiceServersAsync(baseUrl, apiKey, apiCtx.ApiUserHeader, "movie", cancellationToken).ConfigureAwait(false);
+                        var sonarr = await GetServiceServersAsync(baseUrl, apiKey, apiCtx.ApiUserHeader, "tv", cancellationToken).ConfigureAwait(false);
                         checks.Add(new(
                             radarr.Count + sonarr.Count > 0 ? "ok" : "warn",
                             "Radarr / Sonarr Services",
@@ -361,11 +361,11 @@ public static partial class StreamFlixSeerrService
 
         var apiKey = config.SeerrApiKey.Trim();
         await ValidateSafeSeerrBaseUrlAsync(baseUrl, cancellationToken).ConfigureAwait(false);
-        var authCtx = await ResolveApiAuthContextAsync(baseUrl, apiKey, cancellationToken).ConfigureAwait(false);
+        var apiCtx = await ResolveSeerrApiUserContextAsync(baseUrl, apiKey, cancellationToken).ConfigureAwait(false);
 
         // Match Seerr's own encodeURIExtraParams (encoding parentheses, !, * cleanly and letting Seerr apply its configured locale)
         var url = $"{baseUrl}/api/v1/search?page=1&query={EncodeSeerrQueryParam(q)}";
-        using var resp = await SendSeerrWithCircuitBreakerAsync(HttpMethod.Get, url, baseUrl, apiKey, authCtx?.ApiUserHeader, null, cancellationToken).ConfigureAwait(false);
+        using var resp = await SendSeerrWithCircuitBreakerAsync(HttpMethod.Get, url, baseUrl, apiKey, apiCtx?.ApiUserHeader, null, cancellationToken).ConfigureAwait(false);
         if (!resp.IsSuccessStatusCode)
         {
             throw new InvalidOperationException($"Seerr search returned HTTP {(int)resp.StatusCode}.");
@@ -477,7 +477,8 @@ public static partial class StreamFlixSeerrService
         PluginConfiguration config,
         string mediaType,
         int tmdbId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool isKidsProfile = false)
     {
         if (tmdbId <= 0)
         {
@@ -488,14 +489,26 @@ public static partial class StreamFlixSeerrService
         var baseUrl = NormalizeBaseUrl(config.SeerrUrl);
         var apiKey = config.SeerrApiKey.Trim();
         await ValidateSafeSeerrBaseUrlAsync(baseUrl, cancellationToken).ConfigureAwait(false);
-        var authCtx = await ResolveApiAuthContextAsync(baseUrl, apiKey, cancellationToken).ConfigureAwait(false);
+        var apiCtx = await ResolveSeerrApiUserContextAsync(baseUrl, apiKey, cancellationToken).ConfigureAwait(false);
 
         var detailUrl = $"{baseUrl}/api/v1/{cleanType}/{tmdbId.ToString(CultureInfo.InvariantCulture)}";
-        var detailTask = SendSeerrWithCircuitBreakerAsync(HttpMethod.Get, detailUrl, baseUrl, apiKey, authCtx?.ApiUserHeader, null, cancellationToken);
-        var serversTask = GetServiceServersAsync(baseUrl, apiKey, authCtx?.ApiUserHeader, cleanType, cancellationToken);
-        var publicSettingsTask = GetPublicSettingsAsync(baseUrl, apiKey, authCtx?.ApiUserHeader, cancellationToken);
+        var detailTask = SendSeerrWithCircuitBreakerAsync(HttpMethod.Get, detailUrl, baseUrl, apiKey, apiCtx?.ApiUserHeader, null, cancellationToken);
+        var serversTask = GetServiceServersAsync(baseUrl, apiKey, apiCtx?.ApiUserHeader, cleanType, cancellationToken);
+        var publicSettingsTask = GetPublicSettingsAsync(baseUrl, apiKey, apiCtx?.ApiUserHeader, cancellationToken);
 
-        await Task.WhenAll(detailTask, serversTask, publicSettingsTask).ConfigureAwait(false);
+        try
+        {
+            await Task.WhenAll(detailTask, serversTask, publicSettingsTask).ConfigureAwait(false);
+        }
+        catch
+        {
+            if (detailTask.IsCompletedSuccessfully)
+            {
+                detailTask.Result.Dispose();
+            }
+
+            throw;
+        }
 
         using var resp = await detailTask.ConfigureAwait(false);
         if (!resp.IsSuccessStatusCode)
@@ -508,6 +521,10 @@ public static partial class StreamFlixSeerrService
 
         using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
         var root = doc.RootElement;
+        if (isKidsProfile && (JsonBool(root, "adult") || HasMatureDetailGenres(root)))
+        {
+            throw new UnauthorizedAccessException("This title is restricted for Kids profiles.");
+        }
 
         var title = FirstNonEmpty(JsonStr(root, "title"), JsonStr(root, "name"), JsonStr(root, "originalTitle"), JsonStr(root, "originalName"), "Untitled");
         var tagline = JsonStr(root, "tagline").Trim();

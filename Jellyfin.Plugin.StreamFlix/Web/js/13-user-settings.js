@@ -214,6 +214,69 @@
             + '      </div>'
             + '    </div>'
             + '  </div>'
+            + '</div>'
+            + buildSettingsActivityGroupHtml();
+    }
+
+    function buildSettingsActivityGroupHtml() {
+        var showNotif = typeof canOpenNotificationsCenter === 'function' && canOpenNotificationsCenter();
+        var showStats = canViewWatchStats();
+        var showDownloads = typeof canViewDownloadsQueue === 'function' && canViewDownloadsQueue();
+        if (!showNotif && !showStats && !showDownloads) {
+            return '';
+        }
+        var unreadNotif = showNotif && typeof getUnreadNotificationsBadgeCount === 'function'
+            ? getUnreadNotificationsBadgeCount()
+            : 0;
+        var dlCount = showDownloads && typeof loadDownloadQueueEntries === 'function'
+            ? loadDownloadQueueEntries().length
+            : 0;
+        return ''
+            + '<div class="bfx-prefs-group" data-bfx-group="activity">'
+            + '  <div class="bfx-prefs-group-label">Activity &amp; Library</div>'
+            + '  <div class="bfx-prefs-group-card">'
+            + (showNotif ? (''
+                + '    <div class="bfx-prefs-feature-card" data-bfx-notifications-card="1" role="button" tabindex="0">'
+                + '      <div class="bfx-prefs-feature-ico">' + icon('bell') + '</div>'
+                + '      <div class="bfx-prefs-feature-copy">'
+                + '        <div class="bfx-prefs-feature-title-row">'
+                + '          <span class="bfx-prefs-feature-title">Notifications</span>'
+                + '        </div>'
+                + '        <div class="bfx-prefs-feature-desc">Household recommendations, new arrivals &amp; active Watch Parties</div>'
+                + '      </div>'
+                + '      <div class="bfx-prefs-row-trail">'
+                + (unreadNotif > 0 ? ('<span class="bfx-prefs-status-pill is-on">' + unreadNotif + ' new</span>') : '')
+                + '        <span class="bfx-prefs-row-chev" aria-hidden="true">' + icon('chevronRight') + '</span>'
+                + '      </div>'
+                + '    </div>') : '')
+            + (showStats ? (''
+                + '    <div class="bfx-prefs-feature-card" data-bfx-watch-stats-card="1" role="button" tabindex="0">'
+                + '      <div class="bfx-prefs-feature-ico">' + icon('barChart') + '</div>'
+                + '      <div class="bfx-prefs-feature-copy">'
+                + '        <div class="bfx-prefs-feature-title-row">'
+                + '          <span class="bfx-prefs-feature-title">Watch Stats &amp; Year in Review</span>'
+                + '        </div>'
+                + '        <div class="bfx-prefs-feature-desc">Watch time, favorite genres, top shows &amp; yearly recap for this profile</div>'
+                + '      </div>'
+                + '      <div class="bfx-prefs-row-trail">'
+                + '        <span class="bfx-prefs-row-chev" aria-hidden="true">' + icon('chevronRight') + '</span>'
+                + '      </div>'
+                + '    </div>') : '')
+            + (showDownloads ? (''
+                + '    <div class="bfx-prefs-feature-card" data-bfx-downloads-card="1" role="button" tabindex="0">'
+                + '      <div class="bfx-prefs-feature-ico">' + icon('download') + '</div>'
+                + '      <div class="bfx-prefs-feature-copy">'
+                + '        <div class="bfx-prefs-feature-title-row">'
+                + '          <span class="bfx-prefs-feature-title">Offline Downloads</span>'
+                + '        </div>'
+                + '        <div class="bfx-prefs-feature-desc">Review saved offline queue &amp; mobile downloads for this server</div>'
+                + '      </div>'
+                + '      <div class="bfx-prefs-row-trail">'
+                + (dlCount > 0 ? ('<span class="bfx-prefs-status-pill">' + dlCount + '</span>') : '')
+                + '        <span class="bfx-prefs-row-chev" aria-hidden="true">' + icon('chevronRight') + '</span>'
+                + '      </div>'
+                + '    </div>') : '')
+            + '  </div>'
             + '</div>';
     }
 
@@ -230,6 +293,35 @@
                 }
             });
         };
+
+        var bindModalCard = function (sel, openFn) {
+            Array.prototype.forEach.call(container.querySelectorAll(sel), function (cardEl) {
+                if (cardEl.getAttribute('data-bfx-bound') === '1') {
+                    return;
+                }
+                cardEl.setAttribute('data-bfx-bound', '1');
+                var run = function (ev) {
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                    if (typeof openFn === 'function') {
+                        openFn();
+                    }
+                };
+                cardEl.addEventListener('click', run);
+                cardEl.addEventListener('keydown', function (ev) {
+                    if (ev.key === 'Enter' || ev.key === ' ') {
+                        run(ev);
+                    }
+                });
+            });
+        };
+        bindModalCard('[data-bfx-notifications-card="1"]', function () {
+            if (typeof openNotificationsCenterModal === 'function') { openNotificationsCenterModal(); }
+        });
+        bindModalCard('[data-bfx-watch-stats-card="1"]', openWatchStatsModal);
+        bindModalCard('[data-bfx-downloads-card="1"]', function () {
+            if (typeof openDownloadsQueueModal === 'function') { openDownloadsQueueModal(); }
+        });
 
         Array.prototype.forEach.call(container.querySelectorAll('[data-bfx-err-guide-card="1"]'), function (errCard) {
             if (errCard.getAttribute('data-bfx-bound') === '1') {
@@ -739,6 +831,18 @@
             var hasJmpSwitcher = !isKidsActiveNow && hasJmpSavedServerSwitcher();
             var savedJmpHost = hasJmpSwitcher ? getJmpSavedServerUrl() : '';
 
+            ensureSynthPrefsRow('smart-lang-subs', !isKidsActiveNow, {
+                kind: 'smart-lang-subs',
+                iconName: 'subtitles',
+                title: 'Smart Audio, Subtitles & Style',
+                desc: 'Per-profile & per-library language defaults and caption styling',
+                group: 'playback',
+                rank: 5,
+                onClick: function () {
+                    openSmartLanguageAndSubtitleModal();
+                }
+            });
+
             ensureSynthPrefsRow('clientsettings', !isKidsActiveNow && hasNativeClientApi && !hasVisibleRowKind(buckets.display, 'clientsettings'), {
                 kind: 'clientsettings',
                 iconName: 'smartphone',
@@ -965,6 +1069,11 @@
                             || ('Linked Jellyfin user: ' + (active.jellyfinUsername || active.name))));
 
                 var effVis = typeof getEffectiveVisualPrefs === 'function' ? getEffectiveVisualPrefs() : { preset: 'netflix', density: 'standard' };
+                var sigShowNotif = typeof canOpenNotificationsCenter === 'function' && canOpenNotificationsCenter();
+                var sigUnreadNotif = sigShowNotif && typeof getUnreadNotificationsBadgeCount === 'function' ? getUnreadNotificationsBadgeCount() : 0;
+                var sigShowStats = canViewWatchStats();
+                var sigShowDl = typeof canViewDownloadsQueue === 'function' && canViewDownloadsQueue();
+                var sigDlCount = sigShowDl && typeof loadDownloadQueueEntries === 'function' ? loadDownloadQueueEntries().length : 0;
                 var sig = [
                     'menu',
                     active.id,
@@ -979,7 +1088,12 @@
                     effVis.preset || 'netflix',
                     effVis.density || 'standard',
                     brandName,
-                    accountSubLabel
+                    accountSubLabel,
+                    sigShowNotif ? '1' : '0',
+                    String(sigUnreadNotif),
+                    sigShowStats ? '1' : '0',
+                    sigShowDl ? '1' : '0',
+                    String(sigDlCount)
                 ].join('|');
 
                 var existingHero = document.getElementById('bfx-prefs-hero');
@@ -1736,4 +1850,567 @@
                 openHeroDetailModalById(itemId, { isRouteBacked: false });
             } catch (e) {}
         }, true);
+    }
+
+    function openSmartLanguageAndSubtitleModal() {
+        var LANG_OPTIONS = [
+            ['', 'Jellyfin Default'],
+            ['en', 'English'],
+            ['ja', 'Japanese'],
+            ['es', 'Spanish'],
+            ['fr', 'French'],
+            ['de', 'German'],
+            ['it', 'Italian'],
+            ['pt', 'Portuguese'],
+            ['ko', 'Korean'],
+            ['zh', 'Chinese'],
+            ['ru', 'Russian'],
+            ['ar', 'Arabic'],
+            ['hi', 'Hindi'],
+            ['nl', 'Dutch'],
+            ['pl', 'Polish'],
+            ['tr', 'Turkish'],
+            ['sv', 'Swedish']
+        ];
+        // Saved rules hold canonical 2-letter codes; older 3-letter values are normalized the same way
+        var langLabel = function (code) {
+            var c = canonicalizeStreamLang(code);
+            for (var i = 0; i < LANG_OPTIONS.length; i++) {
+                if (LANG_OPTIONS[i][0] === c) {
+                    return LANG_OPTIONS[i][1];
+                }
+            }
+            return c ? c.toUpperCase() : 'Default';
+        };
+        var buildLangSelectOptions = function (selected, includeOff) {
+            var sel = selected === '__off__' ? selected : canonicalizeStreamLang(selected);
+            var out = [];
+            if (includeOff) {
+                out.push('<option value="__off__"' + (sel === '__off__' ? ' selected' : '') + '>Subtitles Off</option>');
+            }
+            for (var i = 0; i < LANG_OPTIONS.length; i++) {
+                var code = LANG_OPTIONS[i][0];
+                out.push('<option value="' + escapeHtml(code) + '"' + (sel === code ? ' selected' : '') + '>' + escapeHtml(LANG_OPTIONS[i][1]) + '</option>');
+            }
+            return out.join('');
+        };
+        // Libraries come from the Home hub cache when it belongs to the active user, otherwise from a lazy /Views fetch
+        var lazyViews = null;
+        var getVideoLibraries = function () {
+            var hub = state.hubData || {};
+            var activeUid = normalizeGuid(getActiveUserId());
+            var views = (Array.isArray(hub.views) && hub.views.length && (!hub.userId || normalizeGuid(hub.userId) === activeUid))
+                ? hub.views
+                : ((lazyViews && lazyViews.uid === activeUid) ? lazyViews.items : []);
+            var skipTypes = { books: true, music: true, playlists: true, boxsets: true, audiobooks: true, photos: true, livetv: true };
+            var out = [];
+            for (var i = 0; i < views.length; i++) {
+                var v = views[i];
+                if (!v || !v.Id || !v.Name) {
+                    continue;
+                }
+                var ct = String(v.CollectionType || '').toLowerCase();
+                if (skipTypes[ct]) {
+                    continue;
+                }
+                out.push({ id: normalizeGuid(v.Id), name: String(v.Name) });
+            }
+            return out;
+        };
+
+        var modalRef = openModal('<div id="bfx-smart-lang-body"></div>', { className: 'bfx-smart-lang-modal' });
+
+        function renderSmartModal() {
+            var host = modalRef.modal && modalRef.modal.querySelector('#bfx-smart-lang-body');
+            if (!host) {
+                return;
+            }
+            var store = loadProfileSeriesTrackStore();
+            var prof = store.profileDefault || null;
+            var profAudio = (prof && prof.audioLang) || '';
+            var profSub = (prof && prof.subOff) ? '__off__' : ((prof && prof.subLang) || '');
+            var libs = getVideoLibraries();
+            var libKeys = Object.keys(store.byLibrary);
+            var stPrefs = loadProfileSubtitleStylePrefs();
+            var activeUid = getActiveUserId();
+            var wpScoped = typeof getWatchPartyGuestScope === 'function' && getWatchPartyGuestScope();
+            if (!libs.length && !lazyViews && activeUid && !wpScoped) {
+                // Direct Settings loads (no Home visit yet): fetch this user's libraries once, then re-render if still open
+                var fetchUid = normalizeGuid(activeUid);
+                lazyViews = { uid: fetchUid, items: [] };
+                fetchUserViews(encodeURIComponent(activeUid)).then(function (res) {
+                    lazyViews = { uid: fetchUid, items: (res && Array.isArray(res.Items)) ? res.Items : [] };
+                    if (!modalRef.isClosed() && getVideoLibraries().length) {
+                        renderSmartModal();
+                    }
+                }).catch(function () {});
+            }
+
+            var libRulesHtml = libKeys.length
+                ? libKeys.map(function (k) {
+                    var r = store.byLibrary[k];
+                    if (!r) {
+                        return '';
+                    }
+                    var descParts = [];
+                    if (r.audioLang) {
+                        descParts.push('Audio: ' + langLabel(r.audioLang));
+                    }
+                    if (r.subOff) {
+                        descParts.push('Subs: Off');
+                    } else if (r.subLang) {
+                        descParts.push('Subs: ' + langLabel(r.subLang));
+                    }
+                    return '<div class="bfx-smart-lib-row">'
+                        + '  <div class="bfx-smart-lib-copy">'
+                        + '    <strong>' + escapeHtml(r.name || 'Library') + '</strong>'
+                        + '    <span>' + escapeHtml(descParts.join(' · ') || 'Jellyfin Default') + '</span>'
+                        + '  </div>'
+                        + '  <button type="button" class="bfx-sub-mini-pill" data-smart-del-lib="' + escapeHtml(k) + '">Remove</button>'
+                        + '</div>';
+                }).join('')
+                : '<div class="bfx-smart-empty">No per-library overrides saved yet.</div>';
+
+            var libSelectHtml = libs.length
+                ? ('<div class="bfx-smart-add-grid">'
+                    + '<select id="bfx-smart-lib-id" class="streamflix-select" aria-label="Library">'
+                    + libs.map(function (l) {
+                        return '<option value="' + escapeHtml(l.id) + '">' + escapeHtml(l.name) + '</option>';
+                    }).join('')
+                    + '</select>'
+                    + '<select id="bfx-smart-lib-audio" class="streamflix-select" aria-label="Library audio language">' + buildLangSelectOptions('', false) + '</select>'
+                    + '<select id="bfx-smart-lib-sub" class="streamflix-select" aria-label="Library subtitle language">' + buildLangSelectOptions('', true) + '</select>'
+                    + '<button type="button" class="streamflix-btn-primary bfx-smart-add-btn" id="bfx-smart-lib-save">Save</button>'
+                    + '</div>')
+                : '<div class="bfx-smart-empty">Open Home first to load your Jellyfin libraries, or save directly inside the video player\'s Audio &amp; Subtitles menu.</div>';
+
+            host.innerHTML = ''
+                + '<div class="bfx-smart-head">'
+                + '  <div>'
+                + '    <h2>Smart Audio, Subtitles &amp; Style</h2>'
+                + '    <p class="streamflix-modal-text">Applied automatically in order: Per-Series &rarr; Per-Library &rarr; Profile Default.</p>'
+                + '  </div>'
+                + '  <button type="button" class="streamflix-ghost-btn" id="bfx-smart-close" aria-label="Close">' + icon('close') + '</button>'
+                + '</div>'
+                + '<div class="bfx-smart-sec">'
+                + '  <div class="bfx-smart-label">Profile Language Default</div>'
+                + '  <div class="bfx-smart-pair">'
+                + '    <label class="bfx-smart-field"><span>Audio</span><select id="bfx-smart-prof-audio" class="streamflix-select">' + buildLangSelectOptions(profAudio, false) + '</select></label>'
+                + '    <label class="bfx-smart-field"><span>Subtitles</span><select id="bfx-smart-prof-sub" class="streamflix-select">' + buildLangSelectOptions(profSub, true) + '</select></label>'
+                + '  </div>'
+                + '  <div class="bfx-smart-row-actions">'
+                + '    <button type="button" class="streamflix-btn-primary" id="bfx-smart-prof-save">Save Profile Default</button>'
+                + (prof ? '<button type="button" class="streamflix-ghost-btn" id="bfx-smart-prof-clear">Clear</button>' : '')
+                + '  </div>'
+                + '</div>'
+                + '<div class="bfx-smart-sec">'
+                + '  <div class="bfx-smart-label">Per-Library Overrides</div>'
+                + '  <div class="bfx-smart-lib-list">' + libRulesHtml + '</div>'
+                + libSelectHtml
+                + '</div>'
+                + '<div class="bfx-smart-sec">'
+                + '  <div class="bfx-smart-label">Subtitle Appearance</div>'
+                + '  <div class="bfx-sub-style-panel bfx-smart-style-box">' + buildSubtitleStyleRowsHtml(stPrefs) + '</div>'
+                + '  <div class="bfx-smart-sub-preview" data-size="' + escapeHtml(stPrefs.size) + '" data-color="' + escapeHtml(stPrefs.color) + '" data-bg="' + escapeHtml(stPrefs.bg) + '">'
+                + '    <span>Sample cinema subtitle preview</span>'
+                + '  </div>'
+                + '</div>';
+
+            var closeBtn = host.querySelector('#bfx-smart-close');
+            if (closeBtn) {
+                closeBtn.addEventListener('click', function () { modalRef.close(); });
+            }
+            var profSave = host.querySelector('#bfx-smart-prof-save');
+            if (profSave) {
+                profSave.addEventListener('click', function () {
+                    var aVal = (host.querySelector('#bfx-smart-prof-audio') || {}).value || '';
+                    var sVal = (host.querySelector('#bfx-smart-prof-sub') || {}).value || '';
+                    if (!aVal && !sVal) {
+                        clearSmartLanguageRule('profile');
+                        showToast('Profile language default cleared.', 'info');
+                    } else {
+                        saveSmartLanguageRule('profile', '', '', aVal, sVal === '__off__' ? '' : sVal, sVal === '__off__');
+                        showToast('Profile language default saved.', 'success');
+                    }
+                    renderSmartModal();
+                });
+            }
+            var profClear = host.querySelector('#bfx-smart-prof-clear');
+            if (profClear) {
+                profClear.addEventListener('click', function () {
+                    clearSmartLanguageRule('profile');
+                    showToast('Profile language default cleared.', 'info');
+                    renderSmartModal();
+                });
+            }
+            var libIdSel = host.querySelector('#bfx-smart-lib-id');
+            var libAudioSel = host.querySelector('#bfx-smart-lib-audio');
+            var libSubSel = host.querySelector('#bfx-smart-lib-sub');
+            // Show the library's saved rule (if any) instead of Jellyfin Default when it is picked
+            var syncLibRuleSelects = function () {
+                var r = libIdSel ? store.byLibrary[libIdSel.value] : null;
+                if (libAudioSel) {
+                    libAudioSel.value = r ? canonicalizeStreamLang(r.audioLang) : '';
+                }
+                if (libSubSel) {
+                    libSubSel.value = r ? (r.subOff ? '__off__' : canonicalizeStreamLang(r.subLang)) : '';
+                }
+            };
+            if (libIdSel) {
+                libIdSel.addEventListener('change', syncLibRuleSelects);
+                syncLibRuleSelects();
+            }
+            var libSave = host.querySelector('#bfx-smart-lib-save');
+            if (libSave) {
+                libSave.addEventListener('click', function () {
+                    var lid = libIdSel ? libIdSel.value : '';
+                    var lname = (libIdSel && libIdSel.options && libIdSel.selectedIndex >= 0) ? libIdSel.options[libIdSel.selectedIndex].text : 'Library';
+                    var aVal = (libAudioSel && libAudioSel.value) || '';
+                    var sVal = (libSubSel && libSubSel.value) || '';
+                    if (!lid || (!aVal && !sVal)) {
+                        showToast('Pick an audio or subtitle language to save a library rule.', 'info');
+                        return;
+                    }
+                    saveSmartLanguageRule('library', lid, lname, aVal, sVal === '__off__' ? '' : sVal, sVal === '__off__');
+                    showToast('Saved language default for ' + lname + '.', 'success');
+                    renderSmartModal();
+                });
+            }
+            Array.prototype.forEach.call(host.querySelectorAll('[data-smart-del-lib]'), function (btn) {
+                btn.addEventListener('click', function () {
+                    clearSmartLanguageRule('library', btn.getAttribute('data-smart-del-lib') || '');
+                    renderSmartModal();
+                });
+            });
+            Array.prototype.forEach.call(host.querySelectorAll('[data-sub-style-k]'), function (btn) {
+                btn.addEventListener('click', function () {
+                    var cur = loadProfileSubtitleStylePrefs();
+                    cur[btn.getAttribute('data-sub-style-k')] = btn.getAttribute('data-sub-style-v');
+                    saveProfileSubtitleStylePrefs(cur);
+                    renderSmartModal();
+                });
+            });
+        }
+
+        renderSmartModal();
+    }
+
+    // Guest Passes authenticate as the host's Jellyfin user, so watch history is never exposed to them or Kids profiles.
+    function canViewWatchStats() {
+        return !isGuestPassSession() && !isKidsProfileActive();
+    }
+
+    function openWatchStatsModal() {
+        if (!canViewWatchStats()) {
+            showToast('Watch Stats are unavailable on Guest Passes and Kids profiles.', 'info');
+            return;
+        }
+        var uid = getActiveUserId();
+        if (!uid) {
+            showToast('Sign in to view your Watch Stats.', 'info');
+            return;
+        }
+        var active = state.activeProfile || {};
+        var profName = active.name || active.jellyfinUsername || 'Your Profile';
+        var curYear = new Date().getFullYear();
+        var prevYear = curYear - 1;
+        var periods = [
+            { id: 'all', label: 'All Time' },
+            { id: String(curYear), label: String(curYear) + ' Year in Review' },
+            { id: String(prevYear), label: String(prevYear) },
+            { id: '30d', label: 'Last 30 Days' }
+        ];
+        var activePeriod = 'all';
+        var playedItems = [];
+        var loading = true;
+        var errMsg = '';
+        var lastStats = null;
+
+        var m = openModal(''
+            + '<div class="bfx-sub-header">'
+            + '  <div class="bfx-sub-title-wrap">'
+            + '    <h2>Watch Stats &amp; Year in Review</h2>'
+            + '    <p class="streamflix-modal-text bfx-sub-item-label">' + escapeHtml(profName) + ' · Scoped to your watched library history</p>'
+            + '  </div>'
+            + '  <button type="button" class="streamflix-detail-close bfx-modal-close-inline" data-act="close" aria-label="Close">' + icon('close') + '</button>'
+            + '</div>'
+            + '<div class="bfx-stats-periods" id="bfx-stats-periods" role="tablist">'
+            + periods.map(function (p) {
+                return '<button type="button" role="tab" class="bfx-art-tab' + (p.id === activePeriod ? ' is-active' : '') + '" data-stats-period="' + p.id + '" aria-selected="' + (p.id === activePeriod ? 'true' : 'false') + '">' + escapeHtml(p.label) + '</button>';
+            }).join('')
+            + '</div>'
+            + '<div class="bfx-stats-body" id="bfx-stats-body" aria-live="polite"></div>'
+            + '<div class="streamflix-modal-actions streamflix-modal-actions-end">'
+            + '  <button type="button" class="streamflix-ghost-btn" id="bfx-stats-copy-btn" disabled>' + iconLabel('copy', 'Copy Recap') + '</button>'
+            + '  <button type="button" class="streamflix-btn-primary" data-act="done">Done</button>'
+            + '</div>', { className: 'bfx-stats-modal' });
+
+        var bodyEl = m.modal.querySelector('#bfx-stats-body');
+        var periodsEl = m.modal.querySelector('#bfx-stats-periods');
+        var copyBtn = m.modal.querySelector('#bfx-stats-copy-btn');
+        m.modal.querySelector('[data-act="close"]').addEventListener('click', function () { m.close(); });
+        m.modal.querySelector('[data-act="done"]').addEventListener('click', function () { m.close(); });
+
+        function computeWatchStats(items, periodId) {
+            var nowMs = Date.now();
+            var cutoff30d = nowMs - (30 * 86400000);
+            var filtered = items.filter(function (it) {
+                if (!it) { return false; }
+                if (periodId === 'all') { return true; }
+                var rawDate = it.UserData && it.UserData.LastPlayedDate;
+                if (!rawDate) { return false; }
+                var ms = Date.parse(rawDate);
+                if (isNaN(ms)) { return false; }
+                if (periodId === '30d') {
+                    return ms >= cutoff30d;
+                }
+                return new Date(ms).getFullYear() === parseInt(periodId, 10);
+            });
+
+            var totalTicks = 0;
+            var movies = 0;
+            var episodes = 0;
+            var genreCounts = Object.create(null);
+            var decadeCounts = Object.create(null);
+            var seriesCounts = Object.create(null);
+            var peopleCounts = Object.create(null);
+            var peopleIds = Object.create(null);
+            var uniqueSeries = Object.create(null);
+
+            filtered.forEach(function (it) {
+                var playCount = Math.max(1, Number(it.UserData && it.UserData.PlayCount) || 1);
+                var mult = periodId === 'all' ? Math.min(playCount, 20) : 1;
+                var ticks = Number(it.RunTimeTicks) || 0;
+                if (ticks > 0) {
+                    totalTicks += ticks * mult;
+                }
+                if (it.Type === 'Movie') {
+                    movies++;
+                } else if (it.Type === 'Episode') {
+                    episodes++;
+                    if (it.SeriesId || it.SeriesName) {
+                        uniqueSeries[it.SeriesId || it.SeriesName] = true;
+                    }
+                    if (it.SeriesName) {
+                        seriesCounts[it.SeriesName] = (seriesCounts[it.SeriesName] || 0) + 1;
+                    }
+                }
+                if (Array.isArray(it.Genres)) {
+                    it.Genres.forEach(function (g) {
+                        var gn = String(g || '').trim();
+                        if (gn) {
+                            genreCounts[gn] = (genreCounts[gn] || 0) + 1;
+                        }
+                    });
+                }
+                var yr = parseInt(it.ProductionYear, 10);
+                if (yr >= 1900 && yr <= 2100) {
+                    var dec = Math.floor(yr / 10) * 10 + 's';
+                    decadeCounts[dec] = (decadeCounts[dec] || 0) + 1;
+                }
+                if (Array.isArray(it.People)) {
+                    it.People.slice(0, 6).forEach(function (p) {
+                        if (p && p.Name && (p.Type === 'Actor' || p.Type === 'Director')) {
+                            var pk = String(p.Name).trim();
+                            if (pk) {
+                                peopleCounts[pk] = (peopleCounts[pk] || 0) + 1;
+                                peopleIds[pk] = peopleIds[pk] || p.Id || '';
+                            }
+                        }
+                    });
+                }
+            });
+
+            function topList(map, limit) {
+                return Object.keys(map)
+                    .map(function (k) { return { name: k, count: map[k] }; })
+                    .sort(function (a, b) { return b.count - a.count; })
+                    .slice(0, limit);
+            }
+
+            var totalMins = Math.round(totalTicks / 600000000);
+            var hrs = Math.floor(totalMins / 60);
+            var remMins = totalMins % 60;
+            var days = (totalMins / 1440);
+            return {
+                count: filtered.length,
+                totalMins: totalMins,
+                timeLabel: hrs >= 1 ? (hrs + 'h ' + remMins + 'm') : (totalMins + 'm'),
+                daysHint: days >= 1 ? (days.toFixed(1) + ' days watched') : (filtered.length + ' completed'),
+                movies: movies,
+                episodes: episodes,
+                uniqueSeriesCount: Object.keys(uniqueSeries).length,
+                topGenres: topList(genreCounts, 6),
+                topDecades: topList(decadeCounts, 5),
+                topSeries: topList(seriesCounts, 5),
+                topPeople: topList(peopleCounts, 8).map(function (p) { p.id = peopleIds[p.name]; return p; }),
+                recent: filtered.slice(0, 8)
+            };
+        }
+
+        function renderStats() {
+            if (m.isClosed() || !bodyEl) {
+                return;
+            }
+            if (loading) {
+                bodyEl.innerHTML = '<div class="bfx-sub-state"><span class="streamflix-inline-spinner"></span><span>Calculating watch statistics…</span></div>';
+                copyBtn.disabled = true;
+                return;
+            }
+            if (errMsg) {
+                bodyEl.innerHTML = '<div class="bfx-sub-state is-error"><span>' + escapeHtml(errMsg) + '</span></div>';
+                copyBtn.disabled = true;
+                return;
+            }
+            var st = computeWatchStats(playedItems, activePeriod);
+            lastStats = st;
+            copyBtn.disabled = st.count === 0;
+            if (!st.count) {
+                bodyEl.innerHTML = '<div class="bfx-sub-state">No completed movies or episodes recorded for this period yet.</div>';
+                return;
+            }
+            var maxGenre = st.topGenres.length ? st.topGenres[0].count : 1;
+            var genresHtml = st.topGenres.length
+                ? st.topGenres.map(function (g) {
+                    var pct = Math.max(8, Math.round((g.count / maxGenre) * 100));
+                    return '<div class="bfx-stats-bar-row">'
+                        + '<span class="bfx-stats-bar-name">' + escapeHtml(g.name) + '</span>'
+                        + '<span class="bfx-stats-bar-track"><span class="bfx-stats-bar-fill" style="width:' + pct + '%;"></span></span>'
+                        + '<span class="bfx-stats-bar-val">' + g.count + '</span>'
+                        + '</div>';
+                }).join('')
+                : '<div class="bfx-sub-existing-empty">No genre tags found.</div>';
+
+            var seriesHtml = st.topSeries.length
+                ? ('<div class="bfx-stats-card">'
+                    + '  <div class="bfx-stats-card-title">Most-Watched Shows</div>'
+                    + '  <div class="bfx-stats-list">'
+                    + st.topSeries.map(function (s, idx) {
+                        return '<div class="bfx-stats-list-row"><span><strong>#' + (idx + 1) + '</strong> ' + escapeHtml(s.name) + '</span><span class="bfx-stats-pill">' + s.count + ' ep' + (s.count === 1 ? '' : 's') + '</span></div>';
+                    }).join('')
+                    + '  </div>'
+                    + '</div>')
+                : '';
+
+            var decadesHtml = st.topDecades.length
+                ? ('<div class="bfx-stats-card">'
+                    + '  <div class="bfx-stats-card-title">Favorite Eras</div>'
+                    + '  <div class="bfx-stats-chips">'
+                    + st.topDecades.map(function (d) {
+                        return '<span class="bfx-stats-chip">' + escapeHtml(d.name) + ' <strong>' + d.count + '</strong></span>';
+                    }).join('')
+                    + '  </div>'
+                    + '</div>')
+                : '';
+
+            var peopleHtml = st.topPeople.length
+                ? ('<div class="bfx-stats-card">'
+                    + '  <div class="bfx-stats-card-title">Top Cast &amp; Directors</div>'
+                    + '  <div class="bfx-stats-chips">'
+                    + st.topPeople.map(function (p) {
+                        return '<button type="button" class="bfx-stats-chip is-btn" data-stats-person="' + escapeHtml(p.name) + '" data-stats-person-id="' + escapeHtml(p.id) + '">' + escapeHtml(p.name) + ' <strong>' + p.count + '</strong></button>';
+                    }).join('')
+                    + '  </div>'
+                    + '</div>')
+                : '';
+
+            var recentHtml = st.recent.length
+                ? ('<div class="bfx-stats-card">'
+                    + '  <div class="bfx-stats-card-title">Recently Completed</div>'
+                    + '  <div class="bfx-stats-recent">'
+                    + st.recent.map(function (it) {
+                        var title = (it.Type === 'Episode' && it.SeriesName) ? (it.SeriesName + ' · ' + (it.Name || '')) : (it.Name || '');
+                        var targetId = it.Type === 'Episode' && it.SeriesId ? it.SeriesId : it.Id;
+                        var poster = getItemPosterUrl(it, 240);
+                        return '<button type="button" class="bfx-stats-recent-item" data-stats-item-id="' + escapeHtml(targetId) + '">'
+                            + (poster ? '<img src="' + escapeHtml(poster) + '" alt="" loading="lazy" />' : '')
+                            + '<span>' + escapeHtml(title) + '</span>'
+                            + '</button>';
+                    }).join('')
+                    + '  </div>'
+                    + '</div>')
+                : '';
+
+            bodyEl.innerHTML = ''
+                + '<div class="bfx-stats-kpis">'
+                + '  <div class="bfx-stats-kpi"><div class="bfx-stats-kpi-val">' + escapeHtml(st.timeLabel) + '</div><div class="bfx-stats-kpi-lbl">Watch Time</div><div class="bfx-stats-kpi-sub">' + escapeHtml(st.daysHint) + '</div></div>'
+                + '  <div class="bfx-stats-kpi"><div class="bfx-stats-kpi-val">' + st.movies + '</div><div class="bfx-stats-kpi-lbl">Movies</div><div class="bfx-stats-kpi-sub">Completed films</div></div>'
+                + '  <div class="bfx-stats-kpi"><div class="bfx-stats-kpi-val">' + st.episodes + '</div><div class="bfx-stats-kpi-lbl">Episodes</div><div class="bfx-stats-kpi-sub">' + st.uniqueSeriesCount + ' unique show' + (st.uniqueSeriesCount === 1 ? '' : 's') + '</div></div>'
+                + '  <div class="bfx-stats-kpi"><div class="bfx-stats-kpi-val">' + escapeHtml(st.topGenres.length ? st.topGenres[0].name : '—') + '</div><div class="bfx-stats-kpi-lbl">Top Genre</div><div class="bfx-stats-kpi-sub">' + (st.topGenres.length ? (st.topGenres[0].count + ' titles') : 'No data') + '</div></div>'
+                + '</div>'
+                + '<div class="bfx-stats-card">'
+                + '  <div class="bfx-stats-card-title">Top Genres</div>'
+                + '  <div class="bfx-stats-bars">' + genresHtml + '</div>'
+                + '</div>'
+                + '<div class="bfx-stats-two-col">' + seriesHtml + decadesHtml + '</div>'
+                + peopleHtml
+                + recentHtml;
+        }
+
+        periodsEl.addEventListener('click', function (ev) {
+            var btn = ev.target && ev.target.closest ? ev.target.closest('[data-stats-period]') : null;
+            if (!btn) {
+                return;
+            }
+            activePeriod = btn.getAttribute('data-stats-period') || 'all';
+            Array.prototype.forEach.call(periodsEl.querySelectorAll('[data-stats-period]'), function (b) {
+                var act = b.getAttribute('data-stats-period') === activePeriod;
+                b.classList.toggle('is-active', act);
+                b.setAttribute('aria-selected', act ? 'true' : 'false');
+            });
+            renderStats();
+        });
+
+        bodyEl.addEventListener('click', function (ev) {
+            var t = ev.target && ev.target.closest ? ev.target : null;
+            var itemBtn = t && t.closest('[data-stats-item-id]');
+            var personBtn = t && t.closest('[data-stats-person]');
+            var tid = itemBtn ? itemBtn.getAttribute('data-stats-item-id') : '';
+            var pName = personBtn ? personBtn.getAttribute('data-stats-person') : '';
+            if (tid) {
+                m.close();
+                openHeroDetailModalById(tid);
+            } else if (pName) {
+                m.close();
+                applyBrowseFilter({ kind: 'person', name: pName, id: personBtn.getAttribute('data-stats-person-id') || '' });
+            }
+        });
+
+        copyBtn.addEventListener('click', function () {
+            if (!lastStats || !lastStats.count) {
+                return;
+            }
+            var periodLabel = (periods.filter(function (p) { return p.id === activePeriod; })[0] || periods[0]).label;
+            var lines = [
+                getBrandName() + ' — ' + periodLabel + ' (' + profName + ')',
+                'Watch Time: ' + lastStats.timeLabel + ' (' + lastStats.daysHint + ')',
+                'Movies: ' + lastStats.movies + ' | Episodes: ' + lastStats.episodes + ' (' + lastStats.uniqueSeriesCount + ' shows)'
+            ];
+            if (lastStats.topGenres.length) {
+                lines.push('Top Genres: ' + lastStats.topGenres.slice(0, 4).map(function (g) { return g.name + ' (' + g.count + ')'; }).join(', '));
+            }
+            if (lastStats.topSeries.length) {
+                lines.push('Most-Watched Show: ' + lastStats.topSeries[0].name + ' (' + lastStats.topSeries[0].count + ' eps)');
+            }
+            copyTextToClipboard(lines.join('\n'), 'Watch Stats recap copied to clipboard.');
+        });
+
+        renderStats();
+        fetchUserItems(encodeURIComponent(uid), 'Filters=IsPlayed&Recursive=true&IncludeItemTypes=Movie,Episode&Fields=Genres,People,PrimaryImageAspectRatio&Limit=1000&SortBy=DatePlayed&SortOrder=Descending')
+            .then(function (res) {
+                if (m.isClosed()) { return; }
+                if (normalizeGuid(getActiveUserId()) !== normalizeGuid(uid) || !canViewWatchStats()) {
+                    m.close();
+                    return;
+                }
+                loading = false;
+                playedItems = filterItemsForKidsMode((res && Array.isArray(res.Items)) ? res.Items : []);
+                renderStats();
+            })
+            .catch(function (err) {
+                if (m.isClosed()) { return; }
+                loading = false;
+                errMsg = (err && err.message) || 'Could not load watch statistics.';
+                renderStats();
+            });
     }

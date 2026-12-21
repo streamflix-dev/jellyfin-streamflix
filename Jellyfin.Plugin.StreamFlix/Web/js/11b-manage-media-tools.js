@@ -18,6 +18,90 @@
         return Boolean(serverProfile ? serverProfile.isAdmin : active.isAdmin);
     }
 
+    function getCachedCurrentUserPolicy(policyKey, onLoaded) {
+        var uid = getActiveUserId();
+        var normUid = uid ? normalizeGuid(uid) : '';
+        var pick = function (obj, key) {
+            var camel = key.charAt(0).toLowerCase() + key.slice(1);
+            return obj ? (obj[key] !== undefined ? obj[key] : obj[camel]) : undefined;
+        };
+        var extractPolicy = function (u) {
+            if (!u || typeof u !== 'object') {
+                return null;
+            }
+            var pol = u.Policy || u.policy || null;
+            var cfg = u.Configuration || u.configuration || null;
+            if (!pol && !cfg) {
+                return null;
+            }
+            var dl = pick(pol, 'EnableContentDownloading');
+            var subs = pick(pol, 'EnableSubtitleManagement');
+            var lang = pick(cfg, 'SubtitleLanguagePreference');
+            return {
+                EnableContentDownloading: typeof dl === 'boolean' ? dl : null,
+                EnableSubtitleManagement: typeof subs === 'boolean' ? subs : null,
+                SubtitleLanguagePreference: typeof lang === 'string' ? lang : null
+            };
+        };
+        // Only trust an in-memory user object that belongs to the active user and answers the requested permission.
+        var fromOwnUser = function (u) {
+            if (!normUid || !u || normalizeGuid(u.Id || u.id) !== normUid) {
+                return null;
+            }
+            var parsed = extractPolicy(u);
+            var answers = parsed && (policyKey
+                ? parsed[policyKey] !== null
+                : (parsed.EnableContentDownloading !== null && parsed.EnableSubtitleManagement !== null));
+            return answers ? parsed : null;
+        };
+        var active = state.activeProfile;
+        var fromActive = active && fromOwnUser(active.user);
+        if (fromActive) {
+            return fromActive;
+        }
+        var ac = typeof resolveActiveApiClient === 'function' ? resolveActiveApiClient() : window.ApiClient;
+        var fromAc = ac && fromOwnUser(ac._currentUser);
+        if (fromAc) {
+            return fromAc;
+        }
+        if (normUid && state.userPolicyCache && state.userPolicyCache[normUid]) {
+            return state.userPolicyCache[normUid];
+        }
+        if (normUid && getActiveToken()) {
+            state.userPolicyCache = state.userPolicyCache || {};
+            state.userPolicyPending = state.userPolicyPending || {};
+            if (typeof onLoaded === 'function') {
+                state.userPolicyCallbacks = state.userPolicyCallbacks || {};
+                state.userPolicyCallbacks[normUid] = state.userPolicyCallbacks[normUid] || [];
+                state.userPolicyCallbacks[normUid].push(onLoaded);
+            }
+            if (!state.userPolicyPending[normUid]) {
+                state.userPolicyPending[normUid] = true;
+                apiFetch('/Users/' + encodeURIComponent(uid)).then(function (u) {
+                    var parsed = extractPolicy(u);
+                    if (parsed) {
+                        state.userPolicyCache[normUid] = parsed;
+                        if (parsed.EnableContentDownloading !== null) {
+                            state.userDownloadPermCache = state.userDownloadPermCache || {};
+                            state.userDownloadPermCache[normUid] = parsed.EnableContentDownloading;
+                        }
+                    }
+                }).catch(function () {}).then(function () {
+                    delete state.userPolicyPending[normUid];
+                    var cbs = (state.userPolicyCallbacks && state.userPolicyCallbacks[normUid]) || [];
+                    if (state.userPolicyCallbacks) {
+                        delete state.userPolicyCallbacks[normUid];
+                    }
+                    var cached = state.userPolicyCache[normUid] || null;
+                    cbs.forEach(function (fn) {
+                        try { fn(cached); } catch (eCb) {}
+                    });
+                });
+            }
+        }
+        return null;
+    }
+
     function currentUserHasDownloadPermission() {
         if (isGuestPassSession() || (typeof isKidsProfileActive === 'function' && isKidsProfileActive())) {
             return false;
@@ -25,34 +109,33 @@
         if (canManageMediaItems()) {
             return true;
         }
-        var active = state.activeProfile;
-        if (active && active.user && active.user.Policy && typeof active.user.Policy.EnableContentDownloading === 'boolean') {
-            return active.user.Policy.EnableContentDownloading;
-        }
-        var ac = typeof resolveActiveApiClient === 'function' ? resolveActiveApiClient() : window.ApiClient;
-        if (ac && ac._currentUser && ac._currentUser.Policy && typeof ac._currentUser.Policy.EnableContentDownloading === 'boolean') {
-            return ac._currentUser.Policy.EnableContentDownloading;
-        }
         var uid = getActiveUserId();
         if (uid && state.userDownloadPermCache && typeof state.userDownloadPermCache[normalizeGuid(uid)] === 'boolean') {
             return state.userDownloadPermCache[normalizeGuid(uid)];
         }
-        if (uid && getActiveToken()) {
-            state.userDownloadPermCache = state.userDownloadPermCache || {};
-            var normUid = normalizeGuid(uid);
-            if (!state.userDownloadPermPending || !state.userDownloadPermPending[normUid]) {
-                state.userDownloadPermPending = state.userDownloadPermPending || {};
-                state.userDownloadPermPending[normUid] = true;
-                apiFetch('/Users/' + encodeURIComponent(uid)).then(function (u) {
-                    if (u && u.Policy && typeof u.Policy.EnableContentDownloading === 'boolean') {
-                        state.userDownloadPermCache[normUid] = u.Policy.EnableContentDownloading;
-                    }
-                }).catch(function () {}).then(function () {
-                    delete state.userDownloadPermPending[normUid];
-                });
-            }
+        var pol = getCachedCurrentUserPolicy('EnableContentDownloading');
+        return Boolean(pol && pol.EnableContentDownloading === true);
+    }
+
+    function canManageSubtitlesForItem(item, onPolicyLoaded) {
+        if (!item || !item.Id) {
+            return false;
         }
-        return false;
+        if (isGuestPassSession() || (typeof isKidsProfileActive === 'function' && isKidsProfileActive())) {
+            return false;
+        }
+        if (item.LocationType === 'Virtual') {
+            return false;
+        }
+        var t = String(item.Type || '');
+        if (t !== 'Movie' && t !== 'Episode' && t !== 'Video' && t !== 'MusicVideo') {
+            return false;
+        }
+        if (canManageMediaItems()) {
+            return true;
+        }
+        var pol = getCachedCurrentUserPolicy('EnableSubtitleManagement', onPolicyLoaded);
+        return Boolean(pol && pol.EnableSubtitleManagement === true);
     }
 
     function supportsNativePhoneDownload() {
@@ -160,7 +243,7 @@
             showToast('Sign in to download media.', 'error');
             return;
         }
-        var absBase = apiBase() || window.location.origin;
+        var absBase = apiBase() || resolveWindowHttpOrigin();
         try {
             absBase = new URL(absBase, window.location.href).toString().replace(/\/+$/, '');
         } catch (eUrl) {
@@ -198,6 +281,9 @@
                 ns.downloadFiles([payload]);
             } else if (typeof ns.downloadFile === 'function') {
                 ns.downloadFile(payload);
+            }
+            if (typeof recordDownloadQueueEntry === 'function') {
+                recordDownloadQueueEntry(safeItem, 'Sent to App');
             }
         }
 
@@ -274,16 +360,7 @@
         }
         if (!suppliedPin && !forceElevate) {
             if (typeof isCurrentJellyfinClientAdmin === 'function' && isCurrentJellyfinClientAdmin()) {
-                var liveInfo = getUnderlyingApiClientAuth();
-                if (liveInfo.userId && liveInfo.accessToken) {
-                    saveAdminAuth({
-                        userId: liveInfo.userId,
-                        userName: (liveInfo.client && liveInfo.client._currentUser && liveInfo.client._currentUser.Name) || 'Administrator',
-                        accessToken: liveInfo.accessToken,
-                        serverId: resolveKnownServerId(),
-                        user: (liveInfo.client && liveInfo.client._currentUser) || null
-                    });
-                }
+                syncAdminAuthFromLiveClient();
             }
             if (state.adminAuth && state.adminAuth.accessToken && state.adminAuth.userId) {
                 return Promise.resolve(state.adminAuth);
@@ -301,18 +378,7 @@
                 }
             }
         }
-        var dev = getJellyfinDeviceInfo();
-        return apiFetch('/StreamFlix/Auth/ElevateAdmin', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                deviceId: dev.deviceId,
-                deviceName: dev.deviceName,
-                appName: dev.appName,
-                appVersion: dev.appVersion,
-                pin: suppliedPin || ''
-            })
-        }).then(function (res) {
+        return postElevateAdmin(suppliedPin).then(function (res) {
             if (!res || !res.accessToken || !res.userId) {
                 throw new Error('Could not activate Administrator session.');
             }
@@ -451,18 +517,22 @@
             ? (item.SeriesName + ' — ' + (item.Name || 'Episode'))
             : (item.Name || 'this title');
         var canIdentify = item.Type === 'Movie' || item.Type === 'Series' || item.Type === 'BoxSet';
+        var canSubSearch = canManageSubtitlesForItem(item);
         var collectionTarget = resolveCollectionTarget(item);
         var hasMediaInfo = item.Type === 'Movie' || item.Type === 'Episode'
             || (Array.isArray(item.MediaSources) && item.MediaSources.length > 0);
 
         var rows = [
             { act: 'edit', icon: 'edit', label: 'Edit metadata', hint: 'Title, overview, year, ratings, genres & tags' },
+            { act: 'artwork', icon: 'image', label: 'Edit artwork', hint: 'Browse TMDB & Fanart posters, backdrops & logos' },
+            canSubSearch ? { act: 'subtitles', icon: 'subtitles', label: 'Search subtitles', hint: 'Find and download subtitles from configured providers' } : null,
             collectionTarget ? { act: 'collection', icon: 'collection', label: collectionTarget === item ? 'Add to collection' : 'Add series to collection', hint: 'Add or remove this title from Jellyfin collections' } : null,
             canIdentify ? { act: 'identify', icon: 'search', label: 'Identify', hint: 'Match against metadata providers' } : null,
-            { act: 'refresh', icon: 'refresh', label: 'Refresh metadata', hint: 'Search providers for updated metadata & missing images' },
+            { act: 'refresh', icon: 'refresh', label: 'Refresh metadata', hint: 'Scan for updates, missing metadata, or replace images' },
+            { act: 'scan_library', icon: 'server', label: 'Scan libraries', hint: 'Trigger a Jellyfin library scan for new or moved files' },
             hasMediaInfo ? { act: 'info', icon: 'info', label: 'Media info', hint: 'Container, video, audio & subtitle streams' } : null,
             (hasMediaInfo && supportsNativePhoneDownload()) ? { act: 'download', icon: 'download', label: 'Download', hint: 'Save to the Jellyfin mobile app Downloads tab' } : null,
-            { act: 'advanced', icon: 'sliders', label: 'Advanced editor', hint: 'Open Jellyfin\u2019s full Metadata Manager (images & more)' },
+            { act: 'advanced', icon: 'sliders', label: 'Advanced editor', hint: 'Open Jellyfin\u2019s full Metadata Manager' },
             { act: 'delete', icon: 'trash', label: 'Delete media', hint: 'Permanently remove the files from disk', danger: true }
         ].filter(Boolean);
 
@@ -489,12 +559,20 @@
                 m.close();
                 if (act === 'edit') {
                     manageEditMetadata(item, opts);
+                } else if (act === 'artwork') {
+                    manageEditArtwork(item, opts);
+                } else if (act === 'subtitles') {
+                    openRemoteSubtitleSearchModal(item, {
+                        onSubtitleDownloaded: opts.onItemEdited
+                    });
                 } else if (act === 'collection') {
                     manageAddToCollection(collectionTarget, opts);
                 } else if (act === 'identify') {
                     openIdentifyDialog(item, opts);
                 } else if (act === 'refresh') {
                     manageRefreshMetadata(item);
+                } else if (act === 'scan_library') {
+                    manageScanLibrary();
                 } else if (act === 'info') {
                     openMediaInfoDialog(item);
                 } else if (act === 'download') {
@@ -782,25 +860,446 @@
         });
     }
 
-    function manageRefreshMetadata(item) {
-        confirmDialog({
-            title: 'Refresh metadata?',
-            message: 'Search metadata providers for updated information and missing images for "' + (item.Name || '') + '"'
-                + (item.Type === 'Series' || item.Type === 'BoxSet' ? ' and everything it contains' : '') + '?',
-            confirmText: 'Refresh'
-        }).then(function (ok) {
-            if (!ok) {
+    function manageEditArtwork(item, opts) {
+        if (!item || !item.Id || !canManageMediaItems()) {
+            return;
+        }
+        runWithManageAuth(function (adminAuth) {
+            openArtworkEditorModal(adminAuth, item, opts);
+            return Promise.resolve();
+        }).catch(function (err) {
+            manageMediaErrorToast(err, 'Could not open the artwork editor.');
+        });
+    }
+
+    function openArtworkEditorModal(adminAuth, item, opts) {
+        opts = opts || {};
+        var itemId = String(item.Id || '');
+        var displayName = (item.Name || 'this title') + (item.ProductionYear ? ' (' + item.ProductionYear + ')' : '');
+        var imageTypes = [
+            { id: 'Primary', label: 'Poster' },
+            { id: 'Backdrop', label: 'Backdrop' },
+            { id: 'Logo', label: 'Logo' },
+            { id: 'Thumb', label: 'Thumb' }
+        ];
+        var activeType = 'Primary';
+        var includeAllLangs = false;
+        var remoteImages = [];
+        var currentImages = [];
+        var loadingRemote = false;
+        var remoteErr = '';
+        var applyBusyUrl = '';
+        var pendingDelKey = '';
+        var pendingDelTimer = 0;
+        var loadSeq = 0;
+        var didMutate = false;
+
+        var m = openModal(''
+            + '<div class="bfx-sub-header">'
+            + '  <div class="bfx-sub-title-wrap">'
+            + '    <h2>Edit Artwork</h2>'
+            + '    <p class="streamflix-modal-text bfx-sub-item-label">' + escapeHtml(displayName) + '</p>'
+            + '  </div>'
+            + '  <button type="button" class="streamflix-detail-close bfx-modal-close-inline" data-act="close" aria-label="Close">' + icon('close') + '</button>'
+            + '</div>'
+            + '<div class="bfx-art-toolbar">'
+            + '  <div class="bfx-art-tabs" id="bfx-art-tabs" role="tablist">'
+            + imageTypes.map(function (t) {
+                return '<button type="button" role="tab" class="bfx-art-tab' + (t.id === activeType ? ' is-active' : '') + '" data-art-type="' + t.id + '" aria-selected="' + (t.id === activeType ? 'true' : 'false') + '">' + escapeHtml(t.label) + '</button>';
+            }).join('')
+            + '  </div>'
+            + '  <label class="bfx-sub-check-pill">'
+            + '    <input type="checkbox" id="bfx-art-all-langs" />'
+            + '    <span>All languages</span>'
+            + '  </label>'
+            + '</div>'
+            + '<div class="bfx-art-body">'
+            + '  <div class="bfx-art-section-label">Current Artwork</div>'
+            + '  <div class="bfx-art-current" id="bfx-art-current"></div>'
+            + '  <div class="bfx-art-section-label" style="margin-top:14px;">Available from Providers (TMDB / Fanart)</div>'
+            + '  <div class="bfx-art-grid" id="bfx-art-grid" aria-live="polite"></div>'
+            + '</div>'
+            + '<div class="streamflix-modal-actions streamflix-modal-actions-end">'
+            + '  <button type="button" class="streamflix-ghost-btn" data-act="done">Done</button>'
+            + '</div>', {
+            className: 'bfx-art-modal',
+            onClose: function () {
+                loadSeq++;
+                clearTimeout(pendingDelTimer);
+                if (didMutate) {
+                    if (state.itemCache && itemId) {
+                        delete state.itemCache[itemId];
+                        delete state.itemCache[normalizeGuid(itemId)];
+                    }
+                    if (state.hubData && state.hubData.loaded && typeof loadCinemaHubData === 'function') {
+                        loadCinemaHubData(true);
+                    }
+                    if (typeof opts.onItemEdited === 'function') {
+                        fetchFullItemDetails(itemId).then(function (fresh) {
+                            try { opts.onItemEdited(fresh || item); } catch (eCb) {}
+                        }).catch(function () {
+                            try { opts.onItemEdited(item); } catch (eCb2) {}
+                        });
+                    }
+                }
+            }
+        });
+
+        function q(sel) {
+            return m.modal.querySelector(sel);
+        }
+
+        var tabsEl = q('#bfx-art-tabs');
+        var allLangsCb = q('#bfx-art-all-langs');
+        var curEl = q('#bfx-art-current');
+        var gridEl = q('#bfx-art-grid');
+
+        q('[data-act="close"]').addEventListener('click', function () { m.close(didMutate); });
+        q('[data-act="done"]').addEventListener('click', function () { m.close(didMutate); });
+
+        // Two-click delete arming auto-expires and is cleared by any other artwork action.
+        function setPendingDel(key) {
+            clearTimeout(pendingDelTimer);
+            pendingDelKey = key;
+            if (key) {
+                pendingDelTimer = setTimeout(function () {
+                    setPendingDel('');
+                    renderCurrentStrip();
+                }, 4000);
+            }
+        }
+
+        function sanitizeRemoteImageUrl(rawUrl) {
+            var s = String(rawUrl || '').trim();
+            if (!/^https?:\/\//i.test(s) || /[\s\u0000-\u001F\u007F]/.test(s)) {
+                return '';
+            }
+            return s;
+        }
+
+        function buildRemotePreviewUrl(img) {
+            var thumb = sanitizeRemoteImageUrl(img && img.ThumbnailUrl);
+            var full = sanitizeRemoteImageUrl(img && img.Url);
+            if (thumb) {
+                return { src: thumb, fallback: (full && full !== thumb) ? full : '' };
+            }
+            if (!full) {
+                return { src: '', fallback: '' };
+            }
+            // Prefer lightweight w500 preview for TMDB /original/ assets while falling back to the exact provider URL.
+            var tmdbThumb = full.replace(/^(https:\/\/image\.tmdb\.org\/t\/p\/)original\//i, '$1w500/');
+            return {
+                src: tmdbThumb,
+                fallback: tmdbThumb !== full ? full : ''
+            };
+        }
+
+        function buildCurrentImgUrl(imgInfo) {
+            var imgType = String((imgInfo && imgInfo.ImageType) || activeType);
+            var idxPart = (imgType === 'Backdrop' && typeof imgInfo.ImageIndex === 'number') ? ('/' + imgInfo.ImageIndex) : '';
+            var tag = imgInfo && imgInfo.ImageTag ? ('&tag=' + encodeURIComponent(imgInfo.ImageTag)) : ('&cb=' + Date.now());
+            return apiBase() + '/Items/' + encodeURIComponent(itemId) + '/Images/' + encodeURIComponent(imgType) + idxPart + '?maxWidth=360' + tag;
+        }
+
+        function renderCurrentStrip() {
+            if (m.isClosed() || !curEl) {
+                return;
+            }
+            var matching = currentImages.filter(function (img) {
+                return img && String(img.ImageType || '').toLowerCase() === activeType.toLowerCase();
+            });
+            if (!matching.length) {
+                curEl.innerHTML = '<div class="bfx-sub-existing-empty">No ' + escapeHtml(activeType.toLowerCase()) + ' artwork currently set.</div>';
+                return;
+            }
+            curEl.innerHTML = matching.map(function (img) {
+                var idx = typeof img.ImageIndex === 'number' ? img.ImageIndex : 0;
+                var delKey = img.ImageType + ':' + idx;
+                var isConf = pendingDelKey === delKey;
+                var dims = (img.Width && img.Height) ? (img.Width + '×' + img.Height) : '';
+                return ''
+                    + '<div class="bfx-art-cur-card' + (activeType === 'Primary' ? ' is-poster' : '') + '">'
+                    + '  <div class="bfx-art-cur-thumb"><img src="' + escapeHtml(buildCurrentImgUrl(img)) + '" alt="" loading="lazy" /></div>'
+                    + '  <div class="bfx-art-cur-foot">'
+                    + '    <span>' + escapeHtml(dims || img.ImageType) + '</span>'
+                    + '    <button type="button" class="bfx-sub-track-del' + (isConf ? ' is-confirm' : '') + '" data-art-del-type="' + escapeHtml(img.ImageType) + '" data-art-del-idx="' + idx + '" title="' + (isConf ? 'Click again to remove artwork' : 'Remove artwork') + '">'
+                    + (isConf ? 'Remove?' : icon('trash'))
+                    + '    </button>'
+                    + '  </div>'
+                    + '</div>';
+            }).join('');
+        }
+
+        function renderRemoteGrid() {
+            if (m.isClosed() || !gridEl) {
+                return;
+            }
+            gridEl.className = 'bfx-art-grid'
+                + (activeType === 'Primary' ? ' is-poster-grid' : '')
+                + (activeType === 'Logo' ? ' is-logo-grid' : '');
+            if (loadingRemote) {
+                gridEl.innerHTML = '<div class="bfx-sub-state"><span class="streamflix-inline-spinner"></span><span>Loading ' + escapeHtml(activeType.toLowerCase()) + ' artwork from providers…</span></div>';
+                return;
+            }
+            if (remoteErr) {
+                gridEl.innerHTML = '<div class="bfx-sub-state is-error"><span>' + escapeHtml(remoteErr) + '</span><button type="button" class="streamflix-ghost-btn bfx-btn-xs" data-art-retry="1">' + iconLabel('refresh', 'Retry') + '</button></div>';
+                return;
+            }
+            if (!remoteImages.length) {
+                gridEl.innerHTML = '<div class="bfx-sub-state">No remote ' + escapeHtml(activeType.toLowerCase()) + ' images found from enabled metadata providers.</div>';
+                return;
+            }
+            gridEl.innerHTML = remoteImages.map(function (img, idx) {
+                var rawUrl = String(img.Url || '');
+                var preview = buildRemotePreviewUrl(img);
+                var dims = (img.Width && img.Height) ? (img.Width + '×' + img.Height) : '';
+                var lang = img.Language ? String(img.Language).toUpperCase() : '';
+                var prov = String(img.ProviderName || 'Provider');
+                var subMeta = [dims, lang].filter(Boolean).join(' · ');
+                var fullTitle = [prov, dims, lang].filter(Boolean).join(' · ');
+                var isBusy = Boolean(applyBusyUrl && applyBusyUrl === rawUrl);
+                return ''
+                    + '<div class="bfx-art-card">'
+                    + '  <div class="bfx-art-thumb">'
+                    + (preview.src
+                        ? ('<img src="' + escapeHtml(preview.src) + '" referrerpolicy="no-referrer" alt="" loading="lazy"' + (preview.fallback ? (' data-art-fallback="' + escapeHtml(preview.fallback) + '"') : '') + ' />')
+                        : ('<div class="bfx-art-thumb-fallback">' + icon('image') + '<span>No preview</span></div>'))
+                    + '  </div>'
+                    + '  <div class="bfx-art-card-foot">'
+                    + '    <div class="bfx-art-card-meta" title="' + escapeHtml(fullTitle) + '">'
+                    + '      <span class="bfx-art-card-prov">' + escapeHtml(prov) + '</span>'
+                    + (subMeta ? ('      <span class="bfx-art-card-dims">' + escapeHtml(subMeta) + '</span>') : '')
+                    + '    </div>'
+                    + '    <button type="button" class="streamflix-btn-primary bfx-btn-xs" data-art-apply-idx="' + idx + '"' + (applyBusyUrl ? ' disabled' : '') + '>' + (isBusy ? 'Applying…' : 'Apply') + '</button>'
+                    + '  </div>'
+                    + '</div>';
+            }).join('');
+
+            Array.prototype.forEach.call(gridEl.querySelectorAll('.bfx-art-thumb img'), function (imgEl) {
+                imgEl.addEventListener('error', function () {
+                    var fb = imgEl.getAttribute('data-art-fallback') || '';
+                    if (fb && imgEl.getAttribute('data-art-tried-fb') !== '1') {
+                        imgEl.setAttribute('data-art-tried-fb', '1');
+                        imgEl.src = fb;
+                        return;
+                    }
+                    var wrap = imgEl.parentNode;
+                    if (wrap) {
+                        wrap.innerHTML = '<div class="bfx-art-thumb-fallback">' + icon('image') + '<span>Preview unavailable</span></div>';
+                    }
+                });
+            });
+        }
+
+        function fetchCurrentImages() {
+            if (m.isClosed()) {
                 return;
             }
             runWithManageAuth(function (auth) {
+                return adminApiFetch(auth, '/Items/' + encodeURIComponent(itemId) + '/Images');
+            }).then(function (list) {
+                currentImages = Array.isArray(list) ? list : [];
+                renderCurrentStrip();
+            }).catch(function () {
+                currentImages = [];
+                renderCurrentStrip();
+            });
+        }
+
+        function fetchRemoteImages() {
+            var seq = ++loadSeq;
+            loadingRemote = true;
+            remoteErr = '';
+            remoteImages = [];
+            renderCurrentStrip();
+            renderRemoteGrid();
+            var qs = '?type=' + encodeURIComponent(activeType)
+                + '&includeAllLanguages=' + (includeAllLangs ? 'true' : 'false')
+                + '&limit=24';
+            runWithManageAuth(function (auth) {
+                return adminApiFetch(auth, '/Items/' + encodeURIComponent(itemId) + '/RemoteImages' + qs);
+            }).then(function (res) {
+                if (m.isClosed() || seq !== loadSeq) {
+                    return;
+                }
+                loadingRemote = false;
+                var list = (res && Array.isArray(res.Images)) ? res.Images : [];
+                remoteImages = list.filter(function (x) {
+                    return x && typeof x.Url === 'string' && /^https?:\/\//i.test(x.Url.trim());
+                });
+                renderRemoteGrid();
+            }).catch(function (err) {
+                if (m.isClosed() || seq !== loadSeq) {
+                    return;
+                }
+                loadingRemote = false;
+                remoteErr = (err && err.message) || 'Could not load remote artwork from providers.';
+                renderRemoteGrid();
+            });
+        }
+
+        tabsEl.addEventListener('click', function (ev) {
+            var tBtn = ev.target && ev.target.closest ? ev.target.closest('[data-art-type]') : null;
+            if (!tBtn) {
+                return;
+            }
+            var nextType = tBtn.getAttribute('data-art-type');
+            if (!nextType || nextType === activeType) {
+                return;
+            }
+            activeType = nextType;
+            setPendingDel('');
+            Array.prototype.forEach.call(tabsEl.querySelectorAll('[data-art-type]'), function (b) {
+                var isAct = b.getAttribute('data-art-type') === activeType;
+                b.classList.toggle('is-active', isAct);
+                b.setAttribute('aria-selected', isAct ? 'true' : 'false');
+            });
+            fetchRemoteImages();
+        });
+
+        allLangsCb.addEventListener('change', function () {
+            includeAllLangs = Boolean(allLangsCb.checked);
+            setPendingDel('');
+            fetchRemoteImages();
+        });
+
+        curEl.addEventListener('click', function (ev) {
+            var delBtn = ev.target && ev.target.closest ? ev.target.closest('[data-art-del-type]') : null;
+            if (!delBtn) {
+                return;
+            }
+            var delType = delBtn.getAttribute('data-art-del-type') || activeType;
+            var delIdx = parseInt(delBtn.getAttribute('data-art-del-idx'), 10) || 0;
+            var key = delType + ':' + delIdx;
+            if (pendingDelKey !== key) {
+                setPendingDel(key);
+                renderCurrentStrip();
+                return;
+            }
+            setPendingDel('');
+            var delPath = '/Items/' + encodeURIComponent(itemId) + '/Images/' + encodeURIComponent(delType)
+                + (delType === 'Backdrop' ? ('/' + encodeURIComponent(String(delIdx))) : '');
+            runWithManageAuth(function (auth) {
+                return adminApiFetch(auth, delPath, { method: 'DELETE' });
+            }).then(function () {
+                didMutate = true;
+                showToast(delType + ' artwork removed.', 'info');
+                fetchCurrentImages();
+            }).catch(function (err) {
+                manageMediaErrorToast(err, 'Could not remove artwork.');
+            });
+        });
+
+        gridEl.addEventListener('click', function (ev) {
+            var retryBtn = ev.target && ev.target.closest ? ev.target.closest('[data-art-retry]') : null;
+            if (retryBtn) {
+                fetchRemoteImages();
+                return;
+            }
+            var applyBtn = ev.target && ev.target.closest ? ev.target.closest('[data-art-apply-idx]') : null;
+            if (!applyBtn || applyBusyUrl) {
+                return;
+            }
+            var idx = parseInt(applyBtn.getAttribute('data-art-apply-idx'), 10);
+            var chosen = remoteImages[idx];
+            if (!chosen || !chosen.Url || !/^https?:\/\//i.test(String(chosen.Url).trim())) {
+                return;
+            }
+            applyBusyUrl = String(chosen.Url);
+            setPendingDel('');
+            renderCurrentStrip();
+            renderRemoteGrid();
+            runWithManageAuth(function (auth) {
+                return adminApiFetch(auth, '/Items/' + encodeURIComponent(itemId)
+                    + '/RemoteImages/Download?type=' + encodeURIComponent(activeType)
+                    + '&imageUrl=' + encodeURIComponent(applyBusyUrl), {
+                    method: 'POST'
+                });
+            }).then(function () {
+                applyBusyUrl = '';
+                didMutate = true;
+                showToast(activeType + ' artwork updated.', 'success');
+                renderRemoteGrid();
+                setTimeout(fetchCurrentImages, 450);
+            }).catch(function (err) {
+                applyBusyUrl = '';
+                renderRemoteGrid();
+                manageMediaErrorToast(err, 'Could not download and apply selected artwork.');
+            });
+        });
+
+        fetchCurrentImages();
+        fetchRemoteImages();
+    }
+
+    function manageRefreshMetadata(item) {
+        if (!item || !item.Id || !canManageMediaItems()) {
+            return;
+        }
+        var displayName = item.Name || 'this title';
+        var m = openModal(''
+            + '<h2>Refresh Metadata</h2>'
+            + '<p class="streamflix-modal-text">Choose how Jellyfin should refresh <strong>' + escapeHtml(displayName) + '</strong>'
+            + (item.Type === 'Series' || item.Type === 'BoxSet' ? ' and its child items' : '') + '.</p>'
+            + '<div class="streamflix-field">'
+            + '  <label for="bfx-refresh-mode">Refresh mode</label>'
+            + '  <select id="bfx-refresh-mode" class="streamflix-input">'
+            + '    <option value="missing">Search for missing metadata (Recommended)</option>'
+            + '    <option value="scan">Scan for new and updated files</option>'
+            + '    <option value="replace">Replace all metadata</option>'
+            + '  </select>'
+            + '</div>'
+            + '<label class="streamflix-check" style="margin-top:6px;">'
+            + '  <input type="checkbox" id="bfx-refresh-replace-images" />'
+            + '  <span>Replace existing posters, backdrops &amp; logos</span>'
+            + '</label>'
+            + '<div class="streamflix-modal-actions streamflix-modal-actions-end">'
+            + '  <button type="button" class="streamflix-ghost-btn" data-act="cancel">Cancel</button>'
+            + '  <button type="button" class="streamflix-btn-primary" data-act="go">' + iconLabel('refresh', 'Refresh') + '</button>'
+            + '</div>', { className: 'streamflix-modal-sm' });
+
+        m.modal.querySelector('[data-act="cancel"]').addEventListener('click', function () { m.close(false); });
+        m.modal.querySelector('[data-act="go"]').addEventListener('click', function () {
+            var mode = (m.modal.querySelector('#bfx-refresh-mode') || {}).value || 'missing';
+            var repImgs = Boolean((m.modal.querySelector('#bfx-refresh-replace-images') || {}).checked);
+            var metaMode = mode === 'scan' ? 'Default' : 'FullRefresh';
+            var imgMode = (mode === 'scan' && !repImgs) ? 'Default' : 'FullRefresh';
+            var repMeta = mode === 'replace';
+            m.close(true);
+            runWithManageAuth(function (auth) {
                 return adminApiFetch(auth, '/Items/' + encodeURIComponent(item.Id)
-                    + '/Refresh?Recursive=true&MetadataRefreshMode=FullRefresh&ImageRefreshMode=FullRefresh&ReplaceAllMetadata=false&ReplaceAllImages=false', {
+                    + '/Refresh?Recursive=true&MetadataRefreshMode=' + metaMode
+                    + '&ImageRefreshMode=' + imgMode
+                    + '&ReplaceAllMetadata=' + (repMeta ? 'true' : 'false')
+                    + '&ReplaceAllImages=' + (repImgs ? 'true' : 'false'), {
                     method: 'POST'
                 });
             }).then(function () {
                 showToast('Metadata refresh queued.', 'success');
             }).catch(function (err) {
                 manageMediaErrorToast(err, 'Could not queue the metadata refresh.');
+            });
+        });
+    }
+
+    function manageScanLibrary() {
+        if (!canManageMediaItems()) {
+            return;
+        }
+        confirmDialog({
+            title: 'Scan all libraries?',
+            message: 'Start a background Jellyfin library scan to detect newly added, renamed, or removed media files?',
+            confirmText: 'Scan Now'
+        }).then(function (ok) {
+            if (!ok) {
+                return;
+            }
+            runWithManageAuth(function (auth) {
+                return adminApiFetch(auth, '/Library/Refresh', { method: 'POST' });
+            }).then(function () {
+                showToast('Library scan started in the background.', 'success');
+            }).catch(function (err) {
+                manageMediaErrorToast(err, 'Could not start library scan.');
             });
         });
     }
@@ -1263,4 +1762,550 @@
 
         renderList();
         probeVisibleRows();
+    }
+
+    /* ----------------------------------------------------------------------
+       7c. Remote Subtitle Search & Download (Detail Modal + Video Player)
+       ---------------------------------------------------------------------- */
+    var SUBTITLE_LANG_STORAGE_KEY = 'streamflix_sub_lang_v1';
+    var SUBTITLE_UI_TO_ISO3 = {
+        en: 'eng', es: 'spa', fr: 'fre', de: 'ger', pt: 'por', it: 'ita', nl: 'dut',
+        pl: 'pol', ru: 'rus', tr: 'tur', ja: 'jpn', ko: 'kor', zh: 'chi', ar: 'ara'
+    };
+    var SUBTITLE_FALLBACK_CULTURES = [
+        { code: 'eng', name: 'English' },
+        { code: 'spa', name: 'Spanish' },
+        { code: 'fre', name: 'French' },
+        { code: 'ger', name: 'German' },
+        { code: 'ita', name: 'Italian' },
+        { code: 'por', name: 'Portuguese' },
+        { code: 'dut', name: 'Dutch' },
+        { code: 'pol', name: 'Polish' },
+        { code: 'rus', name: 'Russian' },
+        { code: 'tur', name: 'Turkish' },
+        { code: 'jpn', name: 'Japanese' },
+        { code: 'kor', name: 'Korean' },
+        { code: 'chi', name: 'Chinese' },
+        { code: 'ara', name: 'Arabic' },
+        { code: 'swe', name: 'Swedish' },
+        { code: 'nor', name: 'Norwegian' },
+        { code: 'dan', name: 'Danish' },
+        { code: 'fin', name: 'Finnish' },
+        { code: 'heb', name: 'Hebrew' },
+        { code: 'hin', name: 'Hindi' },
+        { code: 'vie', name: 'Vietnamese' },
+        { code: 'ind', name: 'Indonesian' }
+    ];
+
+    function getSubtitleLangStorageKey() {
+        var pid = (state.activeProfile && state.activeProfile.id) || getActiveUserId() || 'default';
+        return SUBTITLE_LANG_STORAGE_KEY + '_' + String(pid).replace(/[^a-zA-Z0-9_-]/g, '');
+    }
+
+    function resolveDefaultSubtitleLanguageCode() {
+        var saved = loadJson(getSubtitleLangStorageKey(), '');
+        if (typeof saved === 'string' && /^[a-z]{2,3}$/i.test(saved.trim())) {
+            return saved.trim().toLowerCase();
+        }
+        var pol = getCachedCurrentUserPolicy('SubtitleLanguagePreference');
+        if (pol && pol.SubtitleLanguagePreference && /^[a-z]{2,3}$/i.test(pol.SubtitleLanguagePreference.trim())) {
+            return pol.SubtitleLanguagePreference.trim().toLowerCase();
+        }
+        var uiLang = typeof getEffectiveUiLanguage === 'function' ? getEffectiveUiLanguage() : 'en';
+        return SUBTITLE_UI_TO_ISO3[uiLang] || 'eng';
+    }
+
+    function loadSubtitleCultures() {
+        if (Array.isArray(state.subtitleCulturesCache) && state.subtitleCulturesCache.length > 0) {
+            return Promise.resolve(state.subtitleCulturesCache);
+        }
+        return apiFetch('/Localization/Cultures').then(function (list) {
+            if (!Array.isArray(list) || !list.length) {
+                return SUBTITLE_FALLBACK_CULTURES;
+            }
+            var seen = {};
+            var parsed = [];
+            list.forEach(function (c) {
+                if (!c) {
+                    return;
+                }
+                var code = String(c.ThreeLetterISOLanguageName || c.TwoLetterISOLanguageName || '').trim().toLowerCase();
+                var label = String(c.DisplayName || c.Name || code).trim();
+                if (!code || !/^[a-z]{2,3}$/.test(code) || !label || seen[code]) {
+                    return;
+                }
+                seen[code] = true;
+                parsed.push({ code: code, name: label });
+            });
+            parsed.sort(function (a, b) {
+                var an = a.name.toLowerCase();
+                var bn = b.name.toLowerCase();
+                return an < bn ? -1 : (an > bn ? 1 : 0);
+            });
+            state.subtitleCulturesCache = parsed.length ? parsed : SUBTITLE_FALLBACK_CULTURES;
+            return state.subtitleCulturesCache;
+        }).catch(function () {
+            return SUBTITLE_FALLBACK_CULTURES;
+        });
+    }
+
+    function extractSubtitleStreamsFromItem(it) {
+        if (!it) {
+            return [];
+        }
+        var streams = (Array.isArray(it.MediaStreams) && it.MediaStreams.length)
+            ? it.MediaStreams
+            : ((Array.isArray(it.MediaSources) && it.MediaSources[0] && Array.isArray(it.MediaSources[0].MediaStreams))
+                ? it.MediaSources[0].MediaStreams
+                : []);
+        return streams.filter(function (s) { return s && s.Type === 'Subtitle'; });
+    }
+
+    function formatCompactDownloadCount(n) {
+        var num = Number(n);
+        if (!isFinite(num) || num <= 0) {
+            return '';
+        }
+        if (num >= 1000000) {
+            return (num / 1000000).toFixed(1).replace(/\.0$/, '') + 'M';
+        }
+        if (num >= 1000) {
+            return (num / 1000).toFixed(1).replace(/\.0$/, '') + 'k';
+        }
+        return String(Math.round(num));
+    }
+
+    function openRemoteSubtitleSearchModal(item, opts) {
+        opts = opts || {};
+        if (!item || !item.Id || !canManageSubtitlesForItem(item)) {
+            showToast('You do not have permission to search subtitles for this title.', 'info');
+            return;
+        }
+        var itemId = String(item.Id);
+        var displayName = item.Type === 'Episode' && item.SeriesName
+            ? (item.SeriesName + ' · S' + (item.ParentIndexNumber || 1) + 'E' + (item.IndexNumber || 1) + ' — ' + (item.Name || 'Episode'))
+            : ((item.Name || 'Untitled') + (item.ProductionYear ? (' (' + item.ProductionYear + ')') : ''));
+
+        var cultures = (Array.isArray(state.subtitleCulturesCache) && state.subtitleCulturesCache.length)
+            ? state.subtitleCulturesCache
+            : SUBTITLE_FALLBACK_CULTURES;
+        var selectedLang = resolveDefaultSubtitleLanguageCode();
+        var perfectMatchOnly = false;
+        var filterQuery = '';
+        var results = [];
+        var searching = true;
+        var lastError = '';
+        var searchSeq = 0;
+        var downloadedIds = {};
+        var pendingIds = {};
+        var pendingDeleteIdx = null;
+        var currentItem = item;
+        var didMutate = false;
+
+        function buildCultureOptionsHtml() {
+            var hasSelected = cultures.some(function (c) { return c.code === selectedLang; });
+            var list = hasSelected ? cultures : [{ code: selectedLang, name: selectedLang.toUpperCase() }].concat(cultures);
+            return list.map(function (c) {
+                return '<option value="' + escapeHtml(c.code) + '"' + (c.code === selectedLang ? ' selected' : '') + '>' + escapeHtml(c.name) + '</option>';
+            }).join('');
+        }
+
+        function getSelectedLangName() {
+            for (var i = 0; i < cultures.length; i++) {
+                if (cultures[i].code === selectedLang) {
+                    return cultures[i].name;
+                }
+            }
+            return selectedLang.toUpperCase();
+        }
+
+        var pendingDeleteTimer = null;
+        function clearPendingDeleteTimer() {
+            if (pendingDeleteTimer) {
+                clearTimeout(pendingDeleteTimer);
+                pendingDeleteTimer = null;
+            }
+        }
+        var m = openModal(''
+            + '<div class="bfx-sub-header">'
+            + '  <div class="bfx-sub-title-wrap">'
+            + '    <h2>Search Subtitles</h2>'
+            + '    <p class="streamflix-modal-text bfx-sub-item-label">' + escapeHtml(displayName) + '</p>'
+            + '  </div>'
+            + '  <button type="button" class="streamflix-detail-close bfx-modal-close-inline" data-act="close" aria-label="Close">' + icon('close') + '</button>'
+            + '</div>'
+            + '<div class="bfx-sub-controls">'
+            + '  <label class="bfx-sub-lang-wrap">'
+            + '    <span class="bfx-sub-ctrl-label">Language</span>'
+            + '    <select id="bfx-sub-lang-select" class="streamflix-input bfx-sub-select">' + buildCultureOptionsHtml() + '</select>'
+            + '  </label>'
+            + '  <label class="bfx-sub-check-pill">'
+            + '    <input type="checkbox" id="bfx-sub-perfect-toggle" />'
+            + '    <span>Hash match only</span>'
+            + '  </label>'
+            + '  <button type="button" class="streamflix-btn-primary bfx-sub-search-btn" id="bfx-sub-search-btn">' + iconLabel('search', 'Search') + '</button>'
+            + '</div>'
+            + '<div class="bfx-sub-existing" id="bfx-sub-existing"></div>'
+            + '<div class="bfx-sub-filter-wrap" id="bfx-sub-filter-wrap" style="display:none;">'
+            + '  <input type="search" id="bfx-sub-filter-input" class="streamflix-input" placeholder="Filter results by release name or provider…" autocomplete="off" />'
+            + '</div>'
+            + '<div class="bfx-sub-results" id="bfx-sub-results" aria-live="polite"></div>'
+            + '<div class="streamflix-modal-actions streamflix-modal-actions-end">'
+            + '  <button type="button" class="streamflix-ghost-btn" data-act="done">Done</button>'
+            + '</div>', {
+            className: 'bfx-sub-modal',
+            allowInVideoPlayer: Boolean(opts.allowInVideoPlayer),
+            onClose: function () {
+                searchSeq++;
+                clearPendingDeleteTimer();
+                if (typeof opts.onClose === 'function') {
+                    try { opts.onClose(didMutate, currentItem); } catch (eClose) {}
+                }
+            }
+        });
+
+        function q(sel) {
+            return m.modal.querySelector(sel);
+        }
+
+        var langSel = q('#bfx-sub-lang-select');
+        var perfectToggle = q('#bfx-sub-perfect-toggle');
+        var searchBtn = q('#bfx-sub-search-btn');
+        var existingEl = q('#bfx-sub-existing');
+        var filterWrap = q('#bfx-sub-filter-wrap');
+        var filterInput = q('#bfx-sub-filter-input');
+        var resultsEl = q('#bfx-sub-results');
+
+        q('[data-act="close"]').addEventListener('click', function () { m.close(didMutate); });
+        q('[data-act="done"]').addEventListener('click', function () { m.close(didMutate); });
+
+        function refreshItemStreams(prevIndicesMap) {
+            if (state.itemCache && itemId) {
+                delete state.itemCache[itemId];
+                delete state.itemCache[normalizeGuid(itemId)];
+            }
+            var auth = getJellyfinAuthContext();
+            var url = auth && auth.userId
+                ? ('/Users/' + encodeURIComponent(auth.userId) + '/Items/' + encodeURIComponent(itemId))
+                : ('/Items/' + encodeURIComponent(itemId));
+            return apiFetch(url).then(function (fresh) {
+                if (!fresh || !fresh.Id) {
+                    return null;
+                }
+                currentItem = fresh;
+                if (typeof putCachedItem === 'function') {
+                    putCachedItem(fresh.Id, fresh);
+                }
+                var updatedSubs = extractSubtitleStreamsFromItem(fresh);
+                var newlyAdded = null;
+                if (prevIndicesMap) {
+                    for (var i = updatedSubs.length - 1; i >= 0; i--) {
+                        if (!prevIndicesMap[updatedSubs[i].Index]) {
+                            newlyAdded = updatedSubs[i];
+                            break;
+                        }
+                    }
+                }
+                renderExistingTracks();
+                if (typeof opts.onSubtitleDownloaded === 'function') {
+                    try { opts.onSubtitleDownloaded(fresh, newlyAdded); } catch (eCb) {}
+                }
+                return { item: fresh, newSub: newlyAdded };
+            }).catch(function () {
+                return null;
+            });
+        }
+
+        function renderExistingTracks() {
+            if (m.isClosed() || !existingEl) {
+                return;
+            }
+            var subs = extractSubtitleStreamsFromItem(currentItem);
+            if (!subs.length) {
+                existingEl.innerHTML = '<div class="bfx-sub-existing-empty">No subtitle tracks currently attached to this title.</div>';
+                return;
+            }
+            var chipsHtml = subs.map(function (s, idx) {
+                var lbl = s.DisplayTitle || s.Title || s.Language || ('Subtitle ' + (idx + 1));
+                var isExt = Boolean(s.IsExternal) && typeof s.Index === 'number';
+                var isConfirm = pendingDeleteIdx === s.Index;
+                return '<span class="bfx-sub-track-chip' + (isExt ? ' is-external' : '') + '">'
+                    + '<span class="bfx-sub-track-chip-lbl">' + escapeHtml(lbl) + '</span>'
+                    + (isExt
+                        ? ('<button type="button" class="bfx-sub-track-del' + (isConfirm ? ' is-confirm' : '') + '" data-del-sub-idx="' + s.Index + '" title="' + (isConfirm ? 'Click again to delete external subtitle' : 'Delete external subtitle') + '" aria-label="Delete subtitle">'
+                            + (isConfirm ? 'Delete?' : icon('close')) + '</button>')
+                        : '')
+                    + '</span>';
+            }).join('');
+            existingEl.innerHTML = '<div class="bfx-sub-existing-head">Current tracks (' + subs.length + ')</div>'
+                + '<div class="bfx-sub-existing-list">' + chipsHtml + '</div>';
+        }
+
+        function renderResults() {
+            if (m.isClosed() || !resultsEl) {
+                return;
+            }
+            if (searching) {
+                filterWrap.style.display = 'none';
+                resultsEl.innerHTML = '<div class="bfx-sub-state"><span class="streamflix-inline-spinner"></span><span>Searching subtitle providers for ' + escapeHtml(getSelectedLangName()) + '…</span></div>';
+                return;
+            }
+            if (lastError) {
+                filterWrap.style.display = 'none';
+                resultsEl.innerHTML = '<div class="bfx-sub-state is-error"><span>' + escapeHtml(lastError) + '</span><button type="button" class="streamflix-ghost-btn bfx-btn-xs" data-sub-retry="1">' + iconLabel('refresh', 'Retry') + '</button></div>';
+                return;
+            }
+            filterWrap.style.display = results.length > 6 ? '' : 'none';
+            var qLower = (filterQuery || '').trim().toLowerCase();
+            var visible = qLower
+                ? results.filter(function (r) {
+                    var hay = (String(r.Name || '') + ' ' + String(r.ProviderName || '') + ' ' + String(r.Format || '') + ' ' + String(r.Comment || '')).toLowerCase();
+                    return hay.indexOf(qLower) !== -1;
+                })
+                : results;
+
+            if (!visible.length) {
+                var emptyText = results.length
+                    ? 'No subtitle results match your filter.'
+                    : (perfectToggle && perfectToggle.checked
+                        ? ('No hash-matched subtitles found for ' + getSelectedLangName() + '. Uncheck "Hash match only" to broaden the search.')
+                        : ('No subtitles found for ' + getSelectedLangName() + '. Make sure a subtitle provider plugin (such as OpenSubtitles) is installed and configured in Jellyfin Dashboard -> Plugins.'));
+                resultsEl.innerHTML = '<div class="bfx-sub-state">' + escapeHtml(emptyText) + '</div>';
+                return;
+            }
+
+            resultsEl.innerHTML = visible.map(function (r, idx) {
+                var subId = String(r.Id || '');
+                var title = String(r.Name || subId || ('Subtitle #' + (idx + 1)));
+                var isDone = Boolean(subId && downloadedIds[subId]);
+                var isBusy = Boolean(subId && pendingIds[subId]);
+                var badges = [];
+                if (r.IsHashMatch) {
+                    badges.push('<span class="bfx-sub-badge is-hash">Hash Match</span>');
+                }
+                if (r.HearingImpaired) {
+                    badges.push('<span class="bfx-sub-badge" title="Hearing Impaired (SDH)">HI</span>');
+                }
+                if (r.Forced) {
+                    badges.push('<span class="bfx-sub-badge">Forced</span>');
+                }
+                if (r.Format) {
+                    badges.push('<span class="bfx-sub-badge">' + escapeHtml(String(r.Format).toUpperCase()) + '</span>');
+                }
+                var metaParts = [];
+                if (r.ProviderName) {
+                    metaParts.push(String(r.ProviderName));
+                }
+                var dlText = formatCompactDownloadCount(r.DownloadCount);
+                if (dlText) {
+                    metaParts.push(dlText + ' downloads');
+                }
+                if (r.CommunityRating != null && Number(r.CommunityRating) > 0) {
+                    metaParts.push('★ ' + Number(r.CommunityRating).toFixed(1));
+                }
+                if (r.FrameRate != null && Number(r.FrameRate) > 0) {
+                    metaParts.push(Number(r.FrameRate).toFixed(3).replace(/\.?0+$/, '') + ' fps');
+                }
+                var btnClass = isDone
+                    ? 'streamflix-ghost-btn bfx-sub-dl-btn is-done'
+                    : 'streamflix-btn-primary bfx-sub-dl-btn';
+                var btnLabel = isBusy
+                    ? '<span>Downloading…</span>'
+                    : (isDone ? iconLabel('check', 'Downloaded') : iconLabel('download', 'Download'));
+
+                return '<div class="bfx-col-row bfx-sub-row' + (isDone ? ' is-member' : '') + '">'
+                    + '  <div class="bfx-col-row-info">'
+                    + '    <div class="bfx-col-row-name-wrap">'
+                    + '      <span class="bfx-col-row-name">' + escapeHtml(title) + '</span>'
+                    + badges.join('')
+                    + '    </div>'
+                    + (metaParts.length ? '<div class="bfx-col-row-meta">' + escapeHtml(metaParts.join(' · ')) + '</div>' : '')
+                    + '  </div>'
+                    + '  <button type="button" class="' + btnClass + (isBusy ? ' is-busy' : '') + '" data-sub-dl-id="' + escapeHtml(subId) + '"' + ((isBusy || isDone || !subId) ? ' disabled' : '') + '>'
+                    + btnLabel
+                    + '  </button>'
+                    + '</div>';
+            }).join('');
+        }
+
+        function runSearch() {
+            if (m.isClosed()) {
+                return;
+            }
+            var seq = ++searchSeq;
+            selectedLang = String((langSel && langSel.value) || selectedLang || 'eng').trim().toLowerCase();
+            if (!/^[a-z]{2,3}$/.test(selectedLang)) {
+                selectedLang = 'eng';
+            }
+            saveJson(getSubtitleLangStorageKey(), selectedLang);
+            perfectMatchOnly = Boolean(perfectToggle && perfectToggle.checked);
+            searching = true;
+            lastError = '';
+            results = [];
+            filterQuery = '';
+            if (filterInput) {
+                filterInput.value = '';
+            }
+            if (searchBtn) {
+                searchBtn.disabled = true;
+            }
+            renderResults();
+
+            var qs = perfectMatchOnly ? '?isPerfectMatch=true' : '';
+            apiFetch('/Items/' + encodeURIComponent(itemId) + '/RemoteSearch/Subtitles/' + encodeURIComponent(selectedLang) + qs)
+                .then(function (data) {
+                    if (m.isClosed() || seq !== searchSeq) {
+                        return;
+                    }
+                    searching = false;
+                    if (searchBtn) {
+                        searchBtn.disabled = false;
+                    }
+                    results = Array.isArray(data) ? data.filter(function (x) { return x && x.Id; }) : [];
+                    renderResults();
+                })
+                .catch(function (err) {
+                    if (m.isClosed() || seq !== searchSeq) {
+                        return;
+                    }
+                    searching = false;
+                    if (searchBtn) {
+                        searchBtn.disabled = false;
+                    }
+                    var status = err && (err.status || err.httpStatus);
+                    if (status === 403) {
+                        lastError = 'Your Jellyfin account does not have permission to search or download subtitles (enable "Allow subtitle management" in Jellyfin Dashboard -> Users).';
+                    } else if (status === 404) {
+                        lastError = 'This media item could not be found on the server.';
+                    } else {
+                        lastError = (err && err.message) || 'Could not reach Jellyfin subtitle providers. Check that a subtitle plugin is enabled.';
+                    }
+                    renderResults();
+                });
+        }
+
+        function downloadRemoteSubtitle(subId) {
+            if (!subId || pendingIds[subId] || downloadedIds[subId] || m.isClosed()) {
+                return;
+            }
+            var prevSubs = extractSubtitleStreamsFromItem(currentItem);
+            var prevMap = {};
+            prevSubs.forEach(function (s) { prevMap[s.Index] = true; });
+            pendingIds[subId] = true;
+            renderResults();
+
+            apiFetch('/Items/' + encodeURIComponent(itemId) + '/RemoteSearch/Subtitles/' + encodeURIComponent(subId), {
+                method: 'POST'
+            }).then(function () {
+                delete pendingIds[subId];
+                downloadedIds[subId] = true;
+                didMutate = true;
+                renderResults();
+                showToast('Subtitle downloaded.', 'success');
+                // Slow storage may not expose the new stream yet: retry once (~1.1s total) before giving up.
+                setTimeout(function () {
+                    refreshItemStreams(prevMap).then(function (res) {
+                        if (res && !res.newSub) {
+                            setTimeout(function () {
+                                refreshItemStreams(prevMap);
+                            }, 650);
+                        }
+                    });
+                }, 450);
+            }).catch(function (err) {
+                delete pendingIds[subId];
+                renderResults();
+                var msg = (err && err.status === 403)
+                    ? 'Subtitle management permission is required on your Jellyfin account.'
+                    : ((err && err.message) || 'Could not download this subtitle.');
+                showToast(msg, 'error');
+            });
+        }
+
+        function deleteExternalSubtitle(subIdx) {
+            var safeIdx = parseInt(subIdx, 10);
+            if (isNaN(safeIdx) || safeIdx < 0) {
+                return;
+            }
+            if (pendingDeleteIdx !== safeIdx) {
+                clearPendingDeleteTimer();
+                pendingDeleteIdx = safeIdx;
+                renderExistingTracks();
+                var confirmBtn = existingEl && existingEl.querySelector('[data-del-sub-idx="' + safeIdx + '"]');
+                if (confirmBtn) {
+                    try { confirmBtn.focus(); } catch (eFoc) {}
+                }
+                pendingDeleteTimer = setTimeout(function () {
+                    pendingDeleteTimer = null;
+                    if (pendingDeleteIdx === safeIdx) {
+                        pendingDeleteIdx = null;
+                        renderExistingTracks();
+                    }
+                }, 4500);
+                return;
+            }
+            clearPendingDeleteTimer();
+            pendingDeleteIdx = null;
+            apiFetch('/Videos/' + encodeURIComponent(itemId) + '/Subtitles/' + encodeURIComponent(String(safeIdx)), {
+                method: 'DELETE'
+            }).then(function () {
+                didMutate = true;
+                showToast('External subtitle removed.', 'success');
+                if (typeof opts.onSubtitleDeleted === 'function') {
+                    try { opts.onSubtitleDeleted(safeIdx); } catch (eDelCb) {}
+                }
+                refreshItemStreams(null);
+            }).catch(function (err) {
+                showToast((err && err.message) || 'Could not remove external subtitle.', 'error');
+                renderExistingTracks();
+            });
+        }
+
+        langSel.addEventListener('change', runSearch);
+        perfectToggle.addEventListener('change', runSearch);
+        searchBtn.addEventListener('click', runSearch);
+        filterInput.addEventListener('input', function () {
+            filterQuery = filterInput.value || '';
+            renderResults();
+        });
+        resultsEl.addEventListener('click', function (ev) {
+            var retryBtn = ev.target && ev.target.closest ? ev.target.closest('[data-sub-retry]') : null;
+            if (retryBtn) {
+                runSearch();
+                return;
+            }
+            var btn = ev.target && ev.target.closest ? ev.target.closest('[data-sub-dl-id]') : null;
+            if (btn && !btn.disabled) {
+                downloadRemoteSubtitle(btn.getAttribute('data-sub-dl-id'));
+            }
+        });
+        existingEl.addEventListener('click', function (ev) {
+            var delBtn = ev.target && ev.target.closest ? ev.target.closest('[data-del-sub-idx]') : null;
+            if (delBtn) {
+                deleteExternalSubtitle(delBtn.getAttribute('data-del-sub-idx'));
+            }
+        });
+        m.modal.addEventListener('click', function (ev) {
+            if (pendingDeleteIdx !== null && !(ev.target && ev.target.closest && ev.target.closest('[data-del-sub-idx]'))) {
+                clearPendingDeleteTimer();
+                pendingDeleteIdx = null;
+                renderExistingTracks();
+            }
+        });
+
+        renderExistingTracks();
+        if (!extractSubtitleStreamsFromItem(currentItem).length) {
+            refreshItemStreams(null);
+        }
+        loadSubtitleCultures().then(function (loaded) {
+            if (m.isClosed() || !Array.isArray(loaded) || !loaded.length) {
+                return;
+            }
+            cultures = loaded;
+            langSel.innerHTML = buildCultureOptionsHtml();
+        });
+        runSearch();
+        if (typeof isTvOrDpadActive === 'function' && isTvOrDpadActive()) {
+            try { (searchBtn || langSel).focus({ preventScroll: true }); } catch (eInitFoc) {}
+        }
     }

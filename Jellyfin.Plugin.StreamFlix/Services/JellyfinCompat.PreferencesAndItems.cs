@@ -3,7 +3,9 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Reflection;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using System.Threading;
 using Jellyfin.Data.Enums;
 using MediaBrowser.Common.Extensions;
@@ -384,12 +386,400 @@ public static partial class JellyfinCompat
         return results;
     }
 
+    internal sealed record CompactMediaSpecs(
+        string? Res,
+        string? Hdr,
+        string? Audio);
+
+    internal sealed record MediaStreamSpecInput(
+        string Type,
+        int? Width,
+        int? Height,
+        string? VideoRange,
+        string? VideoRangeType,
+        string? VideoDoViTitle,
+        int? DvProfile,
+        string? Codec,
+        string? Profile,
+        string? Title,
+        string? DisplayTitle,
+        string? AudioSpatialFormat,
+        int? Channels);
+
+    private static readonly Regex HdrWordRegex = new(@"\bHDR\b", RegexOptions.Compiled, TimeSpan.FromMilliseconds(150));
+    private static readonly Regex DtsMaWordRegex = new(@"\b(MA|HRA)\b", RegexOptions.Compiled, TimeSpan.FromMilliseconds(150));
+
+    private static readonly PropertyInfo? MsPropType = typeof(MediaStream).GetProperty("Type", BindingFlags.Public | BindingFlags.Instance);
+    private static readonly PropertyInfo? MsPropWidth = typeof(MediaStream).GetProperty("Width", BindingFlags.Public | BindingFlags.Instance);
+    private static readonly PropertyInfo? MsPropHeight = typeof(MediaStream).GetProperty("Height", BindingFlags.Public | BindingFlags.Instance);
+    private static readonly PropertyInfo? MsPropVideoRange = typeof(MediaStream).GetProperty("VideoRange", BindingFlags.Public | BindingFlags.Instance);
+    private static readonly PropertyInfo? MsPropVideoRangeType = typeof(MediaStream).GetProperty("VideoRangeType", BindingFlags.Public | BindingFlags.Instance);
+    private static readonly PropertyInfo? MsPropVideoDoViTitle = typeof(MediaStream).GetProperty("VideoDoViTitle", BindingFlags.Public | BindingFlags.Instance);
+    private static readonly PropertyInfo? MsPropDvProfile = typeof(MediaStream).GetProperty("DvProfile", BindingFlags.Public | BindingFlags.Instance);
+    private static readonly PropertyInfo? MsPropCodec = typeof(MediaStream).GetProperty("Codec", BindingFlags.Public | BindingFlags.Instance);
+    private static readonly PropertyInfo? MsPropProfile = typeof(MediaStream).GetProperty("Profile", BindingFlags.Public | BindingFlags.Instance);
+    private static readonly PropertyInfo? MsPropTitle = typeof(MediaStream).GetProperty("Title", BindingFlags.Public | BindingFlags.Instance);
+    private static readonly PropertyInfo? MsPropDisplayTitle = typeof(MediaStream).GetProperty("DisplayTitle", BindingFlags.Public | BindingFlags.Instance);
+    private static readonly PropertyInfo? MsPropAudioSpatialFormat = typeof(MediaStream).GetProperty("AudioSpatialFormat", BindingFlags.Public | BindingFlags.Instance);
+    private static readonly PropertyInfo? MsPropChannels = typeof(MediaStream).GetProperty("Channels", BindingFlags.Public | BindingFlags.Instance);
+    private static readonly MethodInfo? BaseItemGetMediaStreamsMethod = typeof(BaseItem).GetMethod("GetMediaStreams", BindingFlags.Public | BindingFlags.Instance, null, Type.EmptyTypes, null);
+    private static readonly MethodInfo? UserDataGetDtoMethod = typeof(IUserDataManager).GetMethod("GetUserDataDto", BindingFlags.Public | BindingFlags.Instance, null, new[] { typeof(BaseItem), typeof(JUser) }, null);
+    private static readonly PropertyInfo? UserDataDtoUnplayedCountProp = UserDataGetDtoMethod?.ReturnType.GetProperty("UnplayedItemCount", BindingFlags.Public | BindingFlags.Instance);
+
+    private static int? ReadNullableInt(object target, PropertyInfo? prop)
+    {
+        if (prop == null)
+        {
+            return null;
+        }
+
+        try
+        {
+            var raw = prop.GetValue(target);
+            return raw is int i ? i : (raw != null ? Convert.ToInt32(raw, CultureInfo.InvariantCulture) : null);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static string? ReadStringCompat(object target, PropertyInfo? prop)
+    {
+        if (prop == null)
+        {
+            return null;
+        }
+
+        try
+        {
+            var raw = prop.GetValue(target);
+            return raw?.ToString();
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    internal static CompactMediaSpecs? ParseCompactMediaSpecs(IEnumerable<MediaStreamSpecInput>? streams, int? fallbackWidth = null, int? fallbackHeight = null)
+    {
+        MediaStreamSpecInput? primaryVideo = null;
+        var audioTier = 0;
+        string? audioLabel = null;
+        var maxChannels = 0;
+
+        if (streams != null)
+        {
+            foreach (var s in streams)
+            {
+                if (s == null)
+                {
+                    continue;
+                }
+
+                if (string.Equals(s.Type, "Video", StringComparison.OrdinalIgnoreCase))
+                {
+                    var codecLow = (s.Codec ?? string.Empty).Trim().ToLowerInvariant();
+                    var isAttachedPic = codecLow is "mjpeg" or "png" or "webp" or "bmp" or "gif";
+                    if (primaryVideo == null)
+                    {
+                        primaryVideo = s;
+                    }
+                    else
+                    {
+                        var curCodecLow = (primaryVideo.Codec ?? string.Empty).Trim().ToLowerInvariant();
+                        var curAttachedPic = curCodecLow is "mjpeg" or "png" or "webp" or "bmp" or "gif";
+                        if (curAttachedPic && !isAttachedPic)
+                        {
+                            primaryVideo = s;
+                        }
+                        else if (!isAttachedPic && ((s.Width ?? 0) > (primaryVideo.Width ?? 0) || (s.Height ?? 0) > (primaryVideo.Height ?? 0)))
+                        {
+                            primaryVideo = s;
+                        }
+                    }
+                }
+                else if (string.Equals(s.Type, "Audio", StringComparison.OrdinalIgnoreCase))
+                {
+                    var ch = s.Channels ?? 0;
+                    if (ch > maxChannels)
+                    {
+                        maxChannels = ch;
+                    }
+
+                    var spatialUp = (s.AudioSpatialFormat ?? string.Empty).ToUpperInvariant();
+                    var codecUp = (s.Codec ?? string.Empty).ToUpperInvariant();
+                    var profileUp = (s.Profile ?? string.Empty).ToUpperInvariant();
+                    var textUp = string.Concat(s.DisplayTitle ?? string.Empty, " ", s.Title ?? string.Empty, " ", profileUp, " ", codecUp).ToUpperInvariant();
+
+                    if (spatialUp.Contains("ATMOS", StringComparison.Ordinal) || textUp.Contains("ATMOS", StringComparison.Ordinal))
+                    {
+                        if (audioTier < 6)
+                        {
+                            audioTier = 6;
+                            audioLabel = "ATMOS";
+                        }
+                    }
+                    else if (spatialUp.Contains("DTSX", StringComparison.Ordinal)
+                        || textUp.Contains("DTS:X", StringComparison.Ordinal)
+                        || textUp.Contains("DTS-X", StringComparison.Ordinal)
+                        || textUp.Contains("DTSX", StringComparison.Ordinal))
+                    {
+                        if (audioTier < 5)
+                        {
+                            audioTier = 5;
+                            audioLabel = "DTS:X";
+                        }
+                    }
+                    else if (textUp.Contains("TRUEHD", StringComparison.Ordinal))
+                    {
+                        if (audioTier < 4)
+                        {
+                            audioTier = 4;
+                            audioLabel = "TRUEHD";
+                        }
+                    }
+                    else if (textUp.Contains("DTS-HD", StringComparison.Ordinal)
+                        || textUp.Contains("DTSHD", StringComparison.Ordinal)
+                        || textUp.Contains("DTS-MA", StringComparison.Ordinal)
+                        || textUp.Contains("DTS:HD", StringComparison.Ordinal)
+                        || (codecUp.Contains("DTS", StringComparison.Ordinal) && DtsMaWordRegex.IsMatch(profileUp)))
+                    {
+                        if (audioTier < 3)
+                        {
+                            audioTier = 3;
+                            audioLabel = "DTS-HD";
+                        }
+                    }
+                }
+            }
+        }
+
+        if (audioTier == 0)
+        {
+            if (maxChannels >= 8)
+            {
+                audioLabel = "7.1";
+            }
+            else if (maxChannels >= 6)
+            {
+                audioLabel = "5.1";
+            }
+        }
+
+        string? resLabel = null;
+        string? hdrLabel = null;
+
+        var vw = primaryVideo?.Width ?? fallbackWidth ?? 0;
+        var vh = primaryVideo?.Height ?? fallbackHeight ?? 0;
+        var vTitleUp = string.Concat(primaryVideo?.DisplayTitle ?? string.Empty, " ", primaryVideo?.Title ?? string.Empty).ToUpperInvariant();
+
+        if (vw >= 7200 || vh >= 4200 || vTitleUp.Contains("8K", StringComparison.Ordinal) || vTitleUp.Contains("4320P", StringComparison.Ordinal))
+        {
+            resLabel = "8K";
+        }
+        else if (vw >= 3800 || vh >= 2100 || vTitleUp.Contains("4K", StringComparison.Ordinal) || vTitleUp.Contains("2160P", StringComparison.Ordinal))
+        {
+            resLabel = "4K";
+        }
+        else if (vw >= 2500 || vh >= 1400 || vTitleUp.Contains("1440P", StringComparison.Ordinal))
+        {
+            resLabel = "1440p";
+        }
+        else if (vw >= 1900 || vh >= 1040 || vTitleUp.Contains("1080P", StringComparison.Ordinal))
+        {
+            resLabel = "HD";
+        }
+
+        if (primaryVideo != null)
+        {
+            var rangeText = string.Concat(
+                primaryVideo.VideoRangeType ?? string.Empty,
+                " ",
+                primaryVideo.VideoRange ?? string.Empty,
+                " ",
+                primaryVideo.VideoDoViTitle ?? string.Empty,
+                " ",
+                vTitleUp).ToUpperInvariant();
+
+            if ((primaryVideo.DvProfile ?? 0) > 0
+                || !string.IsNullOrWhiteSpace(primaryVideo.VideoDoViTitle)
+                || rangeText.Contains("DOVI", StringComparison.Ordinal)
+                || rangeText.Contains("DOLBY VISION", StringComparison.Ordinal))
+            {
+                hdrLabel = "DV";
+            }
+            else if (rangeText.Contains("HDR10+", StringComparison.Ordinal) || rangeText.Contains("HDR10PLUS", StringComparison.Ordinal))
+            {
+                hdrLabel = "HDR10+";
+            }
+            else if (rangeText.Contains("HDR10", StringComparison.Ordinal))
+            {
+                hdrLabel = "HDR10";
+            }
+            else if (rangeText.Contains("HLG", StringComparison.Ordinal))
+            {
+                hdrLabel = "HLG";
+            }
+            else if (HdrWordRegex.IsMatch(rangeText) && !rangeText.Contains("SDR", StringComparison.Ordinal))
+            {
+                hdrLabel = "HDR";
+            }
+        }
+
+        if (resLabel == null && hdrLabel == null && audioLabel == null)
+        {
+            return null;
+        }
+
+        return new CompactMediaSpecs(resLabel, hdrLabel, audioLabel);
+    }
+
+    private static CompactMediaSpecs? ExtractCompactMediaSpecs(
+        BaseItem item,
+        string typeName,
+        IMediaSourceManager? mediaSourceManager,
+        Dictionary<Guid, CompactMediaSpecs?>? cache)
+    {
+        if (item == null || item.Id == Guid.Empty || (typeName != "Movie" && typeName != "Episode" && typeName != "Video"))
+        {
+            return null;
+        }
+
+        if (cache != null && cache.TryGetValue(item.Id, out var cached))
+        {
+            return cached;
+        }
+
+        CompactMediaSpecs? result = null;
+        try
+        {
+            IEnumerable? rawStreams = null;
+            if (mediaSourceManager != null)
+            {
+                rawStreams = mediaSourceManager.GetMediaStreams(item.Id);
+            }
+            else if (BaseItemGetMediaStreamsMethod != null)
+            {
+                rawStreams = BaseItemGetMediaStreamsMethod.Invoke(item, null) as IEnumerable;
+            }
+
+            List<MediaStreamSpecInput>? inputs = null;
+            if (rawStreams != null)
+            {
+                inputs = new List<MediaStreamSpecInput>();
+                foreach (var st in rawStreams)
+                {
+                    if (st == null)
+                    {
+                        continue;
+                    }
+
+                    inputs.Add(new MediaStreamSpecInput(
+                        Type: ReadStringCompat(st, MsPropType) ?? string.Empty,
+                        Width: ReadNullableInt(st, MsPropWidth),
+                        Height: ReadNullableInt(st, MsPropHeight),
+                        VideoRange: ReadStringCompat(st, MsPropVideoRange),
+                        VideoRangeType: ReadStringCompat(st, MsPropVideoRangeType),
+                        VideoDoViTitle: ReadStringCompat(st, MsPropVideoDoViTitle),
+                        DvProfile: ReadNullableInt(st, MsPropDvProfile),
+                        Codec: ReadStringCompat(st, MsPropCodec),
+                        Profile: ReadStringCompat(st, MsPropProfile),
+                        Title: ReadStringCompat(st, MsPropTitle),
+                        DisplayTitle: ReadStringCompat(st, MsPropDisplayTitle),
+                        AudioSpatialFormat: ReadStringCompat(st, MsPropAudioSpatialFormat),
+                        Channels: ReadNullableInt(st, MsPropChannels)));
+                }
+            }
+
+            result = ParseCompactMediaSpecs(inputs, item.Width > 0 ? item.Width : null, item.Height > 0 ? item.Height : null);
+        }
+        catch
+        {
+            result = null;
+        }
+
+        if (cache != null)
+        {
+            cache[item.Id] = result;
+        }
+
+        return result;
+    }
+
+    private static int? GetSeriesUnplayedCountCompat(
+        Series series,
+        JUser user,
+        IUserDataManager userDataManager,
+        ILibraryManager libraryManager,
+        Dictionary<Guid, int?>? cache)
+    {
+        if (series.Id == Guid.Empty)
+        {
+            return null;
+        }
+
+        if (cache != null && cache.TryGetValue(series.Id, out var cached))
+        {
+            return cached;
+        }
+
+        int? count = null;
+        try
+        {
+            if (UserDataGetDtoMethod != null)
+            {
+                var dto = UserDataGetDtoMethod.Invoke(userDataManager, new object[] { series, user });
+                if (dto != null)
+                {
+                    var prop = UserDataDtoUnplayedCountProp ?? dto.GetType().GetProperty("UnplayedItemCount", BindingFlags.Public | BindingFlags.Instance);
+                    var val = prop?.GetValue(dto);
+                    if (val is int i && i >= 0)
+                    {
+                        count = i;
+                    }
+                }
+            }
+
+            if (count == null && (cache == null || cache.Count < 48))
+            {
+                var unplayedQuery = new InternalItemsQuery(user)
+                {
+                    Recursive = true,
+                    AncestorIds = new[] { series.Id },
+                    IncludeItemTypes = new[] { BaseItemKind.Episode },
+                    IsPlayed = false,
+                };
+                var computed = SafeGetCount(libraryManager, unplayedQuery);
+                if (computed >= 0)
+                {
+                    count = computed;
+                }
+            }
+        }
+        catch
+        {
+            count = null;
+        }
+
+        if (cache != null)
+        {
+            cache[series.Id] = count;
+        }
+
+        return count;
+    }
+
     private static object MapItemSummaryDto(
         BaseItem item,
         JUser user,
         IUserDataManager userDataManager,
         ILibraryManager libraryManager,
-        string serverId)
+        string serverId,
+        IMediaSourceManager? mediaSourceManager = null,
+        Dictionary<Guid, CompactMediaSpecs?>? mediaSpecsCache = null,
+        Dictionary<Guid, int?>? seriesUnplayedCache = null)
     {
         var typeName = item switch
         {
@@ -452,6 +842,10 @@ public static partial class JellyfinCompat
         {
             seriesStatus = ser.Status?.ToString();
         }
+        else if (string.Equals(typeName, "Book", StringComparison.Ordinal))
+        {
+            seriesName = GetBookSeriesNameCompat(item);
+        }
 
         var ud = userDataManager.GetUserData(user, item);
         var posTicks = ud?.PlaybackPositionTicks ?? 0L;
@@ -465,12 +859,37 @@ public static partial class JellyfinCompat
             .Select(rt => new { Url = rt.Url!, Name = rt.Name ?? string.Empty })
             .ToArray();
 
+        string? containerFormat = string.Equals(typeName, "Book", StringComparison.Ordinal)
+            ? ResolveSafeBookContainer(item.Container, item.Path)
+            : null;
+        var bookStudios = string.Equals(typeName, "Book", StringComparison.Ordinal) && item.Studios is { Length: > 0 }
+            ? item.Studios
+                .Where(s => !string.IsNullOrWhiteSpace(s))
+                .Take(4)
+                .Select(s => new { Name = s.Trim() })
+                .ToArray()
+            : null;
+        var compactSpecs = ExtractCompactMediaSpecs(item, typeName, mediaSourceManager, mediaSpecsCache);
+        int? unplayedItemCount = item is Series serForCount
+            ? GetSeriesUnplayedCountCompat(serForCount, user, userDataManager, libraryManager, seriesUnplayedCache)
+            : null;
+
         return new
         {
             Id = item.Id.ToString("N"),
             ServerId = serverId,
             Name = item.Name ?? string.Empty,
             Type = typeName,
+            Container = containerFormat,
+            MediaSpecs = compactSpecs != null
+                ? new
+                {
+                    res = compactSpecs.Res,
+                    hdr = compactSpecs.Hdr,
+                    audio = compactSpecs.Audio,
+                }
+                : null,
+            Studios = bookStudios,
             Overview = item.Overview,
             ProductionYear = item.ProductionYear,
             PremiereDate = item.PremiereDate?.ToString("O"),
@@ -500,8 +919,110 @@ public static partial class JellyfinCompat
                 IsFavorite = ud?.IsFavorite ?? false,
                 Played = ud?.Played ?? false,
                 PlayedPercentage = playedPct,
+                UnplayedItemCount = unplayedItemCount,
             },
         };
+    }
+
+    internal static IReadOnlyList<string> GetConfiguredLibraryRootPaths(ILibraryManager? libraryManager)
+    {
+        var roots = new List<string>();
+        if (libraryManager == null)
+        {
+            return roots;
+        }
+
+        try
+        {
+            var method = libraryManager.GetType().GetMethod("GetVirtualFolders", Type.EmptyTypes)
+                ?? libraryManager.GetType().GetMethods(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)
+                    .FirstOrDefault(m => string.Equals(m.Name, "GetVirtualFolders", StringComparison.Ordinal)
+                        && m.GetParameters().All(p => p.IsOptional));
+            if (method == null)
+            {
+                return roots;
+            }
+
+            var parameters = method.GetParameters();
+            var args = parameters.Length == 0
+                ? null
+                : parameters.Select(p => p.HasDefaultValue ? p.DefaultValue : null).ToArray();
+            if (method.Invoke(libraryManager, args) is not System.Collections.IEnumerable folders)
+            {
+                return roots;
+            }
+
+            var seen = new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+            foreach (var folder in folders)
+            {
+                if (folder == null)
+                {
+                    continue;
+                }
+
+                var locProp = folder.GetType().GetProperty("Locations", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
+                if (locProp?.GetValue(folder) is not System.Collections.IEnumerable locations)
+                {
+                    continue;
+                }
+
+                foreach (var locObj in locations)
+                {
+                    var loc = (locObj as string)?.Trim();
+                    if (!string.IsNullOrEmpty(loc) && seen.Add(loc))
+                    {
+                        roots.Add(loc);
+                    }
+                }
+            }
+        }
+        catch
+        {
+            // Return whatever roots were resolved safely.
+        }
+
+        return roots;
+    }
+
+    internal static string? ResolveSafeBookContainer(string? container, string? path)
+    {
+        var rawExt = !string.IsNullOrWhiteSpace(container)
+            ? container
+            : (string.IsNullOrWhiteSpace(path) ? null : System.IO.Path.GetExtension(path));
+        if (string.IsNullOrWhiteSpace(rawExt))
+        {
+            return null;
+        }
+
+        var cleanExt = rawExt.Split(',')[0].Trim().TrimStart('.').ToLowerInvariant();
+        if (cleanExt.Length is <= 0 or > 10)
+        {
+            return null;
+        }
+
+        foreach (var ch in cleanExt)
+        {
+            if (!((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9')))
+            {
+                return null;
+            }
+        }
+
+        return cleanExt;
+    }
+
+    private static string? GetBookSeriesNameCompat(BaseItem item)
+    {
+        try
+        {
+            var prop = item.GetType().GetProperty("SeriesName", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
+            var val = prop?.GetValue(item) as string;
+            return string.IsNullOrWhiteSpace(val) ? null : val.Trim();
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     private static List<string> GetBackdropTags(BaseItem item)

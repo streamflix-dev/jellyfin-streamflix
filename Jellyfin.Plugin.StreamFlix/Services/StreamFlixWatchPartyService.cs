@@ -22,10 +22,18 @@ public static class StreamFlixWatchPartyService
 {
     private const int MaxActiveRooms = 32;
     private const int MaxParticipantsPerRoom = 24;
+    private const int MaxChatMessagesPerRoom = 60;
+    private const int MaxReactionsPerRoom = 24;
+    private const int MaxQueueItemsPerRoom = 20;
+    private static readonly TimeSpan ReactionRetentionWindow = TimeSpan.FromSeconds(12);
+    private static readonly HashSet<string> AllowedReactionKeys = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "heart", "laugh", "fire", "clap", "wow", "popcorn", "cry", "thumbsup",
+    };
+    private static readonly Regex ControlCharsRegex = new(@"[\x00-\x1F\x7F]+", RegexOptions.Compiled, TimeSpan.FromMilliseconds(250));
     private static readonly TimeSpan ParticipantStaleTimeout = TimeSpan.FromSeconds(45);
     private static readonly TimeSpan EmptyRoomGraceTimeout = TimeSpan.FromMinutes(20);
     private static readonly TimeSpan MaxRoomIdleLifetime = TimeSpan.FromHours(8);
-    internal static readonly TimeSpan WatchPartyGuestPassDefaultLifetime = TimeSpan.FromHours(2);
     internal static readonly TimeSpan WatchPartyGuestPassHardCeiling = TimeSpan.FromHours(6);
     private const double MovieCompletionEdgeToleranceSeconds = 1.5;
     private const double MinTrackableMovieDurationSeconds = 10.0;
@@ -64,6 +72,12 @@ public static class StreamFlixWatchPartyService
         public double? PositionSeconds { get; init; }
 
         public bool? IsBuffering { get; init; }
+
+        public string? Message { get; init; }
+
+        public string? Reaction { get; init; }
+
+        public string? QueueEntryId { get; init; }
     }
 
     public sealed class CreateRoomInput
@@ -118,6 +132,12 @@ public static class StreamFlixWatchPartyService
         public long? RunTimeTicks { get; init; }
 
         public bool? IsBuffering { get; init; }
+
+        public string? Message { get; init; }
+
+        public string? Reaction { get; init; }
+
+        public string? QueueEntryId { get; init; }
     }
 
     public sealed class RoomSnapshot
@@ -214,6 +234,87 @@ public static class StreamFlixWatchPartyService
 
         [JsonPropertyName("participants")]
         public List<ParticipantSnapshot> Participants { get; init; } = new();
+
+        [JsonPropertyName("chatMessages")]
+        public List<ChatMessageSnapshot> ChatMessages { get; init; } = new();
+
+        [JsonPropertyName("reactions")]
+        public List<ReactionSnapshot> Reactions { get; init; } = new();
+
+        [JsonPropertyName("upNextQueue")]
+        public List<QueueItemSnapshot> UpNextQueue { get; init; } = new();
+    }
+
+    public sealed class ChatMessageSnapshot
+    {
+        [JsonPropertyName("id")]
+        public string Id { get; init; } = string.Empty;
+
+        [JsonPropertyName("participantId")]
+        public string ParticipantId { get; init; } = string.Empty;
+
+        [JsonPropertyName("displayName")]
+        public string DisplayName { get; init; } = string.Empty;
+
+        [JsonPropertyName("avatarEmoji")]
+        public string AvatarEmoji { get; init; } = string.Empty;
+
+        [JsonPropertyName("avatarColorHex")]
+        public string AvatarColorHex { get; init; } = string.Empty;
+
+        [JsonPropertyName("text")]
+        public string Text { get; init; } = string.Empty;
+
+        [JsonPropertyName("sentAtUtcMs")]
+        public long SentAtUtcMs { get; init; }
+    }
+
+    public sealed class ReactionSnapshot
+    {
+        [JsonPropertyName("id")]
+        public string Id { get; init; } = string.Empty;
+
+        [JsonPropertyName("participantId")]
+        public string ParticipantId { get; init; } = string.Empty;
+
+        [JsonPropertyName("displayName")]
+        public string DisplayName { get; init; } = string.Empty;
+
+        [JsonPropertyName("reaction")]
+        public string Reaction { get; init; } = string.Empty;
+
+        [JsonPropertyName("sentAtUtcMs")]
+        public long SentAtUtcMs { get; init; }
+    }
+
+    public sealed class QueueItemSnapshot
+    {
+        [JsonPropertyName("entryId")]
+        public string EntryId { get; init; } = string.Empty;
+
+        [JsonPropertyName("itemId")]
+        public string ItemId { get; init; } = string.Empty;
+
+        [JsonPropertyName("itemName")]
+        public string ItemName { get; init; } = string.Empty;
+
+        [JsonPropertyName("seriesName")]
+        public string SeriesName { get; init; } = string.Empty;
+
+        [JsonPropertyName("seasonNumber")]
+        public int? SeasonNumber { get; init; }
+
+        [JsonPropertyName("episodeNumber")]
+        public int? EpisodeNumber { get; init; }
+
+        [JsonPropertyName("itemType")]
+        public string ItemType { get; init; } = string.Empty;
+
+        [JsonPropertyName("runTimeTicks")]
+        public long? RunTimeTicks { get; init; }
+
+        [JsonPropertyName("addedBy")]
+        public string AddedBy { get; init; } = string.Empty;
     }
 
     public sealed class ParticipantSnapshot
@@ -319,6 +420,12 @@ public static class StreamFlixWatchPartyService
         public bool IsPlaying { get; set; }
 
         public string MovieCompletedItemId { get; set; } = string.Empty;
+
+        public List<ChatMessageSnapshot> ChatMessages { get; } = new();
+
+        public List<ReactionSnapshot> Reactions { get; } = new();
+
+        public List<QueueItemSnapshot> UpNextQueue { get; } = new();
 
         public double BasePositionSeconds { get; set; }
 
@@ -779,6 +886,21 @@ public static class StreamFlixWatchPartyService
         return true;
     }
 
+    public static RoomSnapshot? GetRoomSnapshot(string? rawRoomId)
+    {
+        var code = SanitizeRoomCode(rawRoomId);
+        if (string.IsNullOrEmpty(code) || !Rooms.TryGetValue(code, out var room))
+        {
+            return null;
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        lock (room.SyncRoot)
+        {
+            return BuildSnapshotNoLock(room, now);
+        }
+    }
+
     public static (bool Deleted, int StatusCode, string? ErrorMessage) DeleteRoom(
         string? rawRoomId,
         ParticipantUpdateInput caller,
@@ -863,6 +985,13 @@ public static class StreamFlixWatchPartyService
         {
             ResolveScopedParticipantIdNoLock(room, actor);
             PruneStaleParticipantsNoLock(room, now);
+            var existingDupId = FindDuplicateParticipantIdNoLock(room, actor);
+            var alreadyPresent = room.Participants.ContainsKey(actor.ParticipantId) || !string.IsNullOrEmpty(existingDupId);
+            if (!alreadyPresent && room.Participants.Count >= MaxParticipantsPerRoom)
+            {
+                return (null, 403, "This Watch Party room is full.");
+            }
+
             UpsertParticipantNoLock(room, actor, now);
             room.EmptySinceUtc = null;
             room.LastActivityUtc = now;
@@ -880,6 +1009,63 @@ public static class StreamFlixWatchPartyService
 
             if (action == "heartbeat")
             {
+                return (BuildSnapshotNoLock(room, now), 200, null);
+            }
+
+            if (action == "chat")
+            {
+                var rawMsg = ControlCharsRegex.Replace((command.Message ?? string.Empty).Trim(), " ").Trim();
+                if (rawMsg.Length == 0)
+                {
+                    return (BuildSnapshotNoLock(room, now), 400, "Enter a message to send.");
+                }
+
+                var cleanMsg = rawMsg.Length <= 280 ? rawMsg : rawMsg.Substring(0, 280).Trim();
+                var senderPart = room.Participants.TryGetValue(actor.ParticipantId, out var sp) ? sp : null;
+                room.ChatMessages.Add(new ChatMessageSnapshot
+                {
+                    Id = "msg_" + Convert.ToHexString(RandomNumberGenerator.GetBytes(6)).ToLowerInvariant(),
+                    ParticipantId = actor.ParticipantId,
+                    DisplayName = senderPart?.DisplayName ?? CleanShortText(actor.DisplayName, 32),
+                    AvatarEmoji = senderPart?.AvatarEmoji ?? CleanShortText(actor.AvatarEmoji, 8),
+                    AvatarColorHex = senderPart?.AvatarColorHex ?? "#E50914",
+                    Text = cleanMsg,
+                    SentAtUtcMs = now.ToUnixTimeMilliseconds(),
+                });
+                if (room.ChatMessages.Count > MaxChatMessagesPerRoom)
+                {
+                    room.ChatMessages.RemoveRange(0, room.ChatMessages.Count - MaxChatMessagesPerRoom);
+                }
+
+                BumpVersionAndSignalNoLock(room);
+                return (BuildSnapshotNoLock(room, now), 200, null);
+            }
+
+            if (action == "react")
+            {
+                var key = (command.Reaction ?? string.Empty).Trim().ToLowerInvariant();
+                if (!AllowedReactionKeys.Contains(key))
+                {
+                    return (BuildSnapshotNoLock(room, now), 400, "Unsupported reaction.");
+                }
+
+                var cutoffMs = (now - ReactionRetentionWindow).ToUnixTimeMilliseconds();
+                room.Reactions.RemoveAll(r => r.SentAtUtcMs < cutoffMs);
+                var senderPart = room.Participants.TryGetValue(actor.ParticipantId, out var sp) ? sp : null;
+                room.Reactions.Add(new ReactionSnapshot
+                {
+                    Id = "rxn_" + Convert.ToHexString(RandomNumberGenerator.GetBytes(6)).ToLowerInvariant(),
+                    ParticipantId = actor.ParticipantId,
+                    DisplayName = senderPart?.DisplayName ?? CleanShortText(actor.DisplayName, 32),
+                    Reaction = key,
+                    SentAtUtcMs = now.ToUnixTimeMilliseconds(),
+                });
+                if (room.Reactions.Count > MaxReactionsPerRoom)
+                {
+                    room.Reactions.RemoveRange(0, room.Reactions.Count - MaxReactionsPerRoom);
+                }
+
+                BumpVersionAndSignalNoLock(room);
                 return (BuildSnapshotNoLock(room, now), 200, null);
             }
 
@@ -1080,6 +1266,101 @@ public static class StreamFlixWatchPartyService
                         "seek",
                         $"{actor.DisplayName} jumped to {FormatClock(targetPos)}",
                         now);
+                    BumpVersionAndSignalNoLock(room);
+                    break;
+                }
+
+                case "queue_add":
+                {
+                    if (actor.IsGuestSession && !isHouseholdAdmin)
+                    {
+                        return (BuildSnapshotNoLock(room, now), 403, "Guest Passes cannot modify the Watch Party queue.");
+                    }
+
+                    var qItemId = CleanItemId(command.ItemId);
+                    if (string.IsNullOrEmpty(qItemId))
+                    {
+                        return (BuildSnapshotNoLock(room, now), 400, "Choose a valid movie or episode to queue.");
+                    }
+
+                    if (room.UpNextQueue.Count >= MaxQueueItemsPerRoom)
+                    {
+                        return (BuildSnapshotNoLock(room, now), 400, "The Up Next queue is full.");
+                    }
+
+                    if (!room.UpNextQueue.Any(q => string.Equals(q.ItemId, qItemId, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        var added = new QueueItemSnapshot
+                        {
+                            EntryId = "q_" + Convert.ToHexString(RandomNumberGenerator.GetBytes(6)).ToLowerInvariant(),
+                            ItemId = qItemId,
+                            ItemName = CleanShortText(command.ItemName, 120),
+                            SeriesName = CleanShortText(command.SeriesName, 120),
+                            SeasonNumber = command.SeasonNumber,
+                            EpisodeNumber = command.EpisodeNumber,
+                            ItemType = CleanShortText(command.ItemType, 32),
+                            RunTimeTicks = command.RunTimeTicks is > 0 ? command.RunTimeTicks : null,
+                            AddedBy = CleanShortText(actor.DisplayName, 32),
+                        };
+                        room.UpNextQueue.Add(added);
+                        RecordActionMetadataNoLock(room, actor, actionId, "queue_add", $"{actor.DisplayName} queued {added.ItemName}", now);
+                        BumpVersionAndSignalNoLock(room);
+                    }
+
+                    break;
+                }
+
+                case "queue_remove":
+                {
+                    if (actor.IsGuestSession && !isHouseholdAdmin)
+                    {
+                        return (BuildSnapshotNoLock(room, now), 403, "Guest Passes cannot modify the Watch Party queue.");
+                    }
+
+                    var targetEntry = CleanShortText(command.QueueEntryId, 48);
+                    var targetItem = CleanItemId(command.ItemId);
+                    var removedCount = room.UpNextQueue.RemoveAll(q =>
+                        (!string.IsNullOrEmpty(targetEntry) && string.Equals(q.EntryId, targetEntry, StringComparison.Ordinal))
+                        || (!string.IsNullOrEmpty(targetItem) && string.Equals(q.ItemId, targetItem, StringComparison.OrdinalIgnoreCase)));
+                    if (removedCount > 0)
+                    {
+                        BumpVersionAndSignalNoLock(room);
+                    }
+
+                    break;
+                }
+
+                case "queue_play_next":
+                {
+                    if (actor.IsGuestSession && !isHouseholdAdmin)
+                    {
+                        return (BuildSnapshotNoLock(room, now), 403, "Guest Passes cannot change the Watch Party movie.");
+                    }
+
+                    var targetEntry = CleanShortText(command.QueueEntryId, 48);
+                    var nextIdx = !string.IsNullOrEmpty(targetEntry)
+                        ? room.UpNextQueue.FindIndex(q => string.Equals(q.EntryId, targetEntry, StringComparison.Ordinal))
+                        : 0;
+                    if (nextIdx < 0 || nextIdx >= room.UpNextQueue.Count)
+                    {
+                        return (BuildSnapshotNoLock(room, now), 404, "No queued title available.");
+                    }
+
+                    var nextItem = room.UpNextQueue[nextIdx];
+                    room.UpNextQueue.RemoveAt(nextIdx);
+                    room.ItemId = nextItem.ItemId;
+                    room.ItemName = nextItem.ItemName;
+                    room.SeriesName = nextItem.SeriesName;
+                    room.SeasonNumber = nextItem.SeasonNumber;
+                    room.EpisodeNumber = nextItem.EpisodeNumber;
+                    room.ItemType = nextItem.ItemType;
+                    room.RunTimeTicks = nextItem.RunTimeTicks;
+                    room.BasePositionSeconds = 0;
+                    room.IsPlaying = true;
+                    room.MovieCompletedItemId = string.Empty;
+                    room.StateUpdatedAtUtc = now;
+                    var nextLabel = FormatItemDisplayLabel(room);
+                    RecordActionMetadataNoLock(room, actor, actionId, "set_media", $"{actor.DisplayName} started {nextLabel}", now);
                     BumpVersionAndSignalNoLock(room);
                     break;
                 }
@@ -1584,6 +1865,9 @@ public static class StreamFlixWatchPartyService
             })
             .ToList();
 
+        var reactionCutoffMs = (now - ReactionRetentionWindow).ToUnixTimeMilliseconds();
+        room.Reactions.RemoveAll(r => r.SentAtUtcMs < reactionCutoffMs);
+
         return new RoomSnapshot
         {
             RoomId = room.RoomId,
@@ -1617,6 +1901,9 @@ public static class StreamFlixWatchPartyService
             LastActionAtUtcMs = room.LastActionAtUtc.ToUnixTimeMilliseconds(),
             ParticipantCount = participants.Count,
             Participants = participants,
+            ChatMessages = room.ChatMessages.ToList(),
+            Reactions = room.Reactions.ToList(),
+            UpNextQueue = room.UpNextQueue.ToList(),
         };
     }
 

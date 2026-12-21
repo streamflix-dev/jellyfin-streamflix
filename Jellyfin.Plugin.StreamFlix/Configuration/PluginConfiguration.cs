@@ -112,6 +112,8 @@ public class StreamFlixProfileConfig
 
     public string UiLanguageOverride { get; set; } = string.Empty;
 
+    public string CardBadgeStyleOverride { get; set; } = string.Empty;
+
     public List<string> CustomHomeRowOrder { get; set; } = new();
 
     public List<string> CustomHomeHiddenRows { get; set; } = new();
@@ -119,6 +121,8 @@ public class StreamFlixProfileConfig
     public List<string> CustomNavHiddenBuiltIns { get; set; } = new();
 
     public List<string> CustomNavLibraryIds { get; set; } = new();
+
+    public List<string> CustomNavOrder { get; set; } = new();
 
     public bool CustomNavLibrariesConfigured { get; set; }
 
@@ -195,6 +199,7 @@ public class PluginConfiguration : BasePluginConfiguration
     public PluginConfiguration()
     {
         EnableStreamFlixUi = true;
+        EnableDashboardTheme = true;
         CustomBrandName = string.Empty;
         CustomAccentColor = "#E50914";
         RequireGoogleAuth = true;
@@ -231,12 +236,22 @@ public class PluginConfiguration : BasePluginConfiguration
         CardDensity = "standard";
         UiScale = "standard";
         UiLanguage = "auto";
+        CardBadgeStyle = "pills";
+        CardBadgeIconMode = "icons";
+        CardBadgeTone = "monochrome";
+        CardBadgeShowResolution = true;
+        CardBadgeIncludeHd = false;
+        CardBadgeShowVideoRange = true;
+        CardBadgeShowAudio = true;
+        CardBadgeIncludeSurround = false;
+        CardBadgeShowStatus = true;
         MigratedHeroYouTubeTrailers = false;
         HomeRowOrder = new List<string>();
         HomeHiddenRows = new List<string>();
         ShowLibrariesInNav = true;
         NavHiddenBuiltIns = new List<string>();
         NavLibraryIds = new List<string>();
+        NavOrder = new List<string>();
         EnableCustomOidc = false;
         OidcProviderName = string.Empty;
         OidcIssuerUrl = string.Empty;
@@ -272,6 +287,16 @@ public class PluginConfiguration : BasePluginConfiguration
         ClientApiAllowWatchParty = true;
         ClientApiAllowSeerr = true;
         CustomClientAllowedOrigins = new List<string>();
+        EnableWebhookNotifications = false;
+        WebhookProvider = "discord";
+        WebhookUrl = string.Empty;
+        WebhookSecretToken = string.Empty;
+        WebhookSecondaryKey = string.Empty;
+        WebhookAllowSelfSignedCerts = false;
+        WebhookOnSeerrRequest = true;
+        WebhookOnGuestPassRedeemed = true;
+        WebhookOnWatchPartyCreated = true;
+        WebhookOnNewDeviceLogin = false;
         SetupWizardCompleted = false;
         MigratedV7 = false;
     }
@@ -279,6 +304,13 @@ public class PluginConfiguration : BasePluginConfiguration
     public bool SetupWizardCompleted { get; set; }
 
     public bool EnableStreamFlixUi { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether StreamFlix styles the native Jellyfin Admin Dashboard
+    /// (<c>#/dashboard</c> and core server administration pages) to match the active Visual Preset and brand accent.
+    /// Disable to immediately revert to the default unstyled Jellyfin Dashboard if a third-party plugin conflicts.
+    /// </summary>
+    public bool EnableDashboardTheme { get; set; }
 
     /// <summary>
     /// Gets or sets optional custom logo/brand text shown in the upper-left corner and across the StreamFlix UI.
@@ -450,6 +482,51 @@ public class PluginConfiguration : BasePluginConfiguration
     public string UiLanguage { get; set; } = "auto";
 
     /// <summary>
+    /// Gets or sets the poster/card media badge presentation style: <c>pills</c>, <c>strip</c>, <c>ribbon</c>, or <c>off</c>.
+    /// </summary>
+    public string CardBadgeStyle { get; set; } = "pills";
+
+    /// <summary>
+    /// Gets or sets whether poster/card media badges include inline SVG micro-glyphs (<c>icons</c>) or use typography only (<c>text</c>).
+    /// </summary>
+    public string CardBadgeIconMode { get; set; } = "icons";
+
+    /// <summary>
+    /// Gets or sets the poster/card media badge color tone: <c>monochrome</c>, <c>subtle_tint</c>, or <c>accent</c>.
+    /// </summary>
+    public string CardBadgeTone { get; set; } = "monochrome";
+
+    /// <summary>
+    /// Gets or sets a value indicating whether resolution badges (<c>4K</c>, <c>8K</c>) are shown on poster and media cards.
+    /// </summary>
+    public bool CardBadgeShowResolution { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether <c>1080p / HD</c> resolution badges are also shown alongside premium 4K/8K badges.
+    /// </summary>
+    public bool CardBadgeIncludeHd { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether video dynamic range badges (<c>DV</c>, <c>HDR10+</c>, <c>HDR10</c>, <c>HLG</c>) are shown on cards.
+    /// </summary>
+    public bool CardBadgeShowVideoRange { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether object/lossless audio format badges (<c>Atmos</c>, <c>DTS:X</c>, <c>TrueHD</c>, <c>DTS-HD</c>) are shown on cards.
+    /// </summary>
+    public bool CardBadgeShowAudio { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether standard <c>7.1 / 5.1</c> surround channel badges are shown when no object/lossless track is present.
+    /// </summary>
+    public bool CardBadgeIncludeSurround { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether status overlay badges (<c>TOP 10</c>, <c>NEW</c>, <c>Watched</c>, and Series unwatched episode counts) are shown on cards.
+    /// </summary>
+    public bool CardBadgeShowStatus { get; set; } = true;
+
+    /// <summary>
     /// Gets or sets a value indicating whether the one-time v0.9.3.1 YouTube Hero Trailer default migration has been applied.
     /// </summary>
     public bool MigratedHeroYouTubeTrailers { get; set; }
@@ -478,6 +555,11 @@ public class PluginConfiguration : BasePluginConfiguration
     /// Gets or sets optional Jellyfin Library/View IDs to display in the top navigation bar when <see cref="ShowLibrariesInNav"/> is enabled. Empty means all accessible video libraries.
     /// </summary>
     public List<string> NavLibraryIds { get; set; }
+
+    /// <summary>
+    /// Gets or sets the server-default ordering of top navigation bar items (built-in tab IDs and <c>lib:&lt;guid&gt;</c> library tokens). Empty uses the built-in default order; <c>Home</c> is always pinned first.
+    /// </summary>
+    public List<string> NavOrder { get; set; }
 
     /// <summary>
     /// Gets or sets a value indicating whether Custom OpenID Connect (OIDC) SSO sign-in is enabled.
@@ -658,6 +740,44 @@ public class PluginConfiguration : BasePluginConfiguration
     /// Empty by default (native apps do not send browser Origin headers and never require CORS).
     /// </summary>
     public List<string> CustomClientAllowedOrigins { get; set; } = new();
+
+    /// <summary>
+    /// Gets or sets a value indicating whether outbound server webhook notifications are enabled.
+    /// </summary>
+    public bool EnableWebhookNotifications { get; set; }
+
+    /// <summary>
+    /// Gets or sets the outbound webhook provider: <c>discord</c>, <c>ntfy</c>, <c>gotify</c>, or <c>pushover</c>.
+    /// </summary>
+    public string WebhookProvider { get; set; } = "discord";
+
+    /// <summary>
+    /// Gets or sets the webhook endpoint URL (Discord webhook URL, Ntfy server/topic URL, or Gotify server URL).
+    /// </summary>
+    public string WebhookUrl { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the write-only webhook secret token (Gotify app token, Pushover API token, or Ntfy Bearer token).
+    /// </summary>
+    public string WebhookSecretToken { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the secondary webhook routing key (Pushover User Key, Ntfy topic name, or optional Discord bot username).
+    /// </summary>
+    public string WebhookSecondaryKey { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether self-signed TLS certificates are permitted for private LAN/Docker webhook targets (Ntfy/Gotify).
+    /// </summary>
+    public bool WebhookAllowSelfSignedCerts { get; set; }
+
+    public bool WebhookOnSeerrRequest { get; set; } = true;
+
+    public bool WebhookOnGuestPassRedeemed { get; set; } = true;
+
+    public bool WebhookOnWatchPartyCreated { get; set; } = true;
+
+    public bool WebhookOnNewDeviceLogin { get; set; }
 
     /// <summary>
     /// Gets or sets a value indicating whether the one-time v7 configuration migration has run.

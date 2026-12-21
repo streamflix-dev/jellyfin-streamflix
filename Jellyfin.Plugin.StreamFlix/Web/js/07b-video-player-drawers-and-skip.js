@@ -1,4 +1,662 @@
 /* StreamFlix Client (07b) — OSD Drawers, Track Picker, Skip Intro/Credits & Up Next */
+    var SUB_STYLE_DEFAULTS = { size: 'md', color: 'white', bg: 'shadow', pos: 'default' };
+    var SUB_STYLE_ALLOWED = {
+        size: ['sm', 'md', 'lg', 'xl'],
+        color: ['white', 'yellow', 'cyan'],
+        bg: ['shadow', 'pill', 'box'],
+        pos: ['default', 'raised']
+    };
+    var SUB_STYLE_ROWS = [
+        ['Size', 'size', [['sm', 'S'], ['md', 'M'], ['lg', 'L'], ['xl', 'XL']]],
+        ['Color', 'color', [['white', 'White'], ['yellow', 'Yellow'], ['cyan', 'Cyan']]],
+        ['Backdrop', 'bg', [['shadow', 'Shadow'], ['pill', 'Pill'], ['box', 'Box']]],
+        ['Position', 'pos', [['default', 'Bottom'], ['raised', 'Raised']]]
+    ];
+    var OSD_TRICKPLAY_CACHE_MAX = 8;
+    var osdAudio = { ctx: null, els: [] };
+    var OSD_QUALITY_PRESETS = [
+        { bps: 0, label: 'Auto' },
+        { bps: 40000000, label: '4K' },
+        { bps: 20000000, label: '1080p 20M' },
+        { bps: 8000000, label: '1080p 8M' },
+        { bps: 4000000, label: '720p' },
+        { bps: 1500000, label: '480p' }
+    ];
+
+    function normalizeSubtitleStylePrefs(raw) {
+        var r = (raw && typeof raw === 'object') ? raw : {};
+        return {
+            size: SUB_STYLE_ALLOWED.size.indexOf(r.size) !== -1 ? r.size : SUB_STYLE_DEFAULTS.size,
+            color: SUB_STYLE_ALLOWED.color.indexOf(r.color) !== -1 ? r.color : SUB_STYLE_DEFAULTS.color,
+            bg: SUB_STYLE_ALLOWED.bg.indexOf(r.bg) !== -1 ? r.bg : SUB_STYLE_DEFAULTS.bg,
+            pos: SUB_STYLE_ALLOWED.pos.indexOf(r.pos) !== -1 ? r.pos : SUB_STYLE_DEFAULTS.pos
+        };
+    }
+
+    function loadProfileSubtitleStylePrefs() {
+        var pid = (state.activeProfile && state.activeProfile.id) ? String(state.activeProfile.id) : 'default';
+        return normalizeSubtitleStylePrefs(loadJson(SUBTITLE_STYLE_PREF_PREFIX + pid, null));
+    }
+
+    function saveProfileSubtitleStylePrefs(prefs) {
+        var clean = normalizeSubtitleStylePrefs(prefs);
+        var pid = (state.activeProfile && state.activeProfile.id) ? String(state.activeProfile.id) : 'default';
+        saveJson(SUBTITLE_STYLE_PREF_PREFIX + pid, clean);
+        applySubtitleStylePrefs(clean);
+        return clean;
+    }
+
+    // Shared by the in-player Audio & Subtitles popover and the Settings modal (static allowlisted labels/values)
+    function buildSubtitleStyleRowsHtml(stPrefs) {
+        return SUB_STYLE_ROWS.map(function (row) {
+            return '<div class="bfx-sub-style-row"><span>' + row[0] + '</span><div class="bfx-sub-style-pills">'
+                + row[2].map(function (o) {
+                    return '<button type="button" class="bfx-sub-mini-pill' + (stPrefs[row[1]] === o[0] ? ' is-on' : '') + '" data-sub-style-k="' + row[1] + '" data-sub-style-v="' + o[0] + '">' + o[1] + '</button>';
+                }).join('')
+                + '</div></div>';
+        }).join('');
+    }
+
+    function applySubtitleStylePrefs(overridePrefs) {
+        var root = document.documentElement;
+        if (!root) {
+            return;
+        }
+        var p = overridePrefs ? normalizeSubtitleStylePrefs(overridePrefs) : loadProfileSubtitleStylePrefs();
+        root.setAttribute('data-bfx-sub-size', p.size);
+        root.setAttribute('data-bfx-sub-color', p.color);
+        root.setAttribute('data-bfx-sub-bg', p.bg);
+        root.setAttribute('data-bfx-sub-pos', p.pos);
+    }
+
+    function applyOsdSubtitleOffset(offsetMs) {
+        var clamped = Math.max(-10000, Math.min(10000, Math.round(Number(offsetMs) || 0)));
+        osdState.subOffsetMs = clamped;
+        var deltaSec = clamped / 1000;
+        var v = osdState.video;
+        var tracks = [];
+        if (v && v.textTracks) {
+            for (var t = 0; t < v.textTracks.length; t++) {
+                var tr = v.textTracks[t];
+                if (!tr || !tr.cues || (tr.mode !== 'showing' && !tr.__bfxShifted)) {
+                    continue;
+                }
+                // Capture original cue times before the player applies its own offset to the same cues
+                for (var c = 0; c < tr.cues.length; c++) {
+                    var cue = tr.cues[c];
+                    if (cue && typeof cue.__bfxOrigStart !== 'number') {
+                        cue.__bfxOrigStart = Number(cue.startTime) || 0;
+                        cue.__bfxOrigEnd = Number(cue.endTime) || (cue.__bfxOrigStart + 1);
+                    }
+                }
+                tracks.push(tr);
+            }
+        }
+        try {
+            var pm = window.StreamFlixPlaybackManager || window.playbackManager;
+            if (pm && typeof pm.setSubtitleOffset === 'function') {
+                pm.setSubtitleOffset(deltaSec);
+            }
+        } catch (ePmOff) {}
+        tracks.forEach(function (track) {
+            // Tracks that are no longer showing get their original timing back
+            var d = track.mode === 'showing' ? deltaSec : 0;
+            track.__bfxShifted = d !== 0;
+            for (var ci = 0; track.cues && ci < track.cues.length; ci++) {
+                var cueI = track.cues[ci];
+                if (!cueI || typeof cueI.__bfxOrigStart !== 'number') {
+                    continue;
+                }
+                var nextStart = Math.max(0, cueI.__bfxOrigStart + d);
+                try {
+                    cueI.startTime = nextStart;
+                    cueI.endTime = Math.max(nextStart + 0.05, cueI.__bfxOrigEnd + d);
+                } catch (eCue) {}
+            }
+        });
+        if (osdState.statsOpen) {
+            renderOsdStatsHud();
+        }
+        return clamped;
+    }
+
+    function getOsdCurrentMaxBitrate() {
+        if (typeof osdState.maxBitrate === 'number') {
+            return osdState.maxBitrate;
+        }
+        try {
+            var pm = window.StreamFlixPlaybackManager || window.playbackManager;
+            if (pm && typeof pm.getMaxStreamingBitrate === 'function') {
+                var cur = Number(pm.getMaxStreamingBitrate()) || 0;
+                if (cur > 0 && cur < 100000000) {
+                    return cur;
+                }
+            }
+        } catch (eBr) {}
+        return 0;
+    }
+
+    function setOsdMaxBitrate(bps) {
+        var clean = Math.max(0, Math.min(120000000, Math.round(Number(bps) || 0)));
+        osdState.maxBitrate = clean;
+        try {
+            var pm = window.StreamFlixPlaybackManager || window.playbackManager;
+            if (pm && typeof pm.setMaxStreamingBitrate === 'function') {
+                pm.setMaxStreamingBitrate({
+                    maxBitrate: clean || 120000000,
+                    enableAutomaticBitrateDetection: clean === 0
+                });
+            }
+        } catch (eSetBr) {}
+        if (typeof showToast === 'function') {
+            var found = OSD_QUALITY_PRESETS.filter(function (q) { return q.bps === clean; })[0];
+            showToast('Video quality: ' + (found ? found.label : (Math.round(clean / 1000000) + ' Mbps')), 'info');
+        }
+        scheduleOsdInfoRefresh();
+        return clean;
+    }
+
+    // Quality/track switches restart the stream server-side: refresh PlayMethod/TranscodingInfo for Stats for Nerds
+    function scheduleOsdInfoRefresh() {
+        if (osdState.infoRefreshTimer) {
+            clearTimeout(osdState.infoRefreshTimer);
+        }
+        osdState.infoRefreshTimer = setTimeout(function () {
+            osdState.infoRefreshTimer = null;
+            if (osdState.video) {
+                refreshOsdInfo(true);
+            }
+        }, 2500);
+    }
+
+    function canUseOsdNightMode() {
+        var v = osdState.video;
+        var ACtx = typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext);
+        if (!v || !ACtx || isWebGpuCustomPlaybackActive(v)) {
+            return false;
+        }
+        // Routing cross-origin media without CORS through Web Audio silences it for the element's lifetime
+        var src = String(v.currentSrc || v.src || '');
+        if (!src) {
+            return false;
+        }
+        if (src.indexOf('blob:') === 0 || v.crossOrigin) {
+            return true;
+        }
+        try {
+            return new URL(src, window.location.href).origin === window.location.origin;
+        } catch (eOrigin) {
+            return false;
+        }
+    }
+
+    function resumeOsdAudioCtx() {
+        var ctx = osdAudio.ctx;
+        if (ctx && ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+            try {
+                var p = ctx.resume();
+                if (p && typeof p.catch === 'function') {
+                    p.catch(function () {});
+                }
+            } catch (eResume) {}
+        }
+    }
+
+    // One AudioContext is shared by every player element; each element gets its own source -> EQ -> compressor -> gain chain
+    function createOsdAudioGraph(v) {
+        if (!osdAudio.ctx) {
+            var ACtx = window.AudioContext || window.webkitAudioContext;
+            osdAudio.ctx = new ACtx();
+        }
+        var ctx = osdAudio.ctx;
+        var source = ctx.createMediaElementSource(v);
+        var voiceEq = ctx.createBiquadFilter();
+        voiceEq.type = 'peaking';
+        voiceEq.frequency.value = 2200;
+        voiceEq.Q.value = 1.0;
+        voiceEq.gain.value = 3.5;
+        var comp = ctx.createDynamicsCompressor();
+        comp.threshold.value = -24;
+        comp.knee.value = 18;
+        comp.ratio.value = 6;
+        comp.attack.value = 0.005;
+        comp.release.value = 0.2;
+        var boostGain = ctx.createGain();
+        boostGain.gain.value = 1.18;
+        voiceEq.connect(comp);
+        comp.connect(boostGain);
+        boostGain.connect(ctx.destination);
+        var graph = { ctx: ctx, source: source, voiceEq: voiceEq, boostGain: boostGain };
+        v.__bfxAudioGraph = graph;
+        osdAudio.els.push(v);
+        return graph;
+    }
+
+    // Detached player elements release their nodes; the shared context is suspended once no attached element uses it
+    function releaseOsdAudioGraphs() {
+        osdAudio.els = osdAudio.els.filter(function (el) {
+            if (document.documentElement.contains(el)) {
+                return true;
+            }
+            var g = el.__bfxAudioGraph;
+            if (g) {
+                try { g.source.disconnect(); } catch (eSrc) {}
+                try { g.boostGain.disconnect(); } catch (eGain) {}
+            }
+            el.__bfxAudioGraph = null;
+            return false;
+        });
+        var ctx = osdAudio.ctx;
+        if (ctx && !osdAudio.els.length && ctx.state === 'running' && typeof ctx.suspend === 'function') {
+            try {
+                var p = ctx.suspend();
+                if (p && typeof p.catch === 'function') {
+                    p.catch(function () {});
+                }
+            } catch (eSuspend) {}
+        }
+    }
+
+    function setOsdNightMode(enabled) {
+        var v = osdState.video;
+        var graph = v && v.__bfxAudioGraph;
+        osdState.nightMode = false;
+        if (enabled && canUseOsdNightMode()) {
+            try {
+                graph = graph || createOsdAudioGraph(v);
+                resumeOsdAudioCtx();
+                try { graph.source.disconnect(); } catch (eD1) {}
+                graph.source.connect(graph.voiceEq);
+                osdState.nightMode = true;
+            } catch (eNight) {
+                if (typeof showToast === 'function') {
+                    showToast('Night Mode is unavailable for this playback stream.', 'info');
+                }
+            }
+        } else if (graph) {
+            try {
+                graph.source.disconnect();
+                graph.source.connect(graph.ctx.destination);
+            } catch (eOff) {}
+        }
+        if (osdState.statsOpen) {
+            renderOsdStatsHud();
+        }
+        return osdState.nightMode;
+    }
+
+    function isOsdGuid(id) {
+        return /^[0-9a-f]{32}$/.test(normalizeGuid(id));
+    }
+
+    function resolveOsdTrickplaySpec(item) {
+        if (!item || !item.Id || !item.Trickplay || typeof item.Trickplay !== 'object') {
+            return null;
+        }
+        // Prefer the media source actually playing (multi-version items)
+        var ps = osdState.playState || {};
+        var msId = ps.MediaSourceId ? String(ps.MediaSourceId) : '';
+        if (!msId && Array.isArray(item.MediaSources) && item.MediaSources[0] && item.MediaSources[0].Id) {
+            msId = String(item.MediaSources[0].Id);
+        }
+        var byMs = (msId && item.Trickplay[msId]) || null;
+        if (!byMs) {
+            var msKeys = Object.keys(item.Trickplay);
+            for (var k = 0; k < msKeys.length; k++) {
+                if (item.Trickplay[msKeys[k]] && typeof item.Trickplay[msKeys[k]] === 'object') {
+                    msId = msKeys[k];
+                    byMs = item.Trickplay[msKeys[k]];
+                    break;
+                }
+            }
+        }
+        if (!byMs || typeof byMs !== 'object') {
+            return null;
+        }
+        var best = null;
+        var bestDist = 999999;
+        var widths = Object.keys(byMs);
+        for (var i = 0; i < widths.length; i++) {
+            var entry = byMs[widths[i]];
+            var w = parseInt(entry && entry.Width || widths[i], 10);
+            var h = parseInt(entry && entry.Height, 10);
+            var tw = parseInt(entry && entry.TileWidth, 10);
+            var th = parseInt(entry && entry.TileHeight, 10);
+            var cnt = parseInt(entry && entry.ThumbnailCount, 10);
+            var iv = parseInt(entry && entry.Interval, 10);
+            if (!(w > 0 && h > 0 && tw > 0 && th > 0 && cnt > 0 && iv > 0)) {
+                continue;
+            }
+            var dist = Math.abs(w - 280);
+            if (dist < bestDist) {
+                bestDist = dist;
+                best = { mediaSourceId: msId, width: w, height: h, tileWidth: tw, tileHeight: th, count: cnt, intervalMs: iv };
+            }
+        }
+        return best;
+    }
+
+    function hideOsdTrickplayPreview() {
+        var el = document.getElementById('bfx-osd-trickplay');
+        if (el) {
+            el.classList.remove('is-visible');
+        }
+    }
+
+    function clearOsdTrickplayTileCache() {
+        var cache = osdState.trickplayTileCache || {};
+        Object.keys(cache).forEach(function (k) {
+            if (cache[k].url) {
+                try { URL.revokeObjectURL(cache[k].url); } catch (eRevoke) {}
+            }
+        });
+        osdState.trickplayTileCache = {};
+    }
+
+    // Tiles load through authenticated fetch into bounded Blob URLs, so the access token never lands in a URL or the DOM
+    function fetchOsdTrickplayTile(path, normId, onReady) {
+        var cache = osdState.trickplayTileCache;
+        if (cache[path]) {
+            cache[path].at = Date.now();
+            return;
+        }
+        var fetchFn = nativeFetch || window.fetch;
+        if (typeof fetchFn !== 'function' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
+            osdState.trickplayFailedForId = normId;
+            return;
+        }
+        var entry = { url: '', at: Date.now() };
+        cache[path] = entry;
+        var keys = Object.keys(cache);
+        if (keys.length > OSD_TRICKPLAY_CACHE_MAX) {
+            keys.sort(function (a, b) { return cache[a].at - cache[b].at; });
+            keys.slice(0, keys.length - OSD_TRICKPLAY_CACHE_MAX).forEach(function (k) {
+                if (cache[k].url) {
+                    try { URL.revokeObjectURL(cache[k].url); } catch (eEvict) {}
+                }
+                delete cache[k];
+            });
+        }
+        fetchFn(apiBase() + path, { headers: buildJellyfinAuthHeaders({ Accept: 'image/*' }) }).then(function (res) {
+            if (!res.ok) {
+                throw new Error('HTTP ' + res.status);
+            }
+            return res.blob();
+        }).then(function (blob) {
+            if (osdState.trickplayTileCache[path] === entry) {
+                entry.url = URL.createObjectURL(blob);
+                onReady();
+            }
+        }).catch(function () {
+            if (osdState.trickplayTileCache[path] === entry) {
+                delete osdState.trickplayTileCache[path];
+                osdState.trickplayFailedForId = normId;
+            }
+        });
+    }
+
+    function bindOsdTrickplayScrubber(posSlider) {
+        if (!posSlider || posSlider.__bfxTpBound) {
+            return;
+        }
+        posSlider.__bfxTpBound = true;
+        var want = null;
+        // Move the sprite only once the wanted tile sheet is decoded so the previous sheet never flashes a wrong frame
+        var paintTile = function () {
+            var card = document.getElementById('bfx-osd-trickplay');
+            var frameEl = card && card.querySelector('.bfx-tp-frame');
+            var imgEl = card && card.querySelector('.bfx-tp-img');
+            var entry = want && osdState.trickplayTileCache[want.path];
+            if (!frameEl || !imgEl || !entry || !entry.url) {
+                return;
+            }
+            var apply = function () {
+                var w = want;
+                var e = w && osdState.trickplayTileCache[w.path];
+                if (!e || e.url !== imgEl.__bfxTileUrl) {
+                    return;
+                }
+                frameEl.style.width = w.dispW + 'px';
+                frameEl.style.height = w.dispH + 'px';
+                imgEl.style.width = (w.dispW * w.cols) + 'px';
+                imgEl.style.height = (w.dispH * w.rows) + 'px';
+                imgEl.style.transform = 'translate3d(' + (-w.col * w.dispW) + 'px,' + (-w.row * w.dispH) + 'px,0)';
+                frameEl.classList.remove('hide');
+            };
+            if (imgEl.__bfxTileUrl !== entry.url) {
+                imgEl.__bfxTileUrl = entry.url;
+                imgEl.onload = apply;
+                imgEl.onerror = function () {
+                    osdState.trickplayFailedForId = want ? want.normId : '';
+                    frameEl.classList.add('hide');
+                };
+                imgEl.src = entry.url;
+            } else if (imgEl.complete) {
+                apply();
+            }
+        };
+        var showAtClientX = function (clientX) {
+            var item = osdState.info;
+            var v = osdState.video;
+            var durSec = (item && Number(item.RunTimeTicks) > 0)
+                ? (Number(item.RunTimeTicks) / 10000000)
+                : (v && isFinite(v.duration) && v.duration > 0 ? v.duration : 0);
+            if (!(durSec > 0)) {
+                hideOsdTrickplayPreview();
+                return;
+            }
+            var rect = posSlider.getBoundingClientRect ? posSlider.getBoundingClientRect() : null;
+            if (!rect || !(rect.width > 10)) {
+                return;
+            }
+            var ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+            var targetSec = ratio * durSec;
+            var card = document.getElementById('bfx-osd-trickplay');
+            if (!card) {
+                card = document.createElement('div');
+                card.id = 'bfx-osd-trickplay';
+                card.setAttribute('aria-hidden', 'true');
+                card.innerHTML = ''
+                    + '<div class="bfx-tp-frame hide"><img class="bfx-tp-img" alt="" /></div>'
+                    + '<div class="bfx-tp-meta">'
+                    + '  <span class="bfx-tp-time"></span>'
+                    + '  <span class="bfx-tp-chap"></span>'
+                    + '</div>';
+                document.body.appendChild(card);
+            }
+            var frameEl = card.querySelector('.bfx-tp-frame');
+            var timeEl = card.querySelector('.bfx-tp-time');
+            var chapEl = card.querySelector('.bfx-tp-chap');
+
+            var normId = item && item.Id ? normalizeGuid(item.Id) : '';
+            var spec = (normId && osdState.trickplayFailedForId !== normId) ? resolveOsdTrickplaySpec(item) : null;
+            if (spec) {
+                var thumbIdx = Math.max(0, Math.min(spec.count - 1, Math.floor((targetSec * 1000) / spec.intervalMs)));
+                var perTile = spec.tileWidth * spec.tileHeight;
+                var within = thumbIdx % perTile;
+                var dispW = Math.min(208, Math.max(140, spec.width));
+                var tilePath = '/Videos/' + encodeURIComponent(item.Id) + '/Trickplay/' + spec.width + '/' + Math.floor(thumbIdx / perTile) + '.jpg'
+                    + (isOsdGuid(spec.mediaSourceId) ? ('?mediaSourceId=' + encodeURIComponent(spec.mediaSourceId)) : '');
+                want = {
+                    path: tilePath,
+                    normId: normId,
+                    dispW: dispW,
+                    dispH: Math.round(spec.height * dispW / spec.width),
+                    cols: spec.tileWidth,
+                    rows: spec.tileHeight,
+                    col: within % spec.tileWidth,
+                    row: Math.floor(within / spec.tileWidth)
+                };
+                fetchOsdTrickplayTile(tilePath, normId, paintTile);
+                paintTile();
+            } else {
+                want = null;
+                if (frameEl) {
+                    frameEl.classList.add('hide');
+                }
+            }
+
+            if (timeEl) {
+                timeEl.textContent = formatClockHmsFromSec(targetSec);
+            }
+            if (chapEl) {
+                var chaps = getOsdItemChapters();
+                var chName = '';
+                for (var ci = 0; ci < chaps.length; ci++) {
+                    if (targetSec >= chaps[ci].startSec && targetSec < chaps[ci].endSec) {
+                        chName = chaps[ci].name;
+                        break;
+                    }
+                }
+                chapEl.textContent = chName;
+                chapEl.style.display = chName ? 'block' : 'none';
+            }
+
+            var cardW = spec ? Math.min(220, Math.max(152, spec.width + 12)) : 124;
+            var leftPx = Math.max(12, Math.min((window.innerWidth || 1280) - cardW - 12, Math.round(clientX - cardW / 2)));
+            var bottomPx = Math.max(76, Math.round((window.innerHeight || 720) - rect.top + 14));
+            card.style.left = leftPx + 'px';
+            card.style.bottom = bottomPx + 'px';
+            card.classList.add('is-visible');
+        };
+        posSlider.addEventListener('mousemove', function (ev) {
+            showAtClientX(ev.clientX);
+        });
+        posSlider.addEventListener('touchmove', function (ev) {
+            if (ev.touches && ev.touches[0]) {
+                showAtClientX(ev.touches[0].clientX);
+            }
+        }, { passive: true });
+        ['mouseleave', 'pointerleave', 'touchend', 'touchcancel', 'pointercancel'].forEach(function (evName) {
+            posSlider.addEventListener(evName, hideOsdTrickplayPreview);
+        });
+    }
+
+    function formatStatsBitrate(bps) {
+        var n = Number(bps) || 0;
+        if (n >= 1000000) {
+            return (n / 1000000).toFixed(1) + ' Mbps';
+        }
+        if (n >= 1000) {
+            return Math.round(n / 1000) + ' Kbps';
+        }
+        return '—';
+    }
+
+    function closeOsdStatsHud() {
+        osdState.statsOpen = false;
+        if (osdState.statsTimer) {
+            clearInterval(osdState.statsTimer);
+            osdState.statsTimer = null;
+        }
+        var el = document.getElementById('bfx-osd-stats');
+        if (el && el.parentNode) {
+            el.parentNode.removeChild(el);
+        }
+    }
+
+    function renderOsdStatsHud() {
+        if (!osdState.statsOpen) {
+            return;
+        }
+        var hud = document.getElementById('bfx-osd-stats');
+        if (!hud) {
+            hud = document.createElement('div');
+            hud.id = 'bfx-osd-stats';
+            hud.setAttribute('role', 'status');
+            hud.setAttribute('aria-label', 'Playback statistics');
+            document.body.appendChild(hud);
+        }
+        var v = osdState.video;
+        var it = osdState.info || {};
+        var src = (Array.isArray(it.MediaSources) && it.MediaSources[0]) || {};
+        var streams = getOsdMediaStreams();
+        var vStream = streams.filter(function (s) { return s && s.Type === 'Video'; })[0] || {};
+        var aStream = streams.filter(function (s) { return s && s.Type === 'Audio' && s.Index === osdState.audioIndex; })[0]
+            || streams.filter(function (s) { return s && s.Type === 'Audio'; })[0] || {};
+        var tc = osdState.transcodingInfo || null;
+        var method = String(osdState.playMethod || (tc ? 'Transcode' : 'DirectPlay'));
+        var methodLabel = method === 'DirectPlay' ? 'Direct Play'
+            : (method === 'DirectStream' ? 'Direct Stream' : method);
+        var resW = (v && v.videoWidth) || vStream.Width || 0;
+        var resH = (v && v.videoHeight) || vStream.Height || 0;
+        var resTxt = (resW && resH) ? (resW + 'x' + resH) : '—';
+        var vCodec = String((tc && tc.VideoCodec) || vStream.Codec || '—').toUpperCase();
+        var vRange = vStream.VideoRangeType || vStream.VideoRange || '';
+        var fps = vStream.AverageFrameRate ? (Math.round(Number(vStream.AverageFrameRate) * 100) / 100 + ' fps') : '';
+        var aCodec = String((tc && tc.AudioCodec) || aStream.Codec || '—').toUpperCase();
+        var aCh = aStream.ChannelLayout || (aStream.Channels ? (aStream.Channels + 'ch') : '');
+        var container = String((tc && tc.Container) || src.Container || '—').toUpperCase();
+        var bitrateTxt = formatStatsBitrate((tc && tc.Bitrate) || src.Bitrate || vStream.BitRate);
+
+        var droppedTxt = '—';
+        var bufTxt = '—';
+        if (v) {
+            try {
+                if (typeof v.getVideoPlaybackQuality === 'function') {
+                    var q = v.getVideoPlaybackQuality();
+                    if (q) {
+                        droppedTxt = String(q.droppedVideoFrames || 0) + ' / ' + String(q.totalVideoFrames || 0);
+                    }
+                }
+            } catch (eQual) {}
+            try {
+                if (v.buffered && v.buffered.length) {
+                    var ct = Number(v.currentTime) || 0;
+                    for (var bi = 0; bi < v.buffered.length; bi++) {
+                        if (ct >= v.buffered.start(bi) - 0.5 && ct <= v.buffered.end(bi) + 0.5) {
+                            bufTxt = Math.max(0, v.buffered.end(bi) - ct).toFixed(1) + 's';
+                            break;
+                        }
+                    }
+                }
+            } catch (eBuf) {}
+        }
+        var tcReasons = (tc && Array.isArray(tc.TranscodeReasons) && tc.TranscodeReasons.length)
+            ? tc.TranscodeReasons.slice(0, 3).join(', ')
+            : '';
+        var rows = [
+            ['Playback', methodLabel + (tcReasons ? (' (' + tcReasons + ')') : '')],
+            ['Video', [vCodec, vRange, resTxt, fps].filter(Boolean).join(' · ')],
+            ['Audio', [aCodec, aCh, osdState.nightMode ? 'Night Mode' : ''].filter(Boolean).join(' · ')],
+            ['Stream', container + ' · ' + bitrateTxt],
+            ['Buffer / Dropped', bufTxt + ' · ' + droppedTxt + ' dropped'],
+            ['Controls', (Number(osdState.playbackRate) || 1) + '\u00d7 speed' + (osdState.subOffsetMs ? (' · Sub ' + (osdState.subOffsetMs > 0 ? '+' : '') + osdState.subOffsetMs + 'ms') : '')]
+        ];
+        hud.innerHTML = ''
+            + '<div class="bfx-stats-head">'
+            + '  <span>Stats for Nerds</span>'
+            + '  <button type="button" class="bfx-stats-close" id="bfx-osd-stats-close" title="Close (Shift+D)" aria-label="Close stats">' + icon('close') + '</button>'
+            + '</div>'
+            + '<div class="bfx-stats-grid">'
+            + rows.map(function (r) {
+                return '<div class="bfx-stats-row"><span>' + escapeHtml(r[0]) + '</span><b>' + escapeHtml(r[1]) + '</b></div>';
+            }).join('')
+            + '</div>';
+        var closeBtn = hud.querySelector('#bfx-osd-stats-close');
+        if (closeBtn) {
+            closeBtn.addEventListener('click', function (ev) {
+                ev.preventDefault();
+                ev.stopPropagation();
+                closeOsdStatsHud();
+            });
+        }
+    }
+
+    function toggleOsdStatsHud() {
+        if (osdState.statsOpen) {
+            closeOsdStatsHud();
+            return false;
+        }
+        osdState.statsOpen = true;
+        renderOsdStatsHud();
+        if (osdState.statsTimer) {
+            clearInterval(osdState.statsTimer);
+        }
+        osdState.statsTimer = setInterval(renderOsdStatsHud, 1000);
+        return true;
+    }
+
     function closeOsdEpisodesDrawer() {
         osdState.episodesOpen = false;
         var el = document.getElementById('streamflix-osd-episodes');
@@ -131,6 +789,12 @@
             }).join('');
 
             var sleepRem = formatSleepRemainingLabel();
+            var curBitrate = getOsdCurrentMaxBitrate();
+            var qualityPills = OSD_QUALITY_PRESETS.map(function (q) {
+                var on = q.bps === curBitrate;
+                return '<button type="button" class="bfx-osd-extra-pill' + (on ? ' is-on' : '') + '" data-osd-bitrate="' + q.bps + '">' + escapeHtml(q.label) + '</button>';
+            }).join('');
+            var canNight = canUseOsdNightMode();
             var canPip = Boolean(osdState.video && typeof document !== 'undefined' && document.pictureInPictureEnabled && !isWebGpuCustomPlaybackActive(osdState.video));
             var inPip = Boolean(typeof document !== 'undefined' && document.pictureInPictureElement);
 
@@ -142,18 +806,30 @@
                 + '    <div class="bfx-extras-pills">' + speedPills + '</div>'
                 + '  </div>'
                 + '  <div class="bfx-extras-group">'
+                + '    <div class="bfx-extras-head"><span>Quality / Bitrate</span></div>'
+                + '    <div class="bfx-extras-pills">' + qualityPills + '</div>'
+                + '  </div>'
+                + '  <div class="bfx-extras-group">'
                 + '    <div class="bfx-extras-head"><span>' + escapeHtml(sfT('sleep_timer')) + '</span>'
                 + (sleepRem ? '<b class="bfx-osd-sleep-rem" id="bfx-osd-sleep-rem">' + escapeHtml(sleepRem) + '</b>' : '')
                 + '    </div>'
                 + '    <div class="bfx-extras-pills">' + sleepPills + '</div>'
                 + '  </div>'
-                + (canPip
-                    ? ('<div class="bfx-extras-pip-row">'
-                        + '<button type="button" class="bfx-extras-pip-btn' + (inPip ? ' is-on' : '') + '" id="bfx-osd-pip-btn">'
-                        + '<span>Picture-in-Picture</span><b>' + (inPip ? 'Exit' : 'Pop Out') + '</b>'
-                        + '</button>'
-                        + '</div>')
+                + '  <div class="bfx-extras-pip-row">'
+                + (canNight
+                    ? ('<button type="button" class="bfx-extras-pip-btn' + (osdState.nightMode ? ' is-on' : '') + '" id="bfx-osd-night-btn">'
+                        + '<span>Night Mode (Dialogue)</span><b>' + (osdState.nightMode ? 'On' : 'Off') + '</b>'
+                        + '</button>')
                     : '')
+                + '    <button type="button" class="bfx-extras-pip-btn' + (osdState.statsOpen ? ' is-on' : '') + '" id="bfx-osd-stats-btn">'
+                + '      <span>Stats for Nerds</span><b>' + (osdState.statsOpen ? 'Hide' : 'Shift+D') + '</b>'
+                + '    </button>'
+                + (canPip
+                    ? ('<button type="button" class="bfx-extras-pip-btn' + (inPip ? ' is-on' : '') + '" id="bfx-osd-pip-btn">'
+                        + '<span>Picture-in-Picture</span><b>' + (inPip ? 'Exit' : 'Pop Out') + '</b>'
+                        + '</button>')
+                    : '')
+                + '  </div>'
                 + '</div>';
 
             wrap.querySelector('[data-extras-dismiss]').addEventListener('click', closeOsdExtrasPopover);
@@ -163,12 +839,32 @@
                     renderExtrasBody();
                 });
             });
+            Array.prototype.forEach.call(wrap.querySelectorAll('[data-osd-bitrate]'), function (btn) {
+                btn.addEventListener('click', function () {
+                    setOsdMaxBitrate(parseInt(btn.getAttribute('data-osd-bitrate'), 10) || 0);
+                    renderExtrasBody();
+                });
+            });
             Array.prototype.forEach.call(wrap.querySelectorAll('[data-osd-sleep]'), function (btn) {
                 btn.addEventListener('click', function () {
                     setOsdSleepTimer(btn.getAttribute('data-osd-sleep') || 'off');
                     renderExtrasBody();
                 });
             });
+            var nightBtn = wrap.querySelector('#bfx-osd-night-btn');
+            if (nightBtn) {
+                nightBtn.addEventListener('click', function () {
+                    setOsdNightMode(!osdState.nightMode);
+                    renderExtrasBody();
+                });
+            }
+            var statsBtn = wrap.querySelector('#bfx-osd-stats-btn');
+            if (statsBtn) {
+                statsBtn.addEventListener('click', function () {
+                    toggleOsdStatsHud();
+                    renderExtrasBody();
+                });
+            }
             var pipBtn = wrap.querySelector('#bfx-osd-pip-btn');
             if (pipBtn) {
                 pipBtn.addEventListener('click', function () {
@@ -200,7 +896,7 @@
         closeOsdEpisodesDrawer();
         closeOsdTracksPopover();
         closeOsdExtrasPopover();
-        return closed;
+        return collapseInPlayerWatchPartyChat(false) || closed;
     }
 
     function toggleOsdEpisodesDrawer() {
@@ -452,29 +1148,118 @@
         });
     }
 
+    function isOsdDynamicSubtitleIndex(idx) {
+        var info = osdState.info;
+        return Boolean(info && info.Id && osdState.dynamicSubKeys[normalizeGuid(info.Id) + ':' + idx]);
+    }
+
+    function clearOsdDynamicSubtitleTrack() {
+        var dyn = osdState.dynamicSubTrack;
+        osdState.dynamicSubTrack = null;
+        osdState.dynamicSubSeq++;
+        if (dyn) {
+            if (dyn.el.parentNode) {
+                dyn.el.parentNode.removeChild(dyn.el);
+            }
+            try { URL.revokeObjectURL(dyn.url); } catch (eRevoke) {}
+        }
+    }
+
+    // Subtitles downloaded mid-playback are missing from the player's frozen PlaybackInfo streams, so the player
+    // would turn them off. Render them as an authenticated WebVTT <track> on the <video> element instead.
+    function showOsdDynamicSubtitleTrack(idx) {
+        clearOsdDynamicSubtitleTrack();
+        var vid = osdState.video;
+        var info = osdState.info;
+        var stream = getOsdMediaStreams().filter(function (st) { return st && st.Type === 'Subtitle' && st.Index === idx; })[0];
+        var src = info && Array.isArray(info.MediaSources) ? info.MediaSources[0] : null;
+        var mediaSourceId = (src && src.Id) || (info && info.Id);
+        var fetchFn = nativeFetch || window.fetch;
+        if (!vid || !info || !info.Id || !stream || typeof fetchFn !== 'function' || typeof Blob !== 'function') {
+            return;
+        }
+        var seq = osdState.dynamicSubSeq;
+        // Offset 0: Jellyfin HLS playlists span the full runtime, so cue times match video.currentTime.
+        var url = apiBase() + '/Videos/' + encodeURIComponent(info.Id) + '/' + encodeURIComponent(mediaSourceId)
+            + '/Subtitles/' + encodeURIComponent(String(idx)) + '/0/Stream.vtt';
+        fetchFn(url, { headers: buildJellyfinAuthHeaders({ Accept: 'text/vtt,*/*' }) }).then(function (res) {
+            if (!res.ok) {
+                throw new Error('HTTP ' + res.status);
+            }
+            return res.text();
+        }).then(function (vtt) {
+            if (seq !== osdState.dynamicSubSeq || osdState.video !== vid || osdState.subtitleIndex !== idx) {
+                return;
+            }
+            var blobUrl = URL.createObjectURL(new Blob([vtt], { type: 'text/vtt' }));
+            var trackEl = document.createElement('track');
+            trackEl.kind = 'subtitles';
+            trackEl.label = String(stream.DisplayTitle || stream.Language || 'Subtitles');
+            if (/^[a-z]{2,3}$/i.test(String(stream.Language || ''))) {
+                trackEl.srclang = stream.Language;
+            }
+            trackEl.src = blobUrl;
+            trackEl.default = true;
+            trackEl.addEventListener('load', function () {
+                if (seq === osdState.dynamicSubSeq && osdState.subtitleIndex === idx && trackEl.track) {
+                    trackEl.track.mode = 'showing';
+                    if (osdState.subOffsetMs) {
+                        applyOsdSubtitleOffset(osdState.subOffsetMs);
+                    }
+                }
+            });
+            vid.appendChild(trackEl);
+            osdState.dynamicSubTrack = { el: trackEl, url: blobUrl };
+            if (trackEl.track) {
+                trackEl.track.mode = 'showing';
+            }
+        }).catch(function () {
+            if (seq === osdState.dynamicSubSeq) {
+                showToast('Could not load the downloaded subtitle.', 'error');
+            }
+        });
+    }
+
     function applyOsdTrackSelection(kind, idx, isAutoApply) {
         var safeIdx = parseInt(idx, 10);
         if (isNaN(safeIdx) || safeIdx < -1 || safeIdx > 999) {
             return;
         }
+        // Index sent to the player: dynamically injected subtitles turn the player's own subtitles off.
+        var playerIdx = safeIdx;
         if (kind === 'audio') {
             osdState.audioIndex = safeIdx;
         } else {
             osdState.subtitleIndex = safeIdx;
+            clearOsdDynamicSubtitleTrack();
+            if (safeIdx >= 0 && isOsdDynamicSubtitleIndex(safeIdx)) {
+                playerIdx = -1;
+                showOsdDynamicSubtitleTrack(safeIdx);
+            }
         }
         if (!isAutoApply) {
             recordSeriesTrackPreference(kind, safeIdx);
         }
+        // The player resets its own subtitle offset on native track switches: re-apply ours once the new cues load
+        var keepOffMs = osdState.subOffsetMs;
+        if (kind === 'subtitle' && playerIdx >= 0 && keepOffMs) {
+            setTimeout(function () {
+                if (osdState.subtitleIndex === safeIdx && osdState.subOffsetMs === keepOffMs) {
+                    applyOsdSubtitleOffset(keepOffMs);
+                }
+            }, 800);
+        }
+        scheduleOsdInfoRefresh();
         var appliedViaPm = false;
         // 1. Direct Jellyfin playbackManager if exposed in global scope
         try {
             var pm = window.StreamFlixPlaybackManager || window.playbackManager;
             if (pm) {
                 if (kind === 'audio' && typeof pm.setAudioStreamIndex === 'function') {
-                    pm.setAudioStreamIndex(safeIdx);
+                    pm.setAudioStreamIndex(playerIdx);
                     appliedViaPm = true;
                 } else if (kind === 'subtitle' && typeof pm.setSubtitleStreamIndex === 'function') {
-                    pm.setSubtitleStreamIndex(safeIdx);
+                    pm.setSubtitleStreamIndex(playerIdx);
                     appliedViaPm = true;
                 }
             }
@@ -492,7 +1277,7 @@
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
                         Name: cmdName,
-                        Arguments: { Index: String(safeIdx) }
+                        Arguments: { Index: String(playerIdx) }
                     })
                 }).catch(function () {});
             };
@@ -546,9 +1331,10 @@
         var streams = getOsdMediaStreams();
         var audios = streams.filter(function (st) { return st && st.Type === 'Audio'; });
         var subs = streams.filter(function (st) { return st && st.Type === 'Subtitle'; });
+        var canSearchSubs = Boolean(osdState.info && typeof canManageSubtitlesForItem === 'function' && canManageSubtitlesForItem(osdState.info));
 
         // Fallback if server hasn't returned MediaStreams for an unusual source: open Jellyfin's native menu cleanly
-        if (!audios.length && !subs.length) {
+        if (!audios.length && !subs.length && !canSearchSubs) {
             var page = document.getElementById('videoOsdPage');
             var fallbackBtn = page && (page.querySelector('.btnSubtitles:not(.hide)') || page.querySelector('.btnAudio:not(.hide)'));
             if (fallbackBtn) {
@@ -601,20 +1387,52 @@
                 }).join('');
 
             var hasSeriesCtx = Boolean(osdState.info && osdState.info.SeriesId);
-            var seriesStore = hasSeriesCtx ? loadProfileSeriesTrackStore() : null;
-            var memOn = Boolean(seriesStore && seriesStore.enabled);
+            var trackStore = loadProfileSeriesTrackStore();
+            var memOn = Boolean(trackStore && trackStore.enabled);
             var sKey = hasSeriesCtx ? normalizeGuid(osdState.info.SeriesId) : '';
-            var hasSavedForSeries = Boolean(memOn && sKey && seriesStore.bySeries && seriesStore.bySeries[sKey]);
+            var hasSavedForSeries = Boolean(hasSeriesCtx && memOn && sKey && trackStore.bySeries && trackStore.bySeries[sKey]);
             var seriesLabel = (osdState.info && osdState.info.SeriesName) ? osdState.info.SeriesName : 'this series';
-            var seriesMemoryBarHtml = hasSeriesCtx
-                ? ('<div class="bfx-tracks-memory-bar">'
-                    + '<button type="button" class="bfx-tracks-mem-toggle' + (memOn ? ' is-on' : '') + '" id="bfx-tracks-mem-toggle">'
+            var libId = osdState.osdItemLibraryId || '';
+            var libName = osdState.osdItemLibraryName || '';
+            var hasLibSaved = Boolean(libId && trackStore.byLibrary && trackStore.byLibrary[libId]);
+            var hasProfSaved = Boolean(!libId && trackStore.profileDefault);
+
+            var subControlsHtml = '';
+            if (curSub !== -1) {
+                var offMs = Number(osdState.subOffsetMs) || 0;
+                var offLbl = (offMs > 0 ? '+' : '') + offMs + ' ms';
+                var stylePanelHtml = osdState.subStyleOpen
+                    ? ('<div class="bfx-sub-style-panel">' + buildSubtitleStyleRowsHtml(loadProfileSubtitleStylePrefs()) + '</div>')
+                    : '';
+                subControlsHtml = '<div class="bfx-tracks-sub-tools">'
+                    + '<div class="bfx-sub-sync-row">'
+                    + '  <span class="bfx-sub-sync-lbl">Subtitle Sync</span>'
+                    + '  <div class="bfx-sub-sync-ctrls">'
+                    + '    <button type="button" class="bfx-sub-mini-pill" data-sub-nudge="-250">-250ms</button>'
+                    + '    <button type="button" class="bfx-sub-mini-pill bfx-sub-sync-val' + (offMs !== 0 ? ' is-on' : '') + '" data-sub-nudge="reset" title="Reset offset to 0 ms">' + escapeHtml(offLbl) + '</button>'
+                    + '    <button type="button" class="bfx-sub-mini-pill" data-sub-nudge="250">+250ms</button>'
+                    + '    <button type="button" class="bfx-sub-mini-pill' + (osdState.subStyleOpen ? ' is-on' : '') + '" id="bfx-sub-style-toggle">Style</button>'
+                    + '  </div>'
+                    + '</div>'
+                    + stylePanelHtml
+                    + '</div>';
+            }
+
+            var footerBtns = [];
+            if (hasSeriesCtx) {
+                footerBtns.push('<button type="button" class="bfx-tracks-mem-toggle' + (memOn ? ' is-on' : '') + '" id="bfx-tracks-mem-toggle">'
                     + '<span class="bfx-tracks-mem-dot"></span>'
-                    + '<span>Remember Audio &amp; Subtitles per Series</span>'
+                    + '<span>Remember per Series</span>'
                     + '</button>'
-                    + (hasSavedForSeries ? '<span class="bfx-tracks-mem-saved" title="Saved for ' + escapeHtml(seriesLabel) + '">Saved</span>' : '')
-                    + '</div>')
-                : '';
+                    + (hasSavedForSeries ? '<span class="bfx-tracks-mem-saved" title="Saved for ' + escapeHtml(seriesLabel) + '">Saved</span>' : ''));
+            }
+            var smartLbl = libId ? ('Default for ' + libName) : 'Save as Default';
+            var smartOn = libId ? hasLibSaved : hasProfSaved;
+            footerBtns.push('<button type="button" class="bfx-tracks-mem-toggle' + (smartOn ? ' is-on' : '') + '" id="bfx-tracks-smart-default-btn" title="Use current audio and subtitle language automatically">'
+                + '<span class="bfx-tracks-mem-dot"></span>'
+                + '<span>' + escapeHtml(smartLbl) + '</span>'
+                + '</button>');
+            var seriesMemoryBarHtml = '<div class="bfx-tracks-memory-bar">' + footerBtns.join('') + '</div>';
 
             wrap.innerHTML = ''
                 + '<div class="bfx-tracks-scrim" data-tracks-dismiss="1"></div>'
@@ -625,14 +1443,68 @@
                 + '      <div class="bfx-tracks-list">' + audioListHtml + '</div>'
                 + '    </div>'
                 + '    <div class="bfx-tracks-col">'
-                + '      <div class="bfx-tracks-heading">Subtitles</div>'
+                + '      <div class="bfx-tracks-heading-row">'
+                + '        <div class="bfx-tracks-heading">Subtitles</div>'
+                + (canSearchSubs
+                    ? '<button type="button" class="bfx-tracks-sub-search-btn" id="bfx-tracks-sub-search-btn">' + icon('search') + '<span>Search</span></button>'
+                    : '')
+                + '      </div>'
                 + '      <div class="bfx-tracks-list">' + subListHtml + '</div>'
                 + '    </div>'
                 + '  </div>'
+                + subControlsHtml
                 + seriesMemoryBarHtml
                 + '</div>';
 
             wrap.querySelector('[data-tracks-dismiss]').addEventListener('click', closeOsdTracksPopover);
+            Array.prototype.forEach.call(wrap.querySelectorAll('[data-sub-nudge]'), function (nb) {
+                nb.addEventListener('click', function () {
+                    var raw = nb.getAttribute('data-sub-nudge');
+                    var next = raw === 'reset' ? 0 : ((Number(osdState.subOffsetMs) || 0) + (parseInt(raw, 10) || 0));
+                    applyOsdSubtitleOffset(next);
+                    renderPopoverColumns();
+                });
+            });
+            var styleTog = wrap.querySelector('#bfx-sub-style-toggle');
+            if (styleTog) {
+                styleTog.addEventListener('click', function () {
+                    osdState.subStyleOpen = !osdState.subStyleOpen;
+                    renderPopoverColumns();
+                });
+            }
+            Array.prototype.forEach.call(wrap.querySelectorAll('[data-sub-style-k]'), function (sb) {
+                sb.addEventListener('click', function () {
+                    var cur = loadProfileSubtitleStylePrefs();
+                    cur[sb.getAttribute('data-sub-style-k')] = sb.getAttribute('data-sub-style-v');
+                    saveProfileSubtitleStylePrefs(cur);
+                    renderPopoverColumns();
+                });
+            });
+            var smartBtn = wrap.querySelector('#bfx-tracks-smart-default-btn');
+            if (smartBtn) {
+                smartBtn.addEventListener('click', function () {
+                    var curA = audios.filter(function (a) { return a && a.Index === osdState.audioIndex; })[0] || audios[0];
+                    var curS = osdState.subtitleIndex === -1 ? null : subs.filter(function (s) { return s && s.Index === osdState.subtitleIndex; })[0];
+                    var scope = libId ? 'library' : 'profile';
+                    var aLang = curA ? canonicalizeStreamLang(curA.Language) : '';
+                    var sLang = curS ? canonicalizeStreamLang(curS.Language) : '';
+                    var subOff = osdState.subtitleIndex === -1;
+                    var where = libId ? (' for ' + libName) : ' for this profile';
+                    var curStore = loadProfileSeriesTrackStore();
+                    var saved = libId ? curStore.byLibrary[libId] : curStore.profileDefault;
+                    // Clicking an active default that already matches the current tracks toggles it off
+                    if (saved && (saved.audioLang || '') === aLang && Boolean(saved.subOff) === subOff && (saved.subLang || '') === (subOff ? '' : sLang)) {
+                        clearSmartLanguageRule(scope, libId);
+                        showToast('Cleared language default' + where + '.', 'info');
+                    } else if (!aLang && !sLang && !subOff) {
+                        showToast('The current tracks have no language to save.', 'info');
+                    } else {
+                        saveSmartLanguageRule(scope, libId, libName, aLang, sLang, subOff);
+                        showToast('Saved language default' + where + '.', 'success');
+                    }
+                    renderPopoverColumns();
+                });
+            }
             var memToggleBtn = wrap.querySelector('#bfx-tracks-mem-toggle');
             if (memToggleBtn) {
                 memToggleBtn.addEventListener('click', function () {
@@ -657,6 +1529,59 @@
                     renderPopoverColumns();
                 });
             });
+            var subSearchOsdBtn = wrap.querySelector('#bfx-tracks-sub-search-btn');
+            if (subSearchOsdBtn && typeof openRemoteSubtitleSearchModal === 'function' && osdState.info) {
+                subSearchOsdBtn.addEventListener('click', function () {
+                    var targetInfo = osdState.info;
+                    var vid = osdState.video;
+                    // Never pause/resume locally during Watch Party playback: it would desync the room.
+                    var inWatchParty = typeof watchPartyState !== 'undefined' && watchPartyState && watchPartyState.activeGroup;
+                    var wasPlaying = Boolean(!inWatchParty && vid && !vid.paused && !vid.ended);
+                    closeOsdTracksPopover();
+                    if (wasPlaying) {
+                        try { vid.pause(); } catch (ePause) {}
+                    }
+                    var isCurrentItem = function (it) {
+                        return Boolean(it && osdState.info && normalizeGuid(osdState.info.Id) === normalizeGuid(it.Id));
+                    };
+                    openRemoteSubtitleSearchModal(targetInfo, {
+                        allowInVideoPlayer: true,
+                        onSubtitleDownloaded: function (freshItem, newSub) {
+                            if (!isCurrentItem(freshItem)) {
+                                return;
+                            }
+                            var hasNewSub = Boolean(newSub && typeof newSub.Index === 'number');
+                            if (hasNewSub && !getOsdMediaStreams().some(function (st) { return st && st.Type === 'Subtitle' && st.Index === newSub.Index; })) {
+                                osdState.dynamicSubKeys[normalizeGuid(freshItem.Id) + ':' + newSub.Index] = true;
+                            }
+                            osdState.info.MediaStreams = freshItem.MediaStreams || osdState.info.MediaStreams;
+                            osdState.info.MediaSources = freshItem.MediaSources || osdState.info.MediaSources;
+                            if (hasNewSub) {
+                                applyOsdTrackSelection('subtitle', newSub.Index);
+                            }
+                        },
+                        onSubtitleDeleted: function (deletedIdx) {
+                            if (targetInfo && targetInfo.Id && osdState.dynamicSubKeys) {
+                                delete osdState.dynamicSubKeys[normalizeGuid(targetInfo.Id) + ':' + deletedIdx];
+                            }
+                            if (isCurrentItem(targetInfo) && osdState.subtitleIndex === deletedIdx) {
+                                applyOsdTrackSelection('subtitle', -1, true);
+                            }
+                        },
+                        onClose: function () {
+                            if (wasPlaying && osdState.video && osdState.video.paused && !osdState.video.ended) {
+                                try { osdState.video.play(); } catch (eResume) {}
+                            }
+                            if (isTvOrDpadActive()) {
+                                var restoreBtn = document.querySelector('#bfx-osd-tracks-btn, .bfx-osd-tracks-btn, #bfx-osd-play-btn');
+                                if (restoreBtn) {
+                                    try { restoreBtn.focus({ preventScroll: true }); } catch (eFoc) {}
+                                }
+                            }
+                        }
+                    });
+                });
+            }
             Array.prototype.forEach.call(wrap.querySelectorAll('[data-sub-idx]'), function (btn) {
                 btn.addEventListener('click', function () {
                     var idx = parseInt(btn.getAttribute('data-sub-idx'), 10);
@@ -1273,6 +2198,7 @@
         }
         var watchedLongEnough = Boolean(osdState.attachedAt && (Date.now() - osdState.attachedAt) > 3500);
         document.body.classList.remove('streamflix-nf-player', 'streamflix-osd-paused-on', 'bfx-unified-tracks', 'bfx-skip-pill-enabled');
+        setOsdNightMode(false);
         unbindOsdVideo();
         if (osdState.docBound) {
             ['mousemove', 'pointerdown', 'keydown', 'touchstart', 'wheel'].forEach(function (evName) {
@@ -1289,6 +2215,23 @@
             osdState.flashTimer = null;
         }
         closeOsdOverlays();
+        closeOsdStatsHud();
+        hideOsdTrickplayPreview();
+        clearOsdTrickplayTileCache();
+        if (osdState.subOffsetMs) {
+            applyOsdSubtitleOffset(0);
+        }
+        if (osdState.infoRefreshTimer) {
+            clearTimeout(osdState.infoRefreshTimer);
+            osdState.infoRefreshTimer = null;
+        }
+        osdState.maxBitrate = null;
+        osdState.subStyleOpen = false;
+        osdState.playMethod = '';
+        osdState.transcodingInfo = null;
+        osdState.trickplayFailedForId = '';
+        osdState.osdItemLibraryId = '';
+        osdState.osdItemLibraryName = '';
         hideOsdSkipPill();
         hideOsdAutoSkipUndoPill();
         hideOsdUpNextCard();
@@ -1302,7 +2245,7 @@
         if (typeof onWatchPartyOsdTeardown === 'function') {
             onWatchPartyOsdTeardown();
         }
-        ['streamflix-osd-flash', 'streamflix-osd-paused', 'streamflix-osd-episodes', 'streamflix-osd-tracks', 'streamflix-osd-extras', 'streamflix-osd-upnext', 'streamflix-osd-skip-pill', 'streamflix-osd-autoskip-undo'].forEach(function (id) {
+        ['streamflix-osd-flash', 'streamflix-osd-paused', 'streamflix-osd-episodes', 'streamflix-osd-tracks', 'streamflix-osd-extras', 'streamflix-osd-upnext', 'streamflix-osd-skip-pill', 'streamflix-osd-autoskip-undo', 'bfx-osd-stats', 'bfx-osd-trickplay'].forEach(function (id) {
             var el = document.getElementById(id);
             if (el && el.parentNode) {
                 el.parentNode.removeChild(el);
@@ -1324,6 +2267,7 @@
         osdState.playState = null;
         osdState.audioIndex = null;
         osdState.subtitleIndex = null;
+        osdState.dynamicSubKeys = {};
         osdState.tracksItemId = '';
         osdState.lastKnownPosTicks = 0;
         osdState.lastKnownDurTicks = 0;

@@ -341,8 +341,10 @@ button.headerSyncButton {
 }
 #streamflix-account-dropdown .bfx-dd-tile-label {
     white-space: nowrap !important;
-    overflow: visible !important;
-    text-overflow: clip !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    min-width: 0;
+    max-width: 100%;
 }
 #streamflix-account-dropdown .bfx-dd-label small {
     white-space: normal !important;
@@ -1442,6 +1444,9 @@ html.bfx-no-flex-gap .bfx-wp-qr-zoom-kicker > * + * {
     color: #38bdf8;
     flex-shrink: 0;
 }
+.bfx-wp-guest-card.is-unavailable {
+    opacity: 0.78;
+}
 .bfx-wp-guest-controls {
     display: inline-flex;
     align-items: center;
@@ -1452,10 +1457,11 @@ html.bfx-no-flex-gap .bfx-wp-qr-zoom-kicker > * + * {
     width: auto !important;
     min-width: 140px;
     flex: 1 1 140px;
-    height: 38px !important;
+    height: 40px !important;
     padding: 0 28px 0 10px !important;
     border-radius: 10px !important;
     font-size: 12.5px !important;
+    box-sizing: border-box;
 }
 
 /* Subtle In-Player OSD Sync Toast Banner */
@@ -1587,6 +1593,39 @@ html.bfx-no-flex-gap .bfx-wp-qr-zoom-kicker > * + * {
     .bfx-wp-qr-actions > button {
         flex: 1 1 auto;
     }
+    .bfx-wp-guest-controls {
+        width: 100%;
+    }
+    .bfx-wp-guest-controls > button {
+        flex: 1 1 auto;
+    }
+}
+html.bfx-no-flex-gap .bfx-wp-guest-row > * + *,
+html.bfx-no-flex-gap .bfx-wp-guest-controls > * + *,
+html.bfx-no-flex-gap .bfx-wp-header > * + *,
+html.bfx-no-flex-gap .bfx-wp-create-actions > * + *,
+html.bfx-no-flex-gap .bfx-wp-join-row > * + *,
+html.bfx-no-flex-gap .bfx-wp-room-row > * + *,
+html.bfx-no-flex-gap .bfx-wp-room-row-actions > * + *,
+html.bfx-no-flex-gap .bfx-wp-active-top > * + *,
+html.bfx-no-flex-gap .bfx-wp-active-actions > * + *,
+html.bfx-no-flex-gap .bfx-wp-code-row > * + *,
+html.bfx-no-flex-gap .bfx-wp-nowplaying-card > * + *,
+html.bfx-no-flex-gap .bfx-wp-lobby-ready > * + *,
+html.bfx-no-flex-gap .bfx-wp-nowplaying-actions > * + * {
+    margin-left: 8px;
+}
+html.bfx-no-flex-gap .bfx-wp-guest-title > * + *,
+html.bfx-no-flex-gap .bfx-wp-kicker > * + *,
+html.bfx-no-flex-gap .bfx-wp-member-chip > * + * {
+    margin-left: 6px;
+}
+html.bfx-no-flex-gap .bfx-wp-members > * {
+    margin-right: 7px;
+    margin-bottom: 6px;
+}
+html.bfx-no-flex-gap .bfx-wp-rooms-list > * + * {
+    margin-top: 8px;
 }
 
 /* Same-Screen Co-Watching ("Watching on This Screen") Profile Tagging Card */

@@ -33,7 +33,8 @@ public partial class StreamFlixCoreTests
 
         var newUser = new FakeUserEntity();
         newUser.Permissions.Add(new FakePerm { Kind = "EnableMediaPlayback", Value = false });
-        newUser.Permissions.Add(new FakePerm { Kind = "EnableContentDownloading", Value = false });
+        // Jellyfin's User constructor defaults EnableContentDownloading to true; plugin user init must actively revoke it.
+        newUser.Permissions.Add(new FakePerm { Kind = "EnableContentDownloading", Value = true });
         newUser.Permissions.Add(new FakePerm { Kind = "EnableRemoteAccess", Value = false });
 
         var changed = StreamFlixStartupTask.InitializeNewPluginUserPermissions(newUser, restrictedAdmin);
@@ -758,5 +759,209 @@ public partial class StreamFlixCoreTests
         Assert.True(StreamFlixStartupTask.IsUserLinkedToOtherProfile(cfg, self, uid));
         cfg.Profiles.Remove(other);
         Assert.False(StreamFlixStartupTask.IsUserLinkedToOtherProfile(cfg, self, uid));
+    }
+
+    [Fact]
+    public void DelegatedGuestPassManager_BlocksLockedExternalAndBroaderLibraryProfiles()
+    {
+        var unrestrictedCaller = new StreamFlixProfileConfig { Id = "mgr1", Name = "Adult" };
+        var restrictedCaller = new StreamFlixProfileConfig { Id = "mgr2", Name = "Scoped", AllowedLibraryIds = new List<string> { "lib-a" } };
+
+        var autoGuest = new StreamFlixProfileConfig { Id = "g1", Name = "Guest", HideFromHouseholdPicker = true, IsPluginCreatedJellyfinUser = true };
+        var pinLocked = new StreamFlixProfileConfig { Id = "p1", Name = "Protected", PinCode = "1234" };
+        var ssoLocked = new StreamFlixProfileConfig { Id = "p2", Name = "EmailLocked", GoogleAccountEmail = "alice@example.com" };
+        var externalUser = new StreamFlixProfileConfig { Id = "p3", Name = "Bob", HideFromHouseholdPicker = true };
+        var ownerProf = new StreamFlixProfileConfig { Id = "streamflix_owner", Name = "Owner" };
+        var unlockedSubset = new StreamFlixProfileConfig { Id = "p4", Name = "Shared", AllowedLibraryIds = new List<string> { "lib-a" } };
+        var unlockedBroader = new StreamFlixProfileConfig { Id = "p5", Name = "Broad", AllowedLibraryIds = new List<string> { "lib-a", "lib-b" } };
+
+        Assert.True(StreamFlixController.CanDelegatedManagerTargetProfile(unrestrictedCaller, autoGuest, targetIsAdmin: false));
+        Assert.True(StreamFlixController.CanDelegatedManagerTargetProfile(unrestrictedCaller, unlockedSubset, targetIsAdmin: false));
+        Assert.False(StreamFlixController.CanDelegatedManagerTargetProfile(unrestrictedCaller, pinLocked, targetIsAdmin: false));
+        Assert.False(StreamFlixController.CanDelegatedManagerTargetProfile(unrestrictedCaller, ssoLocked, targetIsAdmin: false));
+        Assert.False(StreamFlixController.CanDelegatedManagerTargetProfile(unrestrictedCaller, externalUser, targetIsAdmin: false));
+        Assert.False(StreamFlixController.CanDelegatedManagerTargetProfile(unrestrictedCaller, ownerProf, targetIsAdmin: false));
+        Assert.False(StreamFlixController.CanDelegatedManagerTargetProfile(unrestrictedCaller, unlockedSubset, targetIsAdmin: true));
+
+        // Library-restricted manager cannot mint passes for unrestricted or broader-library profiles
+        Assert.True(StreamFlixController.CanDelegatedManagerTargetProfile(restrictedCaller, unlockedSubset, targetIsAdmin: false));
+        Assert.False(StreamFlixController.CanDelegatedManagerTargetProfile(restrictedCaller, unlockedBroader, targetIsAdmin: false));
+        Assert.False(StreamFlixController.CanDelegatedManagerTargetProfile(restrictedCaller, autoGuest, targetIsAdmin: false));
+    }
+
+    [Fact]
+    public void DelegatedGuestPassManager_LockedGuestProfilesAndMissingManagerFailClosed()
+    {
+        var manager = new StreamFlixProfileConfig { Id = "mgr1", Name = "Adult" };
+        var pinGuest = new StreamFlixProfileConfig { Id = "g1", Name = "Guest", HideFromHouseholdPicker = true, IsPluginCreatedJellyfinUser = true, PinCode = "1234" };
+        var ssoGuest = new StreamFlixProfileConfig { Id = "g2", Name = "Guest", JellyfinUsername = "Guest", HideFromHouseholdPicker = true, GoogleAccountEmail = "guest@example.com" };
+        var unlocked = new StreamFlixProfileConfig { Id = "p1", Name = "Shared" };
+
+        Assert.False(StreamFlixController.CanDelegatedManagerTargetProfile(manager, pinGuest, targetIsAdmin: false));
+        Assert.False(StreamFlixController.CanDelegatedManagerTargetProfile(manager, ssoGuest, targetIsAdmin: false));
+        Assert.False(StreamFlixController.CanDelegatedManagerTargetProfile(null, unlocked, targetIsAdmin: false));
+        Assert.True(StreamFlixController.CanDelegatedManagerTargetProfile(manager, unlocked, targetIsAdmin: false));
+    }
+
+    [Fact]
+    public void DelegatedGuestPassManager_AutoGuestRequiresUnrestrictedScopeAndTargetableGuest()
+    {
+        var unrestricted = new StreamFlixProfileConfig { Id = "mgr1", Name = "Adult", AllowedLibraryIds = new List<string> { " " } };
+        var restricted = new StreamFlixProfileConfig { Id = "mgr2", Name = "Scoped", AllowedLibraryIds = new List<string> { "lib-a" } };
+        var openGuest = new StreamFlixProfileConfig { Id = "g1", Name = "Guest", HideFromHouseholdPicker = true, IsPluginCreatedJellyfinUser = true };
+        var pinGuest = new StreamFlixProfileConfig { Id = "g2", Name = "Guest", HideFromHouseholdPicker = true, IsPluginCreatedJellyfinUser = true, PinCode = "1234" };
+
+        Assert.True(StreamFlixController.CanDelegatedManagerUseAutoGuest(unrestricted, null, reusableGuestIsAdmin: false));
+        Assert.True(StreamFlixController.CanDelegatedManagerUseAutoGuest(unrestricted, openGuest, reusableGuestIsAdmin: false));
+        Assert.False(StreamFlixController.CanDelegatedManagerUseAutoGuest(unrestricted, pinGuest, reusableGuestIsAdmin: false));
+        Assert.False(StreamFlixController.CanDelegatedManagerUseAutoGuest(unrestricted, openGuest, reusableGuestIsAdmin: true));
+        Assert.False(StreamFlixController.CanDelegatedManagerUseAutoGuest(restricted, null, reusableGuestIsAdmin: false));
+        Assert.False(StreamFlixController.CanDelegatedManagerUseAutoGuest(null, null, reusableGuestIsAdmin: false));
+    }
+
+    [Fact]
+    public void ProfileGuestPassCleanup_ReplacesSharedListsCopyOnWrite()
+    {
+        var keep = new StreamFlixGuestPass { Id = "gp_keep", ProfileId = "other" };
+        var drop = new StreamFlixGuestPass { Id = "gp_drop", ProfileId = "P1" };
+        var originalPasses = new List<StreamFlixGuestPass> { keep, drop };
+        var originalManagers = new List<string> { "p1", "other" };
+        var cfg = new PluginConfiguration { GuestPasses = originalPasses, GuestPassManagerProfileIds = originalManagers };
+
+        var revoked = StreamFlixController.RemoveProfileGuestPassesNoLock(cfg, "p1");
+        StreamFlixController.RemoveGuestPassManagerGrantNoLock(cfg, "p1");
+
+        Assert.Equal(new[] { "gp_drop" }, revoked);
+        Assert.NotSame(originalPasses, cfg.GuestPasses);
+        Assert.Equal(2, originalPasses.Count);
+        Assert.Equal(new[] { keep }, cfg.GuestPasses);
+        Assert.NotSame(originalManagers, cfg.GuestPassManagerProfileIds);
+        Assert.Equal(2, originalManagers.Count);
+        Assert.Equal(new[] { "other" }, cfg.GuestPassManagerProfileIds);
+    }
+
+    [Fact]
+    public void OwnProfileScopedJellyfinCaller_CoversRawTokensOutsideLanBypass()
+    {
+        var userType = typeof(StreamFlixController.CallerContext).GetProperty(nameof(StreamFlixController.CallerContext.JellyfinUser))!.PropertyType;
+        var user = Activator.CreateInstance(userType, "bob", "provider", "reset")!;
+        var uid = Guid.NewGuid();
+        userType.GetProperty("Id")?.SetValue(user, uid);
+        StreamFlixController.CallerContext Raw(bool lan) =>
+            (StreamFlixController.CallerContext)Activator.CreateInstance(typeof(StreamFlixController.CallerContext), null, true, false, lan, user)!;
+
+        var lanBypassCfg = new PluginConfiguration { BypassLoginGateOnLan = true };
+        var noBypassCfg = new PluginConfiguration { BypassLoginGateOnLan = false };
+        Assert.True(StreamFlixController.IsOwnProfileScopedJellyfinCaller(lanBypassCfg, Raw(lan: false)));
+        Assert.True(StreamFlixController.IsOwnProfileScopedJellyfinCaller(noBypassCfg, Raw(lan: true)));
+        Assert.False(StreamFlixController.IsOwnProfileScopedJellyfinCaller(lanBypassCfg, Raw(lan: true)));
+        Assert.Equal(uid, StreamFlixController.ResolveScopedJellyfinUserId(Raw(lan: false)));
+
+        var sessUid = Guid.NewGuid();
+        var jfSession = new StreamFlixController.CallerContext(
+            new StreamFlixSessionService.SessionInfo(string.Empty, DateTimeOffset.UtcNow.AddHours(1), StreamFlixSessionService.AuthKindJellyfin, JellyfinUserId: sessUid.ToString("N")),
+            IsJellyfinAuthenticated: false,
+            IsAdmin: false);
+        var ssoSession = new StreamFlixController.CallerContext(
+            new StreamFlixSessionService.SessionInfo("a@example.com", DateTimeOffset.UtcNow.AddHours(1), StreamFlixSessionService.AuthKindGoogle),
+            IsJellyfinAuthenticated: false,
+            IsAdmin: false);
+        Assert.True(StreamFlixController.IsOwnProfileScopedJellyfinCaller(noBypassCfg, jfSession));
+        Assert.Equal(sessUid, StreamFlixController.ResolveScopedJellyfinUserId(jfSession));
+        Assert.False(StreamFlixController.IsOwnProfileScopedJellyfinCaller(noBypassCfg, ssoSession));
+        Assert.False(StreamFlixController.IsOwnProfileScopedJellyfinCaller(noBypassCfg, new StreamFlixController.CallerContext(null, false, false)));
+    }
+
+    [Fact]
+    public void CollectionShowcase_KidsHidesUnratedBoxSetWithoutSafeChildren()
+    {
+        var method = typeof(JellyfinCompat).GetMethod(nameof(JellyfinCompat.GetCollectionShowcaseForClientApi))!;
+        var userType = method.GetParameters()[2].ParameterType;
+        var user = Activator.CreateInstance(userType, "kid", "provider", "reset")!;
+        userType.GetProperty("Id")?.SetValue(user, Guid.NewGuid());
+        var permsProp = userType.GetProperty("Permissions")!;
+        var permType = permsProp.PropertyType.GetGenericArguments()[0];
+        var kindType = permType.GetConstructors()[0].GetParameters()[0].ParameterType;
+        var perms = permsProp.GetValue(user)!;
+        perms.GetType().GetMethod("Add")!.Invoke(perms, new[] { Activator.CreateInstance(permType, Enum.Parse(kindType, "IsAdministrator"), true) });
+
+        var boxSet = new MediaBrowser.Controller.Entities.Movies.BoxSet { Id = Guid.NewGuid(), Name = "Adult Collection", OfficialRating = string.Empty };
+        var adultMovie = new MediaBrowser.Controller.Entities.Movies.Movie { Id = Guid.NewGuid(), Name = "Rated R", OfficialRating = "R" };
+        var libraryManager = System.Reflection.DispatchProxy.Create<MediaBrowser.Controller.Library.ILibraryManager, FakeLibraryManagerProxy>();
+        ((FakeLibraryManagerProxy)(object)libraryManager).Handler = (m, args) =>
+        {
+            if (m.Name == "GetItemById" && args is { Length: > 0 } && args[0] is Guid id && id == boxSet.Id)
+            {
+                return boxSet;
+            }
+
+            if (m.Name == "GetItemList" && args is { Length: > 0 } && args[0] is MediaBrowser.Controller.Entities.InternalItemsQuery q)
+            {
+                return q.ItemIds is { Length: > 0 }
+                    ? new List<MediaBrowser.Controller.Entities.BaseItem> { boxSet }
+                    : new List<MediaBrowser.Controller.Entities.BaseItem> { adultMovie };
+            }
+
+            return null;
+        };
+        var userDataManager = System.Reflection.DispatchProxy.Create<MediaBrowser.Controller.Library.IUserDataManager, FakeLibraryManagerProxy>();
+
+        Assert.True(StreamFlixStartupTask.IsUserAdminCompat(user));
+        Assert.Null(method.Invoke(null, new object?[] { libraryManager, userDataManager, user, "server", boxSet.Id, null, true }));
+    }
+
+    [Fact]
+    public void NormalizeAndFilterNavOrderIds_ValidatesDeduplicatesAndScopesLibraryGuids()
+    {
+        var libA = Guid.NewGuid();
+        var libB = Guid.NewGuid();
+        var normalized = StreamFlixController.NormalizeNavOrderIds(new[]
+        {
+            "all",
+            "BOOKS",
+            "books",
+            "lib:" + libA.ToString("D").ToUpperInvariant(),
+            "lib:" + libA.ToString("N"),
+            "lib:not-a-guid",
+            "lib:" + Guid.Empty.ToString("N"),
+            "movies",
+            "evil_tab",
+            "lib:" + libB.ToString("N"),
+            "mylist",
+        });
+
+        Assert.Equal(
+            new[] { "books", "lib:" + libA.ToString("N"), "movies", "lib:" + libB.ToString("N"), "mylist" },
+            normalized);
+
+        var unauth = StreamFlixController.FilterNavOrderForPublicScope(normalized, allowLibraries: false);
+        Assert.Equal(new[] { "books", "movies", "mylist" }, unauth);
+
+        var auth = StreamFlixController.FilterNavOrderForPublicScope(normalized, allowLibraries: true);
+        Assert.Equal(normalized, auth);
+    }
+
+    [Fact]
+    public void BuildEffectiveClientNavOrder_ScopesLibraryTokensAndStripsKidsOnlyTabs()
+    {
+        var lib = "lib:" + Guid.NewGuid().ToString("N");
+        var config = new PluginConfiguration { NavOrder = new List<string> { "movies", lib, "books", "livetv", "mylist" } };
+
+        Assert.Equal(new[] { "movies", lib, "books", "livetv", "mylist" }, StreamFlixController.BuildEffectiveClientNavOrder(config, null, allowLibraries: true));
+        Assert.Equal(new[] { "movies", "books", "livetv", "mylist" }, StreamFlixController.BuildEffectiveClientNavOrder(config, null, allowLibraries: false));
+
+        var kids = new StreamFlixProfileConfig { IsKids = true };
+        Assert.Equal(new[] { "movies", lib, "mylist" }, StreamFlixController.BuildEffectiveClientNavOrder(config, kids, allowLibraries: true));
+
+        var custom = new StreamFlixProfileConfig
+        {
+            UiPrefsCustomized = true,
+            CustomNavOrder = new List<string> { lib, "series", "livetv" },
+        };
+        Assert.Equal(new[] { lib, "series", "livetv" }, StreamFlixController.BuildEffectiveClientNavOrder(config, custom, allowLibraries: true));
+        Assert.Equal(new[] { "series", "livetv" }, StreamFlixController.BuildEffectiveClientNavOrder(config, custom, allowLibraries: false));
+
+        custom.IsKids = true;
+        Assert.Equal(new[] { "series" }, StreamFlixController.BuildEffectiveClientNavOrder(config, custom, allowLibraries: false));
     }
 }

@@ -170,7 +170,7 @@ public partial class StreamFlixController
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogWarning(ex, "StreamFlix: could not create Jellyfin user '{TargetName}'.", targetName);
+                    _logger.LogWarning(ex, "StreamFlix: could not create Jellyfin user '{TargetName}'.", StreamFlixSessionService.SanitizeForLog(targetName));
                 }
             }
         }
@@ -293,6 +293,17 @@ public partial class StreamFlixController
         if (profile == null)
         {
             return NotFound(new { code = "profile_not_found", message = "That profile no longer exists." });
+        }
+
+        var primaryAdmin = StreamFlixStartupTask.GetPrimaryAdminUserCompat(_userManager);
+        var linkedUser = (!string.IsNullOrWhiteSpace(profile.JellyfinUserId) && Guid.TryParse(profile.JellyfinUserId, out var linkedUid))
+            ? _userManager.GetUserById(linkedUid)
+            : null;
+        var targetIsAdmin = (linkedUser != null && ((primaryAdmin != null && linkedUser.Id == primaryAdmin.Id) || StreamFlixStartupTask.IsUserAdminCompat(linkedUser)))
+            || StreamFlixStartupTask.IsOwnerProfile(profile);
+        if (!CanCallerActivateProfile(config, profile, linkedUser, targetIsAdmin, caller, out var activateErr))
+        {
+            return activateErr!;
         }
 
         var lockResult = CheckGoogleLock(config, profile, caller);
@@ -587,7 +598,8 @@ public partial class StreamFlixController
                 {
                     Id = $"streamflix_{Guid.NewGuid():N}",
                 };
-                config.Profiles.Add(existing);
+                var nextProfiles = new List<StreamFlixProfileConfig>(config.Profiles) { existing };
+                config.Profiles = nextProfiles;
             }
 
             existing.Name = cleanName;
@@ -754,24 +766,25 @@ public partial class StreamFlixController
                 }
             }
 
-            if ((existing.IsKids || IsProfileLinkedToAdmin(existing)) && config.GuestPassManagerProfileIds != null)
+            // Copy-on-write: lock-free readers enumerate these lists outside SyncLock.
+            if (existing.IsKids || IsProfileLinkedToAdmin(existing))
             {
-                config.GuestPassManagerProfileIds.RemoveAll(id => string.Equals(id, existing.Id, StringComparison.OrdinalIgnoreCase));
+                RemoveGuestPassManagerGrantNoLock(config, existing.Id);
             }
 
             // Never allow active Guest Passes to remain if a profile is re-linked to an administrator account
-            if (IsProfileLinkedToAdmin(existing) && config.GuestPasses != null)
+            if (IsProfileLinkedToAdmin(existing))
             {
-                foreach (var gp in config.GuestPasses.Where(g => string.Equals(g.ProfileId, existing.Id, StringComparison.OrdinalIgnoreCase)).ToList())
-                {
-                    autoRevokedPassIds.Add(gp.Id);
-                    config.GuestPasses.Remove(gp);
-                }
+                autoRevokedPassIds.AddRange(RemoveProfileGuestPassesNoLock(config, existing.Id));
             }
 
-            config.DeletedProfileIds?.RemoveAll(d =>
-                string.Equals(d, existing.Id, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(d, existing.Name, StringComparison.OrdinalIgnoreCase));
+            if (config.DeletedProfileIds != null)
+            {
+                config.DeletedProfileIds = config.DeletedProfileIds
+                    .Where(d => !string.Equals(d, existing.Id, StringComparison.OrdinalIgnoreCase)
+                        && !string.Equals(d, existing.Name, StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+            }
 
             await StreamFlixStartupTask.SyncAllProfilesWithJellyfinUsersAsync(_userManager, config, _logger, allowCreateMissingUsers: false).ConfigureAwait(false);
             _lastSyncUtc = DateTime.UtcNow;
@@ -957,47 +970,45 @@ public partial class StreamFlixController
             return StatusCode(403, new { code = "admin_required", message = "Switch to an administrator profile to delete household profiles." });
         }
 
-        if (config.Profiles.Count <= 1)
-        {
-            return BadRequest(new { message = "You can't delete the last remaining profile." });
-        }
-
-        var target = FindProfile(config, request?.ProfileId);
-        if (target == null)
+        var targetId = (request?.ProfileId ?? string.Empty).Trim();
+        if (string.IsNullOrEmpty(targetId))
         {
             return NotFound(new { code = "profile_not_found", message = "Profile not found." });
         }
 
         string? deletedUserId = null;
+        string? deletedProfileId = null;
         var shouldDeleteUser = false;
 
         var revokedForDeletedProfile = new List<string>();
         await SyncLock.WaitAsync().ConfigureAwait(false);
         try
         {
-            if (config.Profiles.Count <= 1)
+            var currentProfiles = new List<StreamFlixProfileConfig>(config.Profiles ?? new List<StreamFlixProfileConfig>());
+            if (currentProfiles.Count <= 1)
             {
                 return BadRequest(new { message = "You can't delete the last remaining profile." });
             }
 
-            config.DeletedProfileIds ??= new List<string>();
-            if (!string.IsNullOrWhiteSpace(target.Id))
+            var target = currentProfiles.FirstOrDefault(p => p != null && string.Equals(p.Id, targetId, StringComparison.Ordinal));
+            if (target == null)
             {
-                config.DeletedProfileIds.Add(target.Id);
+                return NotFound(new { code = "profile_not_found", message = "Profile not found." });
             }
 
-            config.GuestPassManagerProfileIds?.RemoveAll(id => string.Equals(id, target.Id, StringComparison.OrdinalIgnoreCase));
-
-            if (config.GuestPasses != null)
+            deletedProfileId = target.Id;
+            var deletedIds = new List<string>(config.DeletedProfileIds ?? new List<string>());
+            if (!string.IsNullOrWhiteSpace(target.Id) && !deletedIds.Contains(target.Id, StringComparer.Ordinal))
             {
-                foreach (var gp in config.GuestPasses.Where(g => string.Equals(g.ProfileId, target.Id, StringComparison.OrdinalIgnoreCase)).ToList())
-                {
-                    revokedForDeletedProfile.Add(gp.Id);
-                    config.GuestPasses.Remove(gp);
-                }
+                deletedIds.Add(target.Id);
             }
 
-            config.Profiles.Remove(target);
+            config.DeletedProfileIds = deletedIds;
+            RemoveGuestPassManagerGrantNoLock(config, target.Id);
+            revokedForDeletedProfile.AddRange(RemoveProfileGuestPassesNoLock(config, target.Id));
+
+            currentProfiles.Remove(target);
+            config.Profiles = currentProfiles;
             deletedUserId = target.JellyfinUserId;
             shouldDeleteUser = request?.DeleteJellyfinUser == true
                 && IsEffectiveActiveAdmin(caller)
@@ -1011,6 +1022,11 @@ public partial class StreamFlixController
         finally
         {
             SyncLock.Release();
+        }
+
+        if (!string.IsNullOrWhiteSpace(deletedProfileId))
+        {
+            Plugin.Instance?.DeleteProfileAvatarBytes(deletedProfileId);
         }
 
         foreach (var passId in revokedForDeletedProfile)
@@ -1092,8 +1108,14 @@ public partial class StreamFlixController
             return null;
         }
 
-        return config.Profiles.FirstOrDefault(p => string.Equals(p.Id, idOrName, StringComparison.OrdinalIgnoreCase))
-            ?? config.Profiles.FirstOrDefault(p => string.Equals(p.Name, idOrName, StringComparison.OrdinalIgnoreCase));
+        var profiles = config.Profiles;
+        if (profiles == null || profiles.Count == 0)
+        {
+            return null;
+        }
+
+        return profiles.FirstOrDefault(p => p != null && string.Equals(p.Id, idOrName, StringComparison.OrdinalIgnoreCase))
+            ?? profiles.FirstOrDefault(p => p != null && string.Equals(p.Name, idOrName, StringComparison.OrdinalIgnoreCase));
     }
 
     private static string NormalizeAccountLockKind(string? rawKind)
@@ -1558,7 +1580,8 @@ public partial class StreamFlixController
             AutoProvisionedFromJellyfinLogin = !isAdminUser,
             HideFromHouseholdPicker = !isAdminUser,
         };
-        config.Profiles.Add(created);
+        var nextProfiles = new List<StreamFlixProfileConfig>(config.Profiles ?? new List<StreamFlixProfileConfig>()) { created };
+        config.Profiles = nextProfiles;
         return (created, true);
     }
 
@@ -1750,23 +1773,10 @@ public partial class StreamFlixController
             return true;
         }
 
-        var isLanBypassOnly = sess == null && config.BypassLoginGateOnLan && caller.IsLocalLan;
-        var isNonAdminJfLogin = StreamFlixSessionService.IsNonAdminJellyfinAuthKind(sessKind)
-            || (sess == null && !isLanBypassOnly && caller.IsJellyfinAuthenticated && caller.JellyfinUser != null);
-
-        if (isNonAdminJfLogin)
+        if (IsOwnProfileScopedJellyfinCaller(config, caller))
         {
-            Guid? callerJfUid = null;
-            if (sess != null && Guid.TryParse(sess.JellyfinUserId, out var parsedSessUid))
-            {
-                callerJfUid = parsedSessUid;
-            }
-            else if (caller.JellyfinUser != null)
-            {
-                callerJfUid = caller.JellyfinUser.Id;
-            }
-
-            if (resolvedUser == null || !callerJfUid.HasValue || resolvedUser.Id != callerJfUid.Value)
+            var callerJfUid = ResolveScopedJellyfinUserId(caller);
+            if (resolvedUser == null || callerJfUid == Guid.Empty || resolvedUser.Id != callerJfUid)
             {
                 errorResult = StatusCode(403, new
                 {
@@ -1871,6 +1881,47 @@ public partial class StreamFlixController
         bool isLinkedUser) =>
         (canActivate && accountLockSatisfied) || isEffectiveActiveAdmin || isLinkedUser;
 
+    // Copy-on-write (caller holds SyncLock): lock-free readers enumerate these lists without the lock.
+    internal static void RemoveGuestPassManagerGrantNoLock(PluginConfiguration config, string? profileId)
+    {
+        if (config.GuestPassManagerProfileIds != null)
+        {
+            config.GuestPassManagerProfileIds = config.GuestPassManagerProfileIds
+                .Where(id => !string.Equals(id, profileId, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+        }
+    }
+
+    internal static List<string> RemoveProfileGuestPassesNoLock(PluginConfiguration config, string? profileId)
+    {
+        var revokedIds = new List<string>();
+        if (config.GuestPasses == null)
+        {
+            return revokedIds;
+        }
+
+        var remaining = new List<StreamFlixGuestPass>(config.GuestPasses.Count);
+        foreach (var gp in config.GuestPasses)
+        {
+            if (gp == null)
+            {
+                continue;
+            }
+
+            if (string.Equals(gp.ProfileId, profileId, StringComparison.OrdinalIgnoreCase))
+            {
+                revokedIds.Add(gp.Id);
+            }
+            else
+            {
+                remaining.Add(gp);
+            }
+        }
+
+        config.GuestPasses = remaining;
+        return revokedIds;
+    }
+
     private object MapProfilePublic(PluginConfiguration config, StreamFlixProfileConfig p, CallerContext caller)
     {
         JUser? linkedUser = null;
@@ -1939,12 +1990,14 @@ public partial class StreamFlixController
             cardDensityOverride = string.IsNullOrWhiteSpace(p.CardDensityOverride) ? string.Empty : NormalizeCardDensity(p.CardDensityOverride),
             uiScaleOverride = string.IsNullOrWhiteSpace(p.UiScaleOverride) ? string.Empty : NormalizeUiScale(p.UiScaleOverride),
             uiLanguageOverride = string.IsNullOrWhiteSpace(p.UiLanguageOverride) ? string.Empty : NormalizeUiLanguage(p.UiLanguageOverride),
+            cardBadgeStyleOverride = string.IsNullOrWhiteSpace(p.CardBadgeStyleOverride) ? string.Empty : NormalizeCardBadgeStyle(p.CardBadgeStyleOverride),
             customHomeRowOrder = NormalizeHomeRowIds(p.CustomHomeRowOrder),
             customHomeHiddenRows = NormalizeHomeRowIds(p.CustomHomeHiddenRows),
             customNavHiddenBuiltIns = NormalizeNavHiddenBuiltIns(p.CustomNavHiddenBuiltIns),
             customNavLibraryIds = exposeLinkScope
                 ? (p.CustomNavLibraryIds ?? new List<string>()).Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList()
                 : new List<string>(),
+            customNavOrder = FilterNavOrderForPublicScope(p.CustomNavOrder, allowLibraries: exposeLinkScope),
             customNavLibrariesConfigured = p.CustomNavLibrariesConfigured,
         };
     }

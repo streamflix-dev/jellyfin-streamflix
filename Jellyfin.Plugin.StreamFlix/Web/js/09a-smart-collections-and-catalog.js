@@ -180,8 +180,8 @@
         }
         [
             d.heroItems, d.resumeItems, d.resumeAudioItems || [], d.resumeBookItems || [], d.nextUpItems, d.top10Items,
-            d.favoriteItems, d.recentMovies, d.recentSeries, collectLibraryLatestItems(d),
-            d.allMovies, d.allSeries, d.collectionsItems,
+            d.favoriteItems, d.recentMovies, d.recentSeries, d.recentBooks || [], collectLibraryLatestItems(d),
+            d.allMovies, d.allSeries, d.allBooks || [], d.collectionsItems,
             state.searchResults || [], (state.browseFilter && state.browseFilter.items) || [],
             (state.libraryBrowser && state.libraryBrowser.items) || [], collectLibraryViewCachedItems(),
             (state.liveTvData && state.liveTvData.channels) || [],
@@ -278,12 +278,25 @@
                 }
             };
             var openCardDetail = function () {
-                if (isAudioMiniPlayerItem && item.Id) {
-                    playAudioCardItem();
+                if (item && item.Type === 'Playlist' && item.Id && typeof openPlaylistDetailModal === 'function') {
+                    openPlaylistDetailModal(item);
                     return;
                 }
-                if (isNativeReaderItem && item.Id) {
-                    openNativeItemRoute();
+                if (item && item.Type === 'Photo' && item.Id && typeof openPhotoLightbox === 'function') {
+                    openPhotoLightbox([item], 0);
+                    return;
+                }
+                if (item && item.Type === 'MusicAlbum' && item.Id && typeof openMusicAlbumDetailModal === 'function') {
+                    var rcAl = typeof getActiveRemoteCastState === 'function' ? getActiveRemoteCastState() : null;
+                    if (rcAl && rcAl.connected) {
+                        playAudioCardItem();
+                    } else {
+                        openMusicAlbumDetailModal(item);
+                    }
+                    return;
+                }
+                if (isAudioMiniPlayerItem && item.Id) {
+                    playAudioCardItem();
                     return;
                 }
                 if (!item.Name && item.Id && typeof openHeroDetailModalById === 'function') {
@@ -304,7 +317,11 @@
                             return;
                         }
                         if (isNativeReaderItem && item.Id) {
-                            openNativeItemRoute();
+                            if (typeof openBookReaderItem === 'function') {
+                                openBookReaderItem(item, item.Id);
+                            } else {
+                                openNativeItemRoute();
+                            }
                             return;
                         }
                         if (typeof onAfterPlay === 'function') {
@@ -341,6 +358,9 @@
         if (cat.indexOf('lib:') === 0) {
             var libId = cat.slice(4);
             var libEntry = state.libraryViewData && state.libraryViewData[normalizeGuid(libId)];
+            if (libEntry && libEntry.collectionType === 'books') {
+                return [];
+            }
             if (libEntry && Array.isArray(libEntry.heroItems) && libEntry.heroItems.length > 0) {
                 return libEntry.heroItems.slice(0, limit);
             }
@@ -352,7 +372,7 @@
         if (cat === 'series') {
             return (d.recentSeries && d.recentSeries.length) ? d.recentSeries.slice(0, limit) : (d.heroItems || []).slice(0, limit);
         }
-        if (cat === 'collections' || cat === 'mylist' || cat === 'top10' || cat === 'hot' || cat === 'livetv') {
+        if (cat === 'books' || cat === 'collections' || cat === 'mylist' || cat === 'top10' || cat === 'hot' || cat === 'livetv' || cat === 'music' || cat === 'photos' || cat === 'playlists') {
             return [];
         }
         if (d.heroItems && d.heroItems.length) {
@@ -364,6 +384,7 @@
     function pickSurpriseTitle() {
         var d = state.hubData || {};
         var cat = state.activeCategory || 'all';
+        var isKids = typeof isKidsProfileActive === 'function' && isKidsProfileActive();
         var basePool = [];
         if (cat.indexOf('lib:') === 0) {
             var libEntry = state.libraryViewData && state.libraryViewData[normalizeGuid(cat.slice(4))];
@@ -375,8 +396,10 @@
             basePool = dedupeMediaItems(d.allMovies);
         } else if (!basePool.length && cat === 'series' && Array.isArray(d.allSeries) && d.allSeries.length >= 2) {
             basePool = dedupeMediaItems(d.allSeries);
+        } else if (!basePool.length && cat === 'books' && !isKids && Array.isArray(d.allBooks) && d.allBooks.length >= 2) {
+            basePool = dedupeMediaItems(d.allBooks);
         } else if (!basePool.length) {
-            basePool = dedupeMediaItems([].concat(d.allMovies || [], d.allSeries || []));
+            basePool = dedupeMediaItems([].concat(d.allMovies || [], d.allSeries || [], !isKids ? (d.allBooks || []) : []));
         }
         if (!basePool.length) {
             return null;
@@ -440,17 +463,21 @@
         }
 
         var d = state.hubData || {};
-        var fullLocalPool = dedupeMediaItems([].concat(d.allMovies || [], d.allSeries || []));
+        var allowBooks = !isKidsProfileActive();
+        var fullLocalPool = dedupeMediaItems([].concat(d.allMovies || [], d.allSeries || [], (allowBooks && d.allBooks) || []));
         var auth = getJellyfinAuthContext();
         var uid = auth && auth.userId ? encodeURIComponent(auth.userId) : '';
-        var fields = 'Overview,Genres,PrimaryImageAspectRatio,DateCreated';
         var targetLower = state.browseFilter.name.toLowerCase();
+        var browseQuery = function (filterParam) {
+            return 'Recursive=true&IncludeItemTypes=Movie,Series' + (allowBooks ? ',Book' : '') + '&' + filterParam +
+                '&SortBy=CommunityRating,DateCreated&SortOrder=Descending&Limit=100&Fields=Overview,Genres,PrimaryImageAspectRatio,DateCreated,OfficialRating,Container,MediaStreams';
+        };
 
         var finish = function (serverItems, localFallback) {
             if (state.browseFilterSeq !== reqId || !state.browseFilter) {
                 return;
             }
-            state.browseFilter.items = dedupeMediaItems([].concat(serverItems || [], localFallback || []));
+            state.browseFilter.items = filterItemsForKidsMode(dedupeMediaItems([].concat(serverItems || [], localFallback || [])));
             state.browseFilter.loading = false;
             renderCinemaHubContents();
         };
@@ -465,7 +492,7 @@
                 finish([], localGenreHits);
                 return;
             }
-            fetchUserItems(uid, 'Recursive=true&IncludeItemTypes=Movie,Series&Genres=' + encodeURIComponent(state.browseFilter.name) + '&SortBy=CommunityRating,DateCreated&SortOrder=Descending&Limit=100&Fields=' + fields)
+            fetchUserItems(uid, browseQuery('Genres=' + encodeURIComponent(state.browseFilter.name)))
                 .then(function (res) {
                     finish((res && res.Items) || [], localGenreHits);
                 })
@@ -475,14 +502,17 @@
             return;
         }
 
-        // Person filter (Director / Cast)
+        // Person filter (Director / Cast / Author)
         if (!uid) {
             finish([], []);
             return;
         }
+        if (typeof loadRichPersonFilmographyExtras === 'function') {
+            loadRichPersonFilmographyExtras(state.browseFilter, reqId);
+        }
         var personNameEnc = encodeURIComponent(state.browseFilter.name);
         var personByIdPromise = state.browseFilter.id
-            ? fetchUserItems(uid, 'Recursive=true&IncludeItemTypes=Movie,Series&PersonIds=' + encodeURIComponent(state.browseFilter.id) + '&SortBy=CommunityRating,DateCreated&SortOrder=Descending&Limit=100&Fields=' + fields)
+            ? fetchUserItems(uid, browseQuery('PersonIds=' + encodeURIComponent(state.browseFilter.id)))
             : Promise.resolve({ Items: [] });
 
         personByIdPromise.then(function (resById) {
@@ -491,7 +521,7 @@
                 finish(byIdItems, []);
                 return null;
             }
-            return fetchUserItems(uid, 'Recursive=true&IncludeItemTypes=Movie,Series&Person=' + personNameEnc + '&SortBy=CommunityRating,DateCreated&SortOrder=Descending&Limit=100&Fields=' + fields)
+            return fetchUserItems(uid, browseQuery('Person=' + personNameEnc))
                 .then(function (resByName) {
                     finish((resByName && resByName.Items) || [], []);
                 });
@@ -524,7 +554,8 @@
         var liveTvOn = Boolean(cfg.enableLiveTv);
         var hid = Array.isArray(cfg.navHiddenBuiltIns) ? cfg.navHiddenBuiltIns.map(function (x) { return String(x || '').trim().toLowerCase(); }).filter(Boolean).join(',') : '';
         var libs = Array.isArray(cfg.navLibraryIds) ? cfg.navLibraryIds.map(function (x) { return normalizeGuid(x) || String(x || '').trim(); }).filter(Boolean).join(',') : '';
-        return String(showLibs) + '|' + String(liveTvOn) + '|' + hid + '|' + libs;
+        var ord = Array.isArray(cfg.navOrder) ? cfg.navOrder.map(function (x) { return String(x || '').trim().toLowerCase(); }).filter(Boolean).join(',') : '';
+        return String(showLibs) + '|' + String(liveTvOn) + '|' + hid + '|' + libs + '|' + ord;
     }
 
     var migratedServerUiPrefsMap = {};
@@ -555,10 +586,12 @@
                 rec.cardDensityOverride = '';
                 rec.uiScaleOverride = '';
                 rec.uiLanguageOverride = '';
+                rec.cardBadgeStyleOverride = '';
                 rec.customHomeRowOrder = [];
                 rec.customHomeHiddenRows = [];
                 rec.customNavHiddenBuiltIns = [];
                 rec.customNavLibraryIds = [];
+                rec.customNavOrder = [];
                 rec.customNavLibrariesConfigured = false;
             } else {
                 rec.uiPrefsCustomized = true;
@@ -566,9 +599,11 @@
                 if (payload.cardDensity !== undefined) { rec.cardDensityOverride = payload.cardDensity || ''; }
                 if (payload.uiScale !== undefined) { rec.uiScaleOverride = payload.uiScale || ''; }
                 if (payload.uiLanguage !== undefined) { rec.uiLanguageOverride = payload.uiLanguage || ''; }
+                if (payload.cardBadgeStyle !== undefined) { rec.cardBadgeStyleOverride = payload.cardBadgeStyle || ''; }
                 if (Array.isArray(payload.homeRowOrder)) { rec.customHomeRowOrder = payload.homeRowOrder.slice(); }
                 if (Array.isArray(payload.homeHiddenRows)) { rec.customHomeHiddenRows = payload.homeHiddenRows.slice(); }
                 if (Array.isArray(payload.navHiddenBuiltIns)) { rec.customNavHiddenBuiltIns = payload.navHiddenBuiltIns.slice(); }
+                if (Array.isArray(payload.navOrder)) { rec.customNavOrder = payload.navOrder.slice(); }
                 if (Array.isArray(payload.navLibraryIds)) {
                     rec.customNavLibraryIds = payload.navLibraryIds.slice();
                     rec.customNavLibrariesConfigured = true;
@@ -612,10 +647,12 @@
             cardDensity: (localVis && localVis.customized && localVis.density) ? localVis.density : '',
             uiScale: (localVis && localVis.customized && localVis.uiScale) ? localVis.uiScale : '',
             uiLanguage: (localVis && localVis.customized && localVis.uiLanguage) ? localVis.uiLanguage : '',
+            cardBadgeStyle: (localVis && localVis.customized && localVis.cardBadgeStyle) ? localVis.cardBadgeStyle : '',
             homeRowOrder: (localRow && localRow.customized && Array.isArray(localRow.order)) ? localRow.order : [],
             homeHiddenRows: (localRow && localRow.customized && Array.isArray(localRow.hiddenRows)) ? localRow.hiddenRows : [],
             navHiddenBuiltIns: (localNav && localNav.customized && Array.isArray(localNav.hiddenBuiltIns)) ? localNav.hiddenBuiltIns : [],
             navLibraryIds: (localNav && localNav.customized && Array.isArray(localNav.libraryIds)) ? localNav.libraryIds : null,
+            navOrder: (localNav && localNav.customized && Array.isArray(localNav.order)) ? localNav.order : [],
             navLibrariesConfigured: Boolean(localNav && localNav.customized && Array.isArray(localNav.libraryIds))
         });
     }
@@ -626,11 +663,12 @@
             return null;
         }
         var rec = findServerProfileConfigRecord(pid);
-        if (rec && rec.uiPrefsCustomized && (rec.customNavLibrariesConfigured || (Array.isArray(rec.customNavHiddenBuiltIns) && rec.customNavHiddenBuiltIns.length > 0))) {
+        if (rec && rec.uiPrefsCustomized && (rec.customNavLibrariesConfigured || (Array.isArray(rec.customNavHiddenBuiltIns) && rec.customNavHiddenBuiltIns.length > 0) || (Array.isArray(rec.customNavOrder) && rec.customNavOrder.length > 0))) {
             return {
                 customized: true,
                 hiddenBuiltIns: Array.isArray(rec.customNavHiddenBuiltIns) ? rec.customNavHiddenBuiltIns : [],
-                libraryIds: rec.customNavLibrariesConfigured && Array.isArray(rec.customNavLibraryIds) ? rec.customNavLibraryIds : undefined
+                libraryIds: rec.customNavLibrariesConfigured && Array.isArray(rec.customNavLibraryIds) ? rec.customNavLibraryIds : undefined,
+                order: Array.isArray(rec.customNavOrder) ? rec.customNavOrder : []
             };
         }
         var stored = loadJson(NAV_PROFILE_PREF_PREFIX + pid, null);
@@ -857,6 +895,20 @@
                 order.push(r.id);
             }
         });
+        var hasProfileBooksRow = !(typeof isKidsProfileActive === 'function' && isKidsProfileActive())
+            && Boolean(state.hubData && ((Array.isArray(state.hubData.allBooks) && state.hubData.allBooks.length > 0) || (Array.isArray(state.hubData.resumeBookItems) && state.hubData.resumeBookItems.length > 0)));
+        if (hasProfileBooksRow && !seen.resumebook) {
+            seen.resumebook = true;
+            var insertBookIdx = order.indexOf('nextup');
+            if (insertBookIdx === -1) {
+                insertBookIdx = order.indexOf('resume');
+            }
+            if (insertBookIdx !== -1) {
+                order.splice(insertBookIdx + 1, 0, 'resumebook');
+            } else {
+                order.push('resumebook');
+            }
+        }
 
         // If the user configured Jellyfin's Library Order (OrderedViews) without custom homesection* overrides or Admin homeRowOrder,
         // replace the generic merged New Movies / New Shows rows with per-library "Recently Added in {Library}" in exact OrderedViews order!
@@ -902,12 +954,16 @@
 
     function getEligibleUserLibraryViews(d) {
         var views = (d && Array.isArray(d.views)) ? d.views : ((state.hubData && Array.isArray(state.hubData.views)) ? state.hubData.views : []);
-        var excluded = { music: 1, books: 1, audiobooks: 1, photos: 1, playlists: 1, livetv: 1 };
+        var kidsOn = typeof isKidsProfileActive === 'function' && isKidsProfileActive();
+        var excluded = { music: 1, audiobooks: 1, photos: 1, homevideos: 1, playlists: 1, livetv: 1 };
         return views.filter(function (v) {
             if (!v || !v.Id || !v.Name) {
                 return false;
             }
             var ct = String(v.CollectionType || '').toLowerCase();
+            if (kidsOn && ct === 'books') {
+                return false;
+            }
             return !excluded[ct];
         });
     }
@@ -924,6 +980,9 @@
         if (low === 'shows' || low === 'tv shows' || low === 'tv' || low === 'series') {
             return 'series';
         }
+        if (low === 'books' || low === 'ebooks' || low === 'e-books') {
+            return 'books';
+        }
         if (low === 'collections' || low === 'boxsets' || low === 'box sets' || ct === 'boxsets') {
             return 'collections';
         }
@@ -936,6 +995,9 @@
             return true;
         }
         if (!hiddenBuiltInMap.series && (low === 'shows' || low === 'tv shows' || low === 'tv' || low === 'series')) {
+            return true;
+        }
+        if (!hiddenBuiltInMap.books && (low === 'books' || low === 'ebooks' || low === 'e-books')) {
             return true;
         }
         if (!hiddenBuiltInMap.collections && (low === 'collections' || low === 'boxsets' || low === 'box sets')) {
@@ -980,6 +1042,23 @@
         return out;
     }
 
+    function isMoviesBeforeSeriesInHomeOrder(d, eligibleViews) {
+        if (!(d && d.userHomePreferences && Array.isArray(d.userHomePreferences.orderedViews) && d.userHomePreferences.orderedViews.length > 0)) {
+            return false;
+        }
+        var firstMoviesPos = -1;
+        var firstSeriesPos = -1;
+        eligibleViews.forEach(function (v, idx) {
+            var k = matchBuiltInKindForView(v);
+            if (k === 'movies' && firstMoviesPos === -1) {
+                firstMoviesPos = idx;
+            } else if (k === 'series' && firstSeriesPos === -1) {
+                firstSeriesPos = idx;
+            }
+        });
+        return firstMoviesPos !== -1 && (firstSeriesPos === -1 || firstMoviesPos < firstSeriesPos);
+    }
+
     function getConfiguredNavPills(d) {
         d = d || state.hubData || {};
         var cfg = state.config || {};
@@ -991,20 +1070,35 @@
         var cfgLibIds = Array.isArray(cfg.navLibraryIds) ? cfg.navLibraryIds : [];
         var hasExplicitServerLibs = showLibsInNav && cfgLibIds.length > 0;
 
-        if (profPrefs && Array.isArray(profPrefs.libraryIds)) {
-            profPrefs.libraryIds.forEach(function (id) {
-                var norm = normalizeGuid(id);
-                if (norm) {
-                    visibleLibMap[norm] = true;
-                }
-            });
-        } else {
-            visibleLibMap = getDefaultVisibleLibraryIdsMap(eligibleViews, hiddenBuiltInMap);
+        var normalizeNavToken = function (raw) {
+            var s = String(raw || '').trim();
+            if (!s) {
+                return '';
+            }
+            var low = s.toLowerCase();
+            if (low.indexOf('lib:') === 0) {
+                var norm = normalizeGuid(s.slice(4));
+                return norm ? ('lib:' + norm) : '';
+            }
+            return low;
+        };
+
+        if (showLibsInNav) {
+            if (profPrefs && Array.isArray(profPrefs.libraryIds)) {
+                profPrefs.libraryIds.forEach(function (id) {
+                    var norm = normalizeGuid(id);
+                    if (norm) {
+                        visibleLibMap[norm] = true;
+                    }
+                });
+            } else {
+                visibleLibMap = getDefaultVisibleLibraryIdsMap(eligibleViews, hiddenBuiltInMap);
+            }
         }
 
         // Prevent duplicate tabs AND honor explicit unchecking of Movies / TV Shows / Collections under "Visible Jellyfin libraries"
         var suppressBuiltIn = {};
-        if (showLibsInNav) {
+        if (showLibsInNav && (Object.keys(visibleLibMap).length > 0 || (hasExplicitServerLibs && !profPrefs))) {
             eligibleViews.forEach(function (v) {
                 var kind = matchBuiltInKindForView(v);
                 if (!kind) {
@@ -1020,23 +1114,7 @@
         }
 
         var pills = [{ id: 'all', label: sfT('nav_home'), hide: false }];
-        var moviesBeforeSeries = false;
-        if (d.userHomePreferences && Array.isArray(d.userHomePreferences.orderedViews) && d.userHomePreferences.orderedViews.length > 0) {
-            var firstMoviesPos = -1;
-            var firstSeriesPos = -1;
-            eligibleViews.forEach(function (v, idx) {
-                var k = matchBuiltInKindForView(v);
-                if (k === 'movies' && firstMoviesPos === -1) {
-                    firstMoviesPos = idx;
-                } else if (k === 'series' && firstSeriesPos === -1) {
-                    firstSeriesPos = idx;
-                }
-            });
-            if (firstMoviesPos !== -1 && (firstSeriesPos === -1 || firstMoviesPos < firstSeriesPos)) {
-                moviesBeforeSeries = true;
-            }
-        }
-        if (moviesBeforeSeries) {
+        if (isMoviesBeforeSeriesInHomeOrder(d, eligibleViews)) {
             if (!hiddenBuiltInMap.movies && !suppressBuiltIn.movies) {
                 pills.push({ id: 'movies', label: sfT('nav_movies'), hide: !d.allMovies.length });
             }
@@ -1050,6 +1128,11 @@
             if (!hiddenBuiltInMap.movies && !suppressBuiltIn.movies) {
                 pills.push({ id: 'movies', label: sfT('nav_movies'), hide: !d.allMovies.length });
             }
+        }
+        if (!hiddenBuiltInMap.books && !suppressBuiltIn.books) {
+            var hasBooksTab = !(typeof isKidsProfileActive === 'function' && isKidsProfileActive())
+                && Boolean((Array.isArray(d.allBooks) && d.allBooks.length > 0) || (Array.isArray(d.resumeBookItems) && d.resumeBookItems.length > 0));
+            pills.push({ id: 'books', label: sfT('nav_books'), hide: !hasBooksTab });
         }
         if (!hiddenBuiltInMap.hot) {
             pills.push({ id: 'hot', label: sfT('nav_hot'), hide: !(d.allMovies.length || d.allSeries.length) });
@@ -1090,6 +1173,38 @@
         if (!hiddenBuiltInMap.mylist) {
             pills.push({ id: 'mylist', label: sfT('nav_mylist'), hide: false });
         }
+
+        var rawOrder = (profPrefs && Array.isArray(profPrefs.order) && profPrefs.order.length > 0)
+            ? profPrefs.order
+            : (Array.isArray(cfg.navOrder) ? cfg.navOrder : []);
+        if (rawOrder.length > 0 && pills.length > 2) {
+            var rankMap = {};
+            var rankCounter = 0;
+            rawOrder.forEach(function (tok) {
+                var norm = normalizeNavToken(tok);
+                if (norm && norm !== 'all' && !Object.prototype.hasOwnProperty.call(rankMap, norm)) {
+                    rankMap[norm] = rankCounter++;
+                }
+            });
+            if (rankCounter > 0) {
+                var homePill = pills[0];
+                var rest = pills.slice(1).map(function (p, origIdx) {
+                    var pKey = p.view ? ('lib:' + normalizeGuid(p.view.Id)) : String(p.id || '').toLowerCase();
+                    return {
+                        pill: p,
+                        origIdx: origIdx,
+                        rank: Object.prototype.hasOwnProperty.call(rankMap, pKey) ? rankMap[pKey] : 9999
+                    };
+                });
+                rest.sort(function (a, b) {
+                    if (a.rank !== b.rank) {
+                        return a.rank - b.rank;
+                    }
+                    return a.origIdx - b.origIdx;
+                });
+                pills = [homePill].concat(rest.map(function (x) { return x.pill; }));
+            }
+        }
         return pills;
     }
 
@@ -1100,13 +1215,14 @@
         }
         var rec = findServerProfileConfigRecord(pid);
         if (rec && state.configFresh) {
-            if (rec.uiPrefsCustomized && (rec.visualPresetOverride || rec.cardDensityOverride || rec.uiScaleOverride || rec.uiLanguageOverride)) {
+            if (rec.uiPrefsCustomized && (rec.visualPresetOverride || rec.cardDensityOverride || rec.uiScaleOverride || rec.uiLanguageOverride || rec.cardBadgeStyleOverride)) {
                 var synced = {
                     customized: true,
                     preset: rec.visualPresetOverride || '',
                     density: rec.cardDensityOverride || '',
                     uiScale: rec.uiScaleOverride || '',
-                    uiLanguage: rec.uiLanguageOverride || ''
+                    uiLanguage: rec.uiLanguageOverride || '',
+                    cardBadgeStyle: rec.cardBadgeStyleOverride || ''
                 };
                 saveJson(VISUAL_PREF_PREFIX + pid, synced);
                 return synced;
@@ -1114,13 +1230,14 @@
             saveJson(VISUAL_PREF_PREFIX + pid, null);
             return null;
         }
-        if (rec && rec.uiPrefsCustomized && (rec.visualPresetOverride || rec.cardDensityOverride || rec.uiScaleOverride || rec.uiLanguageOverride)) {
+        if (rec && rec.uiPrefsCustomized && (rec.visualPresetOverride || rec.cardDensityOverride || rec.uiScaleOverride || rec.uiLanguageOverride || rec.cardBadgeStyleOverride)) {
             return {
                 customized: true,
                 preset: rec.visualPresetOverride || '',
                 density: rec.cardDensityOverride || '',
                 uiScale: rec.uiScaleOverride || '',
-                uiLanguage: rec.uiLanguageOverride || ''
+                uiLanguage: rec.uiLanguageOverride || '',
+                cardBadgeStyle: rec.cardBadgeStyleOverride || ''
             };
         }
         var stored = loadJson(VISUAL_PREF_PREFIX + pid, null);
@@ -1135,14 +1252,15 @@
         var nextScale = targetScale === 'large' ? 'large' : 'standard';
         var cfg = state.config || {};
         var serverDefScale = String(cfg.uiScale || 'standard').toLowerCase() === 'large' ? 'large' : 'standard';
-        var curVis = getProfileVisualPrefs() || { customized: false, preset: '', density: '', uiScale: '', uiLanguage: '' };
+        var curVis = getProfileVisualPrefs() || { customized: false, preset: '', density: '', uiScale: '', uiLanguage: '', cardBadgeStyle: '' };
         var scaleOverride = nextScale === serverDefScale ? '' : nextScale;
         var nextVis = {
-            customized: Boolean(curVis.preset || curVis.density || scaleOverride || curVis.uiLanguage),
+            customized: Boolean(curVis.preset || curVis.density || scaleOverride || curVis.uiLanguage || curVis.cardBadgeStyle),
             preset: curVis.preset || '',
             density: curVis.density || '',
             uiScale: scaleOverride,
-            uiLanguage: curVis.uiLanguage || ''
+            uiLanguage: curVis.uiLanguage || '',
+            cardBadgeStyle: curVis.cardBadgeStyle || ''
         };
         saveProfileVisualPrefs(nextVis.customized ? nextVis : null);
         syncProfileUiPreferencesToServer({ uiScale: scaleOverride });
@@ -1172,11 +1290,14 @@
         var uiScale = rawScale === 'large' ? 'large' : 'standard';
         var rawLang = String((prof && prof.uiLanguage) || cfg.uiLanguage || 'auto').trim().toLowerCase();
         var uiLanguage = normalizeUiLanguageCode(rawLang);
+        var rawBadge = String((prof && prof.cardBadgeStyle) || cfg.cardBadgeStyle || 'pills').trim().toLowerCase();
+        var cardBadgeStyle = (rawBadge === 'strip' || rawBadge === 'ribbon' || rawBadge === 'off') ? rawBadge : 'pills';
         return {
             preset: preset,
             density: density,
             uiScale: uiScale,
             uiLanguage: uiLanguage,
+            cardBadgeStyle: cardBadgeStyle,
             resolvedLang: getEffectiveUiLanguage(uiLanguage !== 'auto' ? uiLanguage : undefined),
             customized: Boolean(prof && prof.customized)
         };
@@ -1186,7 +1307,8 @@
         if (!document.body) {
             return;
         }
-        if (typeof isAdminConfigRoute === 'function' && isAdminConfigRoute()) {
+        syncDashboardThemeClasses(overridePreset);
+        if (isAdminConfigRoute()) {
             document.body.removeAttribute('data-bfx-preset');
             document.body.removeAttribute('data-bfx-density');
             document.body.removeAttribute('data-bfx-ui-size');
@@ -1210,11 +1332,16 @@
         if (document.body.getAttribute('data-bfx-lang') !== lang) {
             document.body.setAttribute('data-bfx-lang', lang);
         }
+        if (typeof applySubtitleStylePrefs === 'function') {
+            applySubtitleStylePrefs();
+        }
     }
 
     function openNavCustomizeModal() {
         var d = state.hubData || {};
-        var eligibleViews = getEligibleUserLibraryViews(d);
+        var cfg = state.config || {};
+        var showLibsInNav = cfg.showLibrariesInNav !== false;
+        var eligibleViews = showLibsInNav ? getEligibleUserLibraryViews(d) : [];
         var profPrefs = getProfileNavPrefs();
         var hiddenMap = getEffectiveHiddenBuiltInNavMap();
         var visibleLibMap = (profPrefs && Array.isArray(profPrefs.libraryIds))
@@ -1225,11 +1352,20 @@
             })()
             : getDefaultVisibleLibraryIdsMap(eligibleViews, hiddenMap);
 
+        var isKidsNow = typeof isKidsProfileActive === 'function' && isKidsProfileActive();
+        var hasBooksAvailable = !isKidsNow && Boolean(
+            (Array.isArray(d.allBooks) && d.allBooks.length > 0)
+            || (Array.isArray(d.resumeBookItems) && d.resumeBookItems.length > 0)
+            || eligibleViews.some(function (v) { return String(v.CollectionType || '').toLowerCase() === 'books'; })
+        );
         var builtIns = [
             { id: 'series', label: 'Shows' },
-            { id: 'movies', label: 'Movies' },
-            { id: 'hot', label: 'New & Popular' }
+            { id: 'movies', label: 'Movies' }
         ];
+        if (hasBooksAvailable) {
+            builtIns.push({ id: 'books', label: 'Books' });
+        }
+        builtIns.push({ id: 'hot', label: 'New & Popular' });
         if (typeof isLiveTvEnabledForCurrentProfile === 'function' && isLiveTvEnabledForCurrentProfile()) {
             builtIns.push({ id: 'livetv', label: 'Live TV' });
         }
@@ -1239,33 +1375,96 @@
             { id: 'mylist', label: 'My List' }
         );
 
-        var builtInRowsHtml = ''
-            + '<label class="bfx-nav-cust-chip is-locked">'
-            + '  <input type="checkbox" checked disabled />'
-            + '  <span>Home</span><small>Pinned</small>'
-            + '</label>'
-            + builtIns.map(function (b) {
-                var on = !hiddenMap[b.id];
-                return ''
-                    + '<label class="bfx-nav-cust-chip">'
-                    + '  <input type="checkbox" data-nav-builtin="' + escapeHtml(b.id) + '"' + (on ? ' checked' : '') + ' />'
-                    + '  <span>' + escapeHtml(b.label) + '</span>'
-                    + '</label>';
-            }).join('');
+        var draftNavHidden = {};
+        Object.keys(hiddenMap).forEach(function (k) { draftNavHidden[k] = true; });
+        var draftNavLibChecked = {};
+        eligibleViews.forEach(function (v) {
+            var norm = normalizeGuid(v.Id);
+            if (norm) {
+                draftNavLibChecked[norm] = Boolean(visibleLibMap[norm]);
+            }
+        });
 
-        var libRowsHtml = eligibleViews.length > 0
-            ? eligibleViews.map(function (v) {
-                var norm = normalizeGuid(v.Id);
-                var on = Boolean(visibleLibMap[norm]);
-                var ct = String(v.CollectionType || '').toLowerCase();
-                var badge = ct === 'tvshows' ? 'TV' : (ct === 'movies' ? 'Movies' : (ct === 'boxsets' ? 'BoxSets' : 'Library'));
-                return ''
-                    + '<label class="bfx-nav-cust-chip">'
-                    + '  <input type="checkbox" data-nav-lib-id="' + escapeHtml(v.Id) + '"' + (on ? ' checked' : '') + ' />'
-                    + '  <span>' + escapeHtml(v.Name) + '</span><small>' + escapeHtml(badge) + '</small>'
-                    + '</label>';
-            }).join('')
-            : '<div class="streamflix-modal-text" style="margin:4px 0 0;">No accessible media libraries loaded yet.</div>';
+        var normalizeModalNavToken = function (raw) {
+            var s = String(raw || '').trim();
+            if (!s) {
+                return '';
+            }
+            var low = s.toLowerCase();
+            if (low.indexOf('lib:') === 0) {
+                var norm = normalizeGuid(s.slice(4));
+                return norm ? ('lib:' + norm) : '';
+            }
+            return low;
+        };
+
+        // Effective server default for this profile: built-ins (honoring Jellyfin's Movies-before-Shows view order) + libraries,
+        // then re-ranked by the admin's server nav order exactly like getConfiguredNavPills.
+        var buildDefaultModalNavOrder = function () {
+            var pre = [];
+            var post = [];
+            builtIns.forEach(function (b) {
+                if (b.id === 'collections' || b.id === 'top10' || b.id === 'mylist') {
+                    post.push(b.id);
+                } else {
+                    pre.push(b.id);
+                }
+            });
+            if (isMoviesBeforeSeriesInHomeOrder(d, getEligibleUserLibraryViews(d))) {
+                var sIdx = pre.indexOf('series');
+                var mIdx = pre.indexOf('movies');
+                if (sIdx !== -1 && mIdx !== -1) {
+                    pre[sIdx] = 'movies';
+                    pre[mIdx] = 'series';
+                }
+            }
+            var libToks = eligibleViews.map(function (v) { return 'lib:' + normalizeGuid(v.Id); }).filter(function (t) { return t !== 'lib:'; });
+            var base = pre.concat(libToks, post);
+            var ranked = [];
+            (Array.isArray(cfg.navOrder) ? cfg.navOrder : []).forEach(function (tok) {
+                var norm = normalizeModalNavToken(tok);
+                if (norm && base.indexOf(norm) !== -1 && ranked.indexOf(norm) === -1) {
+                    ranked.push(norm);
+                }
+            });
+            base.forEach(function (tok) {
+                if (ranked.indexOf(tok) === -1) {
+                    ranked.push(tok);
+                }
+            });
+            return ranked;
+        };
+
+        var defaultModalNavOrder = buildDefaultModalNavOrder();
+        var initialNavOrderSrc = (profPrefs && Array.isArray(profPrefs.order) && profPrefs.order.length > 0)
+            ? profPrefs.order
+            : defaultModalNavOrder;
+        var draftNavOrder = [];
+        var seenNavTok = {};
+        initialNavOrderSrc.forEach(function (tok) {
+            var norm = normalizeModalNavToken(tok);
+            if (norm && norm !== 'all' && !seenNavTok[norm]) {
+                seenNavTok[norm] = true;
+                draftNavOrder.push(norm);
+            }
+        });
+        defaultModalNavOrder.forEach(function (tok) {
+            if (!seenNavTok[tok]) {
+                seenNavTok[tok] = true;
+                if (tok.indexOf('lib:') === 0) {
+                    var cIdx = draftNavOrder.indexOf('collections');
+                    if (cIdx !== -1) {
+                        draftNavOrder.splice(cIdx, 0, tok);
+                        return;
+                    }
+                }
+                draftNavOrder.push(tok);
+            }
+        });
+        var isDraftNavOrderCustom = function () {
+            var curFiltered = draftNavOrder.filter(function (t) { return defaultModalNavOrder.indexOf(t) !== -1; });
+            return curFiltered.join(',') !== defaultModalNavOrder.join(',');
+        };
 
         var profRowPrefs = getProfileHomeRowPrefs();
         var profVisualPrefs = getProfileVisualPrefs();
@@ -1274,6 +1473,10 @@
         var draftDensity = effVisual.density;
         var draftUiScale = effVisual.uiScale;
         var draftUiLanguage = (profVisualPrefs && profVisualPrefs.uiLanguage) ? normalizeUiLanguageCode(profVisualPrefs.uiLanguage) : effVisual.uiLanguage;
+        var draftCardBadgeStyle = (profVisualPrefs && profVisualPrefs.cardBadgeStyle) ? String(profVisualPrefs.cardBadgeStyle).trim().toLowerCase() : '';
+        if (draftCardBadgeStyle && draftCardBadgeStyle !== 'pills' && draftCardBadgeStyle !== 'strip' && draftCardBadgeStyle !== 'ribbon' && draftCardBadgeStyle !== 'off') {
+            draftCardBadgeStyle = '';
+        }
         var heroAudioServerAllowed = isHeroTrailerAudioAllowed() && (state.config && state.config.enableHeroTrailerPreview !== false);
         var draftHeroAudioMuted = isHeroPreviewCurrentlyMuted();
         var effRowPlan = getEffectiveHomeRowPlan();
@@ -1296,6 +1499,13 @@
             { id: 'standard', label: 'Standard' },
             { id: 'large', label: 'Large' }
         ];
+        var badgeStyleSpecs = [
+            { id: '', label: 'Default' },
+            { id: 'pills', label: 'Pills' },
+            { id: 'strip', label: 'Strip' },
+            { id: 'ribbon', label: 'Ribbon' },
+            { id: 'off', label: 'Off' }
+        ];
         var presetsHtml = presetSpecs.map(function (ps) {
             var act = ps.id === draftPreset ? ' is-active' : '';
             return ''
@@ -1311,6 +1521,10 @@
         var densityHtml = densitySpecs.map(function (ds) {
             var act = ds.id === draftDensity ? ' is-active' : '';
             return '<button type="button" class="bfx-density-pill' + act + '" data-vis-density="' + ds.id + '">' + escapeHtml(ds.label) + '</button>';
+        }).join('');
+        var badgeStyleHtml = badgeStyleSpecs.map(function (bs) {
+            var act = bs.id === draftCardBadgeStyle ? ' is-active' : '';
+            return '<button type="button" class="bfx-density-pill' + act + '" data-vis-badge-style="' + bs.id + '">' + escapeHtml(bs.label) + '</button>';
         }).join('');
         var langOptionsHtml = SF_SUPPORTED_LANGUAGES.map(function (lg) {
             var sel = lg.code === draftUiLanguage ? ' selected' : '';
@@ -1336,6 +1550,7 @@
             + '    <div class="bfx-density-card">'
             + '      <div class="bfx-density-row"><span>' + escapeHtml(sfT('ui_size')) + '</span><div class="bfx-density-pills" id="bfx-vis-uiscale-pills">' + uiScaleHtml + '</div></div>'
             + '      <div class="bfx-density-row"><span>Card Size</span><div class="bfx-density-pills" id="bfx-vis-density-pills">' + densityHtml + '</div></div>'
+            + '      <div class="bfx-density-row"><span>Poster Badges</span><div class="bfx-density-pills" id="bfx-vis-badge-style-pills">' + badgeStyleHtml + '</div></div>'
             + '      <div class="bfx-density-row"><span>' + escapeHtml(sfT('app_language')) + '</span><select id="bfx-vis-lang-select" class="streamflix-select bfx-vis-lang-select">' + langOptionsHtml + '</select></div>'
             + (heroAudioServerAllowed
                 ? ('      <div class="bfx-density-row"><span>Hero Trailer Audio</span><div class="bfx-density-pills" id="bfx-vis-heroaudio-pills">'
@@ -1346,12 +1561,21 @@
             + '    </div>'
             + '  </div>'
             + '  <div class="bfx-nav-cust-section">'
-            + '    <div class="bfx-nav-cust-label">Built-In Tabs</div>'
-            + '    <div class="bfx-nav-cust-grid">' + builtInRowsHtml + '</div>'
+            + '    <div class="bfx-nav-cust-label-row"><span class="bfx-nav-cust-label">Built-In Tabs</span><span class="bfx-nav-cust-hint">Drag or use arrows to reorder</span></div>'
+            + '    <div class="bfx-nav-cust-grid" id="bfx-prof-nav-builtins-grid"></div>'
             + '  </div>'
+            + (showLibsInNav
+                ? ('  <div class="bfx-nav-cust-section">'
+                    + '    <div class="bfx-nav-cust-label-row"><span class="bfx-nav-cust-label">Your Jellyfin Libraries</span><span class="bfx-nav-cust-hint">Checked matching libraries replace built-in tabs</span></div>'
+                    + '    <div class="bfx-nav-cust-grid" id="bfx-prof-nav-libs-grid"></div>'
+                    + '  </div>')
+                : '')
             + '  <div class="bfx-nav-cust-section">'
-            + '    <div class="bfx-nav-cust-label">Your Jellyfin Libraries</div>'
-            + '    <div class="bfx-nav-cust-grid">' + libRowsHtml + '</div>'
+            + '    <div class="bfx-nav-cust-label-row">'
+            + '      <span class="bfx-nav-cust-label">Top Bar Order</span>'
+            + '      <button type="button" class="streamflix-ghost-btn bfx-nav-order-reset-btn" id="bfx-prof-nav-order-reset">Reset Order</button>'
+            + '    </div>'
+            + '    <div class="bfx-nav-order-preview-strip" id="bfx-prof-nav-order-strip"></div>'
             + '  </div>'
             + '  <div class="bfx-nav-cust-section" style="margin-bottom:0;">'
             + '    <div class="bfx-nav-cust-label">Home Screen Row Order</div>'
@@ -1376,6 +1600,281 @@
                 }
             }
         });
+
+        var builtInsHostEl = m.modal.querySelector('#bfx-prof-nav-builtins-grid');
+        var libsHostEl = m.modal.querySelector('#bfx-prof-nav-libs-grid');
+        var navStripEl = m.modal.querySelector('#bfx-prof-nav-order-strip');
+        var navResetOrderBtn = m.modal.querySelector('#bfx-prof-nav-order-reset');
+
+        var swapDraftNavTokens = function (tokA, tokB) {
+            var idxA = draftNavOrder.indexOf(tokA);
+            var idxB = draftNavOrder.indexOf(tokB);
+            if (idxA === -1 || idxB === -1 || idxA === idxB) {
+                return false;
+            }
+            var tmp = draftNavOrder[idxA];
+            draftNavOrder[idxA] = draftNavOrder[idxB];
+            draftNavOrder[idxB] = tmp;
+            return true;
+        };
+
+        var moveDraftNavToken = function (dragTok, targetTok) {
+            var fromIdx = draftNavOrder.indexOf(dragTok);
+            var toIdx = draftNavOrder.indexOf(targetTok);
+            if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) {
+                return false;
+            }
+            draftNavOrder.splice(fromIdx, 1);
+            var insIdx = draftNavOrder.indexOf(targetTok);
+            if (insIdx === -1) {
+                draftNavOrder.push(dragTok);
+            } else {
+                draftNavOrder.splice(fromIdx < toIdx ? insIdx + 1 : insIdx, 0, dragTok);
+            }
+            return true;
+        };
+
+        var bindModalNavDrag = function (host, selector, attrName, onDropFn) {
+            if (!host) {
+                return;
+            }
+            var dragTok = '';
+            Array.prototype.forEach.call(host.querySelectorAll(selector), function (el) {
+                el.addEventListener('dragstart', function (ev) {
+                    dragTok = el.getAttribute(attrName) || '';
+                    el.classList.add('is-dragging');
+                    if (ev.dataTransfer) {
+                        ev.dataTransfer.effectAllowed = 'move';
+                        try { ev.dataTransfer.setData('text/plain', dragTok); } catch (e) {}
+                    }
+                });
+                el.addEventListener('dragend', function () {
+                    dragTok = '';
+                    el.classList.remove('is-dragging');
+                    Array.prototype.forEach.call(host.querySelectorAll('.is-drag-over'), function (x) {
+                        x.classList.remove('is-drag-over');
+                    });
+                });
+                el.addEventListener('dragover', function (ev) {
+                    if (!dragTok) {
+                        return;
+                    }
+                    var tTok = el.getAttribute(attrName) || '';
+                    if (tTok && tTok !== dragTok) {
+                        ev.preventDefault();
+                        el.classList.add('is-drag-over');
+                    }
+                });
+                el.addEventListener('dragleave', function () {
+                    el.classList.remove('is-drag-over');
+                });
+                el.addEventListener('drop', function (ev) {
+                    var tTok = el.getAttribute(attrName) || '';
+                    el.classList.remove('is-drag-over');
+                    if (!dragTok || !tTok || dragTok === tTok) {
+                        return;
+                    }
+                    ev.preventDefault();
+                    onDropFn(dragTok, tTok);
+                });
+            });
+        };
+
+        var restoreModalNavFocus = function (host, tok, dir, dirAttr) {
+            if (!host || !tok) {
+                return;
+            }
+            var btn = host.querySelector('button[data-nav-tok="' + tok + '"][' + dirAttr + '="' + dir + '"]');
+            if (!btn || btn.disabled) {
+                btn = host.querySelector('button[data-nav-tok="' + tok + '"]:not(:disabled)');
+            }
+            if (btn) {
+                try { btn.focus(); } catch (e) {}
+            }
+        };
+
+        var bindModalNavMoves = function (host, moveAttr, orderedTokens, hostKey) {
+            Array.prototype.forEach.call(host.querySelectorAll('button[' + moveAttr + ']'), function (btn) {
+                btn.addEventListener('click', function (ev) {
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                    var tok = btn.getAttribute('data-nav-tok') || '';
+                    var dir = parseInt(btn.getAttribute(moveAttr), 10) || 0;
+                    var cur = orderedTokens.indexOf(tok);
+                    var nxtTok = cur === -1 ? '' : (orderedTokens[cur + dir] || '');
+                    if (nxtTok && swapDraftNavTokens(tok, nxtTok)) {
+                        renderModalNavControls({ host: hostKey, tok: tok, dir: dir });
+                    }
+                });
+            });
+        };
+
+        var renderModalNavControls = function (focusTarget) {
+            var builtInMap = {};
+            builtIns.forEach(function (b) { builtInMap[b.id] = b; });
+            var orderedBuiltIns = [];
+            draftNavOrder.forEach(function (tok) {
+                if (builtInMap[tok]) {
+                    orderedBuiltIns.push(builtInMap[tok]);
+                }
+            });
+            builtIns.forEach(function (b) {
+                if (!orderedBuiltIns.some(function (x) { return x.id === b.id; })) {
+                    orderedBuiltIns.push(b);
+                }
+            });
+
+            if (builtInsHostEl) {
+                builtInsHostEl.innerHTML = ''
+                    + '<label class="bfx-nav-cust-chip is-locked">'
+                    + '  <input type="checkbox" checked disabled />'
+                    + '  <span>Home</span><small>Pinned</small>'
+                    + '</label>'
+                    + orderedBuiltIns.map(function (b, idx) {
+                        var on = !draftNavHidden[b.id];
+                        return ''
+                            + '<label class="bfx-nav-cust-chip is-sortable' + (on ? '' : ' is-unchecked') + '" draggable="true" data-nav-bi-tok="' + escapeHtml(b.id) + '">'
+                            + '  <input type="checkbox" data-nav-builtin="' + escapeHtml(b.id) + '"' + (on ? ' checked' : '') + ' />'
+                            + '  <span>' + escapeHtml(b.label) + '</span>'
+                            + '  <span class="bfx-nav-chip-arrows">'
+                            + '    <button type="button" class="bfx-nav-chip-move" data-nav-bi-move="-1" data-nav-tok="' + escapeHtml(b.id) + '"' + (idx === 0 ? ' disabled' : '') + ' title="Move left" aria-label="Move ' + escapeHtml(b.label) + ' left">&#8249;</button>'
+                            + '    <button type="button" class="bfx-nav-chip-move" data-nav-bi-move="1" data-nav-tok="' + escapeHtml(b.id) + '"' + (idx === orderedBuiltIns.length - 1 ? ' disabled' : '') + ' title="Move right" aria-label="Move ' + escapeHtml(b.label) + ' right">&#8250;</button>'
+                            + '  </span>'
+                            + '</label>';
+                    }).join('');
+
+                Array.prototype.forEach.call(builtInsHostEl.querySelectorAll('input[data-nav-builtin]'), function (cb) {
+                    cb.addEventListener('change', function () {
+                        var bid = cb.getAttribute('data-nav-builtin');
+                        if (bid) {
+                            if (cb.checked) { delete draftNavHidden[bid]; }
+                            else { draftNavHidden[bid] = true; }
+                        }
+                        renderModalNavControls();
+                    });
+                });
+                bindModalNavMoves(builtInsHostEl, 'data-nav-bi-move', orderedBuiltIns.map(function (b) { return b.id; }), 'builtins');
+                bindModalNavDrag(builtInsHostEl, '[data-nav-bi-tok]', 'data-nav-bi-tok', function (dTok, tTok) {
+                    if (moveDraftNavToken(dTok, tTok)) {
+                        renderModalNavControls();
+                    }
+                });
+            }
+
+            var viewByTok = {};
+            eligibleViews.forEach(function (v) {
+                var norm = normalizeGuid(v.Id);
+                if (norm) { viewByTok['lib:' + norm] = v; }
+            });
+            var orderedViews = [];
+            draftNavOrder.forEach(function (tok) {
+                if (viewByTok[tok]) {
+                    orderedViews.push(viewByTok[tok]);
+                }
+            });
+            eligibleViews.forEach(function (v) {
+                if (orderedViews.indexOf(v) === -1) {
+                    orderedViews.push(v);
+                }
+            });
+
+            if (libsHostEl) {
+                if (orderedViews.length > 0) {
+                    libsHostEl.innerHTML = orderedViews.map(function (v, idx) {
+                        var norm = normalizeGuid(v.Id);
+                        var tok = 'lib:' + norm;
+                        var on = Boolean(draftNavLibChecked[norm]);
+                        var ct = String(v.CollectionType || '').toLowerCase();
+                        var badge = ct === 'tvshows' ? 'TV' : (ct === 'movies' ? 'Movies' : (ct === 'books' ? 'Books' : (ct === 'boxsets' ? 'BoxSets' : 'Library')));
+                        return ''
+                            + '<label class="bfx-nav-cust-chip is-sortable' + (on ? '' : ' is-unchecked') + '" draggable="true" data-nav-lib-tok="' + escapeHtml(tok) + '">'
+                            + '  <input type="checkbox" data-nav-lib-id="' + escapeHtml(v.Id) + '"' + (on ? ' checked' : '') + ' />'
+                            + '  <span>' + escapeHtml(v.Name) + '</span><small>' + escapeHtml(badge) + '</small>'
+                            + '  <span class="bfx-nav-chip-arrows">'
+                            + '    <button type="button" class="bfx-nav-chip-move" data-nav-lib-move="-1" data-nav-tok="' + escapeHtml(tok) + '"' + (idx === 0 ? ' disabled' : '') + ' title="Move left" aria-label="Move ' + escapeHtml(v.Name) + ' left">&#8249;</button>'
+                            + '    <button type="button" class="bfx-nav-chip-move" data-nav-lib-move="1" data-nav-tok="' + escapeHtml(tok) + '"' + (idx === orderedViews.length - 1 ? ' disabled' : '') + ' title="Move right" aria-label="Move ' + escapeHtml(v.Name) + ' right">&#8250;</button>'
+                            + '  </span>'
+                            + '</label>';
+                    }).join('');
+                    Array.prototype.forEach.call(libsHostEl.querySelectorAll('input[data-nav-lib-id]'), function (cb) {
+                        cb.addEventListener('change', function () {
+                            var norm = normalizeGuid(cb.getAttribute('data-nav-lib-id'));
+                            if (norm) {
+                                draftNavLibChecked[norm] = cb.checked;
+                            }
+                            renderModalNavControls();
+                        });
+                    });
+                    bindModalNavMoves(libsHostEl, 'data-nav-lib-move', orderedViews.map(function (v) { return 'lib:' + normalizeGuid(v.Id); }), 'libs');
+                    bindModalNavDrag(libsHostEl, '[data-nav-lib-tok]', 'data-nav-lib-tok', function (dTok, tTok) {
+                        if (moveDraftNavToken(dTok, tTok)) {
+                            renderModalNavControls();
+                        }
+                    });
+                } else {
+                    libsHostEl.innerHTML = '<div class="streamflix-modal-text" style="margin:4px 0 0;">No accessible media libraries loaded yet.</div>';
+                }
+            }
+
+            if (navStripEl) {
+                var suppressBuiltIn = {};
+                orderedViews.forEach(function (v) {
+                    var norm = normalizeGuid(v.Id);
+                    if (draftNavLibChecked[norm]) {
+                        var kind = matchBuiltInKindForView(v);
+                        if (kind) { suppressBuiltIn[kind] = true; }
+                    }
+                });
+                var activePreview = [];
+                draftNavOrder.forEach(function (tok) {
+                    if (builtInMap[tok]) {
+                        if (!draftNavHidden[tok] && !suppressBuiltIn[tok]) {
+                            activePreview.push({ token: tok, label: builtInMap[tok].label });
+                        }
+                    } else if (viewByTok[tok]) {
+                        var norm = normalizeGuid(viewByTok[tok].Id);
+                        if (draftNavLibChecked[norm]) {
+                            activePreview.push({ token: tok, label: viewByTok[tok].Name });
+                        }
+                    }
+                });
+                navStripEl.innerHTML = ''
+                    + '<span class="bfx-nav-preview-pill is-pinned"><span>Home</span><small>Pinned</small></span>'
+                    + activePreview.map(function (p, idx) {
+                        return ''
+                            + '<span class="bfx-nav-preview-pill" draggable="true" data-nav-prev-tok="' + escapeHtml(p.token) + '">'
+                            + '  <span>' + escapeHtml(p.label) + '</span>'
+                            + '  <button type="button" class="bfx-nav-chip-move" data-nav-prev-move="-1" data-nav-tok="' + escapeHtml(p.token) + '"' + (idx === 0 ? ' disabled' : '') + ' title="Move left" aria-label="Move ' + escapeHtml(p.label) + ' left">&#8249;</button>'
+                            + '  <button type="button" class="bfx-nav-chip-move" data-nav-prev-move="1" data-nav-tok="' + escapeHtml(p.token) + '"' + (idx === activePreview.length - 1 ? ' disabled' : '') + ' title="Move right" aria-label="Move ' + escapeHtml(p.label) + ' right">&#8250;</button>'
+                            + '</span>';
+                    }).join('');
+                bindModalNavMoves(navStripEl, 'data-nav-prev-move', activePreview.map(function (p) { return p.token; }), 'strip');
+                bindModalNavDrag(navStripEl, '[data-nav-prev-tok]', 'data-nav-prev-tok', function (dTok, tTok) {
+                    if (moveDraftNavToken(dTok, tTok)) {
+                        renderModalNavControls();
+                    }
+                });
+            }
+
+            if (navResetOrderBtn) {
+                navResetOrderBtn.disabled = !isDraftNavOrderCustom();
+            }
+
+            if (focusTarget) {
+                var focusAttrs = { builtins: [builtInsHostEl, 'data-nav-bi-move'], libs: [libsHostEl, 'data-nav-lib-move'], strip: [navStripEl, 'data-nav-prev-move'] };
+                var fa = focusAttrs[focusTarget.host];
+                if (fa) {
+                    restoreModalNavFocus(fa[0], focusTarget.tok, focusTarget.dir, fa[1]);
+                }
+            }
+        };
+        if (navResetOrderBtn) {
+            navResetOrderBtn.addEventListener('click', function () {
+                draftNavOrder = defaultModalNavOrder.slice();
+                renderModalNavControls();
+            });
+        }
+        renderModalNavControls();
 
         Array.prototype.forEach.call(m.modal.querySelectorAll('[data-vis-preset]'), function (pBtn) {
             pBtn.addEventListener('click', function () {
@@ -1404,6 +1903,14 @@
                 applyVisualPresetAndDensity(draftPreset, draftDensity, draftUiScale, draftUiLanguage);
             });
         });
+        Array.prototype.forEach.call(m.modal.querySelectorAll('[data-vis-badge-style]'), function (bBtn) {
+            bBtn.addEventListener('click', function () {
+                draftCardBadgeStyle = bBtn.getAttribute('data-vis-badge-style') || '';
+                Array.prototype.forEach.call(m.modal.querySelectorAll('[data-vis-badge-style]'), function (b) {
+                    b.classList.toggle('is-active', b === bBtn);
+                });
+            });
+        });
         var langSelectEl = m.modal.querySelector('#bfx-vis-lang-select');
         if (langSelectEl) {
             langSelectEl.addEventListener('change', function () {
@@ -1430,17 +1937,17 @@
             activerecordings: 'Active Recordings'
         };
         CANONICAL_HOME_ROW_SPECS.forEach(function (r) { rowTitleMap[r.id] = r.label; });
-        var renderModalHomeRows = function () {
+        var renderModalHomeRows = function (focusRowId, focusDir) {
             if (!rowHostEl) {
                 return;
             }
             var shownOrder = draftRowOrder.filter(function (rid) {
-                return rid !== 'livetv' || liveTvOnNowAllowed;
+                return (rid !== 'livetv' || liveTvOnNowAllowed) && (rid !== 'resumebook' || hasBooksAvailable);
             });
             rowHostEl.innerHTML = shownOrder.map(function (rid, idx) {
                 var on = !draftRowHidden[rid];
                 return ''
-                    + '<div class="bfx-home-row-cust-item" data-cust-row="' + escapeHtml(rid) + '">'
+                    + '<div class="bfx-home-row-cust-item' + (on ? '' : ' is-hidden-row') + (focusRowId === rid ? ' is-moved' : '') + '" data-cust-row="' + escapeHtml(rid) + '">'
                     + '  <label class="bfx-home-row-cust-lbl">'
                     + '    <input type="checkbox" data-cust-row-cb="' + escapeHtml(rid) + '"' + (on ? ' checked' : '') + ' />'
                     + '    <span>' + escapeHtml(rowTitleMap[rid] || rid) + '</span>'
@@ -1457,6 +1964,10 @@
                     if (rid) {
                         if (cb.checked) { delete draftRowHidden[rid]; }
                         else { draftRowHidden[rid] = true; }
+                        var rowEl = cb.closest ? cb.closest('.bfx-home-row-cust-item') : null;
+                        if (rowEl) {
+                            rowEl.classList.toggle('is-hidden-row', !cb.checked);
+                        }
                     }
                 });
             });
@@ -1466,19 +1977,39 @@
                     var dir = parseInt(btn.getAttribute('data-cust-move'), 10) || 0;
                     var curIdx = draftRowOrder.indexOf(rid);
                     var nextIdx = curIdx + dir;
-                    while (nextIdx >= 0 && nextIdx < draftRowOrder.length && !liveTvOnNowAllowed && draftRowOrder[nextIdx] === 'livetv') {
+                    while (nextIdx >= 0 && nextIdx < draftRowOrder.length && ((!liveTvOnNowAllowed && draftRowOrder[nextIdx] === 'livetv') || (!hasBooksAvailable && draftRowOrder[nextIdx] === 'resumebook'))) {
                         nextIdx += dir;
                     }
                     if (curIdx !== -1 && nextIdx >= 0 && nextIdx < draftRowOrder.length) {
                         var tmp = draftRowOrder[curIdx];
                         draftRowOrder[curIdx] = draftRowOrder[nextIdx];
                         draftRowOrder[nextIdx] = tmp;
-                        renderModalHomeRows();
+                        renderModalHomeRows(rid, dir);
                     }
                 });
             });
+            if (focusRowId) {
+                var nextBtn = rowHostEl.querySelector('button[data-cust-id="' + focusRowId + '"][data-cust-move="' + focusDir + '"]');
+                if (!nextBtn || nextBtn.disabled) {
+                    nextBtn = rowHostEl.querySelector('button[data-cust-id="' + focusRowId + '"]:not(:disabled)');
+                }
+                if (nextBtn) {
+                    try { nextBtn.focus(); } catch (e) {}
+                }
+            }
         };
         renderModalHomeRows();
+
+        var syncSettingsPageVisualPills = function (presetId, uiScaleId) {
+            var pMap = { netflix: 'Netflix Classic', oled: 'OLED Pure Black', glass: 'Cinema Glass', midnight: 'Prime Midnight' };
+            Array.prototype.forEach.call(document.querySelectorAll('[data-bfx-vis-preset-pill="1"]'), function (p) {
+                p.textContent = pMap[presetId] || 'Netflix Classic';
+            });
+            Array.prototype.forEach.call(document.querySelectorAll('[data-bfx-quick-uiscale]'), function (b) {
+                var val = b.getAttribute('data-bfx-quick-uiscale') === 'large' ? 'large' : 'standard';
+                b.classList.toggle('is-active', val === uiScaleId);
+            });
+        };
 
         Array.prototype.forEach.call(m.modal.querySelectorAll('[data-nav-act="cancel"]'), function (cBtn) {
             cBtn.addEventListener('click', function () {
@@ -1493,11 +2024,12 @@
                 saveProfileVisualPrefs(null);
                 syncProfileUiPreferencesToServer({ resetToDefault: true });
                 applyVisualPresetAndDensity();
+                ensureHeaderWidgets();
+                if (typeof syncMobileDockState === 'function') {
+                    syncMobileDockState();
+                }
                 var effDefVis = getEffectiveVisualPrefs();
-                var defMap = { netflix: 'Netflix Classic', oled: 'OLED Pure Black', glass: 'Cinema Glass', midnight: 'Prime Midnight' };
-                Array.prototype.forEach.call(document.querySelectorAll('[data-bfx-vis-preset-pill="1"]'), function (p) {
-                    p.textContent = defMap[effDefVis.preset] || 'Netflix Classic';
-                });
+                syncSettingsPageVisualPills(effDefVis.preset, effDefVis.uiScale);
                 m.close(true);
                 if (document.getElementById('streamflix-cinema-hub')) {
                     renderCinemaHubContents();
@@ -1508,36 +2040,33 @@
         var saveBtn = m.modal.querySelector('[data-nav-act="save"]');
         if (saveBtn) {
             saveBtn.addEventListener('click', function () {
-                var nextHidden = [];
-                Array.prototype.forEach.call(m.modal.querySelectorAll('input[data-nav-builtin]'), function (cb) {
-                    if (!cb.checked) {
-                        nextHidden.push(cb.getAttribute('data-nav-builtin'));
-                    }
-                });
-                var nextLibs = [];
-                Array.prototype.forEach.call(m.modal.querySelectorAll('input[data-nav-lib-id]:checked'), function (cb) {
-                    var lid = cb.getAttribute('data-nav-lib-id');
-                    if (lid) {
-                        nextLibs.push(lid);
-                    }
-                });
+                var nextHidden = builtIns
+                    .map(function (b) { return b.id; })
+                    .filter(function (bid) { return Boolean(draftNavHidden[bid]); });
+                var nextLibs = eligibleViews
+                    .filter(function (v) { return Boolean(draftNavLibChecked[normalizeGuid(v.Id)]); })
+                    .map(function (v) { return v.Id; });
+                var nextNavOrder = isDraftNavOrderCustom() ? draftNavOrder.slice(0, 64) : [];
                 var nextHiddenRows = Object.keys(draftRowHidden).filter(function (k) { return Boolean(draftRowHidden[k]); });
                 var srvCfg = state.config || {};
                 var srvPreset = String(srvCfg.visualPreset || 'netflix').toLowerCase();
                 var srvDensity = String(srvCfg.cardDensity || 'standard').toLowerCase();
                 var srvScale = String(srvCfg.uiScale || 'standard').toLowerCase() === 'large' ? 'large' : 'standard';
                 var srvLang = normalizeUiLanguageCode(srvCfg.uiLanguage || 'auto');
+                var srvBadgeStyle = String(srvCfg.cardBadgeStyle || 'pills').toLowerCase();
 
                 var presetOvr = draftPreset === srvPreset ? '' : draftPreset;
                 var densityOvr = draftDensity === srvDensity ? '' : draftDensity;
                 var scaleOvr = draftUiScale === srvScale ? '' : draftUiScale;
-                var langOvr = draftUiLanguage === srvLang ? '' : (draftUiLanguage === 'auto' ? '' : draftUiLanguage);
-                var hasAnyVisOvr = Boolean(presetOvr || densityOvr || scaleOvr || langOvr);
+                var langOvr = draftUiLanguage === srvLang ? '' : draftUiLanguage;
+                var badgeOvr = (!draftCardBadgeStyle || draftCardBadgeStyle === srvBadgeStyle) ? '' : draftCardBadgeStyle;
+                var hasAnyVisOvr = Boolean(presetOvr || densityOvr || scaleOvr || langOvr || badgeOvr);
 
                 saveProfileNavPrefs({
                     customized: true,
                     hiddenBuiltIns: nextHidden,
-                    libraryIds: nextLibs
+                    libraryIds: showLibsInNav ? nextLibs : (profPrefs && Array.isArray(profPrefs.libraryIds) ? profPrefs.libraryIds : undefined),
+                    order: nextNavOrder
                 });
                 saveProfileHomeRowPrefs({
                     customized: true,
@@ -1549,18 +2078,21 @@
                     preset: presetOvr,
                     density: densityOvr,
                     uiScale: scaleOvr,
-                    uiLanguage: langOvr
+                    uiLanguage: langOvr,
+                    cardBadgeStyle: badgeOvr
                 } : null);
                 syncProfileUiPreferencesToServer({
                     visualPreset: presetOvr,
                     cardDensity: densityOvr,
                     uiScale: scaleOvr,
                     uiLanguage: langOvr,
+                    cardBadgeStyle: badgeOvr,
                     homeRowOrder: draftRowOrder.slice(),
                     homeHiddenRows: nextHiddenRows,
                     navHiddenBuiltIns: nextHidden,
-                    navLibraryIds: nextLibs,
-                    navLibrariesConfigured: true
+                    navLibraryIds: showLibsInNav ? nextLibs : undefined,
+                    navOrder: nextNavOrder,
+                    navLibrariesConfigured: showLibsInNav
                 });
                 if (heroAudioServerAllowed) {
                     setHeroPreviewMutedPref(draftHeroAudioMuted, true);
@@ -1571,10 +2103,7 @@
                 if (typeof syncMobileDockState === 'function') {
                     syncMobileDockState();
                 }
-                var savedMap = { netflix: 'Netflix Classic', oled: 'OLED Pure Black', glass: 'Cinema Glass', midnight: 'Prime Midnight' };
-                Array.prototype.forEach.call(document.querySelectorAll('[data-bfx-vis-preset-pill="1"]'), function (p) {
-                    p.textContent = savedMap[draftPreset] || 'Netflix Classic';
-                });
+                syncSettingsPageVisualPills(draftPreset, draftUiScale);
                 m.close(true);
                 if (document.getElementById('streamflix-cinema-hub')) {
                     renderCinemaHubContents();
@@ -1607,6 +2136,9 @@
         }
         if (ct === 'tvshows') {
             return 'Series';
+        }
+        if (ct === 'books') {
+            return 'Book';
         }
         if (ct === 'boxsets') {
             return 'BoxSet';
@@ -1650,7 +2182,7 @@
 
         var uid = encodeURIComponent(auth.userId);
         var pid = encodeURIComponent(view.Id);
-        var fields = 'Overview,Genres,PrimaryImageAspectRatio,DateCreated,ChildCount';
+        var fields = 'Overview,Genres,PrimaryImageAspectRatio,DateCreated,ChildCount,Container,MediaStreams';
         var itemTypes = entry.itemTypes;
 
         var pRecent = fetchUserItems(uid, 'ParentId=' + pid + '&Recursive=true&IncludeItemTypes=' + encodeURIComponent(itemTypes) + '&Limit=60&SortBy=DateCreated,SortName&SortOrder=Descending&Fields=' + fields);
@@ -1782,7 +2314,10 @@
             if (!genres.length) {
                 var gSeen = {};
                 var d = state.hubData || {};
-                [].concat(d.allMovies || [], d.allSeries || []).forEach(function (it) {
+                var genreFallbackPool = lb.itemTypes === 'Book'
+                    ? (d.allBooks || [])
+                    : [].concat(d.allMovies || [], d.allSeries || []);
+                genreFallbackPool.forEach(function (it) {
                     (it.Genres || []).forEach(function (g) {
                         var gc = String(g || '').trim();
                         if (gc && !gSeen[gc]) {
@@ -1877,7 +2412,7 @@
 
         var uid = encodeURIComponent(auth.userId);
         var sortSpec = getLibraryBrowserSortSpec(lb.sortKey);
-        var fields = 'Overview,Genres,PrimaryImageAspectRatio,DateCreated,ChildCount,OfficialRating,RunTimeTicks,ProductionYear,CommunityRating';
+        var fields = 'Overview,Genres,PrimaryImageAspectRatio,DateCreated,ChildCount,OfficialRating,RunTimeTicks,ProductionYear,CommunityRating,Container,MediaStreams';
         var params = [
             'Recursive=true',
             'StartIndex=' + startIdx,
@@ -2013,7 +2548,8 @@
             return '<option value="' + escapeHtml(r) + '"' + (lb.officialRating === r ? ' selected' : '') + '>' + escapeHtml(r) + '</option>';
         }).join('');
 
-        var studioOpts = '<option value="">All Studios</option>' + (lb.studios || []).map(function (st) {
+        var isBookBrowser = lb.itemTypes === 'Book';
+        var studioOpts = '<option value="">' + (isBookBrowser ? 'All Publishers' : 'All Studios') + '</option>' + (lb.studios || []).map(function (st) {
             return '<option value="' + escapeHtml(st.id) + '"' + (lb.studioId === st.id ? ' selected' : '') + '>' + escapeHtml(st.name) + '</option>';
         }).join('');
 
@@ -2037,10 +2573,15 @@
         if (ySel) { ySel.innerHTML = built.yearOpts; }
         var rSel = document.getElementById('bfx-lb-rating');
         if (rSel) { rSel.innerHTML = built.ratingOpts; }
+        var rWrap = document.getElementById('bfx-lb-rating-wrap');
+        if (rWrap && lb.itemTypes === 'Book') {
+            rWrap.style.display = (lb.officialRatings && lb.officialRatings.length > 0) ? '' : 'none';
+        }
         var stSel = document.getElementById('bfx-lb-studio');
-        if (stSel) {
-            stSel.innerHTML = built.studioOpts;
-            stSel.style.display = (lb.studios && lb.studios.length > 0) ? '' : 'none';
+        if (stSel) { stSel.innerHTML = built.studioOpts; }
+        var stWrap = document.getElementById('bfx-lb-studio-wrap');
+        if (stWrap) {
+            stWrap.style.display = (lb.studios && lb.studios.length > 0) ? '' : 'none';
         }
     }
 
@@ -2050,12 +2591,14 @@
         }
         var shown = lb.items.length;
         var total = Math.max(lb.totalCount || 0, shown);
+        var noun = lb.itemTypes === 'Book' ? 'books' : 'titles';
+        var moreLabel = lb.itemTypes === 'Book' ? 'Load More Books' : 'Load More Titles';
         return ''
             + '<div class="bfx-lb-footer" id="bfx-lb-footer">'
-            + '  <div class="bfx-lb-progress-text" id="bfx-lb-status">Showing <strong>' + shown + '</strong> of <strong>' + total + '</strong> titles</div>'
+            + '  <div class="bfx-lb-progress-text" id="bfx-lb-status">Showing <strong>' + shown + '</strong> of <strong>' + total + '</strong> ' + noun + '</div>'
             + (lb.hasMore
                 ? ('  <button type="button" class="streamflix-ghost-btn bfx-lb-more-btn" id="bfx-lb-more-btn"' + (lb.loadingMore ? ' disabled' : '') + '>'
-                    + (lb.loadingMore ? '<span class="bfx-mini-ring"></span><span>Loading more…</span>' : '<span>Load More Titles</span>')
+                    + (lb.loadingMore ? '<span class="bfx-mini-ring"></span><span>Loading more…</span>' : '<span>' + moreLabel + '</span>')
                     + '</button>'
                     + '  <div class="bfx-lb-sentinel" id="bfx-lb-sentinel" aria-hidden="true"></div>')
                 : '')
@@ -2122,16 +2665,30 @@
     }
 
     function buildLibraryBrowserHtml(lb) {
-        var sortOpts = LIBRARY_BROWSER_SORTS.map(function (s) {
+        var isBookBrowser = lb.itemTypes === 'Book';
+        var sortList = isBookBrowser
+            ? LIBRARY_BROWSER_SORTS.filter(function (s) {
+                return s.key !== 'critic_desc' && s.key !== 'runtime_desc' && s.key !== 'runtime_asc';
+            })
+            : LIBRARY_BROWSER_SORTS;
+        var sortOpts = sortList.map(function (s) {
             return '<option value="' + s.key + '"' + (lb.sortKey === s.key ? ' selected' : '') + '>' + escapeHtml(s.label) + '</option>';
         }).join('');
-        var watchOpts = [
-            { val: 'all', label: 'All Watch States' },
-            { val: 'unplayed', label: 'Unwatched' },
-            { val: 'played', label: 'Watched' },
-            { val: 'favorites', label: 'Favorites (My List)' },
-            { val: 'resumable', label: 'Continue Watching' }
-        ].map(function (w) {
+        var watchOpts = (isBookBrowser
+            ? [
+                { val: 'all', label: 'All Reading States' },
+                { val: 'unplayed', label: 'Unread' },
+                { val: 'played', label: 'Read' },
+                { val: 'favorites', label: 'Favorites (My List)' },
+                { val: 'resumable', label: 'Continue Reading' }
+            ]
+            : [
+                { val: 'all', label: 'All Watch States' },
+                { val: 'unplayed', label: 'Unwatched' },
+                { val: 'played', label: 'Watched' },
+                { val: 'favorites', label: 'Favorites (My List)' },
+                { val: 'resumable', label: 'Continue Watching' }
+            ]).map(function (w) {
             return '<option value="' + w.val + '"' + (lb.watchState === w.val ? ' selected' : '') + '>' + w.label + '</option>';
         }).join('');
 
@@ -2165,15 +2722,15 @@
             + '    <label class="bfx-lb-control"><span class="bfx-lb-control-lbl">Genre</span><select id="bfx-lb-genre" class="bfx-lb-select">' + selHtml.genreOpts + '</select></label>'
             + '    <label class="bfx-lb-control"><span class="bfx-lb-control-lbl">Year</span><select id="bfx-lb-year" class="bfx-lb-select">' + selHtml.yearOpts + '</select></label>'
             + '    <label class="bfx-lb-control"><span class="bfx-lb-control-lbl">Status</span><select id="bfx-lb-watch" class="bfx-lb-select">' + watchOpts + '</select></label>'
-            + '    <label class="bfx-lb-control"><span class="bfx-lb-control-lbl">Rating</span><select id="bfx-lb-rating" class="bfx-lb-select">' + selHtml.ratingOpts + '</select></label>'
-            + '    <label class="bfx-lb-control" id="bfx-lb-studio-wrap" style="' + ((lb.studios && lb.studios.length > 0) ? '' : 'display:none;') + '"><span class="bfx-lb-control-lbl">Studio</span><select id="bfx-lb-studio" class="bfx-lb-select">' + selHtml.studioOpts + '</select></label>'
+            + '    <label class="bfx-lb-control" id="bfx-lb-rating-wrap" style="' + ((isBookBrowser && !(lb.officialRatings && lb.officialRatings.length > 0)) ? 'display:none;' : '') + '"><span class="bfx-lb-control-lbl">Rating</span><select id="bfx-lb-rating" class="bfx-lb-select">' + selHtml.ratingOpts + '</select></label>'
+            + '    <label class="bfx-lb-control" id="bfx-lb-studio-wrap" style="' + ((lb.studios && lb.studios.length > 0) ? '' : 'display:none;') + '"><span class="bfx-lb-control-lbl">' + (isBookBrowser ? 'Publisher' : 'Studio') + '</span><select id="bfx-lb-studio" class="bfx-lb-select">' + selHtml.studioOpts + '</select></label>'
             + '  </div>'
             + '  <div class="bfx-lb-alpha-bar" role="navigation" aria-label="Jump by first letter">' + alphaHtml + '</div>'
             + (lb.loading
                 ? '  <div class="streamflix-filter-loading"><div class="streamflix-spinner-ring"></div><span>Loading catalog…</span></div>'
                 : (lb.items.length > 0
                     ? '  <div class="streamflix-grid bfx-lib-browser-grid" id="bfx-lb-grid">' + lb.items.map(buildPosterCardHtml).join('') + '</div>'
-                    : buildEmptyStateHtml('film', 'No matching titles', hasFilters ? 'Try adjusting or resetting your active filters above.' : 'This library doesn\'t have any matching items yet.')))
+                    : buildEmptyStateHtml(isBookBrowser ? 'book' : 'film', isBookBrowser ? 'No matching books' : 'No matching titles', hasFilters ? 'Try adjusting or resetting your active filters above.' : 'This library doesn\'t have any matching items yet.')))
             + '  <div id="bfx-lb-footer-wrap">' + buildLibraryBrowserFooterHtml(lb) + '</div>'
             + '</section>';
     }

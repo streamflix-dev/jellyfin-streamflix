@@ -232,6 +232,8 @@ public class SaveProfileUiPreferencesRequest
 
     public string? UiLanguage { get; set; }
 
+    public string? CardBadgeStyle { get; set; }
+
     public bool? ResetVisualOverrides { get; set; }
 
     public List<string>? HomeRowOrder { get; set; }
@@ -241,6 +243,8 @@ public class SaveProfileUiPreferencesRequest
     public List<string>? NavHiddenBuiltIns { get; set; }
 
     public List<string>? NavLibraryIds { get; set; }
+
+    public List<string>? NavOrder { get; set; }
 
     public bool? NavLibrariesConfigured { get; set; }
 
@@ -281,6 +285,8 @@ public class DeleteProfileRequest
 public class SaveAdminConfigRequest
 {
     public bool EnableStreamFlixUi { get; set; } = true;
+
+    public bool? EnableDashboardTheme { get; set; }
 
     public string? CustomBrandName { get; set; }
 
@@ -332,6 +338,8 @@ public class SaveAdminConfigRequest
 
     public List<string>? NavLibraryIds { get; set; }
 
+    public List<string>? NavOrder { get; set; }
+
     public bool EnableHeroTrailerPreview { get; set; } = true;
 
     public int? HeroTrailerPreviewSeconds { get; set; }
@@ -349,6 +357,24 @@ public class SaveAdminConfigRequest
     public string? UiScale { get; set; }
 
     public string? UiLanguage { get; set; }
+
+    public string? CardBadgeStyle { get; set; }
+
+    public string? CardBadgeIconMode { get; set; }
+
+    public string? CardBadgeTone { get; set; }
+
+    public bool? CardBadgeShowResolution { get; set; }
+
+    public bool? CardBadgeIncludeHd { get; set; }
+
+    public bool? CardBadgeShowVideoRange { get; set; }
+
+    public bool? CardBadgeShowAudio { get; set; }
+
+    public bool? CardBadgeIncludeSurround { get; set; }
+
+    public bool? CardBadgeShowStatus { get; set; }
 
     public bool? ResetVisualOverrides { get; set; }
 
@@ -428,6 +454,28 @@ public class SaveAdminConfigRequest
 
     public List<string>? CustomClientAllowedOrigins { get; set; }
 
+    public bool? EnableWebhookNotifications { get; set; }
+
+    public string? WebhookProvider { get; set; }
+
+    public string? WebhookUrl { get; set; }
+
+    public string? WebhookSecretToken { get; set; }
+
+    public bool ClearWebhookSecretToken { get; set; }
+
+    public string? WebhookSecondaryKey { get; set; }
+
+    public bool? WebhookAllowSelfSignedCerts { get; set; }
+
+    public bool? WebhookOnSeerrRequest { get; set; }
+
+    public bool? WebhookOnGuestPassRedeemed { get; set; }
+
+    public bool? WebhookOnWatchPartyCreated { get; set; }
+
+    public bool? WebhookOnNewDeviceLogin { get; set; }
+
     public bool? SetupWizardCompleted { get; set; }
 }
 
@@ -442,6 +490,8 @@ public class ImportConfigBackupRequest
     public string? CustomAccentColor { get; set; }
 
     public bool? EnableStreamFlixUi { get; set; }
+
+    public bool? EnableDashboardTheme { get; set; }
 
     public bool? EnableGoogleSignIn { get; set; }
 
@@ -481,6 +531,8 @@ public class ImportConfigBackupRequest
 
     public List<string>? NavLibraryIds { get; set; }
 
+    public List<string>? NavOrder { get; set; }
+
     public bool? EnableHeroTrailerPreview { get; set; }
 
     public int? HeroTrailerPreviewSeconds { get; set; }
@@ -498,6 +550,24 @@ public class ImportConfigBackupRequest
     public string? UiScale { get; set; }
 
     public string? UiLanguage { get; set; }
+
+    public string? CardBadgeStyle { get; set; }
+
+    public string? CardBadgeIconMode { get; set; }
+
+    public string? CardBadgeTone { get; set; }
+
+    public bool? CardBadgeShowResolution { get; set; }
+
+    public bool? CardBadgeIncludeHd { get; set; }
+
+    public bool? CardBadgeShowVideoRange { get; set; }
+
+    public bool? CardBadgeShowAudio { get; set; }
+
+    public bool? CardBadgeIncludeSurround { get; set; }
+
+    public bool? CardBadgeShowStatus { get; set; }
 
     public bool? ResetVisualOverrides { get; set; }
 
@@ -579,6 +649,26 @@ public class ImportConfigBackupRequest
 
     public string? SeerrApiKey { get; set; }
 
+    public bool? EnableWebhookNotifications { get; set; }
+
+    public string? WebhookProvider { get; set; }
+
+    public string? WebhookUrl { get; set; }
+
+    public string? WebhookSecretToken { get; set; }
+
+    public string? WebhookSecondaryKey { get; set; }
+
+    public bool? WebhookAllowSelfSignedCerts { get; set; }
+
+    public bool? WebhookOnSeerrRequest { get; set; }
+
+    public bool? WebhookOnGuestPassRedeemed { get; set; }
+
+    public bool? WebhookOnWatchPartyCreated { get; set; }
+
+    public bool? WebhookOnNewDeviceLogin { get; set; }
+
     public List<StreamFlixProfileConfig>? Profiles { get; set; }
 }
 
@@ -621,6 +711,24 @@ public class TestSeerrConfigRequest
 
     [JsonPropertyName("seerrApiKey")]
     public string? SeerrApiKey { get; set; }
+}
+
+public class TestWebhookRequest
+{
+    [JsonPropertyName("webhookProvider")]
+    public string? WebhookProvider { get; set; }
+
+    [JsonPropertyName("webhookUrl")]
+    public string? WebhookUrl { get; set; }
+
+    [JsonPropertyName("webhookSecretToken")]
+    public string? WebhookSecretToken { get; set; }
+
+    [JsonPropertyName("webhookSecondaryKey")]
+    public string? WebhookSecondaryKey { get; set; }
+
+    [JsonPropertyName("webhookAllowSelfSignedCerts")]
+    public bool? WebhookAllowSelfSignedCerts { get; set; }
 }
 
 public class SubmitSeerrMediaRequest
@@ -817,6 +925,15 @@ public class WatchPartyCommandRequest
 
     [JsonPropertyName("isBuffering")]
     public bool? IsBuffering { get; set; }
+
+    [JsonPropertyName("message")]
+    public string? Message { get; set; }
+
+    [JsonPropertyName("reaction")]
+    public string? Reaction { get; set; }
+
+    [JsonPropertyName("queueEntryId")]
+    public string? QueueEntryId { get; set; }
 }
 
 public class DeleteWatchPartyRoomRequest
@@ -850,4 +967,31 @@ public class SyncCoWatchProgressRequest
 
     [JsonPropertyName("completed")]
     public bool Completed { get; set; }
+}
+
+public class CreateProfileRecommendationRequest
+{
+    [JsonPropertyName("fromProfileId")]
+    public string? FromProfileId { get; set; }
+
+    [JsonPropertyName("toProfileId")]
+    public string ToProfileId { get; set; } = string.Empty;
+
+    [JsonPropertyName("itemId")]
+    public string ItemId { get; set; } = string.Empty;
+
+    [JsonPropertyName("note")]
+    public string? Note { get; set; }
+}
+
+public class MarkRecommendationReadRequest
+{
+    [JsonPropertyName("profileId")]
+    public string? ProfileId { get; set; }
+
+    [JsonPropertyName("recommendationId")]
+    public string? RecommendationId { get; set; }
+
+    [JsonPropertyName("markAll")]
+    public bool MarkAll { get; set; }
 }

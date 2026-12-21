@@ -115,8 +115,9 @@ export async function runV1HardeningAndTransparencyChecks() {
     assert.match(css03, /\.streamflix-pill\s*\{[\s\S]*?border-radius:\s*8px;/, 'Top-bar .streamflix-pill tabs must use nested 8px corners (#36)');
     assert.match(css06, /body:not\(\.bfx-tv-mode\)\s+#streamflix-surprise-btn\s*\{[\s\S]*?border-radius:\s*12px;/, 'Top-bar #streamflix-surprise-btn must use 12px corners (#36)');
     // #37: Admin pages Save button & centered 16.5px legacy checkboxes
-    assert.match(css08, /body\.bfx-admin-route\s+\.MuiButton-containedPrimary:not\(\.Mui-disabled\)/, 'Admin routes must style primary MUI and .button-submit buttons in StreamFlix red (#37)');
-    assert.match(css08, /body\.bfx-admin-route\s+\.emby-checkbox-label:not\(\.hide\)\s*>\s*\.checkboxOutline/, 'Admin routes must style legacy .emby-checkbox controls as centered 16.5px StreamFlix checkboxes (#37)');
+    assert.match(css08, /body\.bfx-active\.bfx-dashboard-theme:not\(\.bfx-dashboard-plugin-page\)\s+\.MuiButton-containedPrimary:not\(\.Mui-disabled\)/, 'Themed admin routes must style primary MUI and .button-submit buttons with the StreamFlix accent (#37)');
+    assert.match(css08, /body\.bfx-active\.bfx-dashboard-theme:not\(\.bfx-dashboard-plugin-page\)\s+\.emby-checkbox-label:not\(\.hide\)\s*>\s*\.checkboxOutline\s*\{[^}]*top:\s*50%/, 'Themed admin routes must vertically center legacy .emby-checkbox controls (#37)');
+    assert.doesNotMatch(css08, /body\.bfx-admin-route\s+\.(?:button-submit|MuiButton-containedPrimary|emby-checkbox-label)/, 'Admin button/checkbox overrides must stay gated behind bfx-dashboard-theme so the kill-switch and third-party plugin pages remain native (#37)');
     // #38: Restrict "Who's watching?" picker & quick-switcher to Household Profiles while allowing admin Household/External control
     assert.match(combinedJs, /var householdProfiles = profiles\.filter\(function \(p\) \{ return !p\.isExternalUser; \}\);/, 'Profile Picker must filter out external user profiles when not in Manage mode (#38)');
     assert.match(combinedJs, /id="streamflix-prof-household"/, 'Profile Editor must expose admin Household Profile visibility toggle (#38)');
@@ -211,7 +212,7 @@ export async function runV1HardeningAndTransparencyChecks() {
         assert.doesNotMatch(combinedJs, new RegExp('\\b' + deadFn + '\\b'), 'H2: Command palette must not reference undefined ' + deadFn + '()');
     }
     assert.match(combinedJs, /window\.__STREAMFLIX_SWITCH_PROFILE__\(p\.id\)/, 'H2: Command palette profile actions must switch via __STREAMFLIX_SWITCH_PROFILE__');
-    assert.match(combinedJs, /Fields=OfficialRating,Genres&SearchTerm=[\s\S]{0,200}?remoteItems = filterItemsForKidsMode\(/, 'H2: Command palette remote search must request rating/genre fields and apply the Kids filter');
+    assert.match(combinedJs, /Fields=OfficialRating,Genres,Container&SearchTerm=[\s\S]{0,200}?remoteItems = filterItemsForKidsMode\(/, 'H2: Command palette remote search must request rating/genre/container fields and apply the Kids filter');
     assert.match(combinedJs, /function getPersonalRowsKey\(userId\)[\s\S]*?state\.activeProfile\.id/, 'H3: Personal rows cache must be scoped per StreamFlix profile');
     assert.match(combinedJs, /state\.itemCache = \{\};\s*state\.personalRowsByUser = \{\};/, 'H3: Profile activation must reset cached personal rows');
     assert.doesNotMatch(combinedJs, /HUB_SWR_KEY_PREFIX/, 'H3: Classic hub SWR snapshot must not use an unscoped per-user key');
@@ -220,12 +221,17 @@ export async function runV1HardeningAndTransparencyChecks() {
     const prefsBaseIdx = css08.indexOf('a.emby-button.listItem' + quickConnectNot + ',');
     const prefsHoverIdx = css08.indexOf('a.emby-button' + quickConnectNot + ':hover');
     assert.ok(prefsBaseIdx > 0 && prefsHoverIdx > prefsBaseIdx, 'H6: #46 Settings row :hover background must come after the equal-specificity transparent base rule');
-    const portalAppends = [...configJs.matchAll(/parentNode !== document\.body\)\s*\{\s*document\.body\.appendChild\((\w+)\)/g)].map((m) => m[1]);
-    assert.ok(portalAppends.length >= 5, 'H7: Admin Console portal modals must be detected');
-    for (const portalVar of new Set(portalAppends)) {
-        assert.ok(configJs.includes(portalVar + ".classList.add('bfx-portal-backdrop')"), 'H7: Admin modal "' + portalVar + '" moved to <body> must add .bfx-portal-backdrop');
+    assert.match(configJs, /function openPortalModal\([\s\S]*?\.classList\.add\('bfx-portal-backdrop'\)[\s\S]*?document\.body\.appendChild\(/, 'H7: openPortalModal helper must tag .bfx-portal-backdrop and attach to <body>');
+    assert.match(configJs, /function closePortalModal\([\s\S]*?page\.appendChild\(/, 'H7: closePortalModal helper must re-parent modal back into #StreamFlixConfigPage');
+    for (const portalId of ['#StreamFlixQrModal', '#StreamFlixConfirmModal', '#StreamFlixImportPreviewModal', '#StreamFlixSetupWizardModal', '#StreamFlixProxyGenModal']) {
+        assert.ok(configJs.includes("closePortalModal('" + portalId + "')"), 'H7: Admin modal ' + portalId + ' must close via closePortalModal()');
     }
-    assert.match(configJs, /function closeProxyGenModal\(\)\s*\{[\s\S]*?page\.appendChild\(m\)/, 'H7: Proxy generator modal must re-parent into the page when closed');
+    assert.match(configJs, /function openQrModal\([\s\S]*?openPortalModal\('#StreamFlixQrModal'\)/, 'H7: QR modal must open via openPortalModal()');
+    assert.match(configJs, /function confirmAction\([\s\S]*?openPortalModal\(modal\)/, 'H7: Confirm modal must open via openPortalModal()');
+    assert.match(configJs, /function openImportPreviewModal\([\s\S]*?openPortalModal\(modalEl\)/, 'H7: Import preview modal must open via openPortalModal()');
+    assert.match(configJs, /function openSetupWizard\([\s\S]*?openPortalModal\('#StreamFlixSetupWizardModal'\)/, 'H7: Setup wizard modal must open via openPortalModal()');
+    assert.match(configJs, /function openProxyGenModal\([\s\S]*?openPortalModal\('#StreamFlixProxyGenModal'\)/, 'H7: Proxy generator modal must open via openPortalModal()');
+    assert.match(configJs, /function closeProxyGenModal\(\)\s*\{\s*closePortalModal\('#StreamFlixProxyGenModal'\);/, 'H7: Proxy generator modal must re-parent into the page when closed');
     assert.match(configJs, /function openAdminProfileEditor\(profileId\)\s*\{\s*ensureClientBundle\(\)\.then\(/, 'Admin profile editor must wait for the client bundle before opening');
     const errorCodesCs = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix', 'Services', 'StreamFlixErrorCodes.cs'), 'utf8');
     const csCodes = [...new Set([...errorCodesCs.matchAll(/"(SF-[A-Z]+-\d+)"/g)].map((m) => m[1]))].sort();

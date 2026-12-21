@@ -116,6 +116,8 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
 
     internal string AvatarsDirectoryPath => Path.Combine(_appPaths.DataPath, "StreamFlix", "Avatars");
 
+    internal string RecommendationsJsonPath => Path.Combine(_appPaths.DataPath, "StreamFlix", "recommendations.json");
+
     private static readonly Regex SafeProfileIdFileRegex = new(@"^[a-zA-Z0-9_\-]{1,64}$", RegexOptions.Compiled, TimeSpan.FromMilliseconds(100));
     private static readonly Regex SafeSubpathPrefixRegex = new(@"^/[A-Za-z0-9._/\-]+$", RegexOptions.Compiled, TimeSpan.FromMilliseconds(100));
     private static readonly Regex DelimitedBrandingCssRegex = new(
@@ -283,18 +285,27 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
         return trimmed;
     }
 
+    // Never paint the boot-cloak canvas over native video-player transparency classes (ExoPlayer / jellyfin-webos / JMP).
+    private const string BootCloakCanvasGuard =
+        "html:not([data-sf-ready=\"1\"]):not([data-sf-admin-recovery=\"1\"]):not(.bfx-in-video):not(.transparentDocument):not(.backgroundContainer-transparent):not(.bfx-native-exo-playing)";
+
     public static string BuildHeadBootCloakBlock()
     {
         return $"{HeadStartComment}\n"
             + "<style id=\"sf-boot-cloak\">"
-            + "html:not([data-sf-ready=\"1\"]):not([data-sf-admin-recovery=\"1\"]){background:#0a0a0d!important;}"
-            + "html:not([data-sf-ready=\"1\"]):not([data-sf-admin-recovery=\"1\"]) body{background:#0a0a0d!important;}"
-            + "html:not([data-sf-ready=\"1\"]):not([data-sf-admin-recovery=\"1\"]) body > :not(#sf-boot-curtain):not(#streamflix-overlay-root){opacity:0!important;pointer-events:none!important;}"
+            + BootCloakCanvasGuard + "{background:#0a0a0d!important;}"
+            + BootCloakCanvasGuard + " body:not(.streamflix-in-video-player):not(.bfx-native-exo-playing){background:#0a0a0d!important;}"
+            + "html[data-sf-watchdog=\"1\"]:not([data-sf-ready=\"1\"]):not([data-sf-admin-recovery=\"1\"]) body > :not(#sf-boot-curtain):not(#streamflix-overlay-root){opacity:0!important;pointer-events:none!important;}"
+            + "html:not([data-sf-ready=\"1\"]):not([data-sf-admin-recovery=\"1\"]):not([data-sf-watchdog=\"1\"]) body > :not(#sf-boot-curtain):not(#streamflix-overlay-root){animation:sfCloakFailOpen .2s ease 9s both;}"
+            + "html:not([data-sf-ready=\"1\"]):not([data-sf-admin-recovery=\"1\"]):not([data-sf-watchdog=\"1\"]) #sf-boot-curtain{animation:sfCurtainFailOpen .25s ease 9s forwards;}"
             + "#sf-boot-curtain{position:fixed;top:0;right:0;bottom:0;left:0;inset:0;z-index:2147483640;background:radial-gradient(circle at 50% 38%,rgba(229,9,20,.12),#0a0a0d 64%);display:flex;align-items:center;justify-content:center;color:#f5f5f7;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;transition:opacity .22s ease;}"
             + "#sf-boot-curtain.sf-curtain-done{opacity:0;pointer-events:none;}"
             + "#sf-boot-curtain .sf-boot-pulse{width:38px;height:38px;border-radius:50%;border:3px solid rgba(255,255,255,.14);border-top-color:#E50914;animation:sfBootSpin .75s linear infinite;}"
             + "@keyframes sfBootSpin{to{transform:rotate(360deg);}}"
-            + "</style>\n"
+            + "@keyframes sfCloakFailOpen{0%{opacity:0;pointer-events:none;}100%{opacity:1;pointer-events:auto;}}"
+            + "@keyframes sfCurtainFailOpen{to{opacity:0;pointer-events:none;visibility:hidden;}}"
+            + "</style>"
+            + "<noscript><style>html body > :not(#sf-boot-curtain){opacity:1!important;pointer-events:auto!important;}#sf-boot-curtain{display:none!important;}</style></noscript>\n"
             + $"{HeadEndComment}";
     }
 
@@ -408,12 +419,34 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
 
                     if (string.Equals(incoming.OidcClientSecret, "__KEEP__", StringComparison.Ordinal))
                     {
-                        incoming.OidcClientSecret = existing.OidcClientSecret;
+                        incoming.OidcClientSecret = Controllers.StreamFlixController.ResolveUrlBoundSecret(
+                            existing.OidcClientSecret,
+                            incoming.OidcClientSecret,
+                            clear: false,
+                            existing.OidcIssuerUrl,
+                            incoming.OidcIssuerUrl);
                     }
 
                     if (string.Equals(incoming.SeerrApiKey, "__KEEP__", StringComparison.Ordinal))
                     {
-                        incoming.SeerrApiKey = existing.SeerrApiKey;
+                        incoming.SeerrApiKey = Controllers.StreamFlixController.ResolveUrlBoundSecret(
+                            existing.SeerrApiKey,
+                            incoming.SeerrApiKey,
+                            clear: false,
+                            existing.SeerrUrl,
+                            incoming.SeerrUrl);
+                    }
+
+                    if (string.Equals(incoming.WebhookSecretToken, "__KEEP__", StringComparison.Ordinal))
+                    {
+                        incoming.WebhookSecretToken = Controllers.StreamFlixController.ResolveWebhookSecret(
+                            existing.WebhookSecretToken,
+                            incoming.WebhookSecretToken,
+                            clear: false,
+                            existing.WebhookProvider,
+                            existing.WebhookUrl,
+                            incoming.WebhookProvider,
+                            incoming.WebhookUrl);
                     }
 
                     if (incoming.SessionVersion <= 1 && existing.SessionVersion > 1)
@@ -495,6 +528,9 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
             || cfg.AllowSelfSignedSeerrCerts
             || !string.IsNullOrWhiteSpace(cfg.SeerrUrl)
             || !string.IsNullOrWhiteSpace(cfg.SeerrApiKey)
+            || cfg.EnableWebhookNotifications
+            || !string.IsNullOrWhiteSpace(cfg.WebhookUrl)
+            || !string.IsNullOrWhiteSpace(cfg.WebhookSecretToken)
             || !string.IsNullOrWhiteSpace(cfg.CustomBrandName)
             || !string.IsNullOrWhiteSpace(cfg.SessionSigningKey)
             || cfg.AllowStandardJellyfinLogin
@@ -516,11 +552,22 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
             || !string.Equals(Controllers.StreamFlixController.NormalizeCardDensity(cfg.CardDensity), "standard", StringComparison.Ordinal)
             || !string.Equals(Controllers.StreamFlixController.NormalizeUiScale(cfg.UiScale), "standard", StringComparison.Ordinal)
             || !string.Equals(Controllers.StreamFlixController.NormalizeUiLanguage(cfg.UiLanguage), "auto", StringComparison.Ordinal)
+            || !string.Equals(Controllers.StreamFlixController.NormalizeCardBadgeStyle(cfg.CardBadgeStyle), "pills", StringComparison.Ordinal)
+            || !string.Equals(Controllers.StreamFlixController.NormalizeCardBadgeIconMode(cfg.CardBadgeIconMode), "icons", StringComparison.Ordinal)
+            || !string.Equals(Controllers.StreamFlixController.NormalizeCardBadgeTone(cfg.CardBadgeTone), "monochrome", StringComparison.Ordinal)
+            || !cfg.CardBadgeShowResolution
+            || cfg.CardBadgeIncludeHd
+            || !cfg.CardBadgeShowVideoRange
+            || !cfg.CardBadgeShowAudio
+            || cfg.CardBadgeIncludeSurround
+            || !cfg.CardBadgeShowStatus
             || !cfg.EnableStreamFlixUi
+            || !cfg.EnableDashboardTheme
             || !cfg.ShowLibrariesInNav
             || !string.Equals((cfg.CustomAccentColor ?? "#E50914").Trim(), "#E50914", StringComparison.OrdinalIgnoreCase)
             || (cfg.NavHiddenBuiltIns != null && cfg.NavHiddenBuiltIns.Count > 0)
             || (cfg.NavLibraryIds != null && cfg.NavLibraryIds.Count > 0)
+            || (cfg.NavOrder != null && cfg.NavOrder.Count > 0)
             || (cfg.HomeRowOrder != null && cfg.HomeRowOrder.Count > 0)
             || (cfg.HomeHiddenRows != null && cfg.HomeHiddenRows.Count > 0);
     }
@@ -682,6 +729,7 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
             var cfg = new PluginConfiguration
             {
                 EnableStreamFlixUi = BoolVal(root, nameof(PluginConfiguration.EnableStreamFlixUi), true),
+                EnableDashboardTheme = BoolVal(root, nameof(PluginConfiguration.EnableDashboardTheme), true),
                 CustomBrandName = Val(root, nameof(PluginConfiguration.CustomBrandName)) ?? string.Empty,
                 CustomAccentColor = Val(root, nameof(PluginConfiguration.CustomAccentColor)) ?? "#E50914",
                 RequireGoogleAuth = true,
@@ -714,6 +762,15 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
                 CardDensity = Controllers.StreamFlixController.NormalizeCardDensity(Val(root, nameof(PluginConfiguration.CardDensity))),
                 UiScale = Controllers.StreamFlixController.NormalizeUiScale(Val(root, nameof(PluginConfiguration.UiScale))),
                 UiLanguage = Controllers.StreamFlixController.NormalizeUiLanguage(Val(root, nameof(PluginConfiguration.UiLanguage))),
+                CardBadgeStyle = Controllers.StreamFlixController.NormalizeCardBadgeStyle(Val(root, nameof(PluginConfiguration.CardBadgeStyle))),
+                CardBadgeIconMode = Controllers.StreamFlixController.NormalizeCardBadgeIconMode(Val(root, nameof(PluginConfiguration.CardBadgeIconMode))),
+                CardBadgeTone = Controllers.StreamFlixController.NormalizeCardBadgeTone(Val(root, nameof(PluginConfiguration.CardBadgeTone))),
+                CardBadgeShowResolution = BoolVal(root, nameof(PluginConfiguration.CardBadgeShowResolution), true),
+                CardBadgeIncludeHd = BoolVal(root, nameof(PluginConfiguration.CardBadgeIncludeHd), false),
+                CardBadgeShowVideoRange = BoolVal(root, nameof(PluginConfiguration.CardBadgeShowVideoRange), true),
+                CardBadgeShowAudio = BoolVal(root, nameof(PluginConfiguration.CardBadgeShowAudio), true),
+                CardBadgeIncludeSurround = BoolVal(root, nameof(PluginConfiguration.CardBadgeIncludeSurround), false),
+                CardBadgeShowStatus = BoolVal(root, nameof(PluginConfiguration.CardBadgeShowStatus), true),
                 MigratedHeroYouTubeTrailers = BoolVal(root, nameof(PluginConfiguration.MigratedHeroYouTubeTrailers), false),
                 ShowLibrariesInNav = BoolVal(root, nameof(PluginConfiguration.ShowLibrariesInNav), true),
                 EnableCustomOidc = BoolVal(root, nameof(PluginConfiguration.EnableCustomOidc), false),
@@ -747,6 +804,16 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
                 ClientApiAllowProfileSync = BoolVal(root, nameof(PluginConfiguration.ClientApiAllowProfileSync), true),
                 ClientApiAllowWatchParty = BoolVal(root, nameof(PluginConfiguration.ClientApiAllowWatchParty), true),
                 ClientApiAllowSeerr = BoolVal(root, nameof(PluginConfiguration.ClientApiAllowSeerr), true),
+                EnableWebhookNotifications = BoolVal(root, nameof(PluginConfiguration.EnableWebhookNotifications), false),
+                WebhookProvider = Services.StreamFlixWebhookService.NormalizeProvider(Val(root, nameof(PluginConfiguration.WebhookProvider))),
+                WebhookUrl = Services.StreamFlixWebhookService.NormalizeWebhookUrl(Val(root, nameof(PluginConfiguration.WebhookUrl))),
+                WebhookSecretToken = Val(root, nameof(PluginConfiguration.WebhookSecretToken)) ?? string.Empty,
+                WebhookSecondaryKey = Val(root, nameof(PluginConfiguration.WebhookSecondaryKey)) ?? string.Empty,
+                WebhookAllowSelfSignedCerts = BoolVal(root, nameof(PluginConfiguration.WebhookAllowSelfSignedCerts), false),
+                WebhookOnSeerrRequest = BoolVal(root, nameof(PluginConfiguration.WebhookOnSeerrRequest), true),
+                WebhookOnGuestPassRedeemed = BoolVal(root, nameof(PluginConfiguration.WebhookOnGuestPassRedeemed), true),
+                WebhookOnWatchPartyCreated = BoolVal(root, nameof(PluginConfiguration.WebhookOnWatchPartyCreated), true),
+                WebhookOnNewDeviceLogin = BoolVal(root, nameof(PluginConfiguration.WebhookOnNewDeviceLogin), false),
                 SetupWizardCompleted = BoolVal(root, nameof(PluginConfiguration.SetupWizardCompleted), false),
                 MigratedV7 = BoolVal(root, nameof(PluginConfiguration.MigratedV7), true),
             };
@@ -800,6 +867,15 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
             if (navLibsEl != null)
             {
                 cfg.NavLibraryIds = navLibsEl.Elements()
+                    .Select(x => (x.Value ?? string.Empty).Trim())
+                    .Where(x => !string.IsNullOrEmpty(x))
+                    .ToList();
+            }
+
+            var navOrderEl = root.Elements().FirstOrDefault(e => string.Equals(e.Name.LocalName, nameof(PluginConfiguration.NavOrder), StringComparison.OrdinalIgnoreCase));
+            if (navOrderEl != null)
+            {
+                cfg.NavOrder = navOrderEl.Elements()
                     .Select(x => (x.Value ?? string.Empty).Trim())
                     .Where(x => !string.IsNullOrEmpty(x))
                     .ToList();
@@ -897,10 +973,12 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
                         CardDensityOverride = Val(pEl, nameof(StreamFlixProfileConfig.CardDensityOverride)) ?? string.Empty,
                         UiScaleOverride = Val(pEl, nameof(StreamFlixProfileConfig.UiScaleOverride)) ?? string.Empty,
                         UiLanguageOverride = Val(pEl, nameof(StreamFlixProfileConfig.UiLanguageOverride)) ?? string.Empty,
+                        CardBadgeStyleOverride = Val(pEl, nameof(StreamFlixProfileConfig.CardBadgeStyleOverride)) ?? string.Empty,
                         CustomHomeRowOrder = ReadStrList(pEl, nameof(StreamFlixProfileConfig.CustomHomeRowOrder)),
                         CustomHomeHiddenRows = ReadStrList(pEl, nameof(StreamFlixProfileConfig.CustomHomeHiddenRows)),
                         CustomNavHiddenBuiltIns = ReadStrList(pEl, nameof(StreamFlixProfileConfig.CustomNavHiddenBuiltIns)),
                         CustomNavLibraryIds = ReadStrList(pEl, nameof(StreamFlixProfileConfig.CustomNavLibraryIds)),
+                        CustomNavOrder = ReadStrList(pEl, nameof(StreamFlixProfileConfig.CustomNavOrder)),
                         CustomNavLibrariesConfigured = BoolVal(pEl, nameof(StreamFlixProfileConfig.CustomNavLibrariesConfigured), false),
                     });
                 }
@@ -1027,6 +1105,27 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
             if (!string.Equals(cfg.UiLanguage, normalizedLang, StringComparison.Ordinal))
             {
                 cfg.UiLanguage = normalizedLang;
+                dirty = true;
+            }
+
+            var normalizedBadgeStyle = Controllers.StreamFlixController.NormalizeCardBadgeStyle(cfg.CardBadgeStyle);
+            if (!string.Equals(cfg.CardBadgeStyle, normalizedBadgeStyle, StringComparison.Ordinal))
+            {
+                cfg.CardBadgeStyle = normalizedBadgeStyle;
+                dirty = true;
+            }
+
+            var normalizedBadgeIconMode = Controllers.StreamFlixController.NormalizeCardBadgeIconMode(cfg.CardBadgeIconMode);
+            if (!string.Equals(cfg.CardBadgeIconMode, normalizedBadgeIconMode, StringComparison.Ordinal))
+            {
+                cfg.CardBadgeIconMode = normalizedBadgeIconMode;
+                dirty = true;
+            }
+
+            var normalizedBadgeTone = Controllers.StreamFlixController.NormalizeCardBadgeTone(cfg.CardBadgeTone);
+            if (!string.Equals(cfg.CardBadgeTone, normalizedBadgeTone, StringComparison.Ordinal))
+            {
+                cfg.CardBadgeTone = normalizedBadgeTone;
                 dirty = true;
             }
 

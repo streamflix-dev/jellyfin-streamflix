@@ -1,9 +1,9 @@
 /* StreamFlix Styles (03/08) — Frosted Header, Account Menu, Hero Billboard & Hub Cards */
 /* ---------- Header: transparent over the hero, frosted glass on scroll ---------- */
-body.bfx-active .skinHeader,
-body.bfx-active .appHeader,
-body.bfx-active header.MuiAppBar-root,
-body.bfx-active .skinHeader.focuscontainer-x.skinHeader-withBackground.skinHeader-blurred {
+body.bfx-active:not(.bfx-admin-route):not(.streamflix-in-video-player) .skinHeader,
+body.bfx-active:not(.bfx-admin-route):not(.streamflix-in-video-player) .appHeader,
+body.bfx-active:not(.bfx-admin-route):not(.streamflix-in-video-player) header.MuiAppBar-root,
+body.bfx-active:not(.bfx-admin-route):not(.streamflix-in-video-player) .skinHeader.focuscontainer-x.skinHeader-withBackground.skinHeader-blurred {
     min-height: 54px !important;
     background: linear-gradient(180deg, rgba(10, 10, 12, 0.78) 0%, rgba(10, 10, 12, 0.35) 60%, rgba(10, 10, 12, 0) 100%) !important;
     backdrop-filter: none !important;
@@ -15,12 +15,12 @@ body.bfx-active .skinHeader .headerTop {
     min-height: 54px !important;
     box-sizing: border-box !important;
 }
-body.bfx-active.streamflix-scrolled .skinHeader,
-body.bfx-active.streamflix-scrolled .appHeader,
-body.bfx-active.streamflix-scrolled header.MuiAppBar-root,
-body.bfx-active.streamflix-scrolled .skinHeader.focuscontainer-x.skinHeader-withBackground.skinHeader-blurred,
-body.bfx-active:not(.streamflix-on-home) .skinHeader,
-body.bfx-active:not(.streamflix-on-home) header.MuiAppBar-root {
+body.bfx-active.streamflix-scrolled:not(.bfx-admin-route):not(.streamflix-in-video-player) .skinHeader,
+body.bfx-active.streamflix-scrolled:not(.bfx-admin-route):not(.streamflix-in-video-player) .appHeader,
+body.bfx-active.streamflix-scrolled:not(.bfx-admin-route):not(.streamflix-in-video-player) header.MuiAppBar-root,
+body.bfx-active.streamflix-scrolled:not(.bfx-admin-route):not(.streamflix-in-video-player) .skinHeader.focuscontainer-x.skinHeader-withBackground.skinHeader-blurred,
+body.bfx-active:not(.streamflix-on-home):not(.bfx-admin-route):not(.streamflix-in-video-player) .skinHeader,
+body.bfx-active:not(.streamflix-on-home):not(.bfx-admin-route):not(.streamflix-in-video-player) header.MuiAppBar-root {
     background: rgba(14, 14, 17, 0.72) !important;
     backdrop-filter: blur(22px) saturate(160%) !important;
     -webkit-backdrop-filter: blur(22px) saturate(160%) !important;
@@ -158,10 +158,13 @@ video.bfx-hero-preview-video.is-playing {
     pointer-events: none;
     z-index: 2;
     opacity: 0;
-    transition: opacity 0.85s ease;
+    visibility: hidden;
+    transition: opacity 0.85s ease, visibility 0s linear 0.85s;
 }
 .bfx-hero-yt-wrap.is-playing {
     opacity: 1;
+    visibility: visible;
+    transition: opacity 0.85s ease, visibility 0s linear 0s;
 }
 .bfx-hero-yt-iframe {
     position: absolute;
@@ -1079,12 +1082,17 @@ img.is-broken { visibility: hidden; }
     color: var(--bfx-text-3);
     font-size: 12px;
     line-height: 1.35;
-    min-height: 17px;
     justify-content: flex-start;
     gap: 10px;
+    min-height: 17px;
     min-width: 0;
     white-space: nowrap;
     overflow: hidden;
+}
+.streamflix-poster-sub > span:first-child {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 .streamflix-card-rating {
     display: inline-flex;
@@ -1127,6 +1135,35 @@ img.is-broken { visibility: hidden; }
     box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.15);
 }
 .streamflix-card-watched .bfx-icon { width: 13px; height: 13px; stroke-width: 3; }
+
+/* Books card polish: preserve top cover typography, subtle format pill, and crisp progress track */
+.streamflix-poster-card.is-book-card .streamflix-poster-img {
+    object-position: center top;
+}
+.streamflix-poster-card.is-book-card .streamflix-progress-track {
+    z-index: 3;
+}
+.bfx-book-fmt-pill {
+    position: absolute;
+    bottom: 8px;
+    right: 8px;
+    z-index: 3;
+    padding: 2px 6px;
+    border-radius: 5px;
+    background: rgba(10, 11, 16, 0.78);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    color: rgba(255, 255, 255, 0.9);
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    pointer-events: none;
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45);
+}
+.streamflix-poster-card.is-book-card .streamflix-progress-track ~ .bfx-book-fmt-pill,
+.streamflix-poster-card.is-book-card .bfx-book-fmt-pill {
+    bottom: 10px;
+}
 
 .streamflix-card-hover-overlay {
     z-index: 4;
@@ -1577,10 +1614,7 @@ body.bfx-cast-probing .MuiMenu-root {
     transform: none;
     outline: none;
 }
-.bfx-dd-tile-ico,
-.bfx-dd-tile.is-cast .bfx-dd-tile-ico,
-.bfx-dd-tile.is-party .bfx-dd-tile-ico,
-.bfx-dd-tile.is-qc .bfx-dd-tile-ico {
+.bfx-dd-tile-ico {
     width: 34px;
     height: 34px;
     border-radius: 50%;

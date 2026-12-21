@@ -42,6 +42,8 @@
 
     var wpSync = {
         loopRunning: false,
+        loopEpoch: 0,
+        pollTimer: null,
         abortCtrl: null,
         driftTimer: null,
         pauseVerifyTimer: null,
@@ -585,7 +587,10 @@
             lastActionText: String(raw.lastActionText || raw.LastActionText || ''),
             lastActionAtUtcMs: Number(raw.lastActionAtUtcMs !== undefined ? raw.lastActionAtUtcMs : (raw.LastActionAtUtcMs || 0)) || 0,
             participantCount: pCount,
-            participants: parts
+            participants: parts,
+            chatMessages: Array.isArray(raw.chatMessages) ? raw.chatMessages : (Array.isArray(raw.ChatMessages) ? raw.ChatMessages : []),
+            reactions: Array.isArray(raw.reactions) ? raw.reactions : (Array.isArray(raw.Reactions) ? raw.Reactions : []),
+            upNextQueue: Array.isArray(raw.upNextQueue) ? raw.upNextQueue : (Array.isArray(raw.UpNextQueue) ? raw.UpNextQueue : [])
         };
     }
 
@@ -1208,6 +1213,9 @@
         syncWatchPartyIndicators();
         ensureWatchPartyDriftTimer();
         ensureWatchPartyLongPollLoop();
+        if (typeof processIncomingWatchPartySocial === 'function') {
+            processIncomingWatchPartySocial(room);
+        }
 
         if (versionChanged) {
             var isOwnEcho = Boolean(room.lastActionId && room.lastActionId === wpSync.lastSentActionId);
@@ -1223,6 +1231,11 @@
 
     function stopWatchPartySyncEngine() {
         wpSync.loopRunning = false;
+        wpSync.loopEpoch = (wpSync.loopEpoch || 0) + 1;
+        if (wpSync.pollTimer) {
+            clearTimeout(wpSync.pollTimer);
+            wpSync.pollTimer = null;
+        }
         if (wpSync.abortCtrl) {
             try { wpSync.abortCtrl.abort(); } catch (e) {}
             wpSync.abortCtrl = null;
@@ -1265,6 +1278,9 @@
         wpSync.lastAutoLaunchItemId = '';
         resetVideoPlaybackRate();
         removeWatchPartyAutoplayUnlockPill();
+        if (typeof closeInPlayerWatchPartyChat === 'function') {
+            closeInPlayerWatchPartyChat();
+        }
     }
 
     function ensureWatchPartyDriftTimer() {
@@ -1331,7 +1347,9 @@
                     state.activeDetailModal = null;
                 }
                 Array.prototype.forEach.call(document.querySelectorAll('.streamflix-modal-backdrop'), function (mEl) {
-                    if (mEl && mEl.parentNode) {
+                    if (mEl && typeof mEl.__bfxClose === 'function') {
+                        try { mEl.__bfxClose(); } catch (eCloseM) {}
+                    } else if (mEl && mEl.parentNode) {
                         mEl.parentNode.removeChild(mEl);
                     }
                 });
@@ -1407,16 +1425,27 @@
             return;
         }
         wpSync.loopRunning = true;
+        var myEpoch = (wpSync.loopEpoch || 0) + 1;
+        wpSync.loopEpoch = myEpoch;
 
         function step(backoffMs) {
-            if (!wpSync.loopRunning || !watchPartyState.joinedGroupId || !isWatchTogetherEnabled()) {
-                wpSync.loopRunning = false;
+            if (!wpSync.loopRunning || wpSync.loopEpoch !== myEpoch || !watchPartyState.joinedGroupId || !isWatchTogetherEnabled()) {
+                if (wpSync.loopEpoch === myEpoch) {
+                    wpSync.loopRunning = false;
+                }
                 return;
             }
+            if (wpSync.pollTimer) {
+                clearTimeout(wpSync.pollTimer);
+                wpSync.pollTimer = null;
+            }
             var waitBefore = Math.max(0, Number(backoffMs) || 0);
-            setTimeout(function () {
-                if (!wpSync.loopRunning || !watchPartyState.joinedGroupId) {
-                    wpSync.loopRunning = false;
+            wpSync.pollTimer = setTimeout(function () {
+                wpSync.pollTimer = null;
+                if (!wpSync.loopRunning || wpSync.loopEpoch !== myEpoch || !watchPartyState.joinedGroupId) {
+                    if (wpSync.loopEpoch === myEpoch) {
+                        wpSync.loopRunning = false;
+                    }
                     return;
                 }
                 var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
@@ -1438,10 +1467,14 @@
                 }
 
                 var t0 = Date.now();
-                apiFetch('/StreamFlix/WatchParty/State' + qs, ctrl ? { signal: ctrl.signal } : {})
+                var fetchOpts = { timeoutMs: waitMs + 10000 };
+                if (ctrl) {
+                    fetchOpts.signal = ctrl.signal;
+                }
+                apiFetch('/StreamFlix/WatchParty/State' + qs, fetchOpts)
                     .then(function (res) {
                         var rtt = Date.now() - t0;
-                        if (!wpSync.loopRunning || watchPartyState.joinedGroupId !== roomId) {
+                        if (!wpSync.loopRunning || wpSync.loopEpoch !== myEpoch || watchPartyState.joinedGroupId !== roomId) {
                             return;
                         }
                         var incomingRoom = res && (res.room || res.Room);
@@ -1459,7 +1492,7 @@
                         step(document.hidden ? 1500 : 650);
                     })
                     .catch(function (err) {
-                        if (!wpSync.loopRunning) {
+                        if (!wpSync.loopRunning || wpSync.loopEpoch !== myEpoch) {
                             return;
                         }
                         if (err && err.name === 'AbortError') {
@@ -1894,5 +1927,8 @@
         var banner = document.getElementById('bfx-wp-osd-banner');
         if (banner && banner.parentNode) {
             banner.parentNode.removeChild(banner);
+        }
+        if (typeof closeInPlayerWatchPartyChat === 'function') {
+            closeInPlayerWatchPartyChat();
         }
     }

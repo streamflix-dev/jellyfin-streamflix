@@ -415,10 +415,22 @@ iframe{{position:absolute;top:0;right:0;bottom:0;left:0;width:100%;height:100%;b
     }}
   }} catch (e) {{}}
 
+  var YT_ORIGIN = 'https://www.youtube-nocookie.com';
+  var PARENT_ORIGIN = (function() {{
+    try {{
+      if (document.referrer) {{
+        var r = new URL(document.referrer);
+        if (r && (r.protocol === 'https:' || r.protocol === 'http:') && r.origin && r.origin !== 'null') return r.origin;
+      }}
+      if (window.location && window.location.origin && window.location.origin !== 'null') return window.location.origin;
+    }} catch (e) {{}}
+    return '*';
+  }})();
+
   function postYt(obj) {{
     try {{
       if (f && f.contentWindow) {{
-        f.contentWindow.postMessage(JSON.stringify(obj), '*');
+        f.contentWindow.postMessage(JSON.stringify(obj), YT_ORIGIN);
       }}
     }} catch (e) {{}}
   }}
@@ -428,7 +440,7 @@ iframe{{position:absolute;top:0;right:0;bottom:0;left:0;width:100%;height:100%;b
       if (window.parent && window.parent !== window) {{
         obj.source = 'streamflix-yt';
         obj.videoId = vid;
-        window.parent.postMessage(obj, '*');
+        window.parent.postMessage(obj, PARENT_ORIGIN);
       }}
     }} catch (e) {{}}
   }}
@@ -452,6 +464,7 @@ iframe{{position:absolute;top:0;right:0;bottom:0;left:0;width:100%;height:100%;b
 
   window.addEventListener('message', function(ev) {{
     if (ev.source === f.contentWindow) {{
+      if (ev.origin !== YT_ORIGIN && ev.origin !== 'https://www.youtube.com') return;
       var d = ev.data;
       if (typeof d === 'string') {{
         try {{ d = JSON.parse(d); }} catch (e) {{ return; }}
@@ -480,6 +493,7 @@ iframe{{position:absolute;top:0;right:0;bottom:0;left:0;width:100%;height:100%;b
       return;
     }}
     if (ev.source !== window.parent) return;
+    if (PARENT_ORIGIN !== '*' && ev.origin !== PARENT_ORIGIN && ev.origin !== window.location.origin) return;
     var cmdMsg = ev.data;
     if (typeof cmdMsg === 'string') {{
       try {{ cmdMsg = JSON.parse(cmdMsg); }} catch (e) {{ return; }}

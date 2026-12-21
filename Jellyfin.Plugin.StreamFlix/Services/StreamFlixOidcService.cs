@@ -215,12 +215,12 @@ public static class StreamFlixOidcService
         }
 
         var verifierBytes = RandomNumberGenerator.GetBytes(32);
-        var codeVerifier = Base64UrlEncode(verifierBytes);
+        var codeVerifier = StreamFlixSessionService.Base64UrlEncode(verifierBytes);
         var challengeBytes = SHA256.HashData(Encoding.ASCII.GetBytes(codeVerifier));
-        var codeChallenge = Base64UrlEncode(challengeBytes);
+        var codeChallenge = StreamFlixSessionService.Base64UrlEncode(challengeBytes);
         var stateId = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
         var nonce = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
-        var pollSecret = Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
+        var pollSecret = StreamFlixSessionService.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
         var pollSecretHash = SHA256.HashData(Encoding.ASCII.GetBytes(pollSecret));
 
         var statePayload = new OidcStatePayload(
@@ -277,7 +277,7 @@ public static class StreamFlixOidcService
     public static (string StateId, string PollSecret) CreateDesktopRelayFlow(string? pendingProfileId, string? loginHint = null)
     {
         var stateId = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
-        var pollSecret = Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
+        var pollSecret = StreamFlixSessionService.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
         var pollSecretHash = SHA256.HashData(Encoding.ASCII.GetBytes(pollSecret));
         var statePayload = new OidcStatePayload(
             StateId: stateId,
@@ -1097,7 +1097,7 @@ public static class StreamFlixOidcService
             throw new InvalidOperationException("Malformed OIDC id_token.");
         }
 
-        using var headerDoc = JsonDocument.Parse(Base64UrlDecode(parts[0]));
+        using var headerDoc = JsonDocument.Parse(StreamFlixSessionService.Base64UrlDecode(parts[0]));
         var header = headerDoc.RootElement;
         var alg = JsonStr(header, "alg").Trim();
         var kid = JsonStr(header, "kid").Trim();
@@ -1108,7 +1108,7 @@ public static class StreamFlixOidcService
         }
 
         var signingInput = Encoding.ASCII.GetBytes(parts[0] + "." + parts[1]);
-        var signature = Base64UrlDecode(parts[2]);
+        var signature = StreamFlixSessionService.Base64UrlDecode(parts[2]);
 
         var jwksJson = await GetJwksJsonCachedAsync(doc, forceRefresh: false, cancellationToken).ConfigureAwait(false);
         if (!TryVerifySignatureAgainstJwks(jwksJson, alg, kid, signingInput, signature))
@@ -1121,7 +1121,7 @@ public static class StreamFlixOidcService
             }
         }
 
-        using var payloadDoc = JsonDocument.Parse(Base64UrlDecode(parts[1]));
+        using var payloadDoc = JsonDocument.Parse(StreamFlixSessionService.Base64UrlDecode(parts[1]));
         var payload = payloadDoc.RootElement.Clone();
 
         var iss = JsonStr(payload, "iss").Trim().TrimEnd('/');
@@ -1228,8 +1228,8 @@ public static class StreamFlixOidcService
             using var rsa = RSA.Create();
             rsa.ImportParameters(new RSAParameters
             {
-                Modulus = Base64UrlDecode(nStr),
-                Exponent = Base64UrlDecode(eStr),
+                Modulus = StreamFlixSessionService.Base64UrlDecode(nStr),
+                Exponent = StreamFlixSessionService.Base64UrlDecode(eStr),
             });
             return rsa.VerifyData(signingInput, signature, hashAlg, padding);
         }
@@ -1261,8 +1261,8 @@ public static class StreamFlixOidcService
                 Curve = curve,
                 Q = new ECPoint
                 {
-                    X = PadCoordinate(Base64UrlDecode(xStr), coordLen),
-                    Y = PadCoordinate(Base64UrlDecode(yStr), coordLen),
+                    X = PadCoordinate(StreamFlixSessionService.Base64UrlDecode(xStr), coordLen),
+                    Y = PadCoordinate(StreamFlixSessionService.Base64UrlDecode(yStr), coordLen),
                 },
             });
             return ecdsa.VerifyData(signingInput, signature, hashAlg, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
@@ -1468,23 +1468,6 @@ public static class StreamFlixOidcService
         var ba = Encoding.UTF8.GetBytes(a);
         var bb = Encoding.UTF8.GetBytes(b);
         return CryptographicOperations.FixedTimeEquals(ba, bb);
-    }
-
-    private static string Base64UrlEncode(byte[] data)
-    {
-        return Convert.ToBase64String(data).TrimEnd('=').Replace('+', '-').Replace('/', '_');
-    }
-
-    private static byte[] Base64UrlDecode(string data)
-    {
-        var s = data.Replace('-', '+').Replace('_', '/');
-        switch (s.Length % 4)
-        {
-            case 2: s += "=="; break;
-            case 3: s += "="; break;
-        }
-
-        return Convert.FromBase64String(s);
     }
 
     private sealed record CachedDiscovery(OidcDiscoveryDoc Doc, DateTimeOffset FetchedAt);

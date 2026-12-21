@@ -91,8 +91,16 @@ public class StreamFlixStartupTask : IScheduledTask
         var config = Plugin.Instance?.Configuration;
         if (config != null)
         {
-            await SyncAllProfilesWithJellyfinUsersAsync(_userManager, config, _logger).ConfigureAwait(false);
-            Plugin.Instance?.SaveConfiguration();
+            await Controllers.StreamFlixController.SyncLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await SyncAllProfilesWithJellyfinUsersAsync(_userManager, config, _logger).ConfigureAwait(false);
+                Plugin.Instance?.SaveConfiguration();
+            }
+            finally
+            {
+                Controllers.StreamFlixController.SyncLock.Release();
+            }
         }
 
         Controllers.StreamFlixController.WarmServerCachesInBackground(_libraryManager, _userManager, _userDataManager);
@@ -908,20 +916,25 @@ public class StreamFlixStartupTask : IScheduledTask
                     ownerDisplayName = ownerDisplayName.Substring(0, 40).TrimEnd();
                 }
 
-                config.Profiles.Insert(0, new StreamFlixProfileConfig
+                var nextProfiles = new List<StreamFlixProfileConfig>(config.Profiles.Count + 1)
                 {
-                    Id = "streamflix_owner",
-                    Name = ownerDisplayName,
-                    AvatarColorHex = "#E50914",
-                    AvatarEmoji = "👑",
-                    IsKids = false,
-                    MaturityRating = "TV-MA / R (All Maturity Levels)",
-                    AutoplayNextEpisode = true,
-                    AutoplayPreviews = true,
-                    JellyfinUserId = primaryAdmin.Id.ToString("N"),
-                    JellyfinUsername = primaryAdmin.Username,
-                    IsPluginCreatedJellyfinUser = false,
-                });
+                    new StreamFlixProfileConfig
+                    {
+                        Id = "streamflix_owner",
+                        Name = ownerDisplayName,
+                        AvatarColorHex = "#E50914",
+                        AvatarEmoji = "👑",
+                        IsKids = false,
+                        MaturityRating = "TV-MA / R (All Maturity Levels)",
+                        AutoplayNextEpisode = true,
+                        AutoplayPreviews = true,
+                        JellyfinUserId = primaryAdmin.Id.ToString("N"),
+                        JellyfinUsername = primaryAdmin.Username,
+                        IsPluginCreatedJellyfinUser = false,
+                    },
+                };
+                nextProfiles.AddRange(config.Profiles);
+                config.Profiles = nextProfiles;
                 config.ProfilesSeeded = true;
                 Plugin.Instance?.SaveConfiguration(config);
             }
@@ -1003,11 +1016,11 @@ public class StreamFlixStartupTask : IScheduledTask
                                 user = await CreatePluginManagedUserAsync(userManager, GetAvailableUsername(userManager, desiredName), logger).ConfigureAwait(false);
                                 profile.IsPluginCreatedJellyfinUser = true;
                                 profile.PermissionsInitialized = true;
-                                logger?.LogInformation("StreamFlix: created Jellyfin Server User '{Username}' with randomized password for profile '{ProfileName}'.", user.Username, profile.Name);
+                                logger?.LogInformation("StreamFlix: created Jellyfin Server User '{Username}' with randomized password for profile '{ProfileName}'.", StreamFlixSessionService.SanitizeForLog(user.Username), StreamFlixSessionService.SanitizeForLog(profile.Name));
                             }
                             catch (Exception ex)
                             {
-                                logger?.LogWarning(ex, "StreamFlix: could not create Jellyfin user '{DesiredName}'.", desiredName);
+                                logger?.LogWarning(ex, "StreamFlix: could not create Jellyfin user '{DesiredName}'.", StreamFlixSessionService.SanitizeForLog(desiredName));
                             }
                         }
                     }
@@ -1180,6 +1193,7 @@ public class StreamFlixStartupTask : IScheduledTask
             }
 
             var foundPermissions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var foundDownloadPermission = false;
             var permsProp = targetUser.GetType().GetProperty("Permissions", BindingFlags.Public | BindingFlags.Instance);
 
             // 1. Directly mutate existing Permission entities in user.Permissions (works across Jellyfin 10.9, 10.10, and 10.11 EF Core)
@@ -1195,12 +1209,26 @@ public class StreamFlixStartupTask : IScheduledTask
                     var kindProp = perm.GetType().GetProperty("Kind", BindingFlags.Public | BindingFlags.Instance);
                     var valProp = perm.GetType().GetProperty("Value", BindingFlags.Public | BindingFlags.Instance);
                     var kindName = kindProp?.GetValue(perm)?.ToString();
-                    if (!string.IsNullOrEmpty(kindName) && requiredPermissions.Contains(kindName))
+                    if (string.IsNullOrEmpty(kindName))
+                    {
+                        continue;
+                    }
+
+                    if (requiredPermissions.Contains(kindName))
                     {
                         foundPermissions.Add(kindName);
                         if (valProp != null && valProp.CanWrite && valProp.GetValue(perm) is bool curVal && !curVal)
                         {
                             valProp.SetValue(perm, true);
+                            changed = true;
+                        }
+                    }
+                    else if (string.Equals(kindName, "EnableContentDownloading", StringComparison.OrdinalIgnoreCase))
+                    {
+                        foundDownloadPermission = true;
+                        if (valProp != null && valProp.CanWrite && valProp.GetValue(perm) is bool curVal && curVal)
+                        {
+                            valProp.SetValue(perm, false);
                             changed = true;
                         }
                     }
@@ -1214,6 +1242,12 @@ public class StreamFlixStartupTask : IScheduledTask
                 {
                     changed = true;
                 }
+            }
+
+            // Explicitly disable EnableContentDownloading on plugin-created users (Jellyfin's User constructor defaults it to true).
+            if (!foundDownloadPermission && InvokeSetPermissionCompat(targetUser, "EnableContentDownloading", false))
+            {
+                changed = true;
             }
 
             if (sourceAdminUser != null && TrySyncDisplayCollectionsView(targetUser, sourceAdminUser))

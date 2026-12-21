@@ -389,7 +389,7 @@ public static partial class JellyfinCompat
                     }
 
                     var rawType = (cf.CollectionType?.ToString() ?? string.Empty).ToLowerInvariant();
-                    if (rawType is "music" or "books" or "audiobooks" or "photos" or "playlists" or "livetv")
+                    if (rawType is "music" or "audiobooks" or "photos" or "playlists" or "livetv")
                     {
                         continue;
                     }
@@ -433,10 +433,14 @@ public static partial class JellyfinCompat
         IReadOnlyList<string>? heroLibraryIds,
         IReadOnlyDictionary<string, double> popularScores,
         IDisplayPreferencesManager? displayPreferencesManager = null,
-        bool enforceKidsSafeRatings = false)
+        bool enforceKidsSafeRatings = false,
+        IMediaSourceManager? mediaSourceManager = null)
     {
         IReadOnlyList<BaseItem> KidsFilter(IReadOnlyList<BaseItem> list) =>
             enforceKidsSafeRatings ? list.Where(IsKidsSafeItem).ToList() : list;
+
+        var mediaSpecsCache = new Dictionary<Guid, CompactMediaSpecs?>();
+        var seriesUnplayedCache = new Dictionary<Guid, int?>();
 
         var userPrefs = ExtractUserHomePreferences(user, displayPreferencesManager);
         var allowedSet = BuildNormalizedIdSet(profileAllowedLibIds);
@@ -500,10 +504,12 @@ public static partial class JellyfinCompat
                 favoriteItems = Array.Empty<object>(),
                 allMovies = Array.Empty<object>(),
                 allSeries = Array.Empty<object>(),
+                allBooks = Array.Empty<object>(),
                 collectionsItems = Array.Empty<object>(),
                 filteredHeroPool = Array.Empty<object>(),
                 totalMoviesCount = 0,
                 totalSeriesCount = 0,
+                totalBooksCount = 0,
                 totalCollectionsCount = 0,
                 popularScores = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase),
             };
@@ -563,8 +569,25 @@ public static partial class JellyfinCompat
             resumeAudioItems = SafeGetItems(libraryManager, audioQuery).ToArray();
         }
 
+        var booksCountQuery = CreateScopedQuery(user, new[] { BaseItemKind.Book }, ancestorScope);
+        var totalBooksCount = enforceKidsSafeRatings ? 0 : SafeGetCount(libraryManager, booksCountQuery);
+
+        var bookItems = (IReadOnlyList<BaseItem>)Array.Empty<BaseItem>();
+        if (!enforceKidsSafeRatings && totalBooksCount > 0)
+        {
+            var booksQuery = CreateScopedQuery(user, new[] { BaseItemKind.Book }, ancestorScope);
+            booksQuery.Limit = 120;
+            booksQuery.OrderBy = new[]
+            {
+                (JSortBy.DateCreated, JSortOrder.Descending),
+                (JSortBy.SortName, JSortOrder.Ascending),
+            };
+            bookItems = SafeGetItems(libraryManager, booksQuery);
+        }
+
         var resumeBookItems = Array.Empty<BaseItem>();
-        if (userPrefs.HomeSections.Any(s => string.Equals(s, "resumebook", StringComparison.OrdinalIgnoreCase)))
+        if (!enforceKidsSafeRatings
+            && (totalBooksCount > 0 || userPrefs.HomeSections.Any(s => string.Equals(s, "resumebook", StringComparison.OrdinalIgnoreCase))))
         {
             var bookQuery = CreateScopedQuery(user, new[] { BaseItemKind.Book }, ancestorScope);
             bookQuery.IsResumable = true;
@@ -573,7 +596,10 @@ public static partial class JellyfinCompat
             resumeBookItems = SafeGetItems(libraryManager, bookQuery).ToArray();
         }
 
-        var favQuery = CreateScopedQuery(user, new[] { BaseItemKind.Movie, BaseItemKind.Series, BaseItemKind.Episode, BaseItemKind.BoxSet }, ancestorScope);
+        var favKinds = enforceKidsSafeRatings
+            ? new[] { BaseItemKind.Movie, BaseItemKind.Series, BaseItemKind.Episode, BaseItemKind.BoxSet }
+            : new[] { BaseItemKind.Movie, BaseItemKind.Series, BaseItemKind.Episode, BaseItemKind.BoxSet, BaseItemKind.Book };
+        var favQuery = CreateScopedQuery(user, favKinds, ancestorScope);
         favQuery.IsFavorite = true;
         favQuery.Limit = 48;
         favQuery.OrderBy = new[]
@@ -620,7 +646,8 @@ public static partial class JellyfinCompat
             }
 
             var ct = (cf.CollectionType?.ToString() ?? string.Empty).ToLowerInvariant();
-            if (ct is "music" or "books" or "audiobooks" or "photos" or "playlists" or "livetv")
+            if (ct is "music" or "audiobooks" or "photos" or "playlists" or "livetv"
+                || (enforceKidsSafeRatings && ct == "books"))
             {
                 continue;
             }
@@ -629,6 +656,7 @@ public static partial class JellyfinCompat
             {
                 "movies" => new[] { BaseItemKind.Movie },
                 "tvshows" => new[] { BaseItemKind.Series },
+                "books" => new[] { BaseItemKind.Book },
                 "boxsets" => new[] { BaseItemKind.BoxSet },
                 _ => new[] { BaseItemKind.Movie, BaseItemKind.Series, BaseItemKind.Video },
             };
@@ -659,7 +687,7 @@ public static partial class JellyfinCompat
                     }
                 }
 
-                mappedLatest.Add(MapItemSummaryDto(latestItem, user, userDataManager, libraryManager, serverId));
+                mappedLatest.Add(MapItemSummaryDto(latestItem, user, userDataManager, libraryManager, serverId, mediaSourceManager, mediaSpecsCache, seriesUnplayedCache));
                 AddVisibleId(latestItem);
             }
 
@@ -723,17 +751,19 @@ public static partial class JellyfinCompat
             views = viewsPayload,
             userHomePreferences = userHomePreferencesPayload,
             libraryLatest = libraryLatestPayload,
-            resumeItems = resumeItems.Select(i => MapItemSummaryDto(i, user, userDataManager, libraryManager, serverId)).ToList(),
-            resumeAudioItems = resumeAudioItems.Select(i => MapItemSummaryDto(i, user, userDataManager, libraryManager, serverId)).ToList(),
-            resumeBookItems = resumeBookItems.Select(i => MapItemSummaryDto(i, user, userDataManager, libraryManager, serverId)).ToList(),
-            nextUpItems = nextUpItems.Select(i => MapItemSummaryDto(i, user, userDataManager, libraryManager, serverId)).ToList(),
-            favoriteItems = favItems.Select(i => MapItemSummaryDto(i, user, userDataManager, libraryManager, serverId)).ToList(),
-            allMovies = movieItems.Select(i => MapItemSummaryDto(i, user, userDataManager, libraryManager, serverId)).ToList(),
-            allSeries = seriesItems.Select(i => MapItemSummaryDto(i, user, userDataManager, libraryManager, serverId)).ToList(),
-            collectionsItems = collectionItems.Select(i => MapItemSummaryDto(i, user, userDataManager, libraryManager, serverId)).ToList(),
-            filteredHeroPool = filteredHeroPool.Select(i => MapItemSummaryDto(i, user, userDataManager, libraryManager, serverId)).ToList(),
+            resumeItems = resumeItems.Select(i => MapItemSummaryDto(i, user, userDataManager, libraryManager, serverId, mediaSourceManager, mediaSpecsCache, seriesUnplayedCache)).ToList(),
+            resumeAudioItems = resumeAudioItems.Select(i => MapItemSummaryDto(i, user, userDataManager, libraryManager, serverId, mediaSourceManager, mediaSpecsCache, seriesUnplayedCache)).ToList(),
+            resumeBookItems = resumeBookItems.Select(i => MapItemSummaryDto(i, user, userDataManager, libraryManager, serverId, mediaSourceManager, mediaSpecsCache, seriesUnplayedCache)).ToList(),
+            nextUpItems = nextUpItems.Select(i => MapItemSummaryDto(i, user, userDataManager, libraryManager, serverId, mediaSourceManager, mediaSpecsCache, seriesUnplayedCache)).ToList(),
+            favoriteItems = favItems.Select(i => MapItemSummaryDto(i, user, userDataManager, libraryManager, serverId, mediaSourceManager, mediaSpecsCache, seriesUnplayedCache)).ToList(),
+            allMovies = movieItems.Select(i => MapItemSummaryDto(i, user, userDataManager, libraryManager, serverId, mediaSourceManager, mediaSpecsCache, seriesUnplayedCache)).ToList(),
+            allSeries = seriesItems.Select(i => MapItemSummaryDto(i, user, userDataManager, libraryManager, serverId, mediaSourceManager, mediaSpecsCache, seriesUnplayedCache)).ToList(),
+            allBooks = bookItems.Select(i => MapItemSummaryDto(i, user, userDataManager, libraryManager, serverId, mediaSourceManager, mediaSpecsCache, seriesUnplayedCache)).ToList(),
+            collectionsItems = collectionItems.Select(i => MapItemSummaryDto(i, user, userDataManager, libraryManager, serverId, mediaSourceManager, mediaSpecsCache, seriesUnplayedCache)).ToList(),
+            filteredHeroPool = filteredHeroPool.Select(i => MapItemSummaryDto(i, user, userDataManager, libraryManager, serverId, mediaSourceManager, mediaSpecsCache, seriesUnplayedCache)).ToList(),
             totalMoviesCount = enforceKidsSafeRatings ? movieItems.Count : Math.Max(totalMoviesCount, movieItems.Count),
             totalSeriesCount = enforceKidsSafeRatings ? seriesItems.Count : Math.Max(totalSeriesCount, seriesItems.Count),
+            totalBooksCount = enforceKidsSafeRatings ? 0 : Math.Max(totalBooksCount, bookItems.Count),
             totalCollectionsCount = Math.Max(totalCollectionsCount, collectionItems.Count),
             popularScores = scopedPopularScores,
         };
@@ -852,6 +882,41 @@ public static partial class JellyfinCompat
         {
             return Array.Empty<BaseItem>();
         }
+    }
+
+    /// <summary>
+    /// Returns false only while Jellyfin's first-run Startup Wizard is still incomplete
+    /// (<c>IServerConfigurationManager.Configuration.IsStartupWizardCompleted == false</c>).
+    /// Fails closed (returns true) if the configuration manager cannot be resolved.
+    /// </summary>
+    public static bool IsStartupWizardCompleted(IServiceProvider? services)
+    {
+        if (services == null)
+        {
+            return true;
+        }
+
+        try
+        {
+            var cfgMgr = services.GetService(typeof(MediaBrowser.Controller.Configuration.IServerConfigurationManager));
+            if (cfgMgr == null)
+            {
+                return true;
+            }
+
+            var cfgProp = cfgMgr.GetType().GetProperty("Configuration", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public);
+            var serverCfg = cfgProp?.GetValue(cfgMgr);
+            var wizProp = serverCfg?.GetType().GetProperty("IsStartupWizardCompleted", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public);
+            if (wizProp?.GetValue(serverCfg) is bool completed)
+            {
+                return completed;
+            }
+        }
+        catch
+        {
+        }
+
+        return true;
     }
 
     private static int SafeGetCount(ILibraryManager libraryManager, InternalItemsQuery query)

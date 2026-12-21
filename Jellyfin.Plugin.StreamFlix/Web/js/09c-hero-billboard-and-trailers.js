@@ -60,7 +60,6 @@
             if (nextBtn) {
                 nextBtn.addEventListener('click', function () { stepHeroSlide(1); });
             }
-            state.heroPaused = false;
             // Touch swipe left/right on phones & tablets to flip hero slides
             var touchStartX = 0;
             var touchStartY = 0;
@@ -893,16 +892,27 @@
             + (startSec > 0 ? ('&start=' + startSec) : '');
     }
 
+    function getYouTubeRelayExpectedOrigin() {
+        try {
+            var u = resolveHttpUrl(apiBase());
+            if (u && u.origin && u.origin !== 'null') {
+                return u.origin;
+            }
+        } catch (e) {}
+        return resolveWindowHttpOrigin();
+    }
+
     function sendCommandToYouTubeRelay(iframeEl, cmd, args) {
         if (!iframeEl || !iframeEl.contentWindow) {
             return;
         }
         try {
+            var targetOrigin = getYouTubeRelayExpectedOrigin() || '*';
             iframeEl.contentWindow.postMessage({
                 target: 'streamflix-yt',
                 cmd: cmd,
                 args: Array.isArray(args) ? args : []
-            }, '*');
+            }, targetOrigin);
         } catch (ePost) {}
     }
 
@@ -1024,6 +1034,10 @@
         }
         heroYtMessageBound = true;
         window.addEventListener('message', function (ev) {
+            var expectedOrigin = getYouTubeRelayExpectedOrigin();
+            if (expectedOrigin && ev.origin !== expectedOrigin) {
+                return;
+            }
             var d = ev && ev.data;
             if (!d || d.source !== 'streamflix-yt' || !activeHeroYtIframe || ev.source !== activeHeroYtIframe.contentWindow) {
                 return;
@@ -1136,7 +1150,8 @@
         if (heroHardPaused()) {
             return false;
         }
-        if (typeof isMobileDockViewportActive === 'function' && isMobileDockViewportActive()) {
+        if ((typeof isMobileDockViewportActive === 'function' && isMobileDockViewportActive())
+            || (window.innerWidth > 0 && window.innerWidth <= 640)) {
             return false;
         }
         try {

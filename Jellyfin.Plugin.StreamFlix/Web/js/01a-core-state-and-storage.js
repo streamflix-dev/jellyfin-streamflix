@@ -10,7 +10,7 @@
     }
     window.__STREAMFLIX_BOOTSTRAPPED__ = true;
 
-    var VERSION = '1.0.2.0';
+    var VERSION = '1.0.3.0';
     var memoryStorageFallback = {};
     var sessionMemoryFallback = {};
     var TV_PAIR_PENDING_KEY = 'streamflix_pending_tv_pair_v1';
@@ -31,10 +31,14 @@
     var VISUAL_PREF_PREFIX = 'streamflix_visual_prefs_v1_';
     var HERO_AUDIO_PREF_PREFIX = 'streamflix_hero_audio_v1_';
     var SERIES_TRACK_PREF_PREFIX = 'streamflix_series_tracks_v1_';
+    var SUBTITLE_STYLE_PREF_PREFIX = 'streamflix_sub_style_v1_';
     var RECENT_SEARCHES_PREFIX = 'streamflix_recent_searches_v1_';
     var HUB_SWR_CACHE_PREFIX = 'streamflix_hub_swr_v2_';
     var NOTIF_SEEN_PREFIX = 'streamflix_notif_seen_v1_';
     var BEDTIME_UNLOCK_PREFIX = 'streamflix_bedtime_unlock_v1_';
+    var BOOK_READER_PREF_PREFIX = 'streamflix_book_reader_v1_';
+    var AUDIO_BOOKMARKS_PREFIX = 'streamflix_audio_bookmarks_v1_';
+    var DOWNLOAD_QUEUE_PREFIX = 'streamflix_download_queue_v1_';
     var AUTH_BUS_CHANNEL = 'streamflix_auth_bus_v1';
     var SHOWCASE_ITEMS_KEY = 'streamflix_showcase_items_v1';
 
@@ -92,6 +96,7 @@
         customBrandName: '',
         customAccentColor: '#E50914',
         enableStreamFlixUi: true,
+        enableDashboardTheme: true,
         requireGoogleAuth: true,
         enableGoogleSignIn: true,
         enableCustomOidc: false,
@@ -108,6 +113,7 @@
         treatTailscaleAsLocalLan: true,
         isLocalLan: false,
         canShowAdminFallback: false,
+        startupWizardPending: false,
         googleClientId: '',
         googleConfigured: false,
         hasGoogleClientSecret: false,
@@ -152,11 +158,21 @@
         cardDensity: 'standard',
         uiScale: 'standard',
         uiLanguage: 'auto',
+        cardBadgeStyle: 'pills',
+        cardBadgeIconMode: 'icons',
+        cardBadgeTone: 'monochrome',
+        cardBadgeShowResolution: true,
+        cardBadgeIncludeHd: false,
+        cardBadgeShowVideoRange: true,
+        cardBadgeShowAudio: true,
+        cardBadgeIncludeSurround: false,
+        cardBadgeShowStatus: true,
         homeRowOrder: [],
         homeHiddenRows: [],
         showLibrariesInNav: true,
         navHiddenBuiltIns: [],
         navLibraryIds: [],
+        navOrder: [],
         approvedGoogleAccounts: [],
         approvedOidcUsers: [],
         serverUsers: [],
@@ -187,7 +203,6 @@
         tvPairData: null,
         tvPairStarting: false,
         tvPairInFlight: false,
-        heroPaused: false,
         heroPreviewMuted: true,
         heroVideoActive: false,
         heroVideoItemId: '',
@@ -195,9 +210,6 @@
         heroTrailerInFlight: {},
         heroTrailerAttemptedSlide: '',
         notificationsOpen: false,
-        notificationsLoadedForUser: '',
-        notificationsLoading: false,
-        notifications: [],
         hotTabExtra: {
             loading: false,
             loadedForUser: '',
@@ -253,7 +265,30 @@
         libraryViewData: {},
         liveTvData: null,
         liveTvEpg: null,
+        liveTvSeriesTimers: null,
         liveTvUi: { tab: 'all', filter: '', epgOffsetMins: 0 },
+        recommendations: { loading: false, loadedFor: '', items: [], unreadCount: 0, seq: 0 },
+        comingSoonView: 'calendar',
+        mediaHub: {
+            musicTab: 'albums',
+            musicFilter: '',
+            musicParentId: '',
+            musicLoadedFor: '',
+            musicLoading: false,
+            albums: [],
+            artists: [],
+            songs: [],
+            audiobooks: [],
+            photosParentId: '',
+            photosTrail: [],
+            photosFilter: 'all',
+            photosLoadedFor: '',
+            photosLoading: false,
+            photosItems: [],
+            playlistsLoadedFor: '',
+            playlistsLoading: false,
+            playlists: []
+        },
         hotSubTab: 'all',
         lastSurpriseId: '',
         activeDetailModal: null,
@@ -272,11 +307,14 @@
             favoriteItems: [],
             recentMovies: [],
             recentSeries: [],
+            recentBooks: [],
             allMovies: [],
             allSeries: [],
+            allBooks: [],
             collectionsItems: [],
             totalMoviesCount: 0,
             totalSeriesCount: 0,
+            totalBooksCount: 0,
             totalCollectionsCount: 0,
             views: [],
             userHomePreferences: null,
@@ -293,6 +331,28 @@
     };
 
     var nativeFetch = window.fetch ? window.fetch.bind(window) : null;
+    var localStoragePersistentCache = null;
+
+    function isLocalStoragePersistent() {
+        if (localStoragePersistentCache !== null) {
+            return localStoragePersistentCache;
+        }
+        // Opaque origins mint a fresh storage partition on every reload, so same-turn probes are misleading.
+        if (window.location && window.location.origin === 'null') {
+            localStoragePersistentCache = false;
+            return false;
+        }
+        try {
+            var probeKey = '__sf_ls_probe__';
+            localStorage.setItem(probeKey, '1');
+            var ok = localStorage.getItem(probeKey) === '1';
+            localStorage.removeItem(probeKey);
+            localStoragePersistentCache = ok;
+        } catch (eLs) {
+            localStoragePersistentCache = false;
+        }
+        return localStoragePersistentCache;
+    }
 
     function loadJson(key, fallback) {
         if (key && memoryStorageFallback && Object.prototype.hasOwnProperty.call(memoryStorageFallback, key)) {
@@ -378,7 +438,7 @@
         if (!cfg || typeof cfg !== 'object') {
             return cfg;
         }
-        var scopedKeys = ['showcaseItems', 'serverLibraries', 'guestPassWatchPartyRoomId', 'guestPassWatchPartyItemId', 'guestPassWatchPartyItemName'];
+        var scopedKeys = ['showcaseItems', 'serverLibraries', 'guestPassWatchPartyRoomId', 'guestPassWatchPartyItemId', 'guestPassWatchPartyItemName', 'startupWizardPending'];
         var copy = {};
         Object.keys(cfg).forEach(function (k) {
             if (scopedKeys.indexOf(k) === -1) {
@@ -598,6 +658,15 @@
     function putCachedItem(id, item) {
         if (!id || !item) {
             return;
+        }
+        var normId = typeof normalizeGuid === 'function' ? normalizeGuid(id) : '';
+        var existing = state.itemCache[id] || (normId ? state.itemCache[normId] : null);
+        if (existing && existing !== item) {
+            var hasRawStreams = (Array.isArray(item.MediaStreams) && item.MediaStreams.length > 0)
+                || (Array.isArray(item.MediaSources) && item.MediaSources[0] && Array.isArray(item.MediaSources[0].MediaStreams) && item.MediaSources[0].MediaStreams.length > 0);
+            if (!item.MediaSpecs && !item.mediaSpecs && !hasRawStreams && (existing.MediaSpecs || existing.mediaSpecs)) {
+                item.MediaSpecs = existing.MediaSpecs || existing.mediaSpecs;
+            }
         }
         if (!state.itemCache[id]) {
             var keys = Object.keys(state.itemCache);
@@ -916,14 +985,15 @@
 
     function resolveClientGuestShareUrl(code, fallbackUrl) {
         var cleanCode = String(code || '').trim();
-        if (cleanCode && window.location && window.location.origin) {
+        var winOrigin = cleanCode ? resolveWindowHttpOrigin() : '';
+        if (winOrigin) {
             try {
                 if (window.ApiClient && typeof window.ApiClient.getUrl === 'function') {
-                    return new URL(window.ApiClient.getUrl('StreamFlix/Guest/' + encodeURIComponent(cleanCode)), window.location.origin).href;
+                    return new URL(window.ApiClient.getUrl('StreamFlix/Guest/' + encodeURIComponent(cleanCode)), winOrigin).href;
                 }
             } catch (eUrl) {}
             var basePath = String((window.location && window.location.pathname) || '').replace(/\/web\/?(index\.html)?$/i, '');
-            return window.location.origin + basePath.replace(/\/$/, '') + '/StreamFlix/Guest/' + encodeURIComponent(cleanCode);
+            return winOrigin + basePath.replace(/\/$/, '') + '/StreamFlix/Guest/' + encodeURIComponent(cleanCode);
         }
         return String(fallbackUrl || '').trim();
     }
@@ -1044,8 +1114,47 @@
         collection: '<rect x="3.5" y="6.5" width="14" height="12" rx="2"/><path d="M7.5 3.5h11a2 2 0 0 1 2 2v10"/>',
         maximize: '<path d="M15 4h5v5M9 20H4v-5M20 4l-6 6M4 20l6-6"/>',
         flame: '<path d="M12 2.8c1.4 2.8 4.8 4.7 5.8 8.3a6.2 6.2 0 1 1-11.6 0c.5-1.8 1.6-3.2 2.6-4.1.2 1.5 1 2.5 2.1 2.9-.3-2.5.3-5 1.1-7.1z"/>',
-        seerrIcon: '<path d="M7.2 18.2h9.6a3.7 3.7 0 0 0 .55-7.36A5.2 5.2 0 0 0 7.1 9.4a3.5 3.5 0 0 0 .1 8.8z"/><path d="M12 10.6v5.2M9.4 13.2h5.2"/>'
+        seerrIcon: '<path d="M7.2 18.2h9.6a3.7 3.7 0 0 0 .55-7.36A5.2 5.2 0 0 0 7.1 9.4a3.5 3.5 0 0 0 .1 8.8z"/><path d="M12 10.6v5.2M9.4 13.2h5.2"/>',
+        book: '<path d="M2.5 5.5A2.5 2.5 0 0 1 5 3h5a3 3 0 0 1 2 1 3 3 0 0 1 2-1h5a2.5 2.5 0 0 1 2.5 2.5V19a1.5 1.5 0 0 1-1.5 1.5h-6a2.5 2.5 0 0 0-2 1 2.5 2.5 0 0 0-2-1H4A1.5 1.5 0 0 1 2.5 19z"/><path d="M12 4v16.5"/>',
+        image: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.2"/><circle cx="9" cy="10" r="1.5"/><path d="M20.5 15.5l-4.5-4.5-6 6-2.5-2.5-4 4"/>',
+        barChart: '<path d="M4 20h16"/><rect x="6" y="11" width="3" height="7" rx="0.8"/><rect x="10.5" y="6" width="3" height="12" rx="0.8"/><rect x="15" y="9" width="3" height="9" rx="0.8"/>',
+        music: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
+        headphones: '<path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="3" y="14" width="4" height="6" rx="1.5"/><rect x="17" y="14" width="4" height="6" rx="1.5"/>',
+        repeat: '<path d="M17 2l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/>',
+        listMusic: '<path d="M4 6h12M4 11h12M4 16h8"/><path d="M16 19V11l5-1v7"/><circle cx="14.5" cy="19" r="1.5"/><circle cx="19.5" cy="17" r="1.5"/>',
+        folder: '<path d="M3 6.5A2.5 2.5 0 0 1 5.5 4H9l2 2.5h7.5A2.5 2.5 0 0 1 21 9v8.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/>',
+        menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+        zoomIn: '<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2M11 8v6M8 11h6"/>',
+        messageSquare: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H9l-5 4z"/>',
+        bell: '<path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>',
+        send: '<path d="M21 3L10 14"/><path d="M21 3l-7 18-4-7-7-4z"/>'
     };
+
+    function formatClockSeconds(sec, useRound) {
+        var n = Number(sec);
+        if (!isFinite(n) || n <= 0) {
+            return '0:00';
+        }
+        var total = useRound ? Math.round(n) : Math.floor(n);
+        var h = Math.floor(total / 3600);
+        var m = Math.floor((total % 3600) / 60);
+        var s = total % 60;
+        var ss = (s < 10 ? '0' : '') + s;
+        return h > 0 ? (h + ':' + (m < 10 ? '0' : '') + m + ':' + ss) : (m + ':' + ss);
+    }
+
+    function formatDurationMinutes(totalMins) {
+        var minsNum = Math.round(Number(totalMins) || 0);
+        if (minsNum <= 0) {
+            return '';
+        }
+        var hrs = Math.floor(minsNum / 60);
+        var mins = minsNum % 60;
+        if (hrs > 0) {
+            return mins > 0 ? (hrs + 'h ' + mins + 'm') : (hrs + 'h');
+        }
+        return mins + 'm';
+    }
 
     function isLiveTvEnabledForCurrentProfile() {
         if (!state.config || state.config.enableLiveTv !== true) {

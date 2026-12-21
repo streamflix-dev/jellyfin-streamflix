@@ -75,7 +75,7 @@ public partial class StreamFlixController : ControllerBase
         MaxResponseContentBufferSize = 2L * 1024 * 1024,
     };
 
-    private static readonly SemaphoreSlim SyncLock = new(1, 1);
+    internal static readonly SemaphoreSlim SyncLock = new(1, 1);
 
     private static readonly ConcurrentDictionary<string, ConcurrentBag<string>> ActiveGuestTokens = new(StringComparer.Ordinal);
     private static readonly ConcurrentDictionary<string, (int Count, DateTimeOffset WindowReset)> SeerrRequestRateMap = new(StringComparer.OrdinalIgnoreCase);
@@ -265,6 +265,11 @@ public partial class StreamFlixController : ControllerBase
         try
         {
             config.EnableStreamFlixUi = request.EnableStreamFlixUi;
+            if (request.EnableDashboardTheme.HasValue)
+            {
+                config.EnableDashboardTheme = request.EnableDashboardTheme.Value;
+            }
+
             var brand = (request.CustomBrandName ?? string.Empty).Trim();
             config.CustomBrandName = brand.Length > 32 ? brand.Substring(0, 32).Trim() : brand;
             if (!string.IsNullOrWhiteSpace(request.CustomAccentColor))
@@ -300,11 +305,7 @@ public partial class StreamFlixController : ControllerBase
 
             if (request.ApprovedGoogleAccounts != null)
             {
-                config.ApprovedGoogleAccounts = request.ApprovedGoogleAccounts
-                    .Select(e => (e ?? string.Empty).Trim().ToLowerInvariant())
-                    .Where(e => EmailRegex.IsMatch(e))
-                    .Distinct(StringComparer.OrdinalIgnoreCase)
-                    .ToList();
+                config.ApprovedGoogleAccounts = NormalizeEmailList(request.ApprovedGoogleAccounts);
                 if (config.ApprovedGoogleAccounts.Count > 0)
                 {
                     config.FirstGoogleAccountClaimed = true;
@@ -320,11 +321,7 @@ public partial class StreamFlixController : ControllerBase
 
             if (request.HeroLibraryIds != null)
             {
-                config.HeroLibraryIds = request.HeroLibraryIds
-                    .Where(id => !string.IsNullOrWhiteSpace(id))
-                    .Select(id => id.Trim())
-                    .Distinct(StringComparer.OrdinalIgnoreCase)
-                    .ToList();
+                config.HeroLibraryIds = NormalizeTrimmedList(request.HeroLibraryIds);
             }
 
             config.ShowLibrariesInNav = request.ShowLibrariesInNav;
@@ -335,11 +332,12 @@ public partial class StreamFlixController : ControllerBase
 
             if (request.NavLibraryIds != null)
             {
-                config.NavLibraryIds = request.NavLibraryIds
-                    .Where(id => !string.IsNullOrWhiteSpace(id))
-                    .Select(id => id.Trim())
-                    .Distinct(StringComparer.OrdinalIgnoreCase)
-                    .ToList();
+                config.NavLibraryIds = NormalizeTrimmedList(request.NavLibraryIds);
+            }
+
+            if (request.NavOrder != null)
+            {
+                config.NavOrder = NormalizeNavOrderIds(request.NavOrder);
             }
 
             config.EnableHeroTrailerPreview = request.EnableHeroTrailerPreview;
@@ -448,23 +446,68 @@ public partial class StreamFlixController : ControllerBase
             var prevDensity = NormalizeCardDensity(config.CardDensity);
             var prevScale = NormalizeUiScale(config.UiScale);
             var prevLang = NormalizeUiLanguage(config.UiLanguage);
+            var prevBadgeStyle = NormalizeCardBadgeStyle(config.CardBadgeStyle);
 
             var nextPreset = NormalizeVisualPreset(request.VisualPreset);
             var nextDensity = NormalizeCardDensity(request.CardDensity);
             var nextScale = NormalizeUiScale(request.UiScale);
             var nextLang = NormalizeUiLanguage(request.UiLanguage);
+            var nextBadgeStyle = request.CardBadgeStyle != null
+                ? NormalizeCardBadgeStyle(request.CardBadgeStyle)
+                : prevBadgeStyle;
 
             config.VisualPreset = nextPreset;
             config.CardDensity = nextDensity;
             config.UiScale = nextScale;
             config.UiLanguage = nextLang;
+            config.CardBadgeStyle = nextBadgeStyle;
+            if (request.CardBadgeIconMode != null)
+            {
+                config.CardBadgeIconMode = NormalizeCardBadgeIconMode(request.CardBadgeIconMode);
+            }
+
+            if (request.CardBadgeTone != null)
+            {
+                config.CardBadgeTone = NormalizeCardBadgeTone(request.CardBadgeTone);
+            }
+
+            if (request.CardBadgeShowResolution.HasValue)
+            {
+                config.CardBadgeShowResolution = request.CardBadgeShowResolution.Value;
+            }
+
+            if (request.CardBadgeIncludeHd.HasValue)
+            {
+                config.CardBadgeIncludeHd = request.CardBadgeIncludeHd.Value;
+            }
+
+            if (request.CardBadgeShowVideoRange.HasValue)
+            {
+                config.CardBadgeShowVideoRange = request.CardBadgeShowVideoRange.Value;
+            }
+
+            if (request.CardBadgeShowAudio.HasValue)
+            {
+                config.CardBadgeShowAudio = request.CardBadgeShowAudio.Value;
+            }
+
+            if (request.CardBadgeIncludeSurround.HasValue)
+            {
+                config.CardBadgeIncludeSurround = request.CardBadgeIncludeSurround.Value;
+            }
+
+            if (request.CardBadgeShowStatus.HasValue)
+            {
+                config.CardBadgeShowStatus = request.CardBadgeShowStatus.Value;
+            }
 
             var forceResetVis = request.ResetVisualOverrides == true;
             if (forceResetVis
                 || !string.Equals(prevScale, nextScale, StringComparison.OrdinalIgnoreCase)
                 || !string.Equals(prevDensity, nextDensity, StringComparison.OrdinalIgnoreCase)
                 || !string.Equals(prevPreset, nextPreset, StringComparison.OrdinalIgnoreCase)
-                || !string.Equals(prevLang, nextLang, StringComparison.OrdinalIgnoreCase))
+                || !string.Equals(prevLang, nextLang, StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(prevBadgeStyle, nextBadgeStyle, StringComparison.OrdinalIgnoreCase))
             {
                 foreach (var p in config.Profiles)
                 {
@@ -493,13 +536,20 @@ public partial class StreamFlixController : ControllerBase
                         p.UiLanguageOverride = string.Empty;
                     }
 
+                    if (forceResetVis || !string.Equals(prevBadgeStyle, nextBadgeStyle, StringComparison.OrdinalIgnoreCase))
+                    {
+                        p.CardBadgeStyleOverride = string.Empty;
+                    }
+
                     var hasAnyRemainingCustom = !string.IsNullOrWhiteSpace(p.VisualPresetOverride)
                         || !string.IsNullOrWhiteSpace(p.CardDensityOverride)
                         || !string.IsNullOrWhiteSpace(p.UiScaleOverride)
                         || !string.IsNullOrWhiteSpace(p.UiLanguageOverride)
+                        || !string.IsNullOrWhiteSpace(p.CardBadgeStyleOverride)
                         || (p.CustomHomeRowOrder != null && p.CustomHomeRowOrder.Count > 0)
                         || (p.CustomHomeHiddenRows != null && p.CustomHomeHiddenRows.Count > 0)
                         || (p.CustomNavHiddenBuiltIns != null && p.CustomNavHiddenBuiltIns.Count > 0)
+                        || (p.CustomNavOrder != null && p.CustomNavOrder.Count > 0)
                         || p.CustomNavLibrariesConfigured;
                     if (!hasAnyRemainingCustom)
                     {
@@ -529,11 +579,7 @@ public partial class StreamFlixController : ControllerBase
             config.OidcRequireAllowlist = request.OidcRequireAllowlist;
             if (request.ApprovedOidcUsers != null)
             {
-                config.ApprovedOidcUsers = request.ApprovedOidcUsers
-                    .Select(u => (u ?? string.Empty).Trim())
-                    .Where(u => !string.IsNullOrEmpty(u))
-                    .Distinct(StringComparer.OrdinalIgnoreCase)
-                    .ToList();
+                config.ApprovedOidcUsers = NormalizeTrimmedList(request.ApprovedOidcUsers);
             }
 
             var prevSeerrUrl = config.SeerrUrl ?? string.Empty;
@@ -545,6 +591,63 @@ public partial class StreamFlixController : ControllerBase
             config.SeerrAllowGuests = request.SeerrAllowGuests;
             config.AllowSelfSignedSeerrCerts = request.AllowSelfSignedSeerrCerts;
             StreamFlixSeerrService.ResetTransientCaches();
+
+            var prevWebhookProvider = StreamFlixWebhookService.NormalizeProvider(config.WebhookProvider);
+            var prevWebhookUrl = config.WebhookUrl ?? string.Empty;
+            if (request.EnableWebhookNotifications.HasValue)
+            {
+                config.EnableWebhookNotifications = request.EnableWebhookNotifications.Value;
+            }
+
+            if (request.WebhookProvider != null)
+            {
+                config.WebhookProvider = StreamFlixWebhookService.NormalizeProvider(request.WebhookProvider);
+            }
+
+            if (request.WebhookUrl != null)
+            {
+                config.WebhookUrl = StreamFlixWebhookService.ResolveSubmittedWebhookUrl(request.WebhookUrl, config.WebhookUrl);
+            }
+
+            if (request.WebhookSecondaryKey != null)
+            {
+                var secKey = request.WebhookSecondaryKey.Trim();
+                config.WebhookSecondaryKey = secKey.Length > 128 ? secKey.Substring(0, 128).Trim() : secKey;
+            }
+
+            config.WebhookSecretToken = ResolveWebhookSecret(
+                config.WebhookSecretToken,
+                request.WebhookSecretToken,
+                request.ClearWebhookSecretToken,
+                prevWebhookProvider,
+                prevWebhookUrl,
+                config.WebhookProvider,
+                config.WebhookUrl);
+
+            if (request.WebhookAllowSelfSignedCerts.HasValue)
+            {
+                config.WebhookAllowSelfSignedCerts = request.WebhookAllowSelfSignedCerts.Value;
+            }
+
+            if (request.WebhookOnSeerrRequest.HasValue)
+            {
+                config.WebhookOnSeerrRequest = request.WebhookOnSeerrRequest.Value;
+            }
+
+            if (request.WebhookOnGuestPassRedeemed.HasValue)
+            {
+                config.WebhookOnGuestPassRedeemed = request.WebhookOnGuestPassRedeemed.Value;
+            }
+
+            if (request.WebhookOnWatchPartyCreated.HasValue)
+            {
+                config.WebhookOnWatchPartyCreated = request.WebhookOnWatchPartyCreated.Value;
+            }
+
+            if (request.WebhookOnNewDeviceLogin.HasValue)
+            {
+                config.WebhookOnNewDeviceLogin = request.WebhookOnNewDeviceLogin.Value;
+            }
 
             var wasGuestPassesEnabled = config.EnableGuestPasses;
             config.EnableGuestPasses = request.EnableGuestPasses;
@@ -597,6 +700,72 @@ public partial class StreamFlixController : ControllerBase
         return Ok(BuildAdminConfigResponse(config));
     }
 
+    [HttpPost("Admin/Webhooks/Test")]
+    [AllowAnonymous]
+    [Produces(MediaTypeNames.Application.Json)]
+    public async Task<ActionResult<object>> TestWebhookNotification([FromBody] TestWebhookRequest? request)
+    {
+        SetNoStoreSecurityHeaders();
+        var config = Config;
+        var caller = await GetCallerAsync(config).ConfigureAwait(false);
+        if (!IsEffectiveActiveAdmin(caller))
+        {
+            return StatusCode(403, new { ok = false, code = "admin_required", message = "Only a Jellyfin administrator can test outbound webhooks." });
+        }
+
+        var rateKey = "webhook_test|" + StreamFlixSessionService.GetRateLimitClientKey(HttpContext);
+        if (!StreamFlixSessionService.TryConsumeRateWindow(rateKey, 10, TimeSpan.FromMinutes(1), out var retryAfter))
+        {
+            Response.Headers["Retry-After"] = Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds)).ToString(CultureInfo.InvariantCulture);
+            return StatusCode(429, new { ok = false, code = "rate_limited", message = "Too many webhook test requests. Please wait a minute and try again." });
+        }
+
+        var provider = StreamFlixWebhookService.NormalizeProvider(request?.WebhookProvider ?? config.WebhookProvider);
+        var url = request?.WebhookUrl != null
+            ? StreamFlixWebhookService.ResolveSubmittedWebhookUrl(request.WebhookUrl, config.WebhookUrl)
+            : (config.WebhookUrl ?? string.Empty);
+        var secondaryKey = (request?.WebhookSecondaryKey ?? config.WebhookSecondaryKey ?? string.Empty).Trim();
+
+        // An empty token means "none" for tests; __KEEP__ reuses the stored token only for the same provider and origin.
+        var effectiveToken = ResolveWebhookSecret(
+            config.WebhookSecretToken,
+            request?.WebhookSecretToken,
+            clear: string.IsNullOrWhiteSpace(request?.WebhookSecretToken),
+            config.WebhookProvider,
+            config.WebhookUrl,
+            provider,
+            url);
+
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(HttpContext.RequestAborted);
+        cts.CancelAfter(TimeSpan.FromSeconds(10));
+        var result = await StreamFlixWebhookService.SendTestNotificationAsync(
+            provider,
+            url,
+            effectiveToken,
+            secondaryKey,
+            config.CustomBrandName,
+            config.CustomAccentColor,
+            request?.WebhookAllowSelfSignedCerts ?? config.WebhookAllowSelfSignedCerts,
+            cts.Token).ConfigureAwait(false);
+
+        return Ok(new
+        {
+            ok = result.Ok,
+            status = result.Ok ? "ok" : "error",
+            statusCode = result.StatusCode,
+            summary = result.Message,
+            checks = new[]
+            {
+                new
+                {
+                    label = $"Webhook ({provider})",
+                    status = result.Ok ? "ok" : "error",
+                    detail = result.Message,
+                },
+            },
+        });
+    }
+
     private static bool IsGateUnconfigured(PluginConfiguration config)
     {
         return (!config.EnableGoogleSignIn || string.IsNullOrWhiteSpace(config.GoogleClientId))
@@ -628,6 +797,17 @@ public partial class StreamFlixController : ControllerBase
 
         return profile.HideFromHouseholdPicker || profile.AutoProvisionedFromJellyfinLogin;
     }
+
+    // Non-admin Jellyfin callers (Jellyfin/Quick Connect session, or a raw X-Emby-Token outside LAN bypass) are scoped to their own linked profile.
+    internal static bool IsOwnProfileScopedJellyfinCaller(PluginConfiguration config, CallerContext caller) =>
+        caller.Session != null
+            ? StreamFlixSessionService.IsNonAdminJellyfinAuthKind(caller.Session.AuthKind)
+            : !(config.BypassLoginGateOnLan && caller.IsLocalLan) && caller.IsJellyfinAuthenticated && caller.JellyfinUser != null;
+
+    internal static Guid ResolveScopedJellyfinUserId(CallerContext caller) =>
+        caller.Session != null && Guid.TryParse(caller.Session.JellyfinUserId, out var sessUid)
+            ? sessUid
+            : caller.JellyfinUser?.Id ?? Guid.Empty;
 
     private static bool HasHouseholdAccess(PluginConfiguration config, CallerContext caller)
     {
@@ -891,29 +1071,12 @@ public partial class StreamFlixController : ControllerBase
         }
         else if (!caller.IsAdmin)
         {
-            var isLanBypassOnly = caller.Session == null && config.BypassLoginGateOnLan && caller.IsLocalLan;
-            var isNonAdminJfSession = (caller.Session != null && StreamFlixSessionService.IsNonAdminJellyfinAuthKind(caller.Session.AuthKind))
-                || (caller.Session == null && !isLanBypassOnly && caller.IsJellyfinAuthenticated && caller.JellyfinUser != null);
-            if (isNonAdminJfSession)
+            if (IsOwnProfileScopedJellyfinCaller(config, caller))
             {
-                Guid? scopedUid = null;
-                if (caller.Session != null && Guid.TryParse(caller.Session.JellyfinUserId, out var parsedSessUid))
-                {
-                    scopedUid = parsedSessUid;
-                }
-                else if (caller.JellyfinUser != null)
-                {
-                    scopedUid = caller.JellyfinUser.Id;
-                }
-
-                profilesSnapshot = scopedUid.HasValue
-                    ? profilesSnapshot
-                        .Where(p => !IsProfileLinkedToAdmin(p)
-                            && !string.IsNullOrWhiteSpace(p.JellyfinUserId)
-                            && Guid.TryParse(p.JellyfinUserId, out var pUid)
-                            && pUid == scopedUid.Value)
-                        .ToList()
-                    : new List<StreamFlixProfileConfig>();
+                var scopedUid = ResolveScopedJellyfinUserId(caller);
+                profilesSnapshot = profilesSnapshot
+                    .Where(p => IsProfileLinkedToUserId(p, scopedUid) && !IsProfileLinkedToAdmin(p))
+                    .ToList();
             }
             else
             {
@@ -978,6 +1141,7 @@ public partial class StreamFlixController : ControllerBase
             customBrandName = (config.CustomBrandName ?? string.Empty).Trim(),
             customAccentColor = SanitizeHexColor(config.CustomAccentColor),
             enableStreamFlixUi = config.EnableStreamFlixUi,
+            enableDashboardTheme = config.EnableDashboardTheme,
             requireGoogleAuth = true,
             enableGoogleSignIn = config.EnableGoogleSignIn,
             enableCustomOidc = config.EnableCustomOidc,
@@ -994,6 +1158,7 @@ public partial class StreamFlixController : ControllerBase
             treatTailscaleAsLocalLan = config.TreatTailscaleAsLocalLan,
             isLocalLan = caller.IsLocalLan,
             canShowAdminFallback,
+            startupWizardPending = !JellyfinCompat.IsStartupWizardCompleted(HttpContext?.RequestServices),
             googleClientId = effectiveAdmin || config.EnableGoogleSignIn ? config.GoogleClientId : string.Empty,
             googleConfigured = !string.IsNullOrWhiteSpace(config.GoogleClientId),
             hasGoogleClientSecret = effectiveAdmin && !string.IsNullOrWhiteSpace(config.GoogleClientSecret),
@@ -1054,11 +1219,21 @@ public partial class StreamFlixController : ControllerBase
             cardDensity = NormalizeCardDensity(config.CardDensity),
             uiScale = NormalizeUiScale(config.UiScale),
             uiLanguage = NormalizeUiLanguage(config.UiLanguage),
+            cardBadgeStyle = NormalizeCardBadgeStyle(config.CardBadgeStyle),
+            cardBadgeIconMode = NormalizeCardBadgeIconMode(config.CardBadgeIconMode),
+            cardBadgeTone = NormalizeCardBadgeTone(config.CardBadgeTone),
+            cardBadgeShowResolution = config.CardBadgeShowResolution,
+            cardBadgeIncludeHd = config.CardBadgeIncludeHd,
+            cardBadgeShowVideoRange = config.CardBadgeShowVideoRange,
+            cardBadgeShowAudio = config.CardBadgeShowAudio,
+            cardBadgeIncludeSurround = config.CardBadgeIncludeSurround,
+            cardBadgeShowStatus = config.CardBadgeShowStatus,
             homeRowOrder = NormalizeHomeRowIds(config.HomeRowOrder),
             homeHiddenRows = NormalizeHomeRowIds(config.HomeHiddenRows),
             showLibrariesInNav = config.ShowLibrariesInNav,
             navHiddenBuiltIns = navHiddenBuiltInsSnapshot,
             navLibraryIds = hasAccess ? navLibraryIdsSnapshot : new List<string>(),
+            navOrder = FilterNavOrderForPublicScope(config.NavOrder, allowLibraries: hasAccess),
             approvedGoogleAccounts = hasAccess && effectiveAdmin ? approvedSnapshot : new List<string>(),
             approvedOidcUsers = hasAccess && effectiveAdmin ? approvedOidcSnapshot : new List<string>(),
             serverUsers,
@@ -1095,6 +1270,35 @@ public partial class StreamFlixController : ControllerBase
     {
         var clean = (raw ?? string.Empty).Trim().ToLowerInvariant();
         return clean == "large" ? "large" : "standard";
+    }
+
+    internal static string NormalizeCardBadgeStyle(string? raw)
+    {
+        var clean = (raw ?? string.Empty).Trim().ToLowerInvariant();
+        return clean switch
+        {
+            "strip" => "strip",
+            "ribbon" => "ribbon",
+            "off" => "off",
+            _ => "pills",
+        };
+    }
+
+    internal static string NormalizeCardBadgeIconMode(string? raw)
+    {
+        var clean = (raw ?? string.Empty).Trim().ToLowerInvariant();
+        return clean == "text" ? "text" : "icons";
+    }
+
+    internal static string NormalizeCardBadgeTone(string? raw)
+    {
+        var clean = (raw ?? string.Empty).Trim().ToLowerInvariant();
+        return clean switch
+        {
+            "subtle_tint" => "subtle_tint",
+            "accent" => "accent",
+            _ => "monochrome",
+        };
     }
 
     internal static string NormalizeUiLanguage(string? raw)
@@ -1163,6 +1367,7 @@ public partial class StreamFlixController : ControllerBase
         {
             "series",
             "movies",
+            "books",
             "hot",
             "livetv",
             "collections",
@@ -1172,6 +1377,96 @@ public partial class StreamFlixController : ControllerBase
         return raw
             .Where(id => !string.IsNullOrWhiteSpace(id) && allowedBuiltIns.Contains(id!.Trim()))
             .Select(id => id!.Trim().ToLowerInvariant())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    internal static List<string> NormalizeNavOrderIds(IEnumerable<string?>? raw)
+    {
+        if (raw == null)
+        {
+            return new List<string>();
+        }
+
+        var allowedBuiltIns = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "series",
+            "movies",
+            "books",
+            "hot",
+            "livetv",
+            "collections",
+            "top10",
+            "mylist",
+        };
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var result = new List<string>();
+        foreach (var entry in raw)
+        {
+            if (result.Count >= 64)
+            {
+                break;
+            }
+
+            var clean = (entry ?? string.Empty).Trim();
+            if (clean.Length == 0)
+            {
+                continue;
+            }
+
+            if (allowedBuiltIns.Contains(clean))
+            {
+                var lower = clean.ToLowerInvariant();
+                if (seen.Add(lower))
+                {
+                    result.Add(lower);
+                }
+
+                continue;
+            }
+
+            if (clean.StartsWith("lib:", StringComparison.OrdinalIgnoreCase))
+            {
+                var rawGuid = clean.Substring(4).Trim();
+                if (Guid.TryParse(rawGuid, out var parsed) && parsed != Guid.Empty)
+                {
+                    var token = "lib:" + parsed.ToString("N");
+                    if (seen.Add(token))
+                    {
+                        result.Add(token);
+                    }
+                }
+            }
+        }
+
+        return result;
+    }
+
+    internal static List<string> FilterNavOrderForPublicScope(IEnumerable<string?>? raw, bool allowLibraries)
+    {
+        var normalized = NormalizeNavOrderIds(raw);
+        if (allowLibraries)
+        {
+            return normalized;
+        }
+
+        return normalized.Where(id => !id.StartsWith("lib:", StringComparison.OrdinalIgnoreCase)).ToList();
+    }
+
+    private static List<string> NormalizeTrimmedList(IEnumerable<string?> items)
+    {
+        return items
+            .Where(v => !string.IsNullOrWhiteSpace(v))
+            .Select(v => v!.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    private static List<string> NormalizeEmailList(IEnumerable<string?> items)
+    {
+        return items
+            .Select(e => (e ?? string.Empty).Trim().ToLowerInvariant())
+            .Where(e => EmailRegex.IsMatch(e))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
     }
@@ -1248,6 +1543,35 @@ public partial class StreamFlixController : ControllerBase
 
         return IsUrlOriginChange(previousUrl, nextUrl) ? string.Empty : storedSecret ?? string.Empty;
     }
+
+    /// <summary>
+    /// SEC-04: resolves the stored webhook token, which is bound to both the provider and the target origin. An explicitly
+    /// supplied token wins; otherwise the stored token is dropped on <paramref name="clear"/>, a provider change, or an origin change.
+    /// </summary>
+    internal static string ResolveWebhookSecret(
+        string? storedSecret,
+        string? suppliedSecret,
+        bool clear,
+        string? previousProvider,
+        string? previousUrl,
+        string? nextProvider,
+        string? nextUrl)
+    {
+        var prev = StreamFlixWebhookService.NormalizeProvider(previousProvider);
+        var next = StreamFlixWebhookService.NormalizeProvider(nextProvider);
+        var supplied = (suppliedSecret ?? string.Empty).Trim();
+        var hasExplicitNewToken = supplied.Length > 0 && !string.Equals(supplied, "__KEEP__", StringComparison.Ordinal);
+        var providerChanged = !string.Equals(prev, next, StringComparison.Ordinal);
+        return ResolveUrlBoundSecret(
+            storedSecret,
+            suppliedSecret,
+            clear || (providerChanged && !hasExplicitNewToken),
+            WebhookSecretOrigin(prev, previousUrl),
+            WebhookSecretOrigin(next, nextUrl));
+    }
+
+    private static string WebhookSecretOrigin(string provider, string? url) =>
+        provider == StreamFlixWebhookService.ProviderPushover ? "https://api.pushover.net" : url ?? string.Empty;
 
     internal const string HostCookiePrefix = "__Host-";
 
@@ -1373,6 +1697,7 @@ public partial class StreamFlixController : ControllerBase
         {
             version = Plugin.VersionString,
             enableStreamFlixUi = config.EnableStreamFlixUi,
+            enableDashboardTheme = config.EnableDashboardTheme,
             customBrandName = config.CustomBrandName ?? string.Empty,
             customAccentColor = SanitizeHexColor(config.CustomAccentColor),
             requireGoogleAuth = true,
@@ -1406,11 +1731,21 @@ public partial class StreamFlixController : ControllerBase
             cardDensity = NormalizeCardDensity(config.CardDensity),
             uiScale = NormalizeUiScale(config.UiScale),
             uiLanguage = NormalizeUiLanguage(config.UiLanguage),
+            cardBadgeStyle = NormalizeCardBadgeStyle(config.CardBadgeStyle),
+            cardBadgeIconMode = NormalizeCardBadgeIconMode(config.CardBadgeIconMode),
+            cardBadgeTone = NormalizeCardBadgeTone(config.CardBadgeTone),
+            cardBadgeShowResolution = config.CardBadgeShowResolution,
+            cardBadgeIncludeHd = config.CardBadgeIncludeHd,
+            cardBadgeShowVideoRange = config.CardBadgeShowVideoRange,
+            cardBadgeShowAudio = config.CardBadgeShowAudio,
+            cardBadgeIncludeSurround = config.CardBadgeIncludeSurround,
+            cardBadgeShowStatus = config.CardBadgeShowStatus,
             homeRowOrder = NormalizeHomeRowIds(config.HomeRowOrder),
             homeHiddenRows = NormalizeHomeRowIds(config.HomeHiddenRows),
             showLibrariesInNav = config.ShowLibrariesInNav,
             navHiddenBuiltIns = (config.NavHiddenBuiltIns ?? new List<string>()).ToList(),
             navLibraryIds = (config.NavLibraryIds ?? new List<string>()).ToList(),
+            navOrder = NormalizeNavOrderIds(config.NavOrder),
             enableCustomOidc = config.EnableCustomOidc,
             oidcProviderName = config.OidcProviderName ?? string.Empty,
             oidcIssuerUrl = config.OidcIssuerUrl ?? string.Empty,
@@ -1445,6 +1780,16 @@ public partial class StreamFlixController : ControllerBase
             clientApiAllowWatchParty = config.ClientApiAllowWatchParty,
             clientApiAllowSeerr = config.ClientApiAllowSeerr,
             customClientAllowedOrigins = NormalizeClientAllowedOrigins(config.CustomClientAllowedOrigins),
+            enableWebhookNotifications = config.EnableWebhookNotifications,
+            webhookProvider = StreamFlixWebhookService.NormalizeProvider(config.WebhookProvider),
+            webhookUrl = StreamFlixWebhookService.MaskWebhookUrlForDisplay(config.WebhookUrl),
+            hasWebhookSecretToken = !string.IsNullOrWhiteSpace(config.WebhookSecretToken),
+            webhookSecondaryKey = config.WebhookSecondaryKey ?? string.Empty,
+            webhookAllowSelfSignedCerts = config.WebhookAllowSelfSignedCerts,
+            webhookOnSeerrRequest = config.WebhookOnSeerrRequest,
+            webhookOnGuestPassRedeemed = config.WebhookOnGuestPassRedeemed,
+            webhookOnWatchPartyCreated = config.WebhookOnWatchPartyCreated,
+            webhookOnNewDeviceLogin = config.WebhookOnNewDeviceLogin,
             setupWizardCompleted = config.SetupWizardCompleted,
             emptyPasswordProfileCount = emptyPasswordUsers.Count,
             emptyPasswordProfiles = ProjectEmptyPasswordProfiles(emptyPasswordUsers),

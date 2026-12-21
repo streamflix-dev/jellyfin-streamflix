@@ -3,7 +3,7 @@
        1. Google OAuth 2.0 Flow (with CSRF state) & Server Verification
        ---------------------------------------------------------------------- */
     function getGoogleRedirectUri() {
-        return window.location.origin + window.location.pathname;
+        return resolveWindowHttpOrigin() + window.location.pathname;
     }
 
     function extractGoogleOAuthResultFromUrl() {
@@ -276,7 +276,7 @@
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-                clientOrigin: (window.location && window.location.origin) ? window.location.origin : ''
+                clientOrigin: resolveWindowHttpOrigin()
             })
         }).then(function (res) {
             state.tvPairStarting = false;
@@ -378,7 +378,7 @@
                     clearActiveProfileState(true);
                     clearLocalJellyfinAuth();
                     var pendingId = takePendingProfileId();
-                    fetchPublicConfig().then(function () {
+                    fetchPublicConfig(true).then(function () {
                         var pending = pendingId ? findProfileById(pendingId) : null;
                         if (!pending && (res.authKind === 'jellyfin' || res.authKind === 'quickconnect') && !res.isAdmin) {
                             var activatable = getProfiles().filter(function (p) { return p && p.canActivate !== false; });
@@ -437,8 +437,17 @@
             return;
         }
         state.tvQuickConnectStarting = true;
+        var qcCodeEl = document.getElementById('streamflix-tv-qc-code');
+        var qcStEl = document.getElementById('streamflix-tv-qc-status');
+        if (qcCodeEl && (forceNew || !state.tvQuickConnectData)) {
+            qcCodeEl.textContent = '••••••';
+        }
+        if (qcStEl) {
+            qcStEl.textContent = 'Requesting Quick Connect code…';
+        }
         apiFetch('/StreamFlix/Auth/QuickConnect/Begin', {
             method: 'POST',
+            sendAnonEmbyAuth: true,
             headers: { 'Content-Type': 'application/json' },
             body: '{}'
         }).then(function (res) {
@@ -448,10 +457,14 @@
                 var disStatus = document.getElementById('streamflix-tv-qc-status');
                 var disCode = document.getElementById('streamflix-tv-qc-code');
                 if (disCode) { disCode.textContent = 'OFF'; }
-                if (disStatus) { disStatus.textContent = 'Quick Connect is currently disabled in Jellyfin Dashboard -> General.'; }
+                if (disStatus) { disStatus.textContent = (res && res.message) || 'Quick Connect is currently disabled in Jellyfin Dashboard -> General.'; }
                 return;
             }
             if (!res.secret || !res.code) {
+                var emptyErrEl = document.getElementById('streamflix-tv-qc-status');
+                var emptyCodeEl = document.getElementById('streamflix-tv-qc-code');
+                if (emptyCodeEl) { emptyCodeEl.textContent = '---'; }
+                if (emptyErrEl) { emptyErrEl.textContent = (res && res.message) || 'Could not generate a Quick Connect code right now.'; }
                 return;
             }
             state.tvQuickConnectData = {
@@ -460,11 +473,13 @@
             };
             mountTvQuickConnectIntoGate();
             ensureTvQuickConnectPollLoop();
-        }).catch(function () {
+        }).catch(function (err) {
             state.tvQuickConnectStarting = false;
             var errEl = document.getElementById('streamflix-tv-qc-status');
+            var errCodeEl = document.getElementById('streamflix-tv-qc-code');
+            if (errCodeEl) { errCodeEl.textContent = '---'; }
             if (errEl) {
-                errEl.textContent = 'Could not generate a Quick Connect code right now.';
+                errEl.textContent = (err && (err.message || err.rawMessage)) || 'Could not generate a Quick Connect code right now.';
             }
         });
     }
@@ -568,7 +583,7 @@
                         clearLocalJellyfinAuth();
                     }
                     var pendingId = takePendingProfileId();
-                    fetchPublicConfig().then(function () {
+                    fetchPublicConfig(true).then(function () {
                         var pending = pendingId ? findProfileById(pendingId) : null;
                         if (!pending && !res.isAdmin) {
                             var activatable = getProfiles().filter(function (p) { return p && p.canActivate !== false; });
@@ -761,7 +776,7 @@
                 clearLocalJellyfinAuth();
                 var pendingId = res.pendingProfileId || takePendingProfileId();
                 Promise.resolve(completePendingTvPairApprovalIfAny()).then(function () {
-                    return fetchPublicConfig();
+                    return fetchPublicConfig(true);
                 }).then(function () {
                     renderProfilePickerGate();
                     var pending = pendingId ? findProfileById(pendingId) : null;
@@ -982,7 +997,7 @@
 
             var pendingId = takePendingProfileId();
             return Promise.resolve(completePendingTvPairApprovalIfAny()).then(function () {
-                return fetchPublicConfig();
+                return fetchPublicConfig(true);
             }).then(function () {
                 renderProfilePickerGate();
                 var pending = pendingId ? findProfileById(pendingId) : null;
@@ -1231,7 +1246,7 @@
 
         var pendingId = res.pendingProfileId || takePendingProfileId();
         return Promise.resolve(completePendingTvPairApprovalIfAny()).then(function () {
-            return fetchPublicConfig();
+            return fetchPublicConfig(true);
         }).then(function () {
             renderProfilePickerGate();
             var pending = pendingId ? findProfileById(pendingId) : null;
@@ -1438,11 +1453,18 @@
                 closeAccountDropdown();
                 ensureHeaderWidgets();
                 var normUid = normalizeGuid(activated.jellyfinUserId);
+                var reloadMarked = false;
                 try {
                     sessionStorage.setItem('streamflix_reload_uid', normUid || 'guest');
+                    reloadMarked = true;
                 } catch (e) {}
                 window.location.hash = '#/home';
-                window.location.reload();
+                // Opaque/ephemeral storage would lose the Guest Pass on reload; continue in-page instead.
+                if (reloadMarked && isLocalStoragePersistent()) {
+                    window.location.reload();
+                } else {
+                    ensureCinemaHubMounted();
+                }
                 return res;
             });
         }
@@ -1828,8 +1850,22 @@
             state.liveTvData = null;
             state.liveTvEpg = null;
             state.hotTabExtra = null;
-            if (activated.isKids && state.activeCategory === 'livetv') {
-                state.activeCategory = 'all';
+            if (typeof resetMediaHubState === 'function') {
+                resetMediaHubState();
+            }
+            if (typeof resetDiscoverySocialState === 'function') {
+                resetDiscoverySocialState();
+            }
+            if (activated.isKids) {
+                clearNativeUiFallbackSession();
+                var activeCat = state.activeCategory || 'all';
+                var activeLibId = activeCat.indexOf('lib:') === 0 ? normalizeGuid(activeCat.slice(4)) : '';
+                var onBooksLib = !!activeLibId && (state.hubData.views || []).some(function (v) {
+                    return v && normalizeGuid(v.Id) === activeLibId && String(v.CollectionType || '').toLowerCase() === 'books';
+                });
+                if (activeCat === 'livetv' || activeCat === 'books' || activeCat === 'music' || activeCat === 'photos' || activeCat === 'playlists' || onBooksLib) {
+                    state.activeCategory = 'all';
+                }
             }
             state.searchQuery = '';
             state.searchResults = null;
@@ -1859,11 +1895,12 @@
             } catch (e) {}
             var needsLoginPageBoot = hasLoginPage && (!lastLoginReloadTs || (Date.now() - lastLoginReloadTs > 8000));
 
-            var shouldReload = state.justCompletedGoogleOAuth
+            var canReloadSafely = isLocalStoragePersistent();
+            var shouldReload = canReloadSafely && (state.justCompletedGoogleOAuth
                 || hasFallbackPage
                 || needsLoginPageBoot
                 || (normNewUid && normNewUid !== normPrevUid && lastReloadUid !== normNewUid)
-                || (missingHomePage && lastReloadUid !== normNewUid);
+                || (missingHomePage && lastReloadUid !== normNewUid));
 
             state.justCompletedGoogleOAuth = false;
 
@@ -1885,7 +1922,7 @@
             if (!activated.isKids) {
                 completePendingTvPairApprovalIfAny();
             }
-            fetchPublicConfig().catch(function () {});
+            fetchPublicConfig(true).catch(function () {});
             ensureCinemaHubMounted();
             if (!state.hubData.loading && !state.hubData.loaded) {
                 loadCinemaHubData(false);
@@ -2183,6 +2220,34 @@
         navigateDirectAdminTarget(hashDest);
     }
 
+    function syncAdminAuthFromLiveClient() {
+        var liveInfo = getUnderlyingApiClientAuth();
+        if (liveInfo.userId && liveInfo.accessToken) {
+            saveAdminAuth({
+                userId: liveInfo.userId,
+                userName: (liveInfo.client && liveInfo.client._currentUser && liveInfo.client._currentUser.Name) || 'Administrator',
+                accessToken: liveInfo.accessToken,
+                serverId: resolveKnownServerId(),
+                user: (liveInfo.client && liveInfo.client._currentUser) || null
+            });
+        }
+    }
+
+    function postElevateAdmin(pin) {
+        var dev = getJellyfinDeviceInfo();
+        return apiFetch('/StreamFlix/Auth/ElevateAdmin', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                deviceId: dev.deviceId,
+                deviceName: dev.deviceName,
+                appName: dev.appName,
+                appVersion: dev.appVersion,
+                pin: pin || ''
+            })
+        });
+    }
+
     var adminElevationInFlight = false;
     function warmAdminAuthSilently() {
         var canElevateCurrent = (typeof isActiveProfileAdmin === 'function' && isActiveProfileAdmin())
@@ -2195,18 +2260,7 @@
             return;
         }
         state.adminWarmAttempted = true;
-        var dev = getJellyfinDeviceInfo();
-        apiFetch('/StreamFlix/Auth/ElevateAdmin', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                deviceId: dev.deviceId,
-                deviceName: dev.deviceName,
-                appName: dev.appName,
-                appVersion: dev.appVersion,
-                pin: ''
-            })
-        }).then(function (res) {
+        postElevateAdmin('').then(function (res) {
             if (res && res.accessToken && res.userId) {
                 saveAdminAuth({
                     userId: res.userId,
@@ -2233,16 +2287,7 @@
             return;
         }
         if (!suppliedPin && isCurrentJellyfinClientAdmin()) {
-            var liveInfo = getUnderlyingApiClientAuth();
-            if (liveInfo.userId && liveInfo.accessToken) {
-                saveAdminAuth({
-                    userId: liveInfo.userId,
-                    userName: (liveInfo.client && liveInfo.client._currentUser && liveInfo.client._currentUser.Name) || 'Administrator',
-                    accessToken: liveInfo.accessToken,
-                    serverId: resolveKnownServerId(),
-                    user: (liveInfo.client && liveInfo.client._currentUser) || null
-                });
-            }
+            syncAdminAuthFromLiveClient();
             navigateDirectAdminTarget(dest);
             return;
         }
@@ -2254,18 +2299,7 @@
             return Promise.resolve();
         }
         adminElevationInFlight = true;
-        var dev = getJellyfinDeviceInfo();
-        return apiFetch('/StreamFlix/Auth/ElevateAdmin', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                deviceId: dev.deviceId,
-                deviceName: dev.deviceName,
-                appName: dev.appName,
-                appVersion: dev.appVersion,
-                pin: suppliedPin || ''
-            })
-        }).then(function (res) {
+        return postElevateAdmin(suppliedPin).then(function (res) {
             adminElevationInFlight = false;
             if (!res || !res.accessToken || !res.userId) {
                 throw new Error('Could not activate Administrator session.');

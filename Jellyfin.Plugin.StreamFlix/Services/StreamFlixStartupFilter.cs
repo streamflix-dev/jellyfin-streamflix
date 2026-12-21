@@ -53,7 +53,38 @@ public class StreamFlixStartupFilter : IStartupFilter
     {
         var reqPath = context.Request.Path.Value;
         var method = reqPath != null ? context.Request.Method : string.Empty;
-        if (IsQuickConnectAuthorizeRequest(method, reqPath) && await TryRejectRestrictedQuickConnectApproverAsync(context).ConfigureAwait(false))
+        if (IsQuickConnectAuthorizeRequest(method, reqPath)
+            && await TryRejectRestrictedUserEndpointAsync(context, "approve Quick Connect sign-ins").ConfigureAwait(false))
+        {
+            return;
+        }
+
+        if (IsSubtitleManagementRequest(method, reqPath)
+            && await TryRejectRestrictedUserEndpointAsync(context, "search or modify subtitles").ConfigureAwait(false))
+        {
+            return;
+        }
+
+        if (IsPlaylistMutationRequest(method, reqPath)
+            && await TryRejectRestrictedUserEndpointAsync(context, "create or modify playlists").ConfigureAwait(false))
+        {
+            return;
+        }
+
+        if (IsLiveTvRecordingMutationRequest(method, reqPath)
+            && await TryRejectRestrictedUserEndpointAsync(context, "schedule or modify Live TV recordings").ConfigureAwait(false))
+        {
+            return;
+        }
+
+        if (IsItemFileDownloadRequest(method, reqPath)
+            && await TryRejectRestrictedUserEndpointAsync(context, "download raw media files").ConfigureAwait(false))
+        {
+            return;
+        }
+
+        if (IsMediaManagementRequest(method, reqPath)
+            && await TryRejectRestrictedUserEndpointAsync(context, "modify library metadata, artwork, or collections").ConfigureAwait(false))
         {
             return;
         }
@@ -202,13 +233,13 @@ public class StreamFlixStartupFilter : IStartupFilter
 
         var remoteIp = context.Connection?.RemoteIpAddress;
         var allowTailscale = Plugin.Instance?.Configuration?.TreatTailscaleAsLocalLan ?? true;
-        var trustedPrefixHeader = StreamFlixSessionService.IsTrustedReverseProxyConnection(remoteIp, allowTailscale)
+        var forwardedPrefix = StreamFlixSessionService.IsTrustedReverseProxyConnection(remoteIp, allowTailscale)
             ? context.Request.Headers["X-Forwarded-Prefix"].ToString()
             : string.Empty;
         var subpathPrefix = ResolveSubpathPrefix(
             context.Request.PathBase.Value,
             reqPath,
-            trustedPrefixHeader);
+            forwardedPrefix);
         var injectedHtml = InjectBundleIfNeeded(html, subpathPrefix);
         if (!ReferenceEquals(html, injectedHtml) && Interlocked.Exchange(ref _loggedOnce, 1) == 0)
         {
@@ -246,6 +277,201 @@ public class StreamFlixStartupFilter : IStartupFilter
         HttpMethods.IsPost(method ?? string.Empty)
         && !string.IsNullOrEmpty(path)
         && path.TrimEnd('/').EndsWith("/QuickConnect/Authorize", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Returns true when the request targets Jellyfin's remote subtitle search/download/preview or external subtitle
+    /// upload/deletion routes (<c>/Items/{id}/RemoteSearch/Subtitles*</c>, <c>POST/DELETE /Videos/{id}/Subtitles*</c>,
+    /// or <c>GET/HEAD /Providers/Subtitles/*</c>), including subpath deployments.
+    /// </summary>
+    internal static bool IsSubtitleManagementRequest(string? method, string? requestPath)
+    {
+        if (string.IsNullOrEmpty(method) || string.IsNullOrEmpty(requestPath))
+        {
+            return false;
+        }
+
+        var segments = SplitPathSegments(requestPath);
+        var isRead = HttpMethods.IsGet(method) || HttpMethods.IsHead(method);
+        if (isRead || HttpMethods.IsPost(method) || HttpMethods.IsDelete(method))
+        {
+            for (var i = 0; i + 3 < segments.Length; i++)
+            {
+                if (SegmentEquals(segments[i], "Items")
+                    && SegmentEquals(segments[i + 2], "RemoteSearch")
+                    && SegmentEquals(segments[i + 3], "Subtitles"))
+                {
+                    return true;
+                }
+            }
+
+            if (isRead)
+            {
+                for (var i = 0; i + 1 < segments.Length; i++)
+                {
+                    if (SegmentEquals(segments[i], "Providers") && SegmentEquals(segments[i + 1], "Subtitles"))
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        if (HttpMethods.IsDelete(method) || HttpMethods.IsPost(method))
+        {
+            for (var i = 0; i + 2 < segments.Length; i++)
+            {
+                if (SegmentEquals(segments[i], "Videos") && SegmentEquals(segments[i + 2], "Subtitles"))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Returns true when the request mutates Jellyfin playlists (<c>POST/PUT/DELETE /Playlists*</c>) or deletes library items
+    /// (<c>DELETE /Items?ids=</c>, <c>DELETE /Items/{guid}</c>, which also deletes playlists), blocking Guest Pass devices
+    /// and Kids profiles from creating, reordering, or deleting playlists and items.
+    /// </summary>
+    internal static bool IsPlaylistMutationRequest(string? method, string? requestPath)
+    {
+        if (string.IsNullOrEmpty(method)
+            || string.IsNullOrEmpty(requestPath)
+            || (!HttpMethods.IsPost(method) && !HttpMethods.IsPut(method) && !HttpMethods.IsDelete(method)))
+        {
+            return false;
+        }
+
+        var segments = SplitPathSegments(requestPath);
+        if (Array.Exists(segments, s => SegmentEquals(s, "Playlists")))
+        {
+            return true;
+        }
+
+        var n = segments.Length;
+        return HttpMethods.IsDelete(method)
+            && n > 0
+            && (SegmentEquals(segments[n - 1], "Items")
+                || (n > 1 && SegmentEquals(segments[n - 2], "Items") && !string.IsNullOrEmpty(StreamFlixWatchPartyService.NormalizeGuidId(segments[n - 1]))));
+    }
+
+    /// <summary>
+    /// Returns true when the request mutates Live TV recording timers, series recording rules, or recordings
+    /// (<c>POST/PUT/PATCH/DELETE /LiveTv/Timers*</c>, <c>/LiveTv/SeriesTimers*</c>, or <c>/LiveTv/Recordings*</c>),
+    /// blocking Guest Pass devices and Kids profiles from scheduling or deleting DVR recordings.
+    /// </summary>
+    internal static bool IsLiveTvRecordingMutationRequest(string? method, string? requestPath)
+    {
+        if (string.IsNullOrEmpty(method)
+            || string.IsNullOrEmpty(requestPath)
+            || (!HttpMethods.IsPost(method) && !HttpMethods.IsPut(method) && !HttpMethods.IsPatch(method) && !HttpMethods.IsDelete(method)))
+        {
+            return false;
+        }
+
+        var segments = SplitPathSegments(requestPath);
+        for (var i = 0; i + 1 < segments.Length; i++)
+        {
+            if (SegmentEquals(segments[i], "LiveTv")
+                && (SegmentEquals(segments[i + 1], "Timers")
+                    || SegmentEquals(segments[i + 1], "SeriesTimers")
+                    || SegmentEquals(segments[i + 1], "Recordings")))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Returns true when the request downloads raw item files (<c>GET/HEAD /Items/{id}/Download</c> or
+    /// <c>GET/HEAD /Items/{id}/File</c>), blocking Guest Pass devices and Kids profiles from exfiltrating raw video or book files.
+    /// </summary>
+    internal static bool IsItemFileDownloadRequest(string? method, string? requestPath)
+    {
+        if (string.IsNullOrEmpty(method)
+            || string.IsNullOrEmpty(requestPath)
+            || (!HttpMethods.IsGet(method) && !HttpMethods.IsHead(method)))
+        {
+            return false;
+        }
+
+        var segments = SplitPathSegments(requestPath);
+        for (var i = 0; i + 2 < segments.Length; i++)
+        {
+            if (SegmentEquals(segments[i], "Items")
+                && !string.IsNullOrEmpty(StreamFlixWatchPartyService.NormalizeGuidId(segments[i + 1])))
+            {
+                var action = StripExtension(segments[i + 2]);
+                if (SegmentEquals(action, "Download") || SegmentEquals(action, "File"))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Returns true when the request targets Jellyfin metadata-refresh, remote-artwork, image-mutation, or collection-mutation
+    /// endpoints (<c>POST /Items/{id}/Refresh</c>, <c>/Items/{id}/RemoteImages*</c>, <c>POST/PUT/DELETE /Items/{id}/Images*</c>,
+    /// <c>POST/PUT/DELETE /Collections*</c>, or <c>POST /Library/Refresh</c>).
+    /// </summary>
+    internal static bool IsMediaManagementRequest(string? method, string? requestPath)
+    {
+        if (string.IsNullOrEmpty(method) || string.IsNullOrEmpty(requestPath))
+        {
+            return false;
+        }
+
+        var isWrite = HttpMethods.IsPost(method) || HttpMethods.IsPut(method) || HttpMethods.IsDelete(method);
+        var isRead = HttpMethods.IsGet(method) || HttpMethods.IsHead(method);
+        if (!isWrite && !isRead)
+        {
+            return false;
+        }
+
+        var segments = SplitPathSegments(requestPath);
+        if (isWrite && Array.Exists(segments, s => SegmentEquals(s, "Collections")))
+        {
+            return true;
+        }
+
+        for (var i = 0; i + 1 < segments.Length; i++)
+        {
+            if (HttpMethods.IsPost(method) && SegmentEquals(segments[i], "Library") && SegmentEquals(segments[i + 1], "Refresh"))
+            {
+                return true;
+            }
+
+            if (i + 2 < segments.Length
+                && SegmentEquals(segments[i], "Items")
+                && !string.IsNullOrEmpty(StreamFlixWatchPartyService.NormalizeGuidId(segments[i + 1])))
+            {
+                var action = segments[i + 2];
+                if (SegmentEquals(action, "RemoteImages"))
+                {
+                    return true;
+                }
+
+                if (HttpMethods.IsPost(method) && SegmentEquals(action, "Refresh"))
+                {
+                    return true;
+                }
+
+                if (isWrite && SegmentEquals(action, "Images"))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>
     /// Returns the StreamFlix error code that forbids this caller from approving native Quick Connect requests
@@ -506,6 +732,7 @@ public class StreamFlixStartupFilter : IStartupFilter
         }
 
         string? denialMessage;
+        var isKidsDenial = false;
         AuthorizationInfo? info = null;
         try
         {
@@ -516,18 +743,41 @@ public class StreamFlixStartupFilter : IStartupFilter
             }
 
             denialMessage = GetGuestRequestErrorMessage(config, info.DeviceId, kind, requestedItemId);
+            if (denialMessage == null
+                && kind == GuestRestrictedRequestKind.LiveMedia
+                && !IsGuestPassDevice(info.DeviceId)
+                && info.UserId != Guid.Empty
+                && StreamFlixController.IsJellyfinUserKidsProfile(config, info.UserId))
+            {
+                isKidsDenial = true;
+                denialMessage = "Kids profiles cannot access Live TV streams.";
+            }
         }
         catch (Exception ex)
         {
-            // Fail closed for Guest Pass devices: an unexpected scope evaluation error must never grant access.
-            if (info == null || !info.IsAuthenticated || info.IsApiKey || !IsGuestPassDevice(info.DeviceId))
+            // Fail closed for Guest Pass devices (and Kids LiveMedia checks): an unexpected scope evaluation error must never grant access.
+            if (info == null || !info.IsAuthenticated || info.IsApiKey)
             {
                 _logger.LogDebug(ex, "StreamFlix: Guest Pass request scope check skipped.");
                 return false;
             }
 
-            _logger.LogWarning(ex, "StreamFlix: Guest Pass request scope check failed; denying request.");
-            denialMessage = "This Guest Pass could not be verified. Please try again.";
+            if (IsGuestPassDevice(info.DeviceId))
+            {
+                _logger.LogWarning(ex, "StreamFlix: Guest Pass request scope check failed; denying request.");
+                denialMessage = "This Guest Pass could not be verified. Please try again.";
+            }
+            else if (kind == GuestRestrictedRequestKind.LiveMedia)
+            {
+                _logger.LogWarning(ex, "StreamFlix: Live TV scope check failed; denying request.");
+                isKidsDenial = true;
+                denialMessage = "Live TV access could not be verified. Please try again.";
+            }
+            else
+            {
+                _logger.LogDebug(ex, "StreamFlix: Guest Pass request scope check skipped.");
+                return false;
+            }
         }
 
         if (denialMessage == null || context.Response.HasStarted)
@@ -542,8 +792,8 @@ public class StreamFlixStartupFilter : IStartupFilter
         {
             await context.Response.WriteAsync(JsonSerializer.Serialize(new
             {
-                code = "guest_pass_restricted",
-                errorCode = StreamFlixErrorCodes.GuestPassRestricted,
+                code = isKidsDenial ? "kids_forbidden" : "guest_pass_restricted",
+                errorCode = isKidsDenial ? StreamFlixErrorCodes.ProfileActivationForbidden : StreamFlixErrorCodes.GuestPassRestricted,
                 message = denialMessage,
             })).ConfigureAwait(false);
         }
@@ -551,7 +801,7 @@ public class StreamFlixStartupFilter : IStartupFilter
         return true;
     }
 
-    private async Task<bool> TryRejectRestrictedQuickConnectApproverAsync(HttpContext context)
+    private async Task<bool> TryRejectRestrictedUserEndpointAsync(HttpContext context, string actionDescription)
     {
         var config = Plugin.Instance?.Configuration;
         var authContext = context.RequestServices?.GetService<IAuthorizationContext>();
@@ -561,22 +811,34 @@ public class StreamFlixStartupFilter : IStartupFilter
         }
 
         string? errorCode;
+        AuthorizationInfo? info = null;
         try
         {
-            var info = await authContext.GetAuthorizationInfo(context).ConfigureAwait(false);
+            info = await authContext.GetAuthorizationInfo(context).ConfigureAwait(false);
             if (info == null || !info.IsAuthenticated || info.IsApiKey)
             {
                 return false;
             }
 
-            errorCode = GetRestrictedQuickConnectApproverErrorCode(
-                info.DeviceId,
-                info.UserId != Guid.Empty && StreamFlixController.IsJellyfinUserKidsProfile(config, info.UserId));
+            // Guest Pass devices are rejected before the (config-enumerating) Kids profile lookup runs.
+            errorCode = IsGuestPassDevice(info.DeviceId)
+                ? StreamFlixErrorCodes.GuestPassRestricted
+                : GetRestrictedQuickConnectApproverErrorCode(
+                    info.DeviceId,
+                    info.UserId != Guid.Empty && StreamFlixController.IsJellyfinUserKidsProfile(config, info.UserId));
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex, "StreamFlix: Quick Connect approver check skipped.");
-            return false;
+            // Fail closed for authenticated non-API-key callers on restricted endpoints so neither Guest Passes nor Kids profiles bypass on runtime faults.
+            if (info == null || !info.IsAuthenticated || info.IsApiKey)
+            {
+                _logger.LogDebug(ex, "StreamFlix: Restricted endpoint check skipped.");
+                return false;
+            }
+
+            var isGuestDev = IsGuestPassDevice(info.DeviceId);
+            _logger.LogWarning(ex, "StreamFlix: Restricted endpoint check failed; denying request.");
+            errorCode = isGuestDev ? StreamFlixErrorCodes.GuestPassRestricted : StreamFlixErrorCodes.ProfileActivationForbidden;
         }
 
         if (errorCode == null || context.Response.HasStarted)
@@ -588,14 +850,16 @@ public class StreamFlixStartupFilter : IStartupFilter
         context.Response.StatusCode = StatusCodes.Status403Forbidden;
         context.Response.ContentType = "application/json; charset=utf-8";
         context.Response.Headers["Cache-Control"] = "no-store";
-        await context.Response.WriteAsync(JsonSerializer.Serialize(new
+        if (!HttpMethods.IsHead(context.Request.Method))
         {
-            code = isGuest ? "guest_pass_restricted" : "kids_forbidden",
-            errorCode,
-            message = isGuest
-                ? "Guest Passes cannot approve Quick Connect sign-ins."
-                : "Kids profiles cannot approve Quick Connect sign-ins.",
-        })).ConfigureAwait(false);
+            await context.Response.WriteAsync(JsonSerializer.Serialize(new
+            {
+                code = isGuest ? "guest_pass_restricted" : "kids_forbidden",
+                errorCode,
+                message = (isGuest ? "Guest Passes cannot " : "Kids profiles cannot ") + actionDescription + ".",
+            })).ConfigureAwait(false);
+        }
+
         return true;
     }
 
@@ -609,15 +873,20 @@ public class StreamFlixStartupFilter : IStartupFilter
 
         if (!string.IsNullOrEmpty(requestPath))
         {
-            var webIdx = requestPath.IndexOf("/web/", StringComparison.OrdinalIgnoreCase);
-            if (webIdx < 0 && requestPath.EndsWith("/web", StringComparison.OrdinalIgnoreCase))
+            var markerIdx = requestPath.IndexOf("/web/", StringComparison.OrdinalIgnoreCase);
+            if (markerIdx < 0 && requestPath.EndsWith("/web", StringComparison.OrdinalIgnoreCase))
             {
-                webIdx = requestPath.Length - 4;
+                markerIdx = requestPath.Length - 4;
             }
 
-            if (webIdx > 0)
+            if (markerIdx < 0)
             {
-                var extracted = Plugin.NormalizeSubpathPrefix(requestPath.Substring(0, webIdx));
+                markerIdx = requestPath.IndexOf("/StreamFlix/", StringComparison.OrdinalIgnoreCase);
+            }
+
+            if (markerIdx > 0)
+            {
+                var extracted = Plugin.NormalizeSubpathPrefix(requestPath.Substring(0, markerIdx));
                 if (!string.IsNullOrEmpty(extracted))
                 {
                     return extracted;

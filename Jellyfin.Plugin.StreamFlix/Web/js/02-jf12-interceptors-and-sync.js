@@ -4,7 +4,7 @@
             return rawUrl;
         }
         try {
-            var u = new URL(rawUrl, window.location.origin);
+            var u = resolveHttpUrl(rawUrl);
             var subPrefix = (typeof resolveDetectedSubpathPrefix === 'function' ? resolveDetectedSubpathPrefix() : '').toLowerCase();
             var rawPath = u.pathname || '';
             var relPath = (subPrefix && rawPath.toLowerCase().indexOf(subPrefix + '/') === 0)
@@ -283,7 +283,7 @@
 
                 var urlObj;
                 try {
-                    urlObj = new URL(urlStr, window.location.origin);
+                    urlObj = resolveHttpUrl(urlStr);
                 } catch (e) {
                     return res;
                 }
@@ -1132,10 +1132,12 @@
             cardDensityOverride: String(p.cardDensityOverride || ''),
             uiScaleOverride: String(p.uiScaleOverride || ''),
             uiLanguageOverride: String(p.uiLanguageOverride || ''),
+            cardBadgeStyleOverride: String(p.cardBadgeStyleOverride || ''),
             customHomeRowOrder: Array.isArray(p.customHomeRowOrder) ? p.customHomeRowOrder.slice() : [],
             customHomeHiddenRows: Array.isArray(p.customHomeHiddenRows) ? p.customHomeHiddenRows.slice() : [],
             customNavHiddenBuiltIns: Array.isArray(p.customNavHiddenBuiltIns) ? p.customNavHiddenBuiltIns.slice() : [],
             customNavLibraryIds: Array.isArray(p.customNavLibraryIds) ? p.customNavLibraryIds.slice() : [],
+            customNavOrder: Array.isArray(p.customNavOrder) ? p.customNavOrder.slice() : [],
             customNavLibrariesConfigured: Boolean(p.customNavLibrariesConfigured)
         };
     }
@@ -1159,12 +1161,17 @@
         state.googleUser = session;
         clearAdminAuth();
         saveJson(GOOGLE_KEY, session);
+        if (session && session.authKind === 'guest_pass') {
+            clearNativeUiFallbackSession();
+        }
+        invalidateInFlightPublicConfig();
     }
 
     function clearHouseholdSession() {
         state.googleUser = null;
         clearAdminAuth();
         saveJson(GOOGLE_KEY, null);
+        invalidateInFlightPublicConfig();
     }
 
     function isGateConfiguredClient(cfg) {
@@ -1298,6 +1305,12 @@
         state.liveTvData = null;
         state.liveTvEpg = null;
         state.hotTabExtra = null;
+        if (typeof resetMediaHubState === 'function') {
+            resetMediaHubState();
+        }
+        if (typeof resetDiscoverySocialState === 'function') {
+            resetDiscoverySocialState();
+        }
         state.ambientCache = {};
         state.personalRowsByUser = {};
         if (state.hubData) {
@@ -1444,8 +1457,12 @@
         return normalized;
     }
 
-    function applyConfigFromServerResponse(cfg) {
+    function applyConfigFromServerResponse(cfg, sentSessionToken) {
         if (!cfg || typeof cfg !== 'object') {
+            return state.config;
+        }
+        // A PublicConfig fetched under a different household session (sign-in/sign-out raced it) is stale.
+        if (sentSessionToken !== undefined && sentSessionToken !== ((state.googleUser && state.googleUser.token) || '')) {
             return state.config;
         }
         // Only full PublicConfig / BuildPublicState responses may replace state.config or clear sessions/auth.
@@ -1508,11 +1525,15 @@
         var nextNavLibraryIds = Array.isArray(cfg.navLibraryIds)
             ? cfg.navLibraryIds.map(function (x) { return String(x || '').trim(); }).filter(Boolean)
             : [];
+        var nextNavOrder = Array.isArray(cfg.navOrder)
+            ? cfg.navOrder.map(function (x) { return String(x || '').trim().toLowerCase(); }).filter(Boolean)
+            : [];
         var prevNavSig = String(prevCfg.showLibrariesInNav !== false) + '|'
             + String(prevEnableLiveTv) + '|'
             + (Array.isArray(prevCfg.navHiddenBuiltIns) ? prevCfg.navHiddenBuiltIns.join(',') : '') + '|'
-            + (Array.isArray(prevCfg.navLibraryIds) ? prevCfg.navLibraryIds.join(',') : '');
-        var nextNavSig = String(nextShowLibsInNav) + '|' + String(nextEnableLiveTv) + '|' + nextNavHiddenBuiltIns.join(',') + '|' + nextNavLibraryIds.join(',');
+            + (Array.isArray(prevCfg.navLibraryIds) ? prevCfg.navLibraryIds.join(',') : '') + '|'
+            + (Array.isArray(prevCfg.navOrder) ? prevCfg.navOrder.join(',') : '');
+        var nextNavSig = String(nextShowLibsInNav) + '|' + String(nextEnableLiveTv) + '|' + nextNavHiddenBuiltIns.join(',') + '|' + nextNavLibraryIds.join(',') + '|' + nextNavOrder.join(',');
 
         var nextTop10Mode = String(cfg.top10SelectionMode || 'most_played').toLowerCase();
         var nextHeroRot = cfg.heroRotationSeconds !== undefined && cfg.heroRotationSeconds !== null
@@ -1538,6 +1559,39 @@
         var rawScale = String(cfg.uiScale || 'standard').trim().toLowerCase();
         var nextUiScale = rawScale === 'large' ? 'large' : 'standard';
         var nextUiLanguage = normalizeUiLanguageCode(cfg.uiLanguage || 'auto');
+        var rawBadgeStyle = String(cfg.cardBadgeStyle || 'pills').trim().toLowerCase();
+        var nextCardBadgeStyle = (rawBadgeStyle === 'strip' || rawBadgeStyle === 'ribbon' || rawBadgeStyle === 'off') ? rawBadgeStyle : 'pills';
+        var nextCardBadgeIconMode = String(cfg.cardBadgeIconMode || 'icons').trim().toLowerCase() === 'text' ? 'text' : 'icons';
+        var rawBadgeTone = String(cfg.cardBadgeTone || 'monochrome').trim().toLowerCase();
+        var nextCardBadgeTone = (rawBadgeTone === 'subtle_tint' || rawBadgeTone === 'accent') ? rawBadgeTone : 'monochrome';
+        var nextCardBadgeShowResolution = cfg.cardBadgeShowResolution !== false;
+        var nextCardBadgeIncludeHd = Boolean(cfg.cardBadgeIncludeHd);
+        var nextCardBadgeShowVideoRange = cfg.cardBadgeShowVideoRange !== false;
+        var nextCardBadgeShowAudio = cfg.cardBadgeShowAudio !== false;
+        var nextCardBadgeIncludeSurround = Boolean(cfg.cardBadgeIncludeSurround);
+        var nextCardBadgeShowStatus = cfg.cardBadgeShowStatus !== false;
+        var prevBadgeSig = [
+            prevCfg.cardBadgeStyle || 'pills',
+            prevCfg.cardBadgeIconMode || 'icons',
+            prevCfg.cardBadgeTone || 'monochrome',
+            prevCfg.cardBadgeShowResolution !== false,
+            Boolean(prevCfg.cardBadgeIncludeHd),
+            prevCfg.cardBadgeShowVideoRange !== false,
+            prevCfg.cardBadgeShowAudio !== false,
+            Boolean(prevCfg.cardBadgeIncludeSurround),
+            prevCfg.cardBadgeShowStatus !== false
+        ].join('|');
+        var nextBadgeSig = [
+            nextCardBadgeStyle,
+            nextCardBadgeIconMode,
+            nextCardBadgeTone,
+            nextCardBadgeShowResolution,
+            nextCardBadgeIncludeHd,
+            nextCardBadgeShowVideoRange,
+            nextCardBadgeShowAudio,
+            nextCardBadgeIncludeSurround,
+            nextCardBadgeShowStatus
+        ].join('|');
         var nextHomeRowOrder = Array.isArray(cfg.homeRowOrder)
             ? cfg.homeRowOrder.map(function (x) { return String(x || '').trim().toLowerCase(); }).filter(Boolean)
             : [];
@@ -1559,6 +1613,7 @@
             || prevAllowHeroTrailerAudio !== nextAllowHeroTrailerAudio
             || prevHomeRowsSig !== nextHomeRowsSig
             || prevNavSig !== nextNavSig
+            || prevBadgeSig !== nextBadgeSig
             || prevCfg.uiLanguage !== nextUiLanguage;
 
         state.pluginDisabled = false;
@@ -1572,6 +1627,7 @@
             customBrandName: typeof cfg.customBrandName === 'string' ? cfg.customBrandName.trim() : '',
             customAccentColor: sanitizeHexColor(cfg.customAccentColor, '#E50914'),
             enableStreamFlixUi: cfg.enableStreamFlixUi !== false,
+            enableDashboardTheme: cfg.enableDashboardTheme !== false,
             requireGoogleAuth: requireGoogle,
             enableGoogleSignIn: cfg.enableGoogleSignIn !== false,
             enableCustomOidc: Boolean(cfg.enableCustomOidc),
@@ -1590,6 +1646,7 @@
             canShowAdminFallback: cfg.canShowAdminFallback !== undefined
                 ? Boolean(cfg.canShowAdminFallback)
                 : (Boolean(cfg.allowAdminFallbackLogin) && (!cfg.adminFallbackLanOnly || isLocalLan)),
+            startupWizardPending: Boolean(cfg.startupWizardPending),
             googleClientId: cfg.googleClientId || '',
             googleConfigured: cfg.googleConfigured !== undefined ? Boolean(cfg.googleConfigured) : Boolean(cfg.googleClientId),
             hasGoogleClientSecret: Boolean(cfg.hasGoogleClientSecret),
@@ -1635,11 +1692,21 @@
             cardDensity: nextCardDensity,
             uiScale: nextUiScale,
             uiLanguage: nextUiLanguage,
+            cardBadgeStyle: nextCardBadgeStyle,
+            cardBadgeIconMode: nextCardBadgeIconMode,
+            cardBadgeTone: nextCardBadgeTone,
+            cardBadgeShowResolution: nextCardBadgeShowResolution,
+            cardBadgeIncludeHd: nextCardBadgeIncludeHd,
+            cardBadgeShowVideoRange: nextCardBadgeShowVideoRange,
+            cardBadgeShowAudio: nextCardBadgeShowAudio,
+            cardBadgeIncludeSurround: nextCardBadgeIncludeSurround,
+            cardBadgeShowStatus: nextCardBadgeShowStatus,
             homeRowOrder: nextHomeRowOrder,
             homeHiddenRows: nextHomeHiddenRows,
             showLibrariesInNav: nextShowLibsInNav,
             navHiddenBuiltIns: nextNavHiddenBuiltIns,
             navLibraryIds: nextNavLibraryIds,
+            navOrder: nextNavOrder,
             approvedGoogleAccounts: Array.isArray(cfg.approvedGoogleAccounts) ? cfg.approvedGoogleAccounts : [],
             approvedOidcUsers: Array.isArray(cfg.approvedOidcUsers) ? cfg.approvedOidcUsers : [],
             serverUsers: Array.isArray(cfg.serverUsers) ? cfg.serverUsers : [],
@@ -1656,7 +1723,7 @@
             }
         }
 
-        // A token the server no longer accepts has expired or been revoked ("Sign out all devices")
+        // A token the server no longer accepts has expired or been revoked ("Sign out all devices").
         if (state.googleUser && state.googleUser.token) {
             if (!cfg.session) {
                 if (hadGuestPassToken && typeof detachEndedWatchPartyCleanly === 'function') {

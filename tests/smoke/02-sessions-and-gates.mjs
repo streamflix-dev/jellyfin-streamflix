@@ -461,7 +461,7 @@ export async function runSessionAndGateChecks() {
         assert.match(combinedJs, /function\s+buildLiveTvCardHtml\s*\(/, '16:9 Live TV channel/program card builder must be present');
         assert.match(configHtml, /id="EnableLiveTv"[^>]*type="checkbox"/, 'Admin config page must expose #EnableLiveTv checkbox');
         assert.doesNotMatch(configHtml, /id="EnableLiveTv"[^>]*checked/, '#EnableLiveTv checkbox must be unchecked (off) by default');
-        assert.match(css01, /body\.bfx-active:not\(\.bfx-livetv-route\)\s+\.skinHeader\s+\.headerTabs/, 'Native Jellyfin EPG headerTabs must remain visible on #/livetv');
+        assert.match(css01, /body\.bfx-active:not\(\.bfx-livetv-route\):not\(\.bfx-admin-route\)\s+\.skinHeader\s+\.headerTabs/, 'Native Jellyfin EPG and Admin Dashboard headerTabs must remain visible');
         console.log('[PASS] Opt-In Live TV compatibility (#19) defaults & UI/EPG hooks verified');
     }
 

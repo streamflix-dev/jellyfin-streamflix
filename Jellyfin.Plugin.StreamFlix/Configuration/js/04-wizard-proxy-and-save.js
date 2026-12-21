@@ -1,12 +1,6 @@
                 function closeSetupWizard(markSkipped) {
                     wizardModalOpen = false;
-                    var m = $('#StreamFlixSetupWizardModal');
-                    if (m) {
-                        m.classList.add('hide');
-                        if (m.parentNode !== page) {
-                            page.appendChild(m);
-                        }
-                    }
+                    closePortalModal('#StreamFlixSetupWizardModal');
                     if (markSkipped) {
                         saveAdminConfigPayload({ setupWizardCompleted: true }, true);
                     }
@@ -195,13 +189,7 @@
                     initWizardStateFromForm();
                     wizardStep = 0;
                     wizardModalOpen = true;
-                    var modal = $('#StreamFlixSetupWizardModal');
-                    if (modal) {
-                        modal.classList.add('bfx-portal-backdrop');
-                        if (modal.parentNode !== document.body) {
-                            document.body.appendChild(modal);
-                        }
-                        modal.classList.remove('hide');
+                    if (openPortalModal('#StreamFlixSetupWizardModal')) {
                         renderSetupWizardStep();
                     }
                 }
@@ -373,19 +361,11 @@
                 }
 
                 function openProxyGenModal() {
-                    var m = $('#StreamFlixProxyGenModal');
-                    if (!m) { return; }
-                    m.classList.add('bfx-portal-backdrop');
-                    if (m.parentNode !== document.body) { document.body.appendChild(m); }
+                    if (!openPortalModal('#StreamFlixProxyGenModal')) { return; }
                     $('#StreamFlixProxyGenCode').textContent = buildProxySnippet(activeProxyKind);
-                    m.classList.remove('hide');
                 }
                 function closeProxyGenModal() {
-                    var m = $('#StreamFlixProxyGenModal');
-                    if (m) {
-                        m.classList.add('hide');
-                        if (m.parentNode !== page) { page.appendChild(m); }
-                    }
+                    closePortalModal('#StreamFlixProxyGenModal');
                 }
                 if ($('#StreamFlixOpenProxyGenBtn')) {
                     $('#StreamFlixOpenProxyGenBtn').addEventListener('click', openProxyGenModal);
@@ -428,8 +408,10 @@
                     var googleSecretTyped = $('#GoogleClientSecret').value.trim();
                     var oidcSecretTyped = $('#OidcClientSecret').value.trim();
                     var seerrKeyTyped = $('#SeerrApiKey').value.trim();
+                    var webhookTokTyped = $('#WebhookSecretToken') ? $('#WebhookSecretToken').value.trim() : '';
                     var base = {
                         enableStreamFlixUi: $('#EnableStreamFlixUi').checked,
+                        enableDashboardTheme: $('#EnableDashboardTheme') ? $('#EnableDashboardTheme').checked : true,
                         customBrandName: $('#CustomBrandName').value.trim().slice(0, 32),
                         customAccentColor: safeHexColor($('#CustomAccentColor').value),
                         requireGoogleAuth: true,
@@ -481,11 +463,21 @@
                         cardDensity: $('#CardDensity').value || 'standard',
                         uiScale: $('#UiScale').value || 'standard',
                         uiLanguage: $('#UiLanguage').value || 'auto',
+                        cardBadgeStyle: $('#CardBadgeStyle') ? ($('#CardBadgeStyle').value || 'pills') : 'pills',
+                        cardBadgeIconMode: $('#CardBadgeIconMode') ? ($('#CardBadgeIconMode').value || 'icons') : 'icons',
+                        cardBadgeTone: $('#CardBadgeTone') ? ($('#CardBadgeTone').value || 'monochrome') : 'monochrome',
+                        cardBadgeShowResolution: Boolean(!$('#CardBadgeShowResolution') || $('#CardBadgeShowResolution').checked),
+                        cardBadgeIncludeHd: Boolean($('#CardBadgeIncludeHd') && $('#CardBadgeIncludeHd').checked),
+                        cardBadgeShowVideoRange: Boolean(!$('#CardBadgeShowVideoRange') || $('#CardBadgeShowVideoRange').checked),
+                        cardBadgeShowAudio: Boolean(!$('#CardBadgeShowAudio') || $('#CardBadgeShowAudio').checked),
+                        cardBadgeIncludeSurround: Boolean($('#CardBadgeIncludeSurround') && $('#CardBadgeIncludeSurround').checked),
+                        cardBadgeShowStatus: Boolean(!$('#CardBadgeShowStatus') || $('#CardBadgeShowStatus').checked),
                         homeRowOrder: getHomeRowOrderForSave(),
                         homeHiddenRows: getHomeHiddenRowsForSave(),
                         showLibrariesInNav: $('#ShowLibrariesInNav').checked,
                         navHiddenBuiltIns: getUncheckedNavBuiltIns(),
                         navLibraryIds: getConfiguredNavLibraryIdsForSave(),
+                        navOrder: getNavOrderForSave(),
                         enableCustomOidc: $('#EnableCustomOidc').checked,
                         oidcProviderName: $('#OidcProviderName').value.trim().slice(0, 32),
                         oidcIssuerUrl: $('#OidcIssuerUrl').value.trim(),
@@ -501,6 +493,17 @@
                         seerrAllowKids: $('#SeerrAllowKids').checked,
                         seerrAllowGuests: $('#SeerrAllowGuests').checked,
                         allowSelfSignedSeerrCerts: $('#AllowSelfSignedSeerrCerts').checked,
+                        enableWebhookNotifications: Boolean($('#EnableWebhookNotifications') && $('#EnableWebhookNotifications').checked),
+                        webhookProvider: $('#WebhookProvider') ? ($('#WebhookProvider').value || 'discord') : 'discord',
+                        webhookUrl: $('#WebhookUrl') ? $('#WebhookUrl').value.trim() : '',
+                        webhookSecretToken: webhookTokTyped || '__KEEP__',
+                        clearWebhookSecretToken: Boolean(secretState.webhookClear && !webhookTokTyped),
+                        webhookSecondaryKey: $('#WebhookSecondaryKey') ? $('#WebhookSecondaryKey').value.trim() : '',
+                        webhookAllowSelfSignedCerts: Boolean($('#WebhookAllowSelfSignedCerts') && $('#WebhookAllowSelfSignedCerts').checked),
+                        webhookOnSeerrRequest: Boolean(!$('#WebhookOnSeerrRequest') || $('#WebhookOnSeerrRequest').checked),
+                        webhookOnGuestPassRedeemed: Boolean(!$('#WebhookOnGuestPassRedeemed') || $('#WebhookOnGuestPassRedeemed').checked),
+                        webhookOnWatchPartyCreated: Boolean(!$('#WebhookOnWatchPartyCreated') || $('#WebhookOnWatchPartyCreated').checked),
+                        webhookOnNewDeviceLogin: Boolean($('#WebhookOnNewDeviceLogin') && $('#WebhookOnNewDeviceLogin').checked),
                         setupWizardCompleted: true
                     };
                     if (overrides) {
@@ -561,29 +564,34 @@
                         $('#EnableSeerr').checked = true;
                     }
                     Dashboard.showLoadingMsg();
-                    var hasExistingKids = profiles.some(function (p) { return Boolean(p && p.isKids); });
-                    var kidsPromise = (wizardState.createKidsProfile && !hasExistingKids)
-                        ? streamflixApi('POST', 'Profiles', {
-                            name: 'Kids',
-                            avatarEmoji: '🦁',
-                            avatarColorHex: '#00ACC1',
-                            isKids: true,
-                            kidsExitPinRequired: true,
-                            maturityRating: 'Older Kids (TV-Y7 / PG)',
-                            autoplayNextEpisode: true,
-                            autoplayPreviews: false
-                        }).catch(function () { return null; })
-                        : Promise.resolve(null);
-
+                    var shouldCreateKids = Boolean(wizardState.createKidsProfile && !profiles.some(function (p) { return Boolean(p && p.isKids); }));
+                    var kidsCreateError = '';
                     saveAdminConfigPayload({ setupWizardCompleted: true, resetVisualOverrides: true }, true)
-                        .then(function () { return kidsPromise; })
+                        .then(function () {
+                            if (!shouldCreateKids) {
+                                return null;
+                            }
+                            return streamflixApi('POST', 'Profiles/Save', {
+                                name: 'Kids',
+                                avatarEmoji: '🦁',
+                                avatarColorHex: '#00ACC1',
+                                isKids: true,
+                                kidsExitPinRequired: true,
+                                maturityRating: 'Older Kids (TV-Y7 / PG)',
+                                autoplayNextEpisode: true,
+                                autoplayPreviews: false
+                            }).catch(function (kErr) {
+                                kidsCreateError = (kErr && kErr.message) || 'Could not create the Kids profile automatically.';
+                                return null;
+                            });
+                        })
                         .then(function () {
                             Dashboard.hideLoadingMsg();
                             closeSetupWizard(false);
                             loadProfiles();
                             setConfigTab('system');
                             runHealthCheckNow();
-                            toast('StreamFlix setup complete!');
+                            toast(kidsCreateError ? ('Setup saved, but Kids profile failed: ' + kidsCreateError) : 'StreamFlix setup complete!');
                         })
                         .catch(function (err) {
                             Dashboard.hideLoadingMsg();
@@ -620,6 +628,7 @@
 
                 page.addEventListener('viewshow', loadPageData);
                 page.addEventListener('viewhide', function () {
+                    stopDevicesAutoRefresh();
                     if (docKeydownBound) {
                         document.removeEventListener('keydown', onDocumentKeydown);
                         docKeydownBound = false;
