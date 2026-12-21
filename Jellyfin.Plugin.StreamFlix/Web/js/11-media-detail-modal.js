@@ -1160,9 +1160,9 @@
                 }).join('');
             }
 
-            // Render compact Audio & Subtitles selector bar (plus 1-click Find Subtitles for authorized video items)
+            // Render compact Audio & Subtitles selector bar (remote subtitle search stays in the More menu & player drawer)
             var tracksEl = qModal('#streamflix-modal-tracks-container');
-            if (tracksEl && ((!richBadgesOn && videoStreams.length > 0) || audioStreams.length > 0 || subStreams.length > 0 || canSubNow)) {
+            if (tracksEl && ((!richBadgesOn && videoStreams.length > 0) || audioStreams.length > 0 || subStreams.length > 0)) {
                 var pillsHtml = '';
                 if (!richBadgesOn && videoStreams.length > 0) {
                     var vLabel = videoStreams[0].DisplayTitle || videoStreams[0].Codec || 'HD';
@@ -1182,10 +1182,6 @@
                     }).join('');
                     pillsHtml += '<div class="streamflix-modal-track-pill"><span class="track-label">Subtitles</span><select id="streamflix-modal-sub-select">' + sOpts + '</select></div>';
                 }
-                if (canSubNow) {
-                    pillsHtml += '<button type="button" class="streamflix-modal-track-pill bfx-modal-sub-search-btn" id="streamflix-modal-sub-search-btn">'
-                        + icon('search') + '<span>Find Subtitles</span></button>';
-                }
                 tracksEl.innerHTML = pillsHtml ? ('<div class="streamflix-modal-tracks-row">' + pillsHtml + '</div>') : '';
 
                 var aSelEl = qModal('#streamflix-modal-audio-select');
@@ -1200,10 +1196,8 @@
                         selectedSubtitleStreamIndex = parseInt(sSelEl.value, 10);
                     });
                 }
-                var subSearchInlineBtn = qModal('#streamflix-modal-sub-search-btn');
-                if (subSearchInlineBtn) {
-                    subSearchInlineBtn.addEventListener('click', openModalSubtitleSearch);
-                }
+            } else if (tracksEl) {
+                tracksEl.innerHTML = '';
             }
 
             // Populate External Links inside More Options menu so bottom stays uncluttered
