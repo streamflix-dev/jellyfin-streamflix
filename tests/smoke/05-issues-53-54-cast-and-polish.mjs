@@ -1316,7 +1316,8 @@ export async function runIssuesAndPolishChecks() {
             assert.match(js11bFull, /function openRemoteSubtitleSearchModal\(item, opts\)/, 'Remote Subtitle Search modal must exist');
             assert.match(js11bFull, /\/RemoteSearch\/Subtitles\//, 'Remote Subtitle Search must call Jellyfin RemoteSearch/Subtitles API');
             assert.match(js11bFull, /\/Videos\/' \+ encodeURIComponent\(itemId\) \+ '\/Subtitles\//, 'External subtitle delete must call Jellyfin DELETE /Videos/{id}/Subtitles/{idx}');
-            assert.match(js11Full, /id="streamflix-modal-sub-search-btn"/, 'Detail modal must include inline Find Subtitles trigger');
+            assert.doesNotMatch(js11Full, /id="streamflix-modal-sub-search-btn"/, 'Detail modal track bar must not render an inline Find Subtitles button');
+            assert.match(js11Full, /id="streamflix-modal-subtitles-btn"[\s\S]*?Search Subtitles/, 'Detail modal More menu must retain Search Subtitles');
             assert.match(js07bFull, /id="bfx-tracks-sub-search-btn"/, 'Video Player Audio & Subtitles popover must include Search Subtitles button');
             assert.match(css06Full, /\.bfx-sub-modal\s*\{/, 'Remote Subtitle Search modal CSS must exist');
             assert.match(css05Full, /\.bfx-tracks-sub-search-btn\s*\{/, 'Video player OSD subtitle search button CSS must exist');
