@@ -1107,6 +1107,7 @@ public partial class StreamFlixController : ControllerBase
             treatTailscaleAsLocalLan = config.TreatTailscaleAsLocalLan,
             isLocalLan = caller.IsLocalLan,
             canShowAdminFallback,
+            startupWizardPending = !JellyfinCompat.IsStartupWizardCompleted(HttpContext?.RequestServices),
             googleClientId = effectiveAdmin || config.EnableGoogleSignIn ? config.GoogleClientId : string.Empty,
             googleConfigured = !string.IsNullOrWhiteSpace(config.GoogleClientId),
             hasGoogleClientSecret = effectiveAdmin && !string.IsNullOrWhiteSpace(config.GoogleClientSecret),

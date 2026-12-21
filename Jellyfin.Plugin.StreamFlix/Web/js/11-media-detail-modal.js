@@ -200,10 +200,7 @@
         var canAddToPlaylist = !isLiveTvItem && !isBookItem && item.Type !== 'BoxSet'
             && typeof canManagePlaylists === 'function' && canManagePlaylists();
         var canRecommendItem = !isLiveTvItem && item.Type !== 'BoxSet' && canRecommendToProfiles();
-        var canQueueOffline = !showModalDownload && !isLiveTvItem && !isBookItem
-            && (item.Type === 'Movie' || item.Type === 'Episode' || item.Type === 'Video')
-            && canViewDownloadsQueue();
-        var hasInitialMoreActions = Boolean(hasWatchTogetherOpt || hasRemoteCastOpt || canAddToPlaylist || canRecommendItem || canQueueOffline || canSearchSubtitles || showModalDownload || (!isLiveTvItem && canManageMedia));
+        var hasInitialMoreActions = Boolean(hasWatchTogetherOpt || hasRemoteCastOpt || canAddToPlaylist || canRecommendItem || canSearchSubtitles || showModalDownload || (!isLiveTvItem && canManageMedia));
 
         var modalBackdrop = document.createElement('div');
         modalBackdrop.className = 'streamflix-modal-backdrop';
@@ -253,7 +250,7 @@
                 ? '          <button type="button" class="streamflix-hero-icon-btn' + (isFav ? ' active' : '') + '" id="streamflix-modal-fav-btn" data-bfx-tip="' + (isFav ? 'Remove from My List' : 'Add to My List') + '" aria-label="My List">' + icon(isFav ? 'check' : 'plus') + '</button>'
                 : '')
             + (!isLiveTvItem
-                ? '          <button type="button" class="streamflix-hero-icon-btn' + (isPlayed ? ' active' : '') + '" id="streamflix-modal-watched-btn" data-bfx-tip="' + (isBookItem ? (isPlayed ? 'Mark unread' : 'Mark as read') : (isPlayed ? 'Mark unwatched' : 'Mark watched')) + '" aria-label="' + (isBookItem ? 'Read' : 'Watched') + '">' + icon('eye') + '</button>'
+                ? '          <button type="button" class="streamflix-hero-icon-btn' + (isPlayed ? ' active' : '') + '" id="streamflix-modal-watched-btn" data-bfx-tip="' + (isBookItem ? (isPlayed ? 'Mark unread' : 'Mark as read') : (isPlayed ? 'Mark unwatched' : 'Mark watched')) + '" aria-label="' + (isBookItem ? (isPlayed ? 'Mark unread' : 'Mark as read') : (isPlayed ? 'Mark unwatched' : 'Mark watched')) + '">' + icon('eye') + '</button>'
                 : '')
             + '          <div class="bfx-modal-more-wrap" id="streamflix-modal-more-wrap"' + (hasInitialMoreActions ? '' : ' style="display:none;"') + '>'
             + '            <button type="button" class="streamflix-hero-icon-btn' + (wpLiveNow ? ' active is-live' : '') + '" id="streamflix-modal-more-btn" data-bfx-tip="More options" aria-label="More options" aria-haspopup="menu">' + icon('moreHorizontal') + '</button>'
@@ -269,9 +266,6 @@
                 : '')
             + (canRecommendItem
                 ? '              <button type="button" class="bfx-more-menu-item" id="streamflix-modal-recommend-btn" role="menuitem">' + icon('send') + '<span>Recommend to Profile</span></button>'
-                : '')
-            + (canQueueOffline
-                ? '              <button type="button" class="bfx-more-menu-item" id="streamflix-modal-offline-queue-btn" role="menuitem">' + icon('download') + '<span>Add to Offline Queue</span></button>'
                 : '')
             + '              <button type="button" class="bfx-more-menu-item" id="streamflix-modal-subtitles-btn" role="menuitem"' + (canSearchSubtitles ? '' : ' style="display:none;"') + '>' + icon('subtitles') + '<span>Search Subtitles</span></button>'
             + '              <button type="button" class="bfx-more-menu-item" id="streamflix-modal-download-btn" role="menuitem"' + (showModalDownload ? '' : ' style="display:none;"') + '>' + icon('download') + '<span>Download</span></button>'
@@ -688,7 +682,9 @@
             watchedBtn.addEventListener('click', function () {
                 var nextPlayed = !(item.UserData && item.UserData.Played);
                 watchedBtn.classList.toggle('active', nextPlayed);
-                watchedBtn.setAttribute('data-bfx-tip', isBookItem ? (nextPlayed ? 'Mark unread' : 'Mark as read') : (nextPlayed ? 'Mark unwatched' : 'Mark watched'));
+                var playedActionLabel = isBookItem ? (nextPlayed ? 'Mark unread' : 'Mark as read') : (nextPlayed ? 'Mark unwatched' : 'Mark watched');
+                watchedBtn.setAttribute('data-bfx-tip', playedActionLabel);
+                watchedBtn.setAttribute('aria-label', playedActionLabel);
                 var resumeRowEl = qModal('#streamflix-modal-resume-row');
                 if (resumeRowEl && nextPlayed) {
                     resumeRowEl.style.display = 'none';
@@ -775,18 +771,6 @@
             recommendModalBtn.addEventListener('click', function () {
                 closeMoreMenu();
                 openRecommendToProfileModal(resolvedItem || item);
-            });
-        }
-
-        var offlineQueueBtn = qModal('#streamflix-modal-offline-queue-btn');
-        if (offlineQueueBtn) {
-            offlineQueueBtn.addEventListener('click', function () {
-                closeMoreMenu();
-                var targetOq = resolvedItem || item;
-                if (targetOq && targetOq.Id) {
-                    recordDownloadQueueEntry(targetOq, 'Queued for Mobile');
-                    showToast('Added “' + (targetOq.Name || 'Title') + '” to Offline Downloads Queue.', 'success');
-                }
             });
         }
 

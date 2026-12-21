@@ -66,6 +66,8 @@
                 [
                     'bfx-active',
                     'bfx-native-exo-playing',
+                    'bfx-native-shell',
+                    'bfx-html5-video-surface',
                     'streamflix-osd-paused-on',
                     'streamflix-gate-locked',
                     'streamflix-hub-filtered',
@@ -98,6 +100,14 @@
             }
             if (typeof closeEmbeddedStreamFlixSettingsModal === 'function') {
                 closeEmbeddedStreamFlixSettingsModal(true);
+            }
+            if (typeof state.activeBookReaderClose === 'function') {
+                try { state.activeBookReaderClose(); } catch (eTearBr) {}
+                state.activeBookReaderClose = null;
+            }
+            if (typeof state.activeLightboxClose === 'function') {
+                try { state.activeLightboxClose(); } catch (eTearLb) {}
+                state.activeLightboxClose = null;
             }
             state.embeddedAdminModalOpen = false;
             if (document.body) {
@@ -496,6 +506,24 @@
         if (!isStreamFlixRuntimeEnabled()) {
             teardownStreamFlixUi();
             return;
+        }
+        if (isJellyfinStartupWizardRoute()) {
+            state.wizardExitConfigRefreshed = false;
+            teardownStreamFlixUi();
+            var wizNow = Date.now();
+            if (!state.lastWizardConfigPollAt || (wizNow - state.lastWizardConfigPollAt) >= 2500) {
+                state.lastWizardConfigPollAt = wizNow;
+                fetchPublicConfig().then(function () {
+                    scheduleLifecycleTick(0);
+                }).catch(function () {});
+            }
+            return;
+        }
+        if (state.config && state.config.startupWizardPending === true && !state.wizardExitConfigRefreshed) {
+            state.wizardExitConfigRefreshed = true;
+            fetchPublicConfig().then(function () {
+                scheduleLifecycleTick(0);
+            }).catch(function () {});
         }
 
         if (document.documentElement) {
@@ -1095,7 +1123,7 @@
             if (isRemoteBackEvent(ev)
                 && !isGateOpen()
                 && !isVideoPlayerActive()
-                && !document.querySelector('.streamflix-modal-backdrop:not(.streamflix-modal-leave), .dialogContainer .dialog:not(.hide), .actionSheet:not(.hide)')) {
+                && !document.querySelector('#bfx-book-reader, #bfx-photo-lightbox, .streamflix-modal-backdrop:not(.streamflix-modal-leave), .dialogContainer .dialog:not(.hide), .actionSheet:not(.hide)')) {
                 if (isServerSelectionRoute() && document.querySelector('#selectServerPage:not(.hide)')) {
                     ev.preventDefault();
                     leaveServerSelectionPage();
@@ -1160,11 +1188,11 @@
                     return;
                 }
             }
-            if (handleDpadArrowKey(ev)) {
+            if (!ev.defaultPrevented && handleDpadArrowKey(ev)) {
                 return;
             }
             if (ev.key === '/' && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
-                if (isVideoPlayerActive() || isGateOpen() || state.accountDropdownOpen || document.querySelector('.streamflix-modal-backdrop')) {
+                if (isVideoPlayerActive() || isGateOpen() || state.accountDropdownOpen || document.querySelector('#bfx-book-reader, #bfx-photo-lightbox, .streamflix-modal-backdrop')) {
                     return;
                 }
                 var tag = (document.activeElement && document.activeElement.tagName) || '';

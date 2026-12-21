@@ -242,6 +242,14 @@
         if (gate) {
             return { kind: 'gate', roots: [gate] };
         }
+        var bookReaderEl = document.getElementById('bfx-book-reader');
+        if (bookReaderEl) {
+            return { kind: 'reader', roots: [bookReaderEl] };
+        }
+        var lightboxEl = document.getElementById('bfx-photo-lightbox');
+        if (lightboxEl) {
+            return { kind: 'lightbox', roots: [lightboxEl] };
+        }
         var prefsKind = getUserPreferencesRouteKind();
         if (prefsKind) {
             var prefsPage = findActiveUserPreferencesPageEl(prefsKind);

@@ -113,6 +113,7 @@
         treatTailscaleAsLocalLan: true,
         isLocalLan: false,
         canShowAdminFallback: false,
+        startupWizardPending: false,
         googleClientId: '',
         googleConfigured: false,
         hasGoogleClientSecret: false,
@@ -428,7 +429,7 @@
         if (!cfg || typeof cfg !== 'object') {
             return cfg;
         }
-        var scopedKeys = ['showcaseItems', 'serverLibraries', 'guestPassWatchPartyRoomId', 'guestPassWatchPartyItemId', 'guestPassWatchPartyItemName'];
+        var scopedKeys = ['showcaseItems', 'serverLibraries', 'guestPassWatchPartyRoomId', 'guestPassWatchPartyItemId', 'guestPassWatchPartyItemName', 'startupWizardPending'];
         var copy = {};
         Object.keys(cfg).forEach(function (k) {
             if (scopedKeys.indexOf(k) === -1) {

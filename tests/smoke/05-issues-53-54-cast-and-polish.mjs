@@ -1190,7 +1190,7 @@ export async function runIssuesAndPolishChecks() {
         assert.match(css08aFull, /body\.bfx-server-select-route:not\(\.bfx-settings-offset-header\) #selectServerPage:not\(\.hide\) \{\s*padding-top: 72px !important;/, 'Classic #selectServerPage must clear the fixed header');
         assert.match(css07Full, /body\.bfx-active:not\(\.bfx-settings-route\):has\(\.MuiToolbar-root svg\[data-testid="ArrowBackIcon"\]\) #bfx-fixed-corner-brand/, 'ArrowBackIcon corner-brand shift must not apply on Settings');
         assert.match(css08aFull, /body\.bfx-active\.bfx-settings-route #bfx-fixed-corner-brand \{\s*left: max\(16px, var\(--bfx-gutter, 4%\)\) !important;[\s\S]*?@media \(max-width: 600px\) \{\s*body\.bfx-active\.bfx-settings-route #bfx-fixed-corner-brand \{\s*left: 14px !important;/, 'Settings must restore the default corner-brand offset on desktop and phones');
-        assert.match(css09bFull, /html\.bfx-no-flex-gap \.bfx-dd-tile > \* \+ \* \{\s*margin-left: 10px;/, 'Row-direction .bfx-dd-tile flex-gap fallback must use a horizontal margin');
+        assert.match(css09bFull, /html\.bfx-no-flex-gap \.bfx-dd-tile > \* \+ \* \{\s*margin-left: 7px;/, 'Row-direction .bfx-dd-tile flex-gap fallback must use a horizontal margin');
         assert.match(js06aFull, /\(\(!isGuest \|\| showSwitchServerRow\) \? '<div class="streamflix-dd-divider"><\/div>' : ''\)/, 'Guest Pass dropdown must keep a divider above Switch Server');
         assert.match(js03Full, /if \(!window\.closed\) \{\s*showToast\('Your screen is signed in\. You can close this tab\.'/, 'TV QR approval must tell the user to close the tab when window.close() is blocked');
         assert.match(js04Full, /streamflix-gate-switch-server-btn/, 'Sign-In Gate must expose Switch Server button on JMP/multi-server clients');
@@ -2305,7 +2305,8 @@ export async function runIssuesAndPolishChecks() {
             assert.match(js11bP3, /act:\s*'artwork'[\s\S]*?act:\s*'scan_library'/, 'Manage Media must offer Edit artwork and Scan libraries actions');
             assert.match(js11bP3, /\/Images\/Remote\?imageUrl=/, 'Artwork editor must proxy remote provider previews through Jellyfin');
             assert.match(js11bP3, /\/RemoteImages\/Download\?type=/, 'Artwork editor must apply artwork via Jellyfin RemoteImages/Download API');
-            assert.match(js06aP3, /id="streamflix-dd-watch-stats"|'streamflix-dd-watch-stats'/, 'Account menu must expose Watch Stats & Year in Review');
+            assert.doesNotMatch(js06aP3, /streamflix-dd-watch-stats|streamflix-dd-notifications|streamflix-dd-downloads/, 'Account menu must stay minimal (Watch Stats, Notifications & Offline Downloads belong in Settings)');
+            assert.match(js13P3, /data-bfx-notifications-card="1"[\s\S]*?data-bfx-watch-stats-card="1"[\s\S]*?data-bfx-downloads-card="1"/, 'Settings menu must house Notifications, Watch Stats, and Offline Downloads under Activity & Library');
             assert.match(js13P3, /function openWatchStatsModal\(\)/, 'User Settings must provide Watch Stats & Year in Review modal');
             assert.doesNotMatch(css06P3, /:hover,\s*[^{]*:focus-visible|:focus-visible,\s*[^{]*:hover/, '06 CSS must never combine :hover and :focus-visible');
             assert.doesNotMatch(css08aP3, /:hover,\s*[^{]*:focus-visible|:focus-visible,\s*[^{]*:hover/, '08a CSS must never combine :hover and :focus-visible');
@@ -2315,7 +2316,7 @@ export async function runIssuesAndPolishChecks() {
             const js14bP3 = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Web/js/14b-dpad-and-command-palette.js'), 'utf8');
             assert.match(statsSrcP3, /return !isGuestPassSession\(\) && !isKidsProfileActive\(\);/, 'Watch Stats must be blocked for every Guest Pass and Kids profile');
             assert.match(statsSrcP3, /function openWatchStatsModal\(\) \{\s*if \(!canViewWatchStats\(\)\)/, 'openWatchStatsModal must fail closed for Guest/Kids sessions');
-            assert.match(js13P3, /canViewWatchStats\(\) \? \(''\s*\+ '\s*<div class="bfx-prefs-feature-card" data-bfx-watch-stats-card="1"/, 'Settings Watch Stats card must be hidden for Guest/Kids sessions');
+            assert.match(js13P3, /showStats = canViewWatchStats\(\);[\s\S]{0,2400}showStats \? \(''\s*\+ '\s*<div class="bfx-prefs-feature-card" data-bfx-watch-stats-card="1"/, 'Settings Watch Stats card must be hidden for Guest/Kids sessions');
             assert.match(js14bP3, /if \(canViewWatchStats\(\)\) \{\s*acts\.push\(\{ kind: 'action', title: 'Watch Stats/, 'Command palette must hide Watch Stats for Guest/Kids sessions');
             assert.match(statsSrcP3, /fetchUserItems\(encodeURIComponent\(uid\), 'Filters=IsPlayed&[^']*&Fields=Genres,People,PrimaryImageAspectRatio&/, 'Watch Stats must use fetchUserItems with valid ItemFields only');
             assert.doesNotMatch(statsSrcP3, /apiFetch\('\/Users\/|Fields=[^'&]*(RunTimeTicks|UserData|SeriesName)/, 'Watch Stats must not hit removed JF12 routes or invalid ItemFields');
@@ -2471,6 +2472,70 @@ export async function runIssuesAndPolishChecks() {
             assert.doesNotMatch(css08eP4, /:hover,\s*[^{]*:focus-visible|:focus-visible,\s*[^{]*:hover/, '08e CSS must never combine :hover and :focus-visible');
             assert.match(css08eP4, /html\.bfx-no-flex-gap/, '08e CSS must include flex-gap fallbacks');
             assert.match(sdkDocP4, /class StreamFlixClient[\s\S]*?class StreamFlixCompanionClient[\s\S]*?\/StreamFlix\/Api\/v1\/Recommendations/, 'Custom Client API wiki must include TypeScript, Swift, and Kotlin SDK examples');
+
+            // 15. Page-by-page Book Reader, HTML5 video black letterbox canvas, hero YouTube visibility, wizard gate & OSD header isolation
+            const js09dBr = fs.readFileSync(path.join(jsDir, '09d-media-hubs-and-readers.js'), 'utf8');
+            const js07cVid = fs.readFileSync(path.join(jsDir, '07c-mobile-dock-and-audio-miniplayer.js'), 'utf8').replace(/\r\n/g, '\n');
+            const js01bWiz = fs.readFileSync(path.join(jsDir, '01b-api-and-auth-transport.js'), 'utf8');
+            const css08dBr = fs.readFileSync(path.join(cssDir, '08d-media-hubs-and-readers.css'), 'utf8');
+            const css03aHdr = fs.readFileSync(path.join(cssDir, '03a-header-and-account-menu.css'), 'utf8');
+            const css09bSaf = fs.readFileSync(path.join(cssDir, '09b-livetv-fallbacks-and-safeguards.css'), 'utf8');
+            assert.match(js09dBr, /function turnEpubPage\(delta\)[\s\S]*?function goToEpubPage\([\s\S]*?function relayoutEpubPages\(/, 'Book Reader must implement true page-by-page EPUB pagination');
+            assert.match(js09dBr, /popEl\.addEventListener\('click', function \(ev\) \{\s*ev\.stopPropagation\(\);\s*\}\);/, 'Book Reader Aa popover must stop click propagation so inner re-renders do not auto-close the popover');
+            assert.match(js09dBr, /var stageW = Math\.floor\(stageEl\.clientWidth \|\| window\.innerWidth \|\| 0\);[\s\S]{0,220}shellEl\.classList\.toggle\('is-spread', useSpread\);[\s\S]{0,160}var vw = Math\.floor\(viewportEl\.clientWidth\);/, 'Book Reader spread relayout must toggle is-spread before measuring viewport width');
+            assert.match(css08dBr, /body\.bfx-active #bfx-book-reader \.bfx-br-epub-article h1[\s\S]{0,400}font-family: inherit !important;[\s\S]{0,120}color: var\(--bfx-br-heading\) !important;/, 'Book Reader headings must beat global Netflix Sans !important rules across all themes');
+            assert.match(css03aHdr, /body\.bfx-active:not\(\.streamflix-on-home\):not\(\.bfx-admin-route\):not\(\.streamflix-in-video-player\) \.skinHeader/, 'Scrolled/non-home frosted header rule must not paint a stuck bar over #/video');
+            assert.match(css03aHdr, /\.bfx-hero-yt-wrap\s*\{[\s\S]{0,260}opacity:\s*0;\s*visibility:\s*hidden;[\s\S]{0,160}\.bfx-hero-yt-wrap\.is-playing\s*\{\s*opacity:\s*1;\s*visibility:\s*visible;/, 'Hero YouTube preview iframe must stay visibility:hidden until playback starts');
+            assert.match(css09bSaf, /html:not\(\.bfx-native-exo-playing\):not\(\.layout-tv\) body\.bfx-active\.streamflix-in-video-player\.bfx-html5-video-surface:not\(\.bfx-native-exo-playing\):not\(\.bfx-tv-mode\) \.videoPlayerContainer:not\(\.hide\):not\(\.backdropPlayerContainer\)[\s\S]{0,360}background-color: #000000 !important;/, 'Standard browser HTML5 <video> letterbox canvas must stay pitch-black even with Jellyfin html.transparentDocument');
+            assert.match(css09bSaf, /html:not\(\.bfx-native-exo-playing\):not\(\.layout-tv\) body\.bfx-active\.streamflix-in-video-player:not\(\.bfx-native-exo-playing\):not\(\.bfx-tv-mode\):not\(\.bfx-native-shell\) \.videoPlayerContainer:not\(\.hide\):not\(\.backdropPlayerContainer\):has\(video\.htmlvideoplayer\[src\]:not\(\[src=""\]\):not\(\.hide\)\)/, 'Frame-0 :has() HTML5 letterbox rule must exclude native-shell WebViews and empty placeholder <video> nodes');
+            assert.match(js01bWiz, /function isJellyfinStartupWizardRoute\(\)[\s\S]{0,220}state\.config\.startupWizardPending !== true/, 'First-run Jellyfin wizard bypass must fail closed unless server reports startupWizardPending === true');
+
+            // VM verification of hasActiveHtml5VideoSurface() across standard browser (with Jellyfin transparentDocument), iOS WKWebView native shell, empty <video>, JMP, ExoPlayer, and Smart TV
+            const html5HostSrc = (js07cVid.match(/function isNativeHybridVideoHost\(\) \{[\s\S]*?\n {4}\}\n/) || [])[0];
+            const html5SurfSrc = (js07cVid.match(/function hasActiveHtml5VideoSurface\(inVideo\) \{[\s\S]*?\n {4}\}\n/) || [])[0];
+            assert.ok(html5HostSrc && html5SurfSrc, 'isNativeHybridVideoHost() and hasActiveHtml5VideoSurface() must exist in 07c-mobile-dock-and-audio-miniplayer.js');
+            const probeHtml5Surface = ({ inVideo = true, docClasses = [], bodyClasses = [], isTv = false, isJmp = false, winProps = {}, videos = [] } = {}) => {
+                const docSet = new Set(docClasses);
+                const bodySet = new Set(bodyClasses);
+                const ctx = vm.createContext({
+                    window: { ...winProps },
+                    isSmartTvEnvironment: () => isTv,
+                    isJellyfinMediaPlayerApp: () => isJmp,
+                    isVideoPlayerActive: () => inVideo,
+                    syncHtml5VideoSurfaceClass: () => {},
+                    document: {
+                        documentElement: { classList: { contains: (c) => docSet.has(c) } },
+                        body: { classList: { contains: (c) => bodySet.has(c), toggle: () => {} } },
+                        querySelectorAll: () => videos.map((v) => ({
+                            currentSrc: '',
+                            srcObject: null,
+                            readyState: 0,
+                            videoWidth: 0,
+                            offsetWidth: 1280,
+                            offsetHeight: 720,
+                            attrs: {},
+                            getAttribute(k) { return this.attrs[k] || null; },
+                            setAttribute(k, val) { this.attrs[k] = String(val); },
+                            closest: () => null,
+                            querySelector: () => null,
+                            addEventListener: () => {},
+                            ...v,
+                        })),
+                    },
+                });
+                return vm.runInContext(`${html5HostSrc}\n${html5SurfSrc}\nhasActiveHtml5VideoSurface(${Boolean(inVideo)});`, ctx);
+            };
+            assert.equal(probeHtml5Surface({ docClasses: ['transparentDocument'], videos: [{ currentSrc: 'blob:http://localhost/1', readyState: 4, videoWidth: 1920 }] }), true, 'Desktop/mobile browser HTML5 <video> must activate black letterbox surface even when Jellyfin sets html.transparentDocument');
+            assert.equal(probeHtml5Surface({ docClasses: ['transparentDocument'], videos: [{ attrs: { src: 'http://localhost:18096/Videos/1/stream' }, readyState: 0 }] }), true, 'Populated src browser HTML5 <video> must activate black letterbox surface before first frame');
+            assert.equal(probeHtml5Surface({ docClasses: ['transparentDocument'], videos: [{}] }), false, 'Empty placeholder <video class="htmlvideoplayer"> must never activate black letterbox surface');
+            assert.equal(probeHtml5Surface({ docClasses: ['transparentDocument'], videos: [{ currentSrc: 'blob:http://localhost/1', offsetWidth: 0, offsetHeight: 0 }] }), false, 'Collapsed 0x0 hidden <video> must never activate black letterbox surface');
+            assert.equal(probeHtml5Surface({ docClasses: ['transparentDocument'], winProps: { NativeShell: {} }, videos: [{ attrs: { src: 'http://localhost/stub' }, readyState: 0, videoWidth: 0 }] }), false, 'Native WebView shell (iOS WKWebView) with unloaded/empty video.htmlvideoplayer stub must stay transparent');
+            assert.equal(probeHtml5Surface({ docClasses: ['transparentDocument'], winProps: { webkit: { messageHandlers: {} } }, videos: [{}] }), false, 'iOS WKWebView mounting an empty video.htmlvideoplayer node must stay transparent');
+            assert.equal(probeHtml5Surface({ docClasses: ['transparentDocument'], winProps: { NativeShell: {} }, videos: [{ currentSrc: 'http://localhost/1', readyState: 4, videoWidth: 1280 }] }), true, 'Native WebView actually decoding HTML5 video frames (videoWidth > 0 && readyState >= 2) gets black letterbox bars');
+            assert.equal(probeHtml5Surface({ docClasses: ['transparentDocument'], isJmp: true, videos: [{ currentSrc: 'http://localhost/1', readyState: 4, videoWidth: 1280 }] }), false, 'Jellyfin Media Player (mpv) must always stay transparent');
+            assert.equal(probeHtml5Surface({ docClasses: ['bfx-native-exo-playing'], videos: [{ currentSrc: 'blob:http://localhost/1', readyState: 4, videoWidth: 1920 }] }), false, 'Android ExoPlayer must stay transparent');
+            assert.equal(probeHtml5Surface({ docClasses: ['layout-tv'], videos: [{ currentSrc: 'blob:http://localhost/1', readyState: 4, videoWidth: 1920 }] }), false, 'TV layout must stay transparent');
+            assert.equal(probeHtml5Surface({ isTv: true, videos: [{ currentSrc: 'blob:http://localhost/1', readyState: 4, videoWidth: 1920 }] }), false, 'Smart TV environment must stay transparent');
         }
     }
     console.log('[PASS] 1.0 hardening audit (palette, Kids caches, #46 hover order, Admin portals, Error-Codes 1:1, wiki drift, security headers, icons, Seerr cards, co-watching, empty-password remediation, video transparency, #53 avatar & detail card fixes, Add to Collection, Watch Party QR, #54 profile switcher library scoping, remote cast, webOS TV #59, desktop/mobile UI, Books hub, Remote Subtitles, CodeQL, nav reordering, UI polish, Admin Dashboard theming, Cinema Player completeness, Complete Media Hubs & Discovery/Social/Ecosystem) verified');

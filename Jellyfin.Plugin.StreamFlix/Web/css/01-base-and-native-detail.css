@@ -178,10 +178,10 @@ body.streamflix-gate-locked .loginPage {
 /* ==========================================================================
    2. Transparent Cinema Top Bar & Merged Profile/Account Menu Pill
    ========================================================================== */
-body.bfx-active:not(.bfx-admin-route) .skinHeader,
-body.bfx-active:not(.bfx-admin-route) .appHeader,
-body.bfx-active:not(.bfx-admin-route) header.MuiAppBar-root,
-body.bfx-active:not(.bfx-admin-route) .skinHeader.focuscontainer-x.skinHeader-withBackground.skinHeader-blurred {
+body.bfx-active:not(.bfx-admin-route):not(.streamflix-in-video-player) .skinHeader,
+body.bfx-active:not(.bfx-admin-route):not(.streamflix-in-video-player) .appHeader,
+body.bfx-active:not(.bfx-admin-route):not(.streamflix-in-video-player) header.MuiAppBar-root,
+body.bfx-active:not(.bfx-admin-route):not(.streamflix-in-video-player) .skinHeader.focuscontainer-x.skinHeader-withBackground.skinHeader-blurred {
     background: linear-gradient(180deg, rgba(10, 10, 10, 0.92) 0%, rgba(16, 16, 16, 0.65) 75%, rgba(20, 20, 20, 0) 100%) !important;
     backdrop-filter: blur(12px) !important;
     -webkit-backdrop-filter: blur(12px) !important;
@@ -1437,6 +1437,7 @@ body.bfx-active .navMenuOption-selected {
 
 #streamflix-hero-billboard {
     position: relative;
+    isolation: isolate;
     width: 100%;
     min-height: 520px;
     height: 68vh;

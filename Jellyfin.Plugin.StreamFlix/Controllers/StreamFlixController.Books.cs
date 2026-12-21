@@ -52,6 +52,7 @@ public partial class StreamFlixController
                 {
                     index = c.Index,
                     title = c.Title,
+                    sizeBytes = c.SizeBytes,
                 }).ToArray(),
             });
         }

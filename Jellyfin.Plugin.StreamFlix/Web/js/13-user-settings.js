@@ -200,19 +200,6 @@
             + '        <span class="bfx-switch' + (hubOn ? ' on' : '') + '"><i></i></span>'
             + '      </button>'
             + '    </div>'
-            + (canViewWatchStats() ? (''
-                + '    <div class="bfx-prefs-feature-card" data-bfx-watch-stats-card="1" role="button" tabindex="0">'
-                + '      <div class="bfx-prefs-feature-ico">' + icon('barChart') + '</div>'
-                + '      <div class="bfx-prefs-feature-copy">'
-                + '        <div class="bfx-prefs-feature-title-row">'
-                + '          <span class="bfx-prefs-feature-title">Watch Stats &amp; Year in Review</span>'
-                + '        </div>'
-                + '        <div class="bfx-prefs-feature-desc">Watch time, favorite genres, top shows &amp; yearly recap for this profile</div>'
-                + '      </div>'
-                + '      <div class="bfx-prefs-row-trail">'
-                + '        <span class="bfx-prefs-row-chev" aria-hidden="true">' + icon('chevronRight') + '</span>'
-                + '      </div>'
-                + '    </div>') : '')
             + '    <div class="bfx-prefs-feature-card" data-bfx-err-guide-card="1" role="button" tabindex="0">'
             + '      <div class="bfx-prefs-feature-ico">' + icon('shield') + '</div>'
             + '      <div class="bfx-prefs-feature-copy">'
@@ -226,6 +213,69 @@
             + '        <span class="bfx-prefs-row-chev" aria-hidden="true">' + icon('chevronRight') + '</span>'
             + '      </div>'
             + '    </div>'
+            + '  </div>'
+            + '</div>'
+            + buildSettingsActivityGroupHtml();
+    }
+
+    function buildSettingsActivityGroupHtml() {
+        var showNotif = typeof canOpenNotificationsCenter === 'function' && canOpenNotificationsCenter();
+        var showStats = canViewWatchStats();
+        var showDownloads = typeof canViewDownloadsQueue === 'function' && canViewDownloadsQueue();
+        if (!showNotif && !showStats && !showDownloads) {
+            return '';
+        }
+        var unreadNotif = showNotif && typeof getUnreadNotificationsBadgeCount === 'function'
+            ? getUnreadNotificationsBadgeCount()
+            : 0;
+        var dlCount = showDownloads && typeof loadDownloadQueueEntries === 'function'
+            ? loadDownloadQueueEntries().length
+            : 0;
+        return ''
+            + '<div class="bfx-prefs-group" data-bfx-group="activity">'
+            + '  <div class="bfx-prefs-group-label">Activity &amp; Library</div>'
+            + '  <div class="bfx-prefs-group-card">'
+            + (showNotif ? (''
+                + '    <div class="bfx-prefs-feature-card" data-bfx-notifications-card="1" role="button" tabindex="0">'
+                + '      <div class="bfx-prefs-feature-ico">' + icon('bell') + '</div>'
+                + '      <div class="bfx-prefs-feature-copy">'
+                + '        <div class="bfx-prefs-feature-title-row">'
+                + '          <span class="bfx-prefs-feature-title">Notifications</span>'
+                + '        </div>'
+                + '        <div class="bfx-prefs-feature-desc">Household recommendations, new arrivals &amp; active Watch Parties</div>'
+                + '      </div>'
+                + '      <div class="bfx-prefs-row-trail">'
+                + (unreadNotif > 0 ? ('<span class="bfx-prefs-status-pill is-on">' + unreadNotif + ' new</span>') : '')
+                + '        <span class="bfx-prefs-row-chev" aria-hidden="true">' + icon('chevronRight') + '</span>'
+                + '      </div>'
+                + '    </div>') : '')
+            + (showStats ? (''
+                + '    <div class="bfx-prefs-feature-card" data-bfx-watch-stats-card="1" role="button" tabindex="0">'
+                + '      <div class="bfx-prefs-feature-ico">' + icon('barChart') + '</div>'
+                + '      <div class="bfx-prefs-feature-copy">'
+                + '        <div class="bfx-prefs-feature-title-row">'
+                + '          <span class="bfx-prefs-feature-title">Watch Stats &amp; Year in Review</span>'
+                + '        </div>'
+                + '        <div class="bfx-prefs-feature-desc">Watch time, favorite genres, top shows &amp; yearly recap for this profile</div>'
+                + '      </div>'
+                + '      <div class="bfx-prefs-row-trail">'
+                + '        <span class="bfx-prefs-row-chev" aria-hidden="true">' + icon('chevronRight') + '</span>'
+                + '      </div>'
+                + '    </div>') : '')
+            + (showDownloads ? (''
+                + '    <div class="bfx-prefs-feature-card" data-bfx-downloads-card="1" role="button" tabindex="0">'
+                + '      <div class="bfx-prefs-feature-ico">' + icon('download') + '</div>'
+                + '      <div class="bfx-prefs-feature-copy">'
+                + '        <div class="bfx-prefs-feature-title-row">'
+                + '          <span class="bfx-prefs-feature-title">Offline Downloads</span>'
+                + '        </div>'
+                + '        <div class="bfx-prefs-feature-desc">Review saved offline queue &amp; mobile downloads for this server</div>'
+                + '      </div>'
+                + '      <div class="bfx-prefs-row-trail">'
+                + (dlCount > 0 ? ('<span class="bfx-prefs-status-pill">' + dlCount + '</span>') : '')
+                + '        <span class="bfx-prefs-row-chev" aria-hidden="true">' + icon('chevronRight') + '</span>'
+                + '      </div>'
+                + '    </div>') : '')
             + '  </div>'
             + '</div>';
     }
@@ -244,22 +294,33 @@
             });
         };
 
-        Array.prototype.forEach.call(container.querySelectorAll('[data-bfx-watch-stats-card="1"]'), function (statsCard) {
-            if (statsCard.getAttribute('data-bfx-bound') === '1') {
-                return;
-            }
-            statsCard.setAttribute('data-bfx-bound', '1');
-            var openStats = function (ev) {
-                ev.preventDefault();
-                ev.stopPropagation();
-                openWatchStatsModal();
-            };
-            statsCard.addEventListener('click', openStats);
-            statsCard.addEventListener('keydown', function (ev) {
-                if (ev.key === 'Enter' || ev.key === ' ') {
-                    openStats(ev);
+        var bindModalCard = function (sel, openFn) {
+            Array.prototype.forEach.call(container.querySelectorAll(sel), function (cardEl) {
+                if (cardEl.getAttribute('data-bfx-bound') === '1') {
+                    return;
                 }
+                cardEl.setAttribute('data-bfx-bound', '1');
+                var run = function (ev) {
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                    if (typeof openFn === 'function') {
+                        openFn();
+                    }
+                };
+                cardEl.addEventListener('click', run);
+                cardEl.addEventListener('keydown', function (ev) {
+                    if (ev.key === 'Enter' || ev.key === ' ') {
+                        run(ev);
+                    }
+                });
             });
+        };
+        bindModalCard('[data-bfx-notifications-card="1"]', function () {
+            if (typeof openNotificationsCenterModal === 'function') { openNotificationsCenterModal(); }
+        });
+        bindModalCard('[data-bfx-watch-stats-card="1"]', openWatchStatsModal);
+        bindModalCard('[data-bfx-downloads-card="1"]', function () {
+            if (typeof openDownloadsQueueModal === 'function') { openDownloadsQueueModal(); }
         });
 
         Array.prototype.forEach.call(container.querySelectorAll('[data-bfx-err-guide-card="1"]'), function (errCard) {
@@ -1008,6 +1069,11 @@
                             || ('Linked Jellyfin user: ' + (active.jellyfinUsername || active.name))));
 
                 var effVis = typeof getEffectiveVisualPrefs === 'function' ? getEffectiveVisualPrefs() : { preset: 'netflix', density: 'standard' };
+                var sigShowNotif = typeof canOpenNotificationsCenter === 'function' && canOpenNotificationsCenter();
+                var sigUnreadNotif = sigShowNotif && typeof getUnreadNotificationsBadgeCount === 'function' ? getUnreadNotificationsBadgeCount() : 0;
+                var sigShowStats = canViewWatchStats();
+                var sigShowDl = typeof canViewDownloadsQueue === 'function' && canViewDownloadsQueue();
+                var sigDlCount = sigShowDl && typeof loadDownloadQueueEntries === 'function' ? loadDownloadQueueEntries().length : 0;
                 var sig = [
                     'menu',
                     active.id,
@@ -1022,7 +1088,12 @@
                     effVis.preset || 'netflix',
                     effVis.density || 'standard',
                     brandName,
-                    accountSubLabel
+                    accountSubLabel,
+                    sigShowNotif ? '1' : '0',
+                    String(sigUnreadNotif),
+                    sigShowStats ? '1' : '0',
+                    sigShowDl ? '1' : '0',
+                    String(sigDlCount)
                 ].join('|');
 
                 var existingHero = document.getElementById('bfx-prefs-hero');

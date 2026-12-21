@@ -42,6 +42,20 @@
         return false;
     }
 
+    function isJellyfinStartupWizardRoute() {
+        try {
+            if (!state.configFresh || !state.config || state.config.startupWizardPending !== true) {
+                return false;
+            }
+            var h = String(window.location.hash || '').toLowerCase();
+            if (!h || h === '#' || h === '#/' || /^#!?\/wizard([a-z0-9_-]*)?(\.html)?([/?#]|$)/.test(h)) {
+                return true;
+            }
+            return Boolean(document.querySelector('[id^="wizard"][class*="page"]:not(.hide), .wizardPage:not(.hide)'));
+        } catch (e) {}
+        return false;
+    }
+
     function isServerSelectionRoute() {
         try {
             if (document.querySelector('#fallbackPage:not(.hide)')) {

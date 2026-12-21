@@ -1,11 +1,99 @@
 /* StreamFlix Client (07c) — Header Widgets, Mobile Floating Dock & Audio Mini-Player */
+    function isNativeHybridVideoHost() {
+        try {
+            if (typeof isJellyfinMediaPlayerApp === 'function' && isJellyfinMediaPlayerApp()) {
+                return true;
+            }
+            if (window.NativeShell || window.NativeInterface || window.ReactNativeWebView || window.jmpInfo) {
+                return true;
+            }
+            if (window.webkit && window.webkit.messageHandlers) {
+                return true;
+            }
+        } catch (e) {}
+        return false;
+    }
+
+    function syncHtml5VideoSurfaceClass() {
+        if (!document.body) {
+            return;
+        }
+        document.body.classList.toggle('bfx-native-shell', isNativeHybridVideoHost());
+        document.body.classList.toggle('bfx-html5-video-surface', hasActiveHtml5VideoSurface(isVideoPlayerActive()));
+    }
+
+    function hasActiveHtml5VideoSurface(inVideo) {
+        if (!inVideo) {
+            return false;
+        }
+        var docEl = document.documentElement;
+        if (docEl && (docEl.classList.contains('bfx-native-exo-playing')
+            || docEl.classList.contains('layout-tv'))) {
+            return false;
+        }
+        if (document.body && (document.body.classList.contains('bfx-native-exo-playing')
+            || document.body.classList.contains('bfx-tv-mode'))) {
+            return false;
+        }
+        if (typeof isSmartTvEnvironment === 'function' && isSmartTvEnvironment()) {
+            return false;
+        }
+        if (typeof isJellyfinMediaPlayerApp === 'function' && isJellyfinMediaPlayerApp()) {
+            return false;
+        }
+        var isNativeHost = isNativeHybridVideoHost();
+        var nodes = document.querySelectorAll('.videoPlayerContainer:not(.hide):not(.backdropPlayerContainer) video.htmlvideoplayer:not(.hide), video.htmlvideoplayer:not(.hide)');
+        for (var i = 0; i < nodes.length; i++) {
+            var v = nodes[i];
+            if (!v || (v.closest && v.closest('.hide, .backdropPlayerContainer'))) {
+                continue;
+            }
+            if (v.getAttribute && v.getAttribute('data-bfx-surface-bound') !== '1' && typeof v.addEventListener === 'function') {
+                v.setAttribute('data-bfx-surface-bound', '1');
+                v.addEventListener('loadedmetadata', syncHtml5VideoSurfaceClass);
+                v.addEventListener('loadeddata', syncHtml5VideoSurfaceClass);
+                v.addEventListener('playing', syncHtml5VideoSurfaceClass);
+                v.addEventListener('play', syncHtml5VideoSurfaceClass);
+                v.addEventListener('emptied', syncHtml5VideoSurfaceClass);
+            }
+            var isVisible = (v.offsetWidth > 0 && v.offsetHeight > 0);
+            if (!isVisible) {
+                continue;
+            }
+            // In native hybrid WebViews (iOS WKWebView, Android WebView), only paint black behind <video> when real HTML5
+            // video frames are decoded so empty/stub <video> nodes never occlude a native AVPlayer/VLCKit/ExoPlayer layer.
+            if (isNativeHost) {
+                if (v.videoWidth > 0 && v.readyState >= 2) {
+                    return true;
+                }
+                continue;
+            }
+            var hasSource = Boolean(
+                (v.currentSrc && String(v.currentSrc).trim())
+                || (v.getAttribute && String(v.getAttribute('src') || '').trim())
+                || v.srcObject
+                || (v.querySelector && v.querySelector('source[src]:not([src=""])'))
+                || (v.readyState && v.readyState > 0)
+                || (v.videoWidth && v.videoWidth > 0)
+            );
+            if (hasSource) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     function ensureHeaderWidgets() {
         syncDeviceLayoutClasses();
         applyProfileAccent(state.activeProfile || null);
         var inVideo = isVideoPlayerActive();
+        var docEl = document.documentElement;
+        var hasHtml5VideoSurface = hasActiveHtml5VideoSurface(inVideo);
+        document.body.classList.toggle('bfx-native-shell', isNativeHybridVideoHost());
         document.body.classList.toggle('streamflix-in-video-player', inVideo);
-        if (document.documentElement) {
-            document.documentElement.classList.toggle('bfx-in-video', inVideo);
+        document.body.classList.toggle('bfx-html5-video-surface', hasHtml5VideoSurface);
+        if (docEl) {
+            docEl.classList.toggle('bfx-in-video', inVideo);
         }
         try { enhanceVideoOsd(inVideo); } catch (eOsd) {}
 

@@ -990,6 +990,15 @@
         var guestRel = isGuest
             ? formatRelativeExpiry((state.config && state.config.guestPassExpiresAt) || (state.googleUser && state.googleUser.expiresAt))
             : '';
+        var isDupAdminSub = Boolean(
+            active.isAdmin
+            && !isKidsActive
+            && !isGuest
+            && !isOidcSession
+            && !googleEmail
+            && sessionUsername
+            && String(sessionUsername).toLowerCase() === String(active.name || '').toLowerCase()
+        );
         var accountSubLabel = isKidsActive
             ? ('Kids Mode' + (isGuest && guestRel ? (' · ' + guestRel) : ' · Family-friendly titles'))
             : (isGuest
@@ -997,9 +1006,9 @@
                 : (isOidcSession
                     ? ((state.googleUser.providerName || getOidcProviderLabel()) + ' · ' + (googleEmail || sessionUsername || active.jellyfinUsername || active.name))
                     : (googleEmail
-                        || (sessionUsername ? ((state.googleUser.authKind === 'jellyfin_admin' ? 'Admin · ' : 'Signed in as ') + sessionUsername) : '')
+                        || (isDupAdminSub ? '' : (sessionUsername ? ((state.googleUser.authKind === 'jellyfin_admin' ? 'Admin · ' : 'Signed in as ') + sessionUsername) : ''))
                         || (state.config && state.config.bypassLoginGateOnLan && state.config.isLocalLan ? ('Local Network · ' + (active.jellyfinUsername || active.name)) : '')
-                        || ('Jellyfin user: ' + (active.jellyfinUsername || active.name)))));
+                        || (isDupAdminSub ? '' : ('Jellyfin user: ' + (active.jellyfinUsername || active.name))))));
 
         var otherProfiles = isGuest ? [] : profiles.filter(function (p) { return p.id !== active.id && !p.isExternalUser; });
         var quickProfilesHtml = otherProfiles.map(function (p) {
@@ -1085,7 +1094,7 @@
         var kidsLockNeeded = isKidsActive && typeof isKidsExitLockRequired === 'function' && isKidsExitLockRequired()
             && !(typeof getValidKidsExitSession === 'function' && getValidKidsExitSession());
 
-        var hasActivityRows = Boolean(liveTvMenuEnabled || wpEnabled || isCurrentProfileSeerrAllowed() || (canManageGuests && !isAdmin) || !isGuest);
+        var hasActivityRows = Boolean(liveTvMenuEnabled || wpEnabled || isCurrentProfileSeerrAllowed() || canManageGuests);
         var adminDuoHtml = isAdmin
             ? ('<div class="bfx-dd-duo">'
                 + '<button type="button" role="menuitem" class="bfx-dd-duo-btn" id="streamflix-dd-plugin-settings">' + icon('sliders') + '<span>' + escapeHtml(getBrandName()) + '</span></button>'
@@ -1113,7 +1122,7 @@
                     ? '<span class="streamflix-dd-guest-pill">Guest</span>'
                     : (active.isAdmin ? '<span class="streamflix-dd-admin-pill">Admin</span>' : '')))
             + '    </div>'
-            + '    <div class="streamflix-dd-active-sub">' + escapeHtml(accountSubLabel) + '</div>'
+            + (accountSubLabel ? ('    <div class="streamflix-dd-active-sub">' + escapeHtml(accountSubLabel) + '</div>') : '')
             + '  </div>'
             + '  <button type="button" class="bfx-dd-close" id="streamflix-dd-close" aria-label="Close menu">' + icon('chevronDown') + '</button>'
             + '</div>'
@@ -1138,13 +1147,6 @@
                     + (wpEnabled ? ddItem('streamflix-dd-watch-party', 'party', sfT('watch_together'), wpSubLabel, wpRowLive ? 'is-watchparty-live' : '', wpTrailingHtml) : '')
                     + (isCurrentProfileSeerrAllowed() ? ddItem('streamflix-dd-seerr-requests', 'seerrIcon', sfT('media_requests'), '', '', seerrTrailingHtml) : '')
                     + (canManageGuests ? ddItem('streamflix-dd-guest-passes', 'ticket', sfT('guest_passes'), '', '') : '')
-                    + (!isGuest && typeof canOpenNotificationsCenter === 'function' && canOpenNotificationsCenter()
-                        ? ddItem('streamflix-dd-notifications', 'bell', 'Notifications', '', '', (typeof getUnreadNotificationsBadgeCount === 'function' && getUnreadNotificationsBadgeCount() > 0 ? ('<span class="bfx-dd-badge">' + getUnreadNotificationsBadgeCount() + '</span>') : ''))
-                        : '')
-                    + (!isGuest ? ddItem('streamflix-dd-watch-stats', 'barChart', 'Watch Stats & Year in Review', '', '') : '')
-                    + (!isGuest && typeof canViewDownloadsQueue === 'function' && canViewDownloadsQueue()
-                        ? ddItem('streamflix-dd-downloads', 'download', 'Offline Downloads', '', '')
-                        : '')
                     + ((!isGuest || showSwitchServerRow) ? '<div class="streamflix-dd-divider"></div>' : '')
                     + (!isGuest ? ddItem('streamflix-dd-user-prefs', 'gear', sfT('settings'), '', '') : '')
                     + (showClientSettingsRow ? ddItem('streamflix-dd-client-settings', 'smartphone', sfT('client_settings'), '', 'is-client-settings') : '')
@@ -1270,21 +1272,6 @@
         });
         bind('streamflix-dd-guest-passes', function () {
             openGuestPassesModal();
-        });
-        bind('streamflix-dd-notifications', function () {
-            if (typeof openNotificationsCenterModal === 'function') {
-                openNotificationsCenterModal();
-            }
-        });
-        bind('streamflix-dd-watch-stats', function () {
-            if (typeof openWatchStatsModal === 'function') {
-                openWatchStatsModal();
-            }
-        });
-        bind('streamflix-dd-downloads', function () {
-            if (typeof openDownloadsQueueModal === 'function') {
-                openDownloadsQueueModal();
-            }
         });
         bind('streamflix-dd-manage-profiles', function () {
             window.__STREAMFLIX_OPEN_PROFILE_PICKER__(true);

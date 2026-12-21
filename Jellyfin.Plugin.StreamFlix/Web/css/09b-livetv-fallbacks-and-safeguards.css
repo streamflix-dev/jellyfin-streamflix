@@ -62,12 +62,12 @@ html.bfx-no-flex-gap .streamflix-episode-row > * + * {
 html.bfx-no-flex-gap .bfx-dd-prof > * + * {
     margin-top: 6px;
 }
-/* .bfx-dd-tile is overridden to flex-direction: row (gap 10px; 11px in phone mode) */
+/* .bfx-dd-tile is overridden to flex-direction: row (gap 7px) */
 html.bfx-no-flex-gap .bfx-dd-tile > * + * {
-    margin-left: 10px;
+    margin-left: 7px;
 }
 html.bfx-no-flex-gap body.bfx-phone-mode #streamflix-account-dropdown .bfx-dd-tile > * + * {
-    margin-left: 11px;
+    margin-left: 7px;
 }
 html.bfx-no-flex-gap .bfx-dd-duo-btn > * + *,
 html.bfx-no-flex-gap .bfx-prefs-pill-btn > * + * {
@@ -1247,6 +1247,15 @@ html.bfx-no-flex-gap .bfx-ltv-sched-list > * + *,
 html.bfx-no-flex-gap .bfx-home-rows-cust-list > * + * {
     margin-top: 8px;
 }
+html.bfx-no-flex-gap .bfx-mylist-tools > * + * {
+    margin-left: 6px;
+}
+@media (max-width: 640px) {
+    html.bfx-no-flex-gap .streamflix-row-header > .bfx-mylist-tools {
+        margin-left: 0;
+        margin-top: 8px;
+    }
+}
 html.bfx-no-flex-gap .bfx-ltv-sched-row > * + * {
     margin-left: 14px;
 }
@@ -1324,5 +1333,18 @@ html:not(.bfx-in-video):not(.transparentDocument):not(.backgroundContainer-trans
     background: transparent !important;
     background-color: transparent !important;
     background-image: none !important;
+}
+/* Standard web browser HTML5 <video> letterbox canvas: keeps widescreen letterbox & pillarbox bars pitch-black
+   even when Jellyfin Web sets html.transparentDocument on #/video. Never matches native mpv, ExoPlayer, TV WebViews,
+   empty placeholder <video> nodes, or unloaded native-shell (iOS WKWebView) <video> stubs. */
+html:not(.bfx-native-exo-playing):not(.layout-tv) body.bfx-active.streamflix-in-video-player.bfx-html5-video-surface:not(.bfx-native-exo-playing):not(.bfx-tv-mode) .videoPlayerContainer:not(.hide):not(.backdropPlayerContainer),
+html:not(.bfx-native-exo-playing):not(.layout-tv) body.bfx-active.streamflix-in-video-player.bfx-html5-video-surface:not(.bfx-native-exo-playing):not(.bfx-tv-mode) video.htmlvideoplayer:not(.hide) {
+    background: #000000 !important;
+    background-color: #000000 !important;
+}
+html:not(.bfx-native-exo-playing):not(.layout-tv) body.bfx-active.streamflix-in-video-player:not(.bfx-native-exo-playing):not(.bfx-tv-mode):not(.bfx-native-shell) .videoPlayerContainer:not(.hide):not(.backdropPlayerContainer):has(video.htmlvideoplayer[src]:not([src=""]):not(.hide)),
+html:not(.bfx-native-exo-playing):not(.layout-tv) body.bfx-active.streamflix-in-video-player:not(.bfx-native-exo-playing):not(.bfx-tv-mode):not(.bfx-native-shell) .videoPlayerContainer:not(.hide):not(.backdropPlayerContainer):has(video.htmlvideoplayer[src]:not([src=""]):not(.hide)) video.htmlvideoplayer[src]:not([src=""]):not(.hide) {
+    background: #000000 !important;
+    background-color: #000000 !important;
 }
 

@@ -1611,6 +1611,7 @@
             canShowAdminFallback: cfg.canShowAdminFallback !== undefined
                 ? Boolean(cfg.canShowAdminFallback)
                 : (Boolean(cfg.allowAdminFallbackLogin) && (!cfg.adminFallbackLanOnly || isLocalLan)),
+            startupWizardPending: Boolean(cfg.startupWizardPending),
             googleClientId: cfg.googleClientId || '',
             googleConfigured: cfg.googleConfigured !== undefined ? Boolean(cfg.googleConfigured) : Boolean(cfg.googleClientId),
             hasGoogleClientSecret: Boolean(cfg.hasGoogleClientSecret),

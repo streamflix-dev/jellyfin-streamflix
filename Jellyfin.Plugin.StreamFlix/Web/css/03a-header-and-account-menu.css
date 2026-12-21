@@ -1,9 +1,9 @@
 /* StreamFlix Styles (03/08) — Frosted Header, Account Menu, Hero Billboard & Hub Cards */
 /* ---------- Header: transparent over the hero, frosted glass on scroll ---------- */
-body.bfx-active:not(.bfx-admin-route) .skinHeader,
-body.bfx-active:not(.bfx-admin-route) .appHeader,
-body.bfx-active:not(.bfx-admin-route) header.MuiAppBar-root,
-body.bfx-active:not(.bfx-admin-route) .skinHeader.focuscontainer-x.skinHeader-withBackground.skinHeader-blurred {
+body.bfx-active:not(.bfx-admin-route):not(.streamflix-in-video-player) .skinHeader,
+body.bfx-active:not(.bfx-admin-route):not(.streamflix-in-video-player) .appHeader,
+body.bfx-active:not(.bfx-admin-route):not(.streamflix-in-video-player) header.MuiAppBar-root,
+body.bfx-active:not(.bfx-admin-route):not(.streamflix-in-video-player) .skinHeader.focuscontainer-x.skinHeader-withBackground.skinHeader-blurred {
     min-height: 54px !important;
     background: linear-gradient(180deg, rgba(10, 10, 12, 0.78) 0%, rgba(10, 10, 12, 0.35) 60%, rgba(10, 10, 12, 0) 100%) !important;
     backdrop-filter: none !important;
@@ -15,12 +15,12 @@ body.bfx-active .skinHeader .headerTop {
     min-height: 54px !important;
     box-sizing: border-box !important;
 }
-body.bfx-active.streamflix-scrolled:not(.bfx-admin-route) .skinHeader,
-body.bfx-active.streamflix-scrolled:not(.bfx-admin-route) .appHeader,
-body.bfx-active.streamflix-scrolled:not(.bfx-admin-route) header.MuiAppBar-root,
-body.bfx-active.streamflix-scrolled:not(.bfx-admin-route) .skinHeader.focuscontainer-x.skinHeader-withBackground.skinHeader-blurred,
-body.bfx-active:not(.streamflix-on-home):not(.bfx-admin-route) .skinHeader,
-body.bfx-active:not(.streamflix-on-home):not(.bfx-admin-route) header.MuiAppBar-root {
+body.bfx-active.streamflix-scrolled:not(.bfx-admin-route):not(.streamflix-in-video-player) .skinHeader,
+body.bfx-active.streamflix-scrolled:not(.bfx-admin-route):not(.streamflix-in-video-player) .appHeader,
+body.bfx-active.streamflix-scrolled:not(.bfx-admin-route):not(.streamflix-in-video-player) header.MuiAppBar-root,
+body.bfx-active.streamflix-scrolled:not(.bfx-admin-route):not(.streamflix-in-video-player) .skinHeader.focuscontainer-x.skinHeader-withBackground.skinHeader-blurred,
+body.bfx-active:not(.streamflix-on-home):not(.bfx-admin-route):not(.streamflix-in-video-player) .skinHeader,
+body.bfx-active:not(.streamflix-on-home):not(.bfx-admin-route):not(.streamflix-in-video-player) header.MuiAppBar-root {
     background: rgba(14, 14, 17, 0.72) !important;
     backdrop-filter: blur(22px) saturate(160%) !important;
     -webkit-backdrop-filter: blur(22px) saturate(160%) !important;
@@ -158,10 +158,13 @@ video.bfx-hero-preview-video.is-playing {
     pointer-events: none;
     z-index: 2;
     opacity: 0;
-    transition: opacity 0.85s ease;
+    visibility: hidden;
+    transition: opacity 0.85s ease, visibility 0s linear 0.85s;
 }
 .bfx-hero-yt-wrap.is-playing {
     opacity: 1;
+    visibility: visible;
+    transition: opacity 0.85s ease, visibility 0s linear 0s;
 }
 .bfx-hero-yt-iframe {
     position: absolute;

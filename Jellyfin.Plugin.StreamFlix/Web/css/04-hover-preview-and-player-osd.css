@@ -299,6 +299,14 @@ body.streamflix-nf-player .skinHeader.osdHeader {
     -webkit-backdrop-filter: none !important;
     box-shadow: none !important;
 }
+body.bfx-active.streamflix-in-video-player .skinHeader.osdHeader-hidden,
+body.bfx-active.streamflix-in-video-player .skinHeader.hide {
+    background: transparent !important;
+    background-image: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    box-shadow: none !important;
+}
 body.streamflix-nf-player .osdHeader .headerTop { padding: clamp(6px, 1.4vh, 14px) clamp(8px, 2vw, 32px) 0; }
 body.streamflix-nf-player .osdHeader .headerButton { width: 52px; height: 52px; border-radius: 50%; transition: transform 0.18s ease, background 0.18s ease; }
 body.streamflix-nf-player .osdHeader .headerButton .material-icons { font-size: 30px !important; }
@@ -634,42 +642,43 @@ body.streamflix-nf-player .osdHeader .headerSyncButton { display: none !importan
 .streamflix-dd-active-sub { font-size: 12.5px; }
 .bfx-dd-close { width: 34px; height: 34px; }
 .bfx-dd-prof-av { width: 44px; height: 44px; border-radius: 12px; font-size: 21px; }
-.bfx-dd-tiles { gap: 8px; padding: 4px 6px 8px 6px; }
+.bfx-dd-tiles { gap: 7px; padding: 4px 6px 6px 6px; }
 .bfx-dd-tile {
     flex-direction: row;
     justify-content: flex-start;
-    min-height: 44px;
-    gap: 10px;
-    padding: 7px 12px 7px 8px;
-    border-radius: 12px;
+    min-height: 40px;
+    gap: 7px;
+    padding: 6px 9px 6px 7px;
+    border-radius: 11px;
     background: rgba(255, 255, 255, 0.06);
     color: #fff;
 }
 .bfx-dd-tile:hover { background: rgba(255, 255, 255, 0.12); }
 .bfx-dd-tile:focus-visible { background: rgba(255, 255, 255, 0.12); }
 .bfx-dd-tile-ico {
-    width: 32px;
-    height: 32px;
+    width: 28px;
+    height: 28px;
     flex: none;
-    border-radius: 10px;
+    border-radius: 8px;
     background: rgba(255, 255, 255, 0.1);
 }
-.bfx-dd-tile-label { font-size: 13.5px; }
-.streamflix-dd-divider { margin: 5px 8px; }
+.bfx-dd-tile-ico .bfx-icon { width: 15px; height: 15px; }
+.bfx-dd-tile-label { font-size: 12.5px; }
+.streamflix-dd-divider { margin: 4px 8px; }
 .streamflix-dd-item {
-    min-height: 42px;
-    padding: 8px 11px;
-    gap: 12px;
-    border-radius: 12px;
-    font-size: 14.5px;
+    min-height: 37px;
+    padding: 6px 10px;
+    gap: 11px;
+    border-radius: 11px;
+    font-size: 13.5px;
 }
 .bfx-dd-ico,
 .streamflix-dd-item:hover .bfx-dd-ico {
-    width: 22px;
-    height: 22px;
+    width: 20px;
+    height: 20px;
 }
-.bfx-dd-duo { gap: 8px; padding: 5px 6px 3px 6px; }
-.bfx-dd-duo-btn { height: 40px; padding: 0 12px; border-radius: 12px; font-size: 13.5px; gap: 7px; }
+.bfx-dd-duo { gap: 7px; padding: 4px 6px 2px 6px; }
+.bfx-dd-duo-btn { height: 38px; padding: 0 10px; border-radius: 11px; font-size: 13px; gap: 6px; }
 .bfx-dd-duo-btn .bfx-icon { width: 16px; height: 16px; }
 
 /* Rows: a little tighter, calmer titles */

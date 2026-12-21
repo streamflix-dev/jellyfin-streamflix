@@ -68,7 +68,7 @@ public static class StreamFlixBookReaderService
         "link", "meta", "base", "noscript", "template", "audio", "video", "source", "canvas", "title", "head",
     };
 
-    public sealed record BookChapterEntry(int Index, string Title, string ArchivePath);
+    public sealed record BookChapterEntry(int Index, string Title, string ArchivePath, long SizeBytes = 0);
 
     public sealed record BookManifestResult(
         string Format,
@@ -331,12 +331,30 @@ public static class StreamFlixBookReaderService
         }
 
         var tag = el.Name.LocalName.ToLowerInvariant();
+        if (tag == "svg")
+        {
+            // Safely salvage cover/illustration <image href/xlink:href="..."> wrappers without emitting any <svg> markup.
+            foreach (var imgNode in el.Descendants().Where(d => string.Equals(d.Name.LocalName, "image", StringComparison.OrdinalIgnoreCase)))
+            {
+                var hrefAttr = imgNode.Attributes().FirstOrDefault(a =>
+                    string.Equals(a.Name.LocalName, "href", StringComparison.OrdinalIgnoreCase));
+                var resolved = ResolveRelativeArchivePath(chapterDir, hrefAttr?.Value);
+                if (!string.IsNullOrEmpty(resolved) && availableImagePaths.Contains(resolved))
+                {
+                    sb.Append("<img class=\"bfx-br-img bfx-br-cover-img\" data-bfx-asset-name=\"")
+                        .Append(WebUtility.HtmlEncode(resolved))
+                        .Append("\" alt=\"Illustration\" loading=\"eager\" />");
+                }
+            }
+
+            return;
+        }
+
         if (DropSubtreeTags.Contains(tag))
         {
             return;
         }
 
-        // Convert <image xlink:href="..."> inside SVG-free wrappers only when explicitly allowed, otherwise ignore.
         if (tag == "img")
         {
             var src = el.Attribute("src")?.Value;
@@ -353,7 +371,7 @@ public static class StreamFlixBookReaderService
                     .Append(WebUtility.HtmlEncode(resolved))
                     .Append("\" alt=\"")
                     .Append(WebUtility.HtmlEncode(alt))
-                    .Append("\" loading=\"lazy\" />");
+                    .Append("\" loading=\"eager\" />");
             }
 
             return;
@@ -585,7 +603,7 @@ public static class StreamFlixBookReaderService
                 continue;
             }
 
-            if (!entries.ContainsKey(item.Path) || !seenPaths.Add(item.Path))
+            if (!entries.TryGetValue(item.Path, out var zipEntry) || !seenPaths.Add(item.Path))
             {
                 continue;
             }
@@ -594,7 +612,8 @@ public static class StreamFlixBookReaderService
             var title = tocTitles.TryGetValue(item.Path, out var t) && !string.IsNullOrWhiteSpace(t)
                 ? t
                 : $"Chapter {idx + 1}";
-            chapters.Add(new BookChapterEntry(idx, title, item.Path));
+            var sizeBytes = Math.Clamp(zipEntry.Length, 0L, MaxChapterUncompressedBytes);
+            chapters.Add(new BookChapterEntry(idx, title, item.Path, sizeBytes));
         }
 
         return chapters;

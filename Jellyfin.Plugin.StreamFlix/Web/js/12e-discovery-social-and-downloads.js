@@ -1163,7 +1163,7 @@
             + '  </div>'
             + '<div class="bfx-dl-banner">' + (isNative
                 ? 'Downloads dispatched to your Jellyfin mobile app appear below for quick re-download or playback.'
-                : 'Offline file downloads are managed natively by the Jellyfin mobile app. Queue titles here or open them on your phone/tablet to download for offline viewing.') + '</div>'
+                : 'Offline file downloads are managed natively by the Jellyfin mobile app. Open a title in the Jellyfin mobile app to save it for offline viewing.') + '</div>'
             + '  <div id="bfx-dl-body" class="bfx-dl-body"></div>'
             + '</div>',
             { className: 'streamflix-modal-md' }
@@ -1176,7 +1176,7 @@
             if (!body) { return; }
             var entries = loadDownloadQueueEntries();
             if (!entries.length) {
-                body.innerHTML = '<div class="bfx-mp-drawer-empty">Your offline queue is empty. Open any Movie or Episode and use Download (mobile app) or Add to Offline Queue.</div>';
+                body.innerHTML = '<div class="bfx-mp-drawer-empty">Your offline queue is empty. Open any Movie or Episode in the Jellyfin mobile app and tap Download to save items for offline viewing.</div>';
                 return;
             }
             body.innerHTML = '<div class="bfx-trk-list">'

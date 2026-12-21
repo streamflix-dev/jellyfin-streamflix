@@ -345,6 +345,14 @@ public class StreamFlixControllerHardeningTests
         Assert.Contains("data-bfx-chapter-idx=\"1\"", sanitized, StringComparison.Ordinal);
         Assert.Contains("data-bfx-asset-name=\"OEBPS/Images/cover.jpg\"", sanitized, StringComparison.Ordinal);
         Assert.Contains("BadLink", sanitized, StringComparison.Ordinal);
+
+        // SVG cover wrappers salvage internal raster images without emitting <svg>
+        var svgCover = @"<html xmlns=""http://www.w3.org/1999/xhtml"" xmlns:xlink=""http://www.w3.org/1999/xlink""><body><svg viewBox=""0 0 600 900""><script>evil()</script><image width=""600"" height=""900"" xlink:href=""../Images/cover.jpg""/><image href=""https://evil.example/x.jpg""/></svg></body></html>";
+        var safeCover = StreamFlixBookReaderService.SanitizeEpubXhtml(svgCover, "OEBPS/Text", images, chapters);
+        Assert.DoesNotContain("<svg", safeCover, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("<script", safeCover, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("evil.example", safeCover, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("data-bfx-asset-name=\"OEBPS/Images/cover.jpg\"", safeCover, StringComparison.Ordinal);
     }
 
     [Fact]

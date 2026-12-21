@@ -1150,7 +1150,8 @@
         if (heroHardPaused()) {
             return false;
         }
-        if (typeof isMobileDockViewportActive === 'function' && isMobileDockViewportActive()) {
+        if ((typeof isMobileDockViewportActive === 'function' && isMobileDockViewportActive())
+            || (window.innerWidth > 0 && window.innerWidth <= 640)) {
             return false;
         }
         try {

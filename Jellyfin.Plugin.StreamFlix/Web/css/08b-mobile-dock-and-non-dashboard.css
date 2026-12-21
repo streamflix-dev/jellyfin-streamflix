@@ -266,22 +266,22 @@
         grid-column: 1 / -1 !important;
     }
     html:not(.layout-tv) body.bfx-phone-mode:not(.bfx-tv-mode) #streamflix-account-dropdown .bfx-dd-tile {
-        min-height: 50px;
-        padding: 9px 12px 9px 10px;
-        gap: 11px;
-        border-radius: 14px;
+        min-height: 46px;
+        padding: 8px 9px 8px 8px;
+        gap: 7px;
+        border-radius: 13px;
     }
     html:not(.layout-tv) body.bfx-phone-mode:not(.bfx-tv-mode) #streamflix-account-dropdown .bfx-dd-tile-ico {
-        width: 34px;
-        height: 34px;
-        border-radius: 11px;
+        width: 28px;
+        height: 28px;
+        border-radius: 9px;
     }
     html:not(.layout-tv) body.bfx-phone-mode:not(.bfx-tv-mode) #streamflix-account-dropdown .bfx-dd-tile-ico .bfx-icon {
-        width: 18px;
-        height: 18px;
+        width: 16px;
+        height: 16px;
     }
     html:not(.layout-tv) body.bfx-phone-mode:not(.bfx-tv-mode) #streamflix-account-dropdown .bfx-dd-tile-label {
-        font-size: 14px;
+        font-size: 13px;
     }
     html:not(.layout-tv) body.bfx-phone-mode:not(.bfx-tv-mode) #streamflix-account-dropdown .streamflix-dd-item {
         min-height: 48px;

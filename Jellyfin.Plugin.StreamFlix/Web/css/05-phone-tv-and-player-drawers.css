@@ -61,9 +61,19 @@
     #streamflix-account-dropdown .bfx-dd-close { width: 38px; height: 38px; }
     #streamflix-account-dropdown .bfx-dd-prof { flex: 0 0 74px; gap: 7px; padding: 7px 3px; }
     #streamflix-account-dropdown .bfx-dd-prof-name { max-width: 72px; font-size: 12.5px; }
-    #streamflix-account-dropdown .bfx-dd-tile { min-height: 50px; padding: 9px 12px 9px 10px; border-radius: 14px; }
-    #streamflix-account-dropdown .bfx-dd-tile-ico { width: 34px; height: 34px; border-radius: 11px; }
-    #streamflix-account-dropdown .bfx-dd-tile-label { font-size: 14px; }
+    #streamflix-account-dropdown .bfx-dd-tiles {
+        grid-auto-flow: row !important;
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+        gap: 8px !important;
+        padding: 4px 4px 8px 4px !important;
+    }
+    #streamflix-account-dropdown .bfx-dd-tiles > .bfx-dd-tile:last-child:nth-child(odd) {
+        grid-column: 1 / -1 !important;
+    }
+    #streamflix-account-dropdown .bfx-dd-tile { min-height: 46px; padding: 8px 9px 8px 8px; gap: 7px; border-radius: 13px; }
+    #streamflix-account-dropdown .bfx-dd-tile-ico { width: 28px; height: 28px; border-radius: 9px; }
+    #streamflix-account-dropdown .bfx-dd-tile-ico .bfx-icon { width: 16px; height: 16px; }
+    #streamflix-account-dropdown .bfx-dd-tile-label { font-size: 13px; }
     #streamflix-account-dropdown .streamflix-dd-item { min-height: 48px; padding: 10px 12px; gap: 14px; border-radius: 13px; font-size: 15.5px; }
     #streamflix-account-dropdown .bfx-dd-ico { width: 24px; height: 24px; }
     #streamflix-account-dropdown .bfx-dd-ico .bfx-icon { width: 20px; height: 20px; }
@@ -162,7 +172,22 @@
     /* Rows & Cards: 3 posters + peek of 4th, crisp touch scroll-snap */
     #streamflix-hero-billboard + .streamflix-rows { margin-top: 4px !important; }
     .streamflix-rows { gap: 20px; padding-bottom: calc(40px + env(safe-area-inset-bottom, 0px)); }
-    .streamflix-row-header { margin-bottom: 8px; }
+    .streamflix-row-header {
+        flex-wrap: wrap;
+        gap: 8px 10px;
+        margin-bottom: 10px;
+    }
+    .streamflix-row-header .bfx-mylist-tools {
+        flex: 1 1 100%;
+        order: 3;
+        gap: 6px;
+    }
+    .streamflix-row-header .bfx-browse-all-hdr-btn {
+        margin-left: auto;
+        max-width: 100%;
+        font-size: 12px;
+        padding: 5px 10px;
+    }
     .streamflix-row-title { font-size: 16.5px !important; }
     .streamflix-carousel-track {
         gap: 10px !important;

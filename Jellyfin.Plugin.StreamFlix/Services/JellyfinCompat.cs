@@ -880,6 +880,41 @@ public static partial class JellyfinCompat
         }
     }
 
+    /// <summary>
+    /// Returns false only while Jellyfin's first-run Startup Wizard is still incomplete
+    /// (<c>IServerConfigurationManager.Configuration.IsStartupWizardCompleted == false</c>).
+    /// Fails closed (returns true) if the configuration manager cannot be resolved.
+    /// </summary>
+    public static bool IsStartupWizardCompleted(IServiceProvider? services)
+    {
+        if (services == null)
+        {
+            return true;
+        }
+
+        try
+        {
+            var cfgMgr = services.GetService(typeof(MediaBrowser.Controller.Configuration.IServerConfigurationManager));
+            if (cfgMgr == null)
+            {
+                return true;
+            }
+
+            var cfgProp = cfgMgr.GetType().GetProperty("Configuration", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public);
+            var serverCfg = cfgProp?.GetValue(cfgMgr);
+            var wizProp = serverCfg?.GetType().GetProperty("IsStartupWizardCompleted", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public);
+            if (wizProp?.GetValue(serverCfg) is bool completed)
+            {
+                return completed;
+            }
+        }
+        catch
+        {
+        }
+
+        return true;
+    }
+
     private static int SafeGetCount(ILibraryManager libraryManager, InternalItemsQuery query)
     {
         try
