@@ -209,12 +209,12 @@ Open **Jellyfin Dashboard → Plugins → Repositories → `+`**, paste your pre
 
 | Pillar | Highlights |
 | :--- | :--- |
-| **Cinema Discovery & UI** | Zero-flash `IStartupFilter` boot curtain · Billboard Hero with muted trailer previews · Hybrid/touchscreen-safe Hover Video Previews · **Books** library hub & reading-status filters · Reorderable top-bar navigation & Home rows · `Ctrl+K` Command Palette & `?` shortcut guide · Franchise Collection timelines (`BoxSet`) & admin **Add to Collection** · My List filters & batch *Manage Continue Watching* · **Restyled Jellyfin Admin Dashboard** (`#/dashboard`, toggleable via `EnableDashboardTheme` with automatic third-party plugin isolation) · 4 Visual Presets · `Standard` & `Large` UI Sizes · 14 UI Languages |
-| **Cinema Player, TV & Cast** | Unified **Skip Intro / Recap / Credits** (`MediaSegments` + Intro Skipper + Chapters) · Per-profile **Auto-Skip** with 4.5s `Undo` toast · **Trickplay thumbnail scrubbing** over the seek bar · **Live subtitle sync offset (`+/- ms`)**, **subtitle appearance controls** (size, color, backdrop, position) & **Remote Subtitle Search** · **Per-profile & per-library smart audio/subtitle defaults** · **Stats for Nerds (`Shift+D`)**, **Bitrate/Quality picker** & **Night Mode (Dialogue Boost)** · Slide-in **Episodes & Chapters** drawer · `0.75×`–`2×` Speed, **Sleep Timer** (`15m`/`30m`/`60m`/`End of Ep`) & **PiP** · **Remote Casting / Play on Device** (Google Cast & Jellyfin MPV Shim compatibility with live remote control bar) · **LG webOS & Smart TV** overscan OSD & video transparency · Persistent frosted-glass **Music & Audiobook Mini-Player** |
+| **Cinema Discovery & UI** | Zero-flash `IStartupFilter` boot curtain · Billboard Hero with muted trailer previews · Hybrid/touchscreen-safe Hover Video Previews · **Complete Media Hubs:** **Books** hub with built-in **EPUB/PDF/CBZ-CBR reader**, **Music & Audiobooks** hub (Artist/Album views, Queue & Playlist manager, Shuffle/Repeat/Crossfade, synced LRC lyrics, audiobook chapters & bookmarks), **Photos & Home Videos** gallery + lightbox, and **Custom Playlists** (video & audio) · **Upcoming Releases Calendar** & **Rich Cast/Director filmography** pages (with Seerr missing-title requests) · Reorderable top-bar navigation & Home rows · `Ctrl+K` Command Palette & `?` shortcut guide · Franchise Collection timelines (`BoxSet`) · **Manage Media** tools (Add to Collection, **TMDB/Fanart Artwork Editor**, Refresh Metadata & Scan Library) · **Restyled Jellyfin Admin Dashboard** (`#/dashboard`, toggleable via `EnableDashboardTheme` with automatic third-party plugin isolation) · **Admin Console Live Now Playing, Server Activity, Watch Stats & Outbound Webhooks** (`Discord`, `Ntfy`, `Gotify`, `Pushover`) · 4 Visual Presets · `Standard` & `Large` UI Sizes · 14 UI Languages |
+| **Cinema Player, TV & Cast** | Unified **Skip Intro / Recap / Credits** (`MediaSegments` + Intro Skipper + Chapters) · Per-profile **Auto-Skip** with 4.5s `Undo` toast · **Trickplay thumbnail scrubbing** over the seek bar · **Live subtitle sync offset (`+/- ms`)**, **subtitle appearance controls** (size, color, backdrop, position) & **Remote Subtitle Search** · **Per-profile & per-library smart audio/subtitle defaults** · **Stats for Nerds (`Shift+D`)**, **Bitrate/Quality picker** & **Night Mode (Dialogue Boost)** · Slide-in **Episodes & Chapters** drawer · `0.75×`–`2×` Speed, **Sleep Timer** (`15m`/`30m`/`60m`/`End of Ep`) & **PiP** · **Remote Casting / Play on Device** (Google Cast & Jellyfin MPV Shim compatibility with live remote control bar) · **LG webOS & Smart TV** overscan OSD & video transparency · Persistent frosted-glass **Music & Audiobook Mini-Player** with expandable Queue, synced LRC Lyrics & Chapters/Bookmarks |
 | **Household SSO & Profiles** | **Custom OIDC (`PKCE`)** (`Pocket ID`, `Authentik`, `Authelia`, `Keycloak`) · **Google OAuth 2.0** · **Scan with Phone** QR pairing (with automatic tab close) · **TV Sign-In Gate** (Scan with Phone, opt-in Jellyfin **Quick Connect**, and optional Jellyfin password) · **Multi-Server & JMP Server Switching** (`serverId`-isolated sessions) · LAN & Tailscale (`100.64.0.0/10`) auto-bypass · Real Jellyfin User per profile with library-scoped artwork · **Custom Photo Avatars** (magic-byte validated binary storage & scoped HMAC tokens) · PBKDF2-SHA256 (`210k`) PINs · Kids Mode + server-enforced Bedtime Lock |
-| **Social & Guest Access** | Server-authoritative **Watch Together** sync rooms (host lock, drift correction, same-screen Co-Watching, single universal combo QR invites & automatic episode transitions) · **Movie-Scoped Watch Party & Temporary SVG QR Guest Passes** (auto-provisioned hidden external `Guest` account, 2-hour idle / active-movie extension / immediate post-movie teardown, and server-side route scoping) · Optional **Live TV** hub with 3-hour inline EPG & 1-click DVR |
+| **Social & Guest Access** | Server-authoritative **Watch Together** sync rooms (host lock, drift correction, **collapsible in-player & modal chat**, **live reactions**, **shared Up Next queue**, same-screen Co-Watching, single universal combo QR invites & automatic episode transitions) · **In-Household "Recommend to Profile"** sharing · **Unified Notifications Center** · **Downloads / Offline Queue** UI (with NativeShell mobile handoff) · **Movie-Scoped Watch Party & Temporary SVG QR Guest Passes** (auto-provisioned hidden external `Guest` account, 2-hour idle / active-movie extension / immediate post-movie teardown, and server-side route scoping) · Optional **Live TV** hub with **7-day EPG**, 1-click DVR & **Series Recording Rules** |
 | **Keyless Seerr Requests** | Search TMDB & request Movies or multi-season TV Series directly inside StreamFlix without exposing your Seerr API key · 4K / HD Radarr & Sonarr server selection · Rolling 7-day per-profile request quotas · Live download progress & `"N Ready"` header notification badge |
-| **Custom Client API (`v1`)** | 24 authenticated REST endpoints under **`/StreamFlix/Api/v1/*`** for native Apple TV, Android TV, iOS, Android, Roku, Kodi, MPV & Electron apps — covering QR Pairing, OIDC PKCE Relay, Guest Passes, Intro Skipper-compatible Segments, Discovery, Watch Together & Keyless Seerr |
+| **Custom Client API (`v1`)** | 34 authenticated REST endpoints under **`/StreamFlix/Api/v1/*`** for native Apple TV, Android TV, iOS, Android, Roku, Kodi, MPV & Electron apps — covering QR Pairing, OIDC PKCE Relay, Guest Passes, Intro Skipper-compatible Segments, Discovery, Watch Together (sync, chat, reactions & queue), Profile Recommendations & Keyless Seerr, plus TypeScript, Swift & Kotlin companion SDK examples |
 
 ---
 
@@ -256,36 +256,41 @@ Jellyfin.Plugin.StreamFlix/
 ├── Controllers/
 │   ├── StreamFlixController.cs                    # Core config, session, security headers & asset endpoints
 │   ├── StreamFlixController.Auth.cs               # HMAC-SHA256 tokens, Google OAuth, Quick Connect & Admin Elevation
-│   ├── StreamFlixController.Pairing.cs            # Scan-with-Phone QR device pairing endpoints
-│   ├── StreamFlixController.OidcAndRelay.cs       # Custom OpenID Connect (PKCE) & Desktop/Mobile Relay views
-│   ├── StreamFlixController.ClientApi.cs          # /StreamFlix/Api/v1/* Custom Client REST API (24 endpoints, 6 scopes)
-│   ├── StreamFlixController.DevicesAndSessions.cs # Active devices, global revocation & session diagnostics
+│   ├── StreamFlixController.AvatarsAndPrefs.cs    # Binary photo avatars (HMAC tokens) & synced UI preferences
+│   ├── StreamFlixController.Books.cs              # Built-in EPUB, PDF & CBZ/CBR book/comic reader endpoints
+│   ├── StreamFlixController.ClientApi.cs          # /StreamFlix/Api/v1/* Custom Client REST API (34 endpoints, 6 scopes)
+│   ├── StreamFlixController.DevicesAndSessions.cs # Active devices, live Now Playing, Watch Stats, Webhooks & session revocation
 │   ├── StreamFlixController.GuestPasses.cs        # Temporary SVG QR Guest Passes & profile-locked sessions
 │   ├── StreamFlixController.HubBootstrap.cs       # Single-roundtrip Cinema Hub bootstrap, 11-Point Health Check & Backup
+│   ├── StreamFlixController.OidcAndRelay.cs       # Custom OpenID Connect (PKCE) & Desktop/Mobile Relay views
+│   ├── StreamFlixController.Pairing.cs            # Scan-with-Phone QR device pairing endpoints
 │   ├── StreamFlixController.Profiles.cs           # Profile CRUD, activation, PBKDF2 PINs & Bedtime Lock
-│   ├── StreamFlixController.AvatarsAndPrefs.cs    # Binary photo avatars (HMAC tokens) & synced UI preferences
+│   ├── StreamFlixController.Recommendations.cs    # In-household Recommend to Profile endpoints with ACL & Kids isolation
 │   ├── StreamFlixController.SeerrAndShowcase.cs   # Keyless Seerr / Jellyseerr proxy, 7-day quotas & Collection Showcase
 │   ├── StreamFlixController.Trailers.cs           # Cached local & YouTube trailer resolver + embed relay
-│   ├── StreamFlixController.WatchParty.cs         # Server-authoritative Watch Together, Co-Watching & QR invite endpoints
+│   ├── StreamFlixController.WatchParty.cs         # Watch Together sync, chat, reactions, Up Next queue, Co-Watching & QR invites
 │   └── StreamFlixDtos.cs                          # Request & response DTO contracts
 ├── Services/
 │   ├── JellyfinCompat*.cs                         # 3 partial files: Multi-ABI reflection layer (10.9 / 10.10 / 10.11 / 12.0)
+│   ├── StreamFlixBookReaderService.cs             # Hardened EPUB/CBZ/PDF manifest, chapter & page extraction
 │   ├── StreamFlixErrorCodes.cs                    # Structured SF-* error catalog & Same-Origin/CORS security filter
 │   ├── StreamFlixOidcService.cs                   # OpenID Connect discovery, PKCE & JWKS token verification
 │   ├── StreamFlixQrCode.cs                        # Zero-dependency ISO/IEC 18004 local SVG QR code encoder
+│   ├── StreamFlixRecommendationService.cs         # Bounded atomic JSON store for profile recommendations
 │   ├── StreamFlixSeerrService*.cs                 # 3 partial files: Bounded-cache Seerr / Radarr / Sonarr client
 │   ├── StreamFlixSessionService.cs                # HMAC-SHA256 sessions, PBKDF2 PINs, SSRF socket guard & fail2ban
-│   ├── StreamFlixStartupFilter.cs                 # Zero-flash IStartupFilter boot curtain, Quick Connect guard & ETag
+│   ├── StreamFlixStartupFilter.cs                 # Zero-flash boot curtain, Guest/Kids route guards & ETag
 │   ├── StreamFlixStartupTask.cs                   # Scheduled startup maintenance task
 │   ├── StreamFlixTvPairService.cs                 # TV QR pairing state & global guess-rate cap
-│   └── StreamFlixWatchPartyService.cs             # Monotonic Watch Together room & timeline state machine
+│   ├── StreamFlixWatchPartyService.cs             # Monotonic Watch Together timeline, chat, reactions & Up Next queue
+│   └── StreamFlixWebhookService.cs                # SSRF-guarded outbound webhooks (Discord, Ntfy, Gotify, Pushover)
 ├── Web/
-│   ├── css/                                       # 01..09b modular stylesheets (15 files: presets, responsive, admin dashboard, cast & TV)
-│   └── js/                                        # 01a..14b modular client runtime (26 balanced ES5 modules, zero deps)
+│   ├── css/                                       # 01..09b modular stylesheets (17 files: presets, media hubs, social, dashboard & TV)
+│   └── js/                                        # 01a..14b modular client runtime (28 balanced ES5 modules, zero deps)
 Jellyfin.Plugin.StreamFlix.Tests/                  # xUnit suites split by domain (Core, Auth, Profiles, WatchParty, Errors, Hardening)
 tests/
 ├── smoke-ui-state.mjs                             # Smoke suite entrypoint
-└── smoke/                                         # 01..05 modular UI, CSS, bundle, security & feature smoke checks
+└── smoke/                                         # 01..06 modular UI, CSS, bundle, security & regression smoke checks
 docs/
 ├── screenshots/                                   # Real Chromium showcase captures (CC-BY Blender Open Movies)
 └── wiki/                                          # Official GitHub Wiki source pages (auto-synced via Actions)
