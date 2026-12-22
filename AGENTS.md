@@ -7,6 +7,7 @@ Repository instructions for **`jellyfin-streamflix`** — a single-DLL Jellyfin 
 ## 1. Branch & Release Discipline
 
 - **Default development branch:** Work, commit, and push on **`dev`** unless explicitly instructed to promote to `main`.
+- **Separate development release repository (`streamflix-dev/streamflix-dev-builds`):** Never publish dev or pre-release GitHub Releases on `streamflix-dev/jellyfin-streamflix`. Publish all development/pre-release `.zip` packages, tags, and dev `manifest.json` updates exclusively to **`streamflix-dev/streamflix-dev-builds`** so watchers of the main repository only receive stable release notifications.
 - **Never touch `main`**, bump plugin versions (`Jellyfin.Plugin.StreamFlix.csproj`, `build.yaml`, `manifest.json`, `Web/js/01a-core-state-and-storage.js`), create git tags, or publish GitHub releases unless explicitly requested.
 - **Public prose & commits:** Keep commit messages, changelogs, release notes, and issue comments strictly neutral, concise, and factual. Never use emojis or internal tracking labels (`Phase 1`, `SEC-01`, `P0`, `auditor`, `swarm`, `Option A`).
 - **Windows Git Push:** Use `git -c http.sslBackend=openssl push origin dev` when Windows SChannel rejects the TLS chain.
