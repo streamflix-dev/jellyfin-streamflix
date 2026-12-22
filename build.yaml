@@ -1,7 +1,7 @@
 ---
 name: "StreamFlix"
 guid: "7cc1a505-91f6-4661-b4f9-7eee8be33b19"
-version: "1.0.3.0"
+version: "1.0.3.1"
 targetAbi: "12.0.0.0"
 framework: "net10.0"
 owner: "StreamFlix"
@@ -25,4 +25,4 @@ imageUrl: "https://raw.githubusercontent.com/streamflix-dev/jellyfin-streamflix/
 artifacts:
   - "Jellyfin.Plugin.StreamFlix.dll"
 changelog: >
-  - StreamFlix v1.0.3 (1.0.3.0): Added customizable Poster & Card Media Badges (Frosted Micro-Pills, Top Spec Strip, Corner Ribbon, or Off) with offline authentic monochrome SVG logos (4K, 8K, HD, Dolby Vision, Dolby Atmos, HDR10, HDR10+, HLG, DTS:X, TrueHD, surround), category toggles, per-profile overrides, and an Admin Console live preview; added the toggleable Restyled Jellyfin Admin Dashboard (#/dashboard) with automatic third-party plugin isolation and polished 1060px Admin Console layout; added Complete Media Hubs including a built-in page-by-page EPUB/PDF/CBZ-CBR Book & Comic reader, full Music & Audiobooks hub with synced LRC lyrics and crossfade, Photos & Home Videos lightbox, and Custom Playlists; added Cinema Player completeness (Trickplay thumbnail scrubbing, live subtitle sync & styling, Remote Subtitle Search, Stats for Nerds, bitrate picker, Night Mode dialogue boost, and per-profile/per-library smart language defaults); added Watch Together chat/reactions/Up Next queue, Upcoming Releases calendar, Notifications Center, Recommend to Profile, Rich Person Filmography, 7-day Live TV EPG & Series Recording Rules, Offline Downloads Queue UI, reorderable navigation bar tabs, Admin Now Playing/Activity monitor, Watch Stats, TMDB/Fanart Artwork Editor, and SSRF-guarded outbound webhooks; fixed video white letterbox bars across all 4 presets, decluttered the Account Menu, unblocked Jellyfin's first-run Setup Wizard, fixed LG webOS Origin: null auth (#59), and completed comprehensive backend security hardening.
+  - StreamFlix v1.1.0-dev.1 (1.0.3.1 — Dev Pre-Release): Added zero-dependency native WebAuthn / FIDO2 passkey authentication (ES256 and RS256 cryptographic verification, bounded RFC 8949 CBOR decoding, strict DNS-only RP ID/origin/challenge binding, monotonic signCount anti-clone enforcement, per-credential session binding and Jellyfin token revocation, Kids/Guest isolation, Sign-In Gate passkey button, Settings passkey management modal, Admin Console controls, XML backup recovery, and SF-AUTH-113..115 error codes); added bounded thread-safe in-memory TTL caches in JellyfinCompat for HubBootstrap MediaSpecs and user-scoped series unplayed counts with UserDataSaved invalidation; removed the redundant inline Find Subtitles button from the movie detail view (keeping Search Subtitles in the More menu); and migrated dev builds and pre-1.0 releases to streamflix-dev/streamflix-dev-builds.
