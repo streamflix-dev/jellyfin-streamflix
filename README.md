@@ -27,15 +27,11 @@ Runs entirely inside your existing Jellyfin server (root `/` or any `/jellyfin` 
 ## Quick Install & Compatibility
 
 ### 1. Add the Plugin Repository in Jellyfin
-Open **Jellyfin Dashboard → Plugins → Repositories → `+`**, paste your preferred channel URL, install **StreamFlix** from the **Catalog**, and **restart Jellyfin**:
+Open **Jellyfin Dashboard → Plugins → Repositories → `+`**, paste the Stable Channel URL below, install **StreamFlix** from the **Catalog**, and **restart Jellyfin**:
 
 - **Stable Channel (`main`):**
   ```text
   https://raw.githubusercontent.com/streamflix-dev/jellyfin-streamflix/main/manifest.json
-  ```
-- **Development Channel (`dev`):**
-  ```text
-  https://raw.githubusercontent.com/streamflix-dev/jellyfin-streamflix/dev/manifest.json
   ```
 
 ### 2. Supported Server & Client Matrix
@@ -327,3 +323,16 @@ AGENTS.md                                          # Coding, ABI compatibility, 
 - **Contributing:** See [CONTRIBUTING.md](CONTRIBUTING.md) for multi-ABI build instructions and architecture guidelines.
 - **Security Policy:** Report vulnerabilities privately via [GitHub Private Vulnerability Reporting](SECURITY.md).
 - **License:** Licensed under the [GNU General Public License v3.0](LICENSE).
+
+---
+
+## Development Builds & Legacy Archive
+
+Development pre-releases and archived pre-1.0 builds are hosted in a separate repository — **[streamflix-dev/streamflix-dev-builds](https://github.com/streamflix-dev/streamflix-dev-builds)** — so users watching this repository only receive notifications for stable `1.0+` releases.
+
+- **Development Channel Manifest (Jellyfin Dashboard → Plugins → Repositories → `+`):**
+  ```text
+  https://raw.githubusercontent.com/streamflix-dev/streamflix-dev-builds/main/manifest.json
+  ```
+- **Pre-Release & Archived Pre-1.0 Downloads:** [streamflix-dev/streamflix-dev-builds/releases](https://github.com/streamflix-dev/streamflix-dev-builds/releases)
+- **Source Code & Bug Reports:** Active development continues on the [`dev`](https://github.com/streamflix-dev/jellyfin-streamflix/tree/dev) branch of this repository, and all bug reports should be opened in [GitHub Issues](https://github.com/streamflix-dev/jellyfin-streamflix/issues).
