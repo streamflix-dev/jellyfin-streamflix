@@ -54,6 +54,9 @@ jobs:
         with:
           node-version: '24'
 
+      - name: Install Build Dev Dependencies (Terser ES5 Minifier)
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
       - name: Build & Package Plugin (Jellyfin 10.9/10.10, 10.11, 12.x)
         run: |
           set -euo pipefail

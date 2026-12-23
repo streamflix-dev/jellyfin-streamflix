@@ -156,6 +156,9 @@
 
     // Swaps the gate's centre content without rebuilding the mosaic wall unnecessarily, animating only when the view changes.
     function setGateView(viewKey, actionsHtml, stageHtml) {
+        if (typeof dismissStreamFlixBootCurtain === 'function') {
+            dismissStreamFlixBootCurtain();
+        }
         var root = ensureOverlayRoot();
         root.setAttribute('data-gate-view', viewKey || '');
         var actions = root.querySelector('#streamflix-gate-actions');

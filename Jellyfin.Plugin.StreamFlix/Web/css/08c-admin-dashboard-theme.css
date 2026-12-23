@@ -260,6 +260,11 @@ body.bfx-active.bfx-dashboard-theme .MuiDrawer-paper .MuiListItemIcon-root {
     color: rgba(156, 163, 175, 0.78) !important;
     min-width: 34px !important;
 }
+/* The drawer header link holds the 2.5rem server logo, which is wider than a nav icon: preserve Jellyfin's 56px column width. */
+body.bfx-active.bfx-dashboard-theme .MuiDrawer-paper .MuiListItemButton-root[href="#/"] .MuiListItemIcon-root,
+body.bfx-active.bfx-dashboard-theme .MuiDrawer-paper a[href="#/"] > .MuiListItemButton-root .MuiListItemIcon-root {
+    min-width: 56px !important;
+}
 body.bfx-active.bfx-dashboard-theme .mainDrawer .navMenuOption-selected .navMenuOptionIcon,
 body.bfx-active.bfx-dashboard-theme .MuiDrawer-paper .MuiListItemButton-root.Mui-selected .MuiListItemIcon-root,
 body.bfx-active.bfx-dashboard-theme .MuiDrawer-paper a.active > .MuiListItemButton-root .MuiListItemIcon-root,

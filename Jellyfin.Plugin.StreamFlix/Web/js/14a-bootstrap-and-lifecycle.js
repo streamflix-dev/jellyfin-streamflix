@@ -8,6 +8,10 @@
 
     function dismissStreamFlixBootCurtain() {
         try {
+            if (typeof bootCurtainHoldTimer !== 'undefined' && bootCurtainHoldTimer) {
+                clearTimeout(bootCurtainHoldTimer);
+                bootCurtainHoldTimer = null;
+            }
             if (document.documentElement && document.documentElement.getAttribute('data-sf-ready') !== '1') {
                 document.documentElement.setAttribute('data-sf-ready', '1');
             }
@@ -25,6 +29,41 @@
                 }, 240);
             }
         } catch (eCur) {}
+    }
+
+    // Keep the boot curtain up until the Home hub mounts so there is no blank frame or native spinner flash.
+    // Anchored to navigation start (<= 5s, strictly below the 6.5s BootGuard watchdog) so SF-BOOT-001 never fires falsely.
+    var BOOT_CURTAIN_MAX_HOLD_MS = 5000;
+    var bootCurtainFirstSeenAt = 0;
+    var bootCurtainHoldTimer = null;
+    function shouldHoldBootCurtain() {
+        var curtain = document.getElementById('sf-boot-curtain');
+        if (!curtain
+            || curtain.getAttribute('data-sf-deadman-mounted') === '1'
+            || curtain.getAttribute('data-sf-explicit-recovery') === '1'
+            || !state.activeProfile || !state.activeProfile.accessToken || !state.activeProfile.jellyfinUserId
+            || !state.cinemaHubEnabled || !hasHouseholdAccess()
+            || !isOnHomeRoute() || isGateOpen()
+            || document.getElementById('streamflix-cinema-hub')
+            || document.getElementById('bfx-bedtime-lock-overlay')) {
+            return false;
+        }
+        var now = Date.now();
+        bootCurtainFirstSeenAt = bootCurtainFirstSeenAt || now;
+        var elapsed = (typeof performance !== 'undefined' && performance && typeof performance.now === 'function')
+            ? Math.max(0, performance.now())
+            : (now - bootCurtainFirstSeenAt);
+        var remaining = Math.ceil(BOOT_CURTAIN_MAX_HOLD_MS - elapsed);
+        if (remaining <= 0) {
+            return false;
+        }
+        if (!bootCurtainHoldTimer) {
+            bootCurtainHoldTimer = setTimeout(function () {
+                bootCurtainHoldTimer = null;
+                dismissStreamFlixBootCurtain();
+            }, remaining);
+        }
+        return true;
     }
 
     function teardownStreamFlixUi() {
@@ -532,7 +571,9 @@
         if (document.body) {
             document.body.classList.add('bfx-active');
         }
-        dismissStreamFlixBootCurtain();
+        if (!shouldHoldBootCurtain()) {
+            dismissStreamFlixBootCurtain();
+        }
 
         installJellyfin12FetchInterceptor();
         patchJellyfinApiClientMethods();
@@ -813,8 +854,15 @@
         }
         installGlobalCardClickInterceptor();
 
+        // The boot-time "loading" gate has nothing left to wait for once config has been fetched and access + profile are valid.
+        var bootStage = document.getElementById('streamflix-stage');
+        if (isGateOpen() && state.configAttempted && bootStage && bootStage.getAttribute('data-view') === 'loading') {
+            closeOverlayGate();
+        }
+
         if (!isGateOpen()) {
             if (typeof enforceBedtimeLockOverlay === 'function' && enforceBedtimeLockOverlay()) {
+                dismissStreamFlixBootCurtain();
                 transitionAppPhase(APP_PHASES.BEDTIME_LOCKED);
                 return;
             }

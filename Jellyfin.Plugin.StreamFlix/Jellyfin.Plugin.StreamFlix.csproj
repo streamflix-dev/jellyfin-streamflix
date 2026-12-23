@@ -63,10 +63,16 @@
     <None Remove="Web\css\*.css" />
     <EmbeddedResource Include="Web\css\*.css" />
     <None Remove="Web\js\*.js" />
-    <EmbeddedResource Include="Web\js\*.js" />
+    <ClientJsFiles Include="Web\js\*.js" />
+    <EmbeddedResource Include="Web\js\*.js" Condition="'$(StreamFlixMinifyClientScript)' == 'false' Or !Exists('$(MSBuildProjectDirectory)/../node_modules/terser/package.json')" />
     <None Remove="thumb.png" />
     <EmbeddedResource Include="thumb.png" />
   </ItemGroup>
+
+  <PropertyGroup>
+    <StreamFlixTerserMarker>$(MSBuildProjectDirectory)/../node_modules/terser/package.json</StreamFlixTerserMarker>
+    <StreamFlixUseMinifiedClientScript Condition="'$(StreamFlixMinifyClientScript)' != 'false' And Exists('$(StreamFlixTerserMarker)')">true</StreamFlixUseMinifiedClientScript>
+  </PropertyGroup>
 
   <UsingTask
     TaskName="AssembleStreamFlixConfigPageTask"
@@ -138,6 +144,21 @@
         <LogicalName>Jellyfin.Plugin.StreamFlix.Configuration.configPage.html</LogicalName>
       </EmbeddedResource>
       <FileWrites Include="$(IntermediateOutputPath)configPage.assembled.html" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="AssembleMinifiedClientScript" Condition="'$(StreamFlixUseMinifiedClientScript)' == 'true'" BeforeTargets="IncludeStreamFlixClientScriptResource" Inputs="@(ClientJsFiles);$(MSBuildThisFileFullPath);$(MSBuildProjectDirectory)/../scripts/build-client-bundle.mjs;$(StreamFlixTerserMarker)" Outputs="$(IntermediateOutputPath)client.min.js">
+    <Exec Command="node &quot;$(MSBuildProjectDirectory)/../scripts/build-client-bundle.mjs&quot; &quot;$(MSBuildProjectDirectory)/Web/js&quot; &quot;$(IntermediateOutputPath)client.min.js&quot;" />
+  </Target>
+
+  <Target Name="IncludeStreamFlixClientScriptResource" Condition="'$(StreamFlixUseMinifiedClientScript)' == 'true'" BeforeTargets="BeforeBuild;AssignTargetPaths">
+    <ItemGroup>
+      <EmbeddedResource Remove="Web\js\*.js" />
+      <EmbeddedResource Remove="$(IntermediateOutputPath)client.min.js" />
+      <EmbeddedResource Include="$(IntermediateOutputPath)client.min.js">
+        <LogicalName>Jellyfin.Plugin.StreamFlix.Web.js.00-client.min.js</LogicalName>
+      </EmbeddedResource>
+      <FileWrites Include="$(IntermediateOutputPath)client.min.js" />
     </ItemGroup>
   </Target>
 

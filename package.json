@@ -1,0 +1,12 @@
+{
+  "name": "jellyfin-streamflix-build",
+  "private": true,
+  "description": "Build-time ES5 minification tooling for the StreamFlix Jellyfin plugin web bundle.",
+  "scripts": {
+    "build:client": "node scripts/build-client-bundle.mjs",
+    "test:smoke": "node tests/smoke-ui-state.mjs"
+  },
+  "devDependencies": {
+    "terser": "^5.39.0"
+  }
+}

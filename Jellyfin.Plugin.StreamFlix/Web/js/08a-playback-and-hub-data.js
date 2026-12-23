@@ -1210,6 +1210,9 @@
                 existingHub.innerHTML = buildHubSkeletonHtml();
             }
         }
+        if (typeof dismissStreamFlixBootCurtain === 'function') {
+            dismissStreamFlixBootCurtain();
+        }
 
         if (state.hubData.userId !== auth.userId || (!state.hubData.loaded && !state.hubData.loading)) {
             loadCinemaHubData(false);
