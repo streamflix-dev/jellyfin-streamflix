@@ -35,6 +35,9 @@ jobs:
         with:
           node-version: '24'
 
+      - name: Install Build Dev Dependencies (Terser ES5 Minifier)
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
       - name: Build Jellyfin 12.x Target (net10.0)
         run: dotnet build Jellyfin.Plugin.StreamFlix/Jellyfin.Plugin.StreamFlix.csproj -c Release -p:JellyfinTarget=jf12
 

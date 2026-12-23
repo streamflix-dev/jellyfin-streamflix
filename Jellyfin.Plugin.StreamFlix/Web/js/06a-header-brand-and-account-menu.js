@@ -1553,7 +1553,13 @@
                     visibleStyledEl = cl;
                 }
             }
-            syncFallbackCornerBrand(Boolean(visibleStyledEl));
+            // Native library pages show their own text title in the same corner; never paint the fallback brand over it.
+            var classicTitle = document.querySelector('.skinHeader:not(.osdHeader) .pageTitle:not(.pageTitleWithLogo):not(.pageTitleWithDefaultLogo)');
+            if (classicTitle && classicTitle.getAttribute('data-streamflix-corner-brand') === 'true') {
+                unmarkCornerBrandElement(classicTitle);
+            }
+            var hasClassicTitle = Boolean(classicTitle && (classicTitle.textContent || '').trim() && classicTitle.offsetParent !== null);
+            syncFallbackCornerBrand(Boolean(visibleStyledEl) || hasClassicTitle);
             if (typeof syncKidsModeChrome === 'function') {
                 syncKidsModeChrome();
             }

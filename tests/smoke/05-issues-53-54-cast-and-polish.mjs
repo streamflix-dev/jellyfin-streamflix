@@ -2502,7 +2502,7 @@ export async function runIssuesAndPolishChecks() {
                 const bodySet = new Set(bodyClasses);
                 const ctx = vm.createContext({
                     window: { ...winProps },
-                    isSmartTvEnvironment: () => isTv,
+                    detectTvEnvironment: () => isTv,
                     isJellyfinMediaPlayerApp: () => isJmp,
                     isVideoPlayerActive: () => inVideo,
                     syncHtml5VideoSurfaceClass: () => {},

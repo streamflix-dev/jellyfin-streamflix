@@ -3,6 +3,7 @@ obj/
 dist/
 out_*/
 pkg_*/
+node_modules/
 .vs/
 .idea/
 .vscode/

@@ -1012,6 +1012,15 @@
                     continue;
                 }
                 patchSingleApiClientInstance(client);
+                // Already authenticated with these exact credentials: replaying onAuthenticated would repeat
+                // Jellyfin's full sign-in sequence (Capabilities/Full and the 0.5-1.5 MB bitrate test).
+                var prevClientToken = (client._serverInfo && client._serverInfo.AccessToken)
+                    || (typeof client.__origAccessToken === 'function' ? client.__origAccessToken() : '');
+                var prevClientUserId = (client._serverInfo && client._serverInfo.UserId)
+                    || (typeof client.__origGetCurrentUserId === 'function' ? client.__origGetCurrentUserId() : '');
+                var sameCredentials = Boolean(prevClientToken
+                    && prevClientToken === authPayload.accessToken
+                    && normalizeGuid(prevClientUserId) === normalizeGuid(authPayload.userId));
                 if (client._serverInfo) {
                     if (serverId) {
                         client._serverInfo.Id = serverId;
@@ -1054,8 +1063,10 @@
                         authPayload.user.Policy.IsAdministrator = Boolean(authPayload.user.Policy.isAdministrator);
                     }
                     client._currentUser = authPayload.user;
+                    var needsOnAuthenticated = !sameCredentials || Boolean(client.__sfPendingOnAuth);
+                    client.__sfPendingOnAuth = false;
                     try {
-                        if (typeof client.onAuthenticated === 'function') {
+                        if (needsOnAuthenticated && typeof client.onAuthenticated === 'function') {
                             var authRes = client.onAuthenticated(client, {
                                 User: authPayload.user,
                                 SessionInfo: authPayload.sessionInfo || null,
@@ -1070,6 +1081,9 @@
                 } else if (prevCurrentUser && normalizeGuid(prevCurrentUser.Id || prevCurrentUser.id) === normalizeGuid(authPayload.userId)) {
                     client._currentUser = prevCurrentUser;
                 } else {
+                    if (!sameCredentials) {
+                        client.__sfPendingOnAuth = true;
+                    }
                     client._currentUser = null;
                 }
             }

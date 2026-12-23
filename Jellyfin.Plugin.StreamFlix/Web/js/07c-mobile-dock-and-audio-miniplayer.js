@@ -35,7 +35,7 @@
             || document.body.classList.contains('bfx-tv-mode'))) {
             return false;
         }
-        if (typeof isSmartTvEnvironment === 'function' && isSmartTvEnvironment()) {
+        if (typeof detectTvEnvironment === 'function' && detectTvEnvironment()) {
             return false;
         }
         if (typeof isJellyfinMediaPlayerApp === 'function' && isJellyfinMediaPlayerApp()) {
