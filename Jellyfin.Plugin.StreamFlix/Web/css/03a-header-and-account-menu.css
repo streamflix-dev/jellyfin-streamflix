@@ -847,7 +847,7 @@ video.bfx-modal-trailer-video {
     height: 4px;
     border-radius: 999px;
     background: rgba(255, 255, 255, 0.25);
-    overflow: hidden;
+    overflow: visible;
     transition: width 0.35s var(--bfx-ease), background 0.2s ease;
 }
 .streamflix-hero-dot::before {
@@ -1288,6 +1288,7 @@ img.is-broken { visibility: hidden; }
 .streamflix-top10-card:hover .streamflix-card-hover-overlay { opacity: 1; visibility: visible; pointer-events: auto; }
 .streamflix-poster-card:focus-visible .streamflix-card-hover-overlay,
 .streamflix-top10-card:focus-visible .streamflix-card-hover-overlay { opacity: 1; visibility: visible; pointer-events: auto; }
+.streamflix-card-hover-overlay:focus-within { opacity: 1; visibility: visible; pointer-events: auto; }
 .streamflix-card-info { transform: translateY(6px); transition: transform 0.3s var(--bfx-ease); }
 .streamflix-poster-card:hover .streamflix-card-info,
 .streamflix-top10-card:hover .streamflix-card-info { transform: none; }

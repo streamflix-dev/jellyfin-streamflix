@@ -10,9 +10,10 @@
         var opts = options || {};
         abortNavigationEpoch('modal');
 
-        // Cleanly close any active detail modal first so Escape listeners never leak
+        // Cleanly close any active detail modal first so Escape/history listeners never leak
+        var inheritedPriorFocus = (state.activeDetailModal && state.activeDetailModal.priorFocus) || null;
         if (state.activeDetailModal && typeof state.activeDetailModal.close === 'function') {
-            try { state.activeDetailModal.close(true); } catch (eClosePrev) {}
+            try { state.activeDetailModal.close(true, { replacingModal: true }); } catch (eClosePrev) {}
             state.activeDetailModal = null;
         }
         var existingModals = document.querySelectorAll('.streamflix-detail-modal');
@@ -307,18 +308,83 @@
         document.body.appendChild(modalBackdrop);
         hydrateCompleteImages(modalBackdrop);
 
+        var detailDialogEl = modalBackdrop.querySelector('.streamflix-detail-modal');
+        if (detailDialogEl) {
+            detailDialogEl.setAttribute('role', 'dialog');
+            detailDialogEl.setAttribute('aria-modal', 'true');
+            detailDialogEl.setAttribute('aria-label', String(item.Name || 'Details'));
+            detailDialogEl.setAttribute('tabindex', '-1');
+        }
+
         var resolvedItem = item;
         var firstPlayableTarget = null;
         var selectedAudioStreamIndex = null;
         var selectedSubtitleStreamIndex = null;
-        var detailPriorFocus = document.activeElement;
+        var detailPriorFocus = (inheritedPriorFocus && document.contains(inheritedPriorFocus))
+            ? inheritedPriorFocus
+            : document.activeElement;
+        if (!isTvOrDpadActive() && detailDialogEl) {
+            try { detailDialogEl.focus({ preventScroll: true }); } catch (eFocus) {}
+        }
         var modalClosed = false;
 
         function qModal(sel) {
             return modalBackdrop.querySelector(sel);
         }
 
-        function onEscKey(ev) {
+        function cloneHistoryStateWith(rawState, setModalFlag) {
+            var next = {};
+            if (rawState && typeof rawState === 'object') {
+                var keys = Object.keys(rawState);
+                for (var ki = 0; ki < keys.length; ki++) {
+                    var k = keys[ki];
+                    if (k !== 'streamflixModal') {
+                        next[k] = rawState[k];
+                    }
+                }
+            }
+            if (setModalFlag) {
+                next.streamflixModal = true;
+            }
+            return next;
+        }
+
+        function isInsideDetailFocusScope(el) {
+            if (!el) {
+                return false;
+            }
+            if (detailDialogEl && (el === detailDialogEl || detailDialogEl.contains(el))) {
+                return true;
+            }
+            var openMenu = qModal('#streamflix-modal-more-menu');
+            return Boolean(openMenu && !openMenu.hidden && openMenu.contains(el));
+        }
+
+        function getDetailDialogFocusables() {
+            if (!detailDialogEl) {
+                return [];
+            }
+            return Array.prototype.filter.call(
+                modalBackdrop.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'),
+                function (el) {
+                    if (!el || !el.getClientRects || el.getClientRects().length === 0) {
+                        return false;
+                    }
+                    if (el.closest && el.closest('[hidden]')) {
+                        return false;
+                    }
+                    try {
+                        var cs = window.getComputedStyle(el);
+                        if (cs && (cs.visibility === 'hidden' || cs.display === 'none')) {
+                            return false;
+                        }
+                    } catch (eCs) {}
+                    return true;
+                }
+            );
+        }
+
+        function onModalKeydown(ev) {
             if (isRemoteBackEvent(ev) && isTopModalBackdrop(modalBackdrop)) {
                 ev.preventDefault();
                 ev.stopImmediatePropagation();
@@ -328,9 +394,73 @@
                     return;
                 }
                 closeModal(false);
+                return;
+            }
+            if (ev.key === 'Tab' && detailDialogEl && isTopModalBackdrop(modalBackdrop)) {
+                var focusables = getDetailDialogFocusables();
+                if (!focusables.length) {
+                    ev.preventDefault();
+                    try { detailDialogEl.focus({ preventScroll: true }); } catch (eTrap) {}
+                    return;
+                }
+                var first = focusables[0];
+                var last = focusables[focusables.length - 1];
+                var activeEl = document.activeElement;
+                if (!activeEl || !isInsideDetailFocusScope(activeEl)) {
+                    ev.preventDefault();
+                    try { (ev.shiftKey ? last : first).focus(); } catch (eTrapIn) {}
+                } else if (ev.shiftKey && (activeEl === first || activeEl === detailDialogEl)) {
+                    ev.preventDefault();
+                    try { last.focus(); } catch (eTrapPrev) {}
+                } else if (!ev.shiftKey && activeEl === last) {
+                    ev.preventDefault();
+                    try { first.focus(); } catch (eTrapNext) {}
+                }
             }
         }
-        document.addEventListener('keydown', onEscKey);
+        document.addEventListener('keydown', onModalKeydown);
+
+        function onDetailFocusIn(ev) {
+            if (modalClosed || !detailDialogEl || !isTopModalBackdrop(modalBackdrop)) {
+                return;
+            }
+            if (ev.target && !isInsideDetailFocusScope(ev.target)) {
+                var fList = getDetailDialogFocusables();
+                try { (fList[0] || detailDialogEl).focus({ preventScroll: true }); } catch (eFi) {}
+            }
+        }
+        document.addEventListener('focusin', onDetailFocusIn);
+
+        // Give non-route-backed pop-ups their own history entry so browser/phone Back closes one layer at a time
+        var ownsHistoryEntry = false;
+        function onPopState() {
+            if (!isTopModalBackdrop(modalBackdrop)) {
+                var stacked = document.querySelectorAll('.streamflix-modal-backdrop:not(.streamflix-modal-leave)');
+                var topBackdrop = stacked.length ? stacked[stacked.length - 1] : null;
+                if (topBackdrop && topBackdrop !== modalBackdrop && typeof topBackdrop.__bfxClose === 'function') {
+                    try { topBackdrop.__bfxClose(); } catch (eTopClose) {}
+                }
+                try {
+                    window.history.pushState(cloneHistoryStateWith(window.history.state, true), '', window.location.href);
+                    ownsHistoryEntry = true;
+                } catch (eRePush) {
+                    ownsHistoryEntry = false;
+                }
+                return;
+            }
+            ownsHistoryEntry = false;
+            closeModal(true, { restoreFocus: true });
+        }
+        if (!opts.isRouteBacked && (window.location.hash || '').indexOf('details') === -1) {
+            try {
+                var histState = window.history.state;
+                if (!histState || !histState.streamflixModal) {
+                    window.history.pushState(cloneHistoryStateWith(histState, true), '', window.location.href);
+                }
+                ownsHistoryEntry = true;
+                window.addEventListener('popstate', onPopState);
+            } catch (eHist) {}
+        }
 
         if (isTvOrDpadActive()) {
             setTimeout(function () {
@@ -341,15 +471,19 @@
             }, 30);
         }
 
-        function closeModal(keepRoute) {
+        function closeModal(keepRoute, closeOpts) {
             if (modalClosed) {
                 return;
             }
             modalClosed = true;
+            var replacingModal = Boolean(closeOpts && closeOpts.replacingModal);
+            var shouldRestoreFocus = !replacingModal && (!keepRoute || Boolean(closeOpts && closeOpts.restoreFocus));
             if (typeof stopModalTrailer === 'function') {
                 stopModalTrailer();
             }
-            document.removeEventListener('keydown', onEscKey);
+            document.removeEventListener('keydown', onModalKeydown);
+            document.removeEventListener('focusin', onDetailFocusIn);
+            window.removeEventListener('popstate', onPopState);
             if (typeof onMoreMenuViewportChange === 'function') {
                 window.removeEventListener('resize', onMoreMenuViewportChange);
             }
@@ -369,15 +503,27 @@
                 } else {
                     window.location.hash = '#/home';
                 }
+            } else if (!keepRoute && ownsHistoryEntry) {
+                ownsHistoryEntry = false;
+                try { window.history.back(); } catch (eBack) {}
+            } else if (keepRoute && ownsHistoryEntry && !replacingModal) {
+                ownsHistoryEntry = false;
+                try {
+                    if (window.history.state && window.history.state.streamflixModal) {
+                        window.history.replaceState(cloneHistoryStateWith(window.history.state, false), '', window.location.href);
+                    }
+                } catch (eRep) {}
             }
-            if (isTvOrDpadActive() && detailPriorFocus && detailPriorFocus.focus && document.contains(detailPriorFocus)) {
+            if (shouldRestoreFocus && detailPriorFocus && detailPriorFocus.focus && document.contains(detailPriorFocus)) {
                 setTimeout(function () {
-                    try { detailPriorFocus.focus({ preventScroll: true }); } catch (e) {}
+                    if (!document.querySelector('.streamflix-modal-backdrop:not(.streamflix-modal-leave)') && !isVideoPlayerActive()) {
+                        try { detailPriorFocus.focus({ preventScroll: true }); } catch (e) {}
+                    }
                 }, 20);
             }
         }
 
-        state.activeDetailModal = { el: modalBackdrop, close: closeModal };
+        state.activeDetailModal = { el: modalBackdrop, close: closeModal, priorFocus: detailPriorFocus };
 
         var closeBtnEl = qModal('#streamflix-detail-close-btn');
         if (closeBtnEl) {
@@ -1173,14 +1319,14 @@
                         var isDef = (selectedAudioStreamIndex !== null ? a.Index === selectedAudioStreamIndex : a.IsDefault) ? ' selected' : '';
                         return '<option value="' + a.Index + '"' + isDef + '>' + escapeHtml(a.DisplayTitle || a.Language || ('Track ' + a.Index)) + '</option>';
                     }).join('');
-                    pillsHtml += '<div class="streamflix-modal-track-pill"><span class="track-label">Audio</span><select id="streamflix-modal-audio-select">' + aOpts + '</select></div>';
+                    pillsHtml += '<div class="streamflix-modal-track-pill"><span class="track-label">Audio</span><select id="streamflix-modal-audio-select" aria-label="Audio">' + aOpts + '</select></div>';
                 }
                 if (subStreams.length > 0) {
                     var sOpts = '<option value="-1"' + (selectedSubtitleStreamIndex === -1 ? ' selected' : '') + '>Off</option>' + subStreams.map(function (s) {
                         var isDef = (selectedSubtitleStreamIndex !== null ? s.Index === selectedSubtitleStreamIndex : s.IsDefault) ? ' selected' : '';
                         return '<option value="' + s.Index + '"' + isDef + '>' + escapeHtml(s.DisplayTitle || s.Language || ('Sub ' + s.Index)) + '</option>';
                     }).join('');
-                    pillsHtml += '<div class="streamflix-modal-track-pill"><span class="track-label">Subtitles</span><select id="streamflix-modal-sub-select">' + sOpts + '</select></div>';
+                    pillsHtml += '<div class="streamflix-modal-track-pill"><span class="track-label">Subtitles</span><select id="streamflix-modal-sub-select" aria-label="Subtitles">' + sOpts + '</select></div>';
                 }
                 tracksEl.innerHTML = pillsHtml ? ('<div class="streamflix-modal-tracks-row">' + pillsHtml + '</div>') : '';
 

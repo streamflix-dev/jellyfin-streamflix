@@ -375,7 +375,7 @@ body.bfx-dpad-nav .streamflix-reorder-btn:focus {
 
 @media (max-width: 640px) {
     .streamflix-hero-nav {
-        bottom: 14px !important;
+        bottom: 18px !important;
         right: var(--bfx-gutter) !important;
         gap: 6px;
     }

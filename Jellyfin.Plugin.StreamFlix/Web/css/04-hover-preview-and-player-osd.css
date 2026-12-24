@@ -125,6 +125,8 @@ body.bfx-hover-previews .streamflix-poster-card:not(.bfx-seerr-card):hover .stre
 body.bfx-hover-previews .streamflix-top10-card:hover .streamflix-card-hover-overlay { opacity: 0; pointer-events: none; }
 body.bfx-hover-previews .streamflix-poster-card:not(.bfx-seerr-card):focus-visible .streamflix-card-hover-overlay,
 body.bfx-hover-previews .streamflix-top10-card:focus-visible .streamflix-card-hover-overlay { opacity: 1; pointer-events: auto; }
+body.bfx-hover-previews .streamflix-poster-card:not(.bfx-seerr-card) .streamflix-card-hover-overlay:focus-within,
+body.bfx-hover-previews .streamflix-top10-card .streamflix-card-hover-overlay:focus-within { opacity: 1; visibility: visible; pointer-events: auto; }
 
 /* ---------- Accent colour follows the active profile ---------- */
 .streamflix-progress-fill,

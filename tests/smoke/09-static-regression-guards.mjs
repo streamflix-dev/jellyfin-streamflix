@@ -335,6 +335,51 @@ export function runStaticRegressionGuards() {
     assert.match(js08b, /backdropUrl\s*\?\s*'    <img class="streamflix-wide-img"/, '08b buildWideCardHtml must guard <img class="streamflix-wide-img"> against empty backdropUrl');
     assert.ok(js08b.includes('function buildCardFallbackHtml('), '08b must provide stylized buildCardFallbackHtml for artwork-less cards');
 
+    // Issues #68-#71 regression guards: detail dialog ARIA/focus-trap/select labels, hero dot 24px target,
+    // Back button history entry on non-route detail pop-ups, and prefers-reduced-motion hero/hover autoplay suppression.
+    assert.ok(
+        js11.includes("detailDialogEl.setAttribute('role', 'dialog')")
+        && js11.includes("detailDialogEl.setAttribute('aria-modal', 'true')")
+        && js11.includes('id="streamflix-modal-audio-select" aria-label="Audio"')
+        && js11.includes('id="streamflix-modal-sub-select" aria-label="Subtitles"'),
+        '11-media-detail-modal.js must set dialog ARIA attributes and accessible labels on Audio/Subtitles selects (#68)'
+    );
+    assert.ok(
+        js11.includes('function getDetailDialogFocusables()')
+        && js11.includes('function isInsideDetailFocusScope(el)')
+        && js11.includes("if (ev.key === 'Tab' && detailDialogEl && isTopModalBackdrop(modalBackdrop))"),
+        '11-media-detail-modal.js must trap Tab focus inside the active detail dialog and portaled More menu (#68)'
+    );
+    assert.ok(
+        js11.includes("window.addEventListener('popstate', onPopState)")
+        && js11.includes('streamflixModal')
+        && /function onPopState\(\)\s*\{\s*if \(!isTopModalBackdrop\(modalBackdrop\)\)/.test(js11),
+        '11-media-detail-modal.js must manage a history entry so browser/phone Back closes one modal layer at a time (#70)'
+    );
+    const css03a = fs.readFileSync(path.join(cssDir, '03a-header-and-account-menu.css'), 'utf8');
+    assert.match(
+        css03a,
+        /\.streamflix-hero-dot\s*\{[\s\S]{0,220}overflow:\s*visible;/,
+        '03a .streamflix-hero-dot must use overflow: visible so its 24px ::before hit target is not clipped (#69)'
+    );
+    const js08a = fs.readFileSync(path.join(jsDir, '08a-playback-and-hub-data.js'), 'utf8');
+    assert.match(
+        js08a,
+        /function getHeroIntervalMs\(\)\s*\{\s*if\s*\([^)]*prefersReducedMotion\(\)\)/,
+        '08a getHeroIntervalMs must return 0 under prefers-reduced-motion (#71)'
+    );
+    assert.match(
+        js09c,
+        /function canAutoplayHeroVideoPreview\(\)\s*\{\s*if\s*\([^)]*prefersReducedMotion\(\)\)/,
+        '09c canAutoplayHeroVideoPreview must return false under prefers-reduced-motion (#71)'
+    );
+    const js10 = fs.readFileSync(path.join(jsDir, '10-personalized-rows-and-hover.js'), 'utf8');
+    assert.match(
+        js10,
+        /function canAutoplayHoverCardVideo\(\)\s*\{\s*if\s*\([^)]*prefersReducedMotion\(\)\)/,
+        '10 canAutoplayHoverCardVideo must return false under prefers-reduced-motion (#71)'
+    );
+
     // 4. Acorn strict ES5 AST scope, undefined-identifier, dead-typeof, and duplicate-function checks.
     const acornMarker = path.join(rootDir, 'node_modules', 'acorn', 'package.json');
     let totalJsBytes = 0;

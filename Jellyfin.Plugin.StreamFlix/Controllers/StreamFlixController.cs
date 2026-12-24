@@ -248,16 +248,16 @@ public partial class StreamFlixController : ControllerBase
     public async Task<ActionResult<object>> SaveAdminConfig([FromBody] SaveAdminConfigRequest? request)
     {
         SetNoStoreSecurityHeaders();
-        if (request == null)
-        {
-            return BadRequest(new { message = "Missing configuration payload." });
-        }
-
         var config = Config;
         var caller = await GetCallerAsync(config).ConfigureAwait(false);
         if (!IsEffectiveActiveAdmin(caller))
         {
             return StatusCode(403, new { code = "admin_required", message = "Only a Jellyfin administrator can update StreamFlix settings." });
+        }
+
+        if (request == null)
+        {
+            return BadRequest(new { message = "Missing configuration payload." });
         }
 
         List<string>? guestPassIdsToDisconnect = null;

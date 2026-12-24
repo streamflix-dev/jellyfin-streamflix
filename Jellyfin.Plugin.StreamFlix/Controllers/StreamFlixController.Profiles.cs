@@ -355,11 +355,6 @@ public partial class StreamFlixController
     public async Task<ActionResult<object>> SaveProfile([FromBody] SaveProfileRequest? request)
     {
         SetNoStoreSecurityHeaders();
-        if (request == null)
-        {
-            return BadRequest(new { message = "Missing profile payload." });
-        }
-
         var config = Config;
         var caller = await GetCallerAsync(config).ConfigureAwait(false);
         if (!HasHouseholdAccess(config, caller))
@@ -370,6 +365,11 @@ public partial class StreamFlixController
         if (IsGuestSession(caller))
         {
             return StatusCode(403, new { code = "guest_pass_restricted", message = "Guest Pass sessions cannot create or edit profiles." });
+        }
+
+        if (request == null)
+        {
+            return BadRequest(new { message = "Missing profile payload." });
         }
 
         if (string.IsNullOrWhiteSpace(request.Name))

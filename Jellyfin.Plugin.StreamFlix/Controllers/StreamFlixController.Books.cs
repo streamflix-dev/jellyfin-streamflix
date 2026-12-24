@@ -79,15 +79,15 @@ public partial class StreamFlixController
     public async Task<ActionResult<object>> GetBookReaderChapter(string itemId, int index, [FromQuery] string? profileId = null)
     {
         SetNoStoreSecurityHeaders();
-        if (index < 0 || index > 5000)
-        {
-            return BadRequest(new { code = "invalid_payload", message = "Invalid chapter index." });
-        }
-
         var (errorResult, bookItem) = await TryResolveAuthorizedBookAsync(itemId, profileId).ConfigureAwait(false);
         if (errorResult != null || bookItem == null)
         {
             return errorResult ?? NotFound(new { code = "item_not_found", message = "Book was not found." });
+        }
+
+        if (index < 0 || index > 5000)
+        {
+            return BadRequest(new { code = "invalid_payload", message = "Invalid chapter index." });
         }
 
         try
@@ -118,15 +118,15 @@ public partial class StreamFlixController
     {
         SetNoStoreSecurityHeaders();
         Response.Headers["Content-Security-Policy"] = BinaryAssetCsp;
-        if (index < 0 || index > 5000)
-        {
-            return BadRequest(new { code = "invalid_payload", message = "Invalid page index." });
-        }
-
         var (errorResult, bookItem) = await TryResolveAuthorizedBookAsync(itemId, profileId).ConfigureAwait(false);
         if (errorResult != null || bookItem == null)
         {
             return errorResult ?? NotFound(new { code = "item_not_found", message = "Book was not found." });
+        }
+
+        if (index < 0 || index > 5000)
+        {
+            return BadRequest(new { code = "invalid_payload", message = "Invalid page index." });
         }
 
         try
@@ -152,15 +152,15 @@ public partial class StreamFlixController
     {
         SetNoStoreSecurityHeaders();
         Response.Headers["Content-Security-Policy"] = BinaryAssetCsp;
-        if (string.IsNullOrWhiteSpace(name) || name.Length > 512)
-        {
-            return BadRequest(new { code = "invalid_payload", message = "Missing or invalid asset path." });
-        }
-
         var (errorResult, bookItem) = await TryResolveAuthorizedBookAsync(itemId, profileId).ConfigureAwait(false);
         if (errorResult != null || bookItem == null)
         {
             return errorResult ?? NotFound(new { code = "item_not_found", message = "Book was not found." });
+        }
+
+        if (string.IsNullOrWhiteSpace(name) || name.Length > 512)
+        {
+            return BadRequest(new { code = "invalid_payload", message = "Missing or invalid asset path." });
         }
 
         try
