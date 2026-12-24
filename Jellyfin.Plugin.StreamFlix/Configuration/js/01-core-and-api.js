@@ -24,6 +24,8 @@
                 var guestPassManagersLoaded = false;
                 var navLibsTouched = false;
                 var heroLibrariesLoaded = false;
+                var hasMusicLibraries = false;
+                var hasPhotosLibraries = false;
                 var reorderBusy = false;
                 var emptyPasswordProfiles = [];
                 var randomizePasswordsBusy = false;

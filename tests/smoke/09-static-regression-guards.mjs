@@ -317,6 +317,24 @@ export function runStaticRegressionGuards() {
     const js07b = fs.readFileSync(path.join(jsDir, '07b-video-player-drawers-and-skip.js'), 'utf8');
     assert.match(js07b, /isEpisodeItem\s*\?\s*apiFetch\('\/Episode\/'/, '07b must only query /Episode/{id}/IntroSkipper* endpoints for Episode items');
 
+    // v1.0.4 Batch 2 guards: conditional Music/Photos nav tabs, 09d/12e explicit modal close buttons,
+    // guarded cover/backdrop img tags, and non-nested role="group" on playable music cards.
+    const js09a = fs.readFileSync(path.join(jsDir, '09a-smart-collections-and-catalog.js'), 'utf8');
+    assert.ok(js09a.includes("id: 'music'") && js09a.includes("id: 'photos'"), '09a must wire conditional Music and Photos nav tabs');
+    const js09d = fs.readFileSync(path.join(jsDir, '09d-media-hubs-and-readers.js'), 'utf8');
+    for (const closeId of ['id="bfx-al-close"', 'id="bfx-ar-close"', 'id="bfx-pl-close"', 'id="bfx-pld-close"']) {
+        assert.ok(js09d.includes(closeId), `09d media-hub modals must include explicit close button (${closeId})`);
+    }
+    assert.ok(js12e.includes('id="bfx-rec-close"'), '12e Recommend to Profile modal must include explicit close button');
+    assert.equal(
+        /\bitem\.AlbumId\s*\?\s*buildItemImageUrl\(/.test(js09d) || /\bit\.AlbumId\s*\?\s*buildItemImageUrl\(/.test(js09d),
+        false,
+        '09d must guard AlbumId Primary image fetches with AlbumPrimaryImageTag to prevent 404s'
+    );
+    const js08b = fs.readFileSync(path.join(jsDir, '08b-search-and-hub-cards.js'), 'utf8');
+    assert.match(js08b, /backdropUrl\s*\?\s*'    <img class="streamflix-wide-img"/, '08b buildWideCardHtml must guard <img class="streamflix-wide-img"> against empty backdropUrl');
+    assert.ok(js08b.includes('function buildCardFallbackHtml('), '08b must provide stylized buildCardFallbackHtml for artwork-less cards');
+
     // 4. Acorn strict ES5 AST scope, undefined-identifier, dead-typeof, and duplicate-function checks.
     const acornMarker = path.join(rootDir, 'node_modules', 'acorn', 'package.json');
     let totalJsBytes = 0;

@@ -1542,12 +1542,35 @@ body.bfx-active #bfx-book-reader .bfx-br-epub-article h3 { font-size: 1.12em; }
 }
 
 /* ---------- Album / Artist / Playlist Modals ---------- */
+.bfx-mh-modal {
+    position: relative;
+}
+.bfx-mh-modal-close {
+    top: 0 !important;
+    right: 0 !important;
+    width: 34px !important;
+    height: 34px !important;
+}
 .bfx-mh-modal-head {
     display: flex;
     align-items: center;
     gap: 18px;
     margin-bottom: 16px;
+    padding-right: 44px;
     flex-wrap: wrap;
+}
+.bfx-pl-modal-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 10px;
+}
+.bfx-pl-modal-head .streamflix-modal-title {
+    margin: 0;
+    min-width: 0;
+    word-break: break-word;
+    overflow-wrap: anywhere;
 }
 .bfx-mh-modal-cover {
     width: 128px;
@@ -1994,7 +2017,8 @@ html.bfx-no-flex-gap .bfx-mp-ch-jump > * + *,
 html.bfx-no-flex-gap .bfx-br-fprog > * + *,
 html.bfx-no-flex-gap .bfx-br-toc-item > * + *,
 html.bfx-no-flex-gap .bfx-trk-main > * + *,
-html.bfx-no-flex-gap .bfx-pl-pick-row > * + * {
+html.bfx-no-flex-gap .bfx-pl-pick-row > * + *,
+html.bfx-no-flex-gap .bfx-pl-modal-head > * + * {
     margin-left: 10px;
 }
 html.bfx-no-flex-gap .bfx-br-topbar > * + *,

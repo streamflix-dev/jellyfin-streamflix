@@ -1547,8 +1547,10 @@
                 },
                 resumeaudio: function () {
                     var audio = Array.isArray(d.resumeAudioItems) ? d.resumeAudioItems : [];
+                    var hasMusicHub = !(typeof isMediaHubRestrictedSession === 'function' && isMediaHubRestrictedSession())
+                        && hasHubViewsOfTypes(d, ['music', 'audiobooks']);
                     return audio.length > 0
-                        ? buildRowHtml('resumeaudio', rowTitle('Continue Listening'), audio.map(buildPosterCardHtml).join(''))
+                        ? buildRowHtml('resumeaudio', rowTitle('Continue Listening'), audio.map(buildPosterCardHtml).join(''), { link: hasMusicHub ? 'music' : '' })
                         : '';
                 },
                 activerecordings: function () {
@@ -1667,6 +1669,11 @@
                     var isPhoneMode = Boolean(document.body && document.body.classList.contains('bfx-phone-mode'));
                     if (isPhoneMode && pickedCat !== 'all' && !state.searchQuery && !state.browseFilter && !state.libraryBrowser && state.activeCategory === pickedCat) {
                         pickedCat = 'all';
+                    }
+                    if (pickedCat === 'music' && state.mediaHub && state.mediaHub.musicParentId) {
+                        state.mediaHub.musicParentId = '';
+                        state.mediaHub.musicLoadedFor = '';
+                        state.mediaHub.musicTab = 'albums';
                     }
                     state.activeCategory = pickedCat;
                     state.kidsWorld = 'all';

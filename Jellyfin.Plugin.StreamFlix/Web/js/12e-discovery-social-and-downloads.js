@@ -635,7 +635,10 @@
         var selectedId = targets[0].id;
         var modal = openModal(
             '<div class="bfx-rec-modal">'
-            + '  <h2 class="streamflix-modal-title">Recommend to Profile</h2>'
+            + '  <div class="bfx-notif-head">'
+            + '    <h2 class="streamflix-modal-title">Recommend to Profile</h2>'
+            + '    <button type="button" class="streamflix-detail-close bfx-modal-close-inline bfx-notif-close" id="bfx-rec-close" aria-label="Close">' + icon('close') + '</button>'
+            + '  </div>'
             + '  <p class="bfx-rec-sub">Share <strong>' + escapeHtml(item.Name || 'this title') + '</strong> with someone in your household.</p>'
             + '  <div class="bfx-rec-targets" id="bfx-rec-targets">'
             + targets.map(function (p) {
@@ -664,6 +667,8 @@
                 });
             });
         });
+        var recCloseBtn = root.querySelector('#bfx-rec-close');
+        if (recCloseBtn) { recCloseBtn.addEventListener('click', function () { modal.close(); }); }
         root.querySelector('#bfx-rec-cancel').addEventListener('click', function () { modal.close(); });
         var sendBtn = root.querySelector('#bfx-rec-send');
         sendBtn.addEventListener('click', function () {

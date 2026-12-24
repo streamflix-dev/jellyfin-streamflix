@@ -1438,7 +1438,7 @@ public partial class StreamFlixController
             allowLibraries);
         if (p?.IsKids == true)
         {
-            navOrder.RemoveAll(id => id == "books" || id == "livetv");
+            navOrder.RemoveAll(id => id == "books" || id == "music" || id == "photos" || id == "livetv");
         }
 
         return navOrder;
