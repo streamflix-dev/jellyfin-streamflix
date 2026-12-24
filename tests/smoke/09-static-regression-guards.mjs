@@ -302,6 +302,21 @@ export function runStaticRegressionGuards() {
         '11-media-detail-modal.js must not duplicate an inline "Find Subtitles" button (lives in More menu)'
     );
 
+    // v1.0.4 UI audit regression locks (hero trailer pause on account menu, mobile reader header fit,
+    // notifications pill wrapping + close button, mini-player fallback + nowPlayingBar suppression, desktop header clearance)
+    const js09c = fs.readFileSync(path.join(jsDir, '09c-hero-billboard-and-trailers.js'), 'utf8');
+    assert.match(js09c, /state\.accountDropdownOpen\s*\|\|\s*document\.getElementById\('streamflix-account-dropdown'\)/, '09c heroHardPaused must pause hero trailer when account menu is open');
+    assert.match(js06a, /toggleAccountDropdown\(\)[\s\S]{0,420}stopHeroVideoPreview\(false\);/, '06a toggleAccountDropdown must stop hero video preview');
+    const css08e = fs.readFileSync(path.join(cssDir, '08e-discovery-social.css'), 'utf8');
+    assert.match(css08e, /\.bfx-notif-tabs\s*\{[\s\S]{0,120}flex-wrap:\s*wrap;/, '08e .bfx-notif-tabs must wrap filter pills on mobile');
+    const js12e = fs.readFileSync(path.join(jsDir, '12e-discovery-social-and-downloads.js'), 'utf8');
+    assert.ok(js12e.includes('id="bfx-notif-close"') && js12e.includes('id="bfx-dl-close"'), '12e Notifications and Downloads modals must include explicit close buttons');
+    const css08d = fs.readFileSync(path.join(cssDir, '08d-media-hubs-and-readers.css'), 'utf8');
+    assert.match(css08d, /body\.bfx-active\.bfx-has-miniplayer\s+\.nowPlayingBar[\s\S]{0,120}display:\s*none\s*!important;/, '08d must hide redundant native .nowPlayingBar while StreamFlix mini-player is active');
+    assert.match(css08c, /body\.bfx-active\.bfx-dashboard-theme\s+header\.MuiAppBar-root\s+\.MuiToolbar-root\s*\{[\s\S]{0,160}padding-right:\s*224px\s*!important;/, '08c must reserve desktop right clearance on dashboard toolbar so native buttons do not collide behind profile pill');
+    const js07b = fs.readFileSync(path.join(jsDir, '07b-video-player-drawers-and-skip.js'), 'utf8');
+    assert.match(js07b, /isEpisodeItem\s*\?\s*apiFetch\('\/Episode\/'/, '07b must only query /Episode/{id}/IntroSkipper* endpoints for Episode items');
+
     // 4. Acorn strict ES5 AST scope, undefined-identifier, dead-typeof, and duplicate-function checks.
     const acornMarker = path.join(rootDir, 'node_modules', 'acorn', 'package.json');
     let totalJsBytes = 0;

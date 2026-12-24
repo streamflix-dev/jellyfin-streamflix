@@ -492,6 +492,9 @@
             if (!document.querySelector('.streamflix-modal-backdrop, .streamflix-detail-modal, #bfx-photo-lightbox')) {
                 document.body.classList.remove('streamflix-modal-open');
             }
+            var winY = window.pageYOffset || (document.documentElement && document.documentElement.scrollTop) || 0;
+            state.headerScrolled = winY > 24;
+            document.body.classList.toggle('streamflix-scrolled', state.headerScrolled);
         }
 
         function turnEpubPage(delta) {
@@ -1687,7 +1690,7 @@
         opts = opts || {};
         var artistStr = (Array.isArray(track.Artists) && track.Artists.length ? track.Artists.join(', ') : (track.AlbumArtist || ''));
         var durStr = formatRuntimeTicks(track.RunTimeTicks);
-        var artUrl = opts.showArt ? (getItemPosterUrl(track, 120) || (track.AlbumId ? buildItemImageUrl(track.AlbumId, 'Primary', 120) : '')) : '';
+        var artUrl = opts.showArt ? (getItemPosterUrl(track, 120) || ((track.AlbumId && track.AlbumPrimaryImageTag) ? buildItemImageUrl(track.AlbumId, 'Primary', 120, track.AlbumPrimaryImageTag) : '')) : '';
         var trackNum = (opts.useTrackNumber && track.IndexNumber) ? track.IndexNumber : (idx + 1);
         var canPl = canManagePlaylists();
         return ''

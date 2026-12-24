@@ -34,6 +34,10 @@
     max-width: 860px;
 }
 /* Keep hub content clear of the persistent mini-player */
+body.bfx-active.bfx-has-miniplayer .nowPlayingBar,
+body.bfx-active.bfx-has-miniplayer .nowPlayingBarPositionContainer {
+    display: none !important;
+}
 body.bfx-has-miniplayer #streamflix-cinema-hub {
     padding-bottom: 120px;
     padding-bottom: calc(120px + env(safe-area-inset-bottom, 0px));
@@ -448,8 +452,15 @@ html.bfx-no-flex-gap .bfx-br-focus-exit > * + * {
     gap: 8px;
     min-width: 0;
 }
+.bfx-br-top-left {
+    flex: 1 1 0%;
+}
+.bfx-br-top-right {
+    flex: 0 0 auto;
+}
 .bfx-br-head-copy {
     min-width: 0;
+    overflow: hidden;
 }
 .bfx-br-title {
     font-size: 14px;
@@ -2060,6 +2071,69 @@ html.bfx-no-flex-gap .bfx-mh-modal-head > * {
     .bfx-br-nav-btn span {
         display: none;
     }
+    .bfx-br-topbar {
+        padding: 6px 10px;
+        gap: 6px;
+    }
+    .bfx-br-top-left,
+    .bfx-br-top-right {
+        gap: 5px;
+    }
+    html.bfx-no-flex-gap .bfx-br-topbar > * + * {
+        margin-left: 6px;
+    }
+    html.bfx-no-flex-gap .bfx-br-top-left > * + *,
+    html.bfx-no-flex-gap .bfx-br-top-right > * + * {
+        margin-left: 5px;
+    }
+    #bfx-br-close,
+    #bfx-br-native-btn,
+    .bfx-br-icon-btn.is-square {
+        width: 32px;
+        height: 32px;
+        padding: 0;
+    }
+    #bfx-br-style-btn {
+        height: 32px;
+        padding: 0 8px;
+        gap: 4px;
+    }
+    .bfx-mp-inner {
+        gap: 8px;
+        padding: 8px 10px;
+    }
+    .bfx-mp-meta {
+        gap: 8px;
+    }
+    .bfx-mp-art {
+        width: 36px;
+        height: 36px;
+    }
+    .bfx-mp-controls,
+    .bfx-mp-right {
+        gap: 4px;
+    }
+    .bfx-mp-btn,
+    .bfx-mp-btn-sm {
+        width: 30px;
+        height: 30px;
+    }
+    .bfx-mp-btn.is-play {
+        width: 34px;
+        height: 34px;
+    }
+    .bfx-mp-title {
+        font-size: 13px;
+    }
+    html.bfx-no-flex-gap #bfx-br-style-btn > * + *,
+    html.bfx-no-flex-gap .bfx-mp-controls > * + *,
+    html.bfx-no-flex-gap .bfx-mp-right > * + * {
+        margin-left: 4px;
+    }
+    html.bfx-no-flex-gap .bfx-mp-inner > * + *,
+    html.bfx-no-flex-gap .bfx-mp-meta > * + * {
+        margin-left: 8px;
+    }
     .bfx-br-nav-btn {
         width: 36px;
         padding: 0;
@@ -2101,5 +2175,11 @@ html.bfx-no-flex-gap .bfx-mh-modal-head > * {
     .bfx-lb-nav {
         width: 36px;
         height: 36px;
+    }
+}
+@media (max-width: 480px) {
+    #bfx-mp-repeat,
+    #bfx-mp-speed {
+        display: none;
     }
 }

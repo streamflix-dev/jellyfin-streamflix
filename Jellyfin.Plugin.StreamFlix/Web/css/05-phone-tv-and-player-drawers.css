@@ -1188,7 +1188,7 @@ html.layout-tv body.streamflix-nf-player .videoOsdBottom .buttons .streamflix-os
     right: clamp(16px, 3vw, 48px);
     bottom: clamp(84px, 12vh, 110px);
     z-index: 1;
-    width: 496px;
+    width: 580px;
     max-width: calc(100vw - 24px);
     max-height: 80vh;
     max-height: min(560px, 80vh);
@@ -1210,7 +1210,7 @@ html.layout-tv body.streamflix-nf-player .videoOsdBottom .buttons .streamflix-os
 }
 .bfx-tracks-cols {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
     gap: 18px;
     min-height: 0;
     flex: 0 0 auto;
@@ -1390,9 +1390,9 @@ html.bfx-no-flex-gap .bfx-track-opt > * + * { margin-left: 8px; }
 }
 .bfx-track-label {
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    line-height: 1.28;
+    white-space: normal;
+    word-break: break-word;
 }
 .bfx-track-empty {
     padding: 8px 6px;

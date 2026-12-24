@@ -431,8 +431,25 @@
     align-items: center;
     gap: 8px;
     margin: 0;
+    min-width: 0;
+}
+.bfx-notif-head-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+}
+.bfx-notif-close {
+    position: static !important;
+    width: 34px !important;
+    height: 34px !important;
+    flex-shrink: 0;
 }
 .bfx-notif-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    overflow-x: visible;
     margin-bottom: 12px;
 }
 .bfx-notif-body,
@@ -746,6 +763,7 @@ html.bfx-no-flex-gap .bfx-epg-days > * + * {
 html.bfx-no-flex-gap .bfx-wp-pchat-title > * + *,
 html.bfx-no-flex-gap .bfx-cal-bucket-title > * + *,
 html.bfx-no-flex-gap .bfx-notif-head .streamflix-modal-title > * + *,
+html.bfx-no-flex-gap .bfx-notif-head-actions > * + *,
 html.bfx-no-flex-gap .bfx-rec-target > * + * {
     margin-left: 8px;
 }
@@ -780,6 +798,7 @@ html.bfx-no-flex-gap .bfx-cal-wrap > * + * {
     margin-top: 20px;
 }
 html.bfx-no-flex-gap .bfx-rec-targets > *,
+html.bfx-no-flex-gap .bfx-notif-tabs > *,
 html.bfx-no-flex-gap .bfx-wp-social-tabs > * {
     margin: 0 6px 6px 0;
 }

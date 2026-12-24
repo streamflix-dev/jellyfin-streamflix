@@ -809,7 +809,10 @@
             '<div class="bfx-notif-modal">'
             + '  <div class="bfx-notif-head">'
             + '    <h2 class="streamflix-modal-title">' + icon('bell') + '<span>Notifications</span></h2>'
-            + '    <button type="button" class="streamflix-ghost-btn bfx-btn-xs" id="bfx-notif-mark-read">Mark all read</button>'
+            + '    <div class="bfx-notif-head-actions">'
+            + '      <button type="button" class="streamflix-ghost-btn bfx-btn-xs" id="bfx-notif-mark-read">Mark all read</button>'
+            + '      <button type="button" class="streamflix-detail-close bfx-modal-close-inline bfx-notif-close" id="bfx-notif-close" aria-label="Close">' + icon('close') + '</button>'
+            + '    </div>'
             + '  </div>'
             + '  <div class="streamflix-FilterPills bfx-notif-tabs" role="tablist">'
             + '    <button type="button" class="streamflix-pill active" data-ntab="all">All</button>'
@@ -940,6 +943,10 @@
             renderList();
             showToast('All notifications marked as read.', 'success', 2000);
         });
+        var notifCloseBtn = root.querySelector('#bfx-notif-close');
+        if (notifCloseBtn) {
+            notifCloseBtn.addEventListener('click', function () { modal.close(); });
+        }
 
         var pRecs = ensureProfileRecommendationsLoaded(true);
         var pWp = (typeof refreshWatchPartyRoomsList === 'function' && isWatchTogetherEnabled())
@@ -1159,7 +1166,10 @@
             '<div class="bfx-dl-modal">'
             + '  <div class="bfx-notif-head">'
             + '    <h2 class="streamflix-modal-title">' + icon('download') + '<span>Offline Downloads Queue</span></h2>'
-            + '    <button type="button" class="streamflix-ghost-btn bfx-btn-xs" id="bfx-dl-clear">Clear List</button>'
+            + '    <div class="bfx-notif-head-actions">'
+            + '      <button type="button" class="streamflix-ghost-btn bfx-btn-xs" id="bfx-dl-clear">Clear List</button>'
+            + '      <button type="button" class="streamflix-detail-close bfx-modal-close-inline bfx-notif-close" id="bfx-dl-close" aria-label="Close">' + icon('close') + '</button>'
+            + '    </div>'
             + '  </div>'
             + '<div class="bfx-dl-banner">' + (isNative
                 ? 'Downloads dispatched to your Jellyfin mobile app appear below for quick re-download or playback.'
@@ -1231,6 +1241,10 @@
             saveDownloadQueueEntries([]);
             renderDl();
         });
+        var dlCloseBtn = root.querySelector('#bfx-dl-close');
+        if (dlCloseBtn) {
+            dlCloseBtn.addEventListener('click', function () { modal.close(); });
+        }
 
         renderDl();
     }
