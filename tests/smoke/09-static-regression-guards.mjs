@@ -1,0 +1,323 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import {
+    configCssPath,
+    configJsDir,
+    configJsFiles,
+    cssDir,
+    cssFiles,
+    jsDir,
+    jsFiles,
+    rootDir
+} from './context.mjs';
+
+const require = createRequire(import.meta.url);
+
+// Explicit allowlist of standard browser, Web API, and Jellyfin host globals
+// permitted as free identifiers or typeof probes inside the client & admin IIFEs.
+const ALLOWED_HOST_GLOBALS = new Set([
+    'window', 'document', 'navigator', 'location', 'history', 'screen', 'localStorage', 'sessionStorage',
+    'console', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'requestAnimationFrame', 'cancelAnimationFrame',
+    'fetch', 'XMLHttpRequest', 'Headers', 'Request', 'Response', 'AbortController', 'URL', 'URLSearchParams', 'FormData', 'Blob', 'File', 'FileReader',
+    'Event', 'CustomEvent', 'KeyboardEvent', 'MouseEvent', 'TouchEvent', 'ErrorEvent', 'MessageEvent', 'MutationObserver', 'IntersectionObserver', 'ResizeObserver',
+    'HTMLElement', 'Element', 'Node', 'NodeList', 'DocumentFragment', 'Image', 'Audio', 'Option',
+    'HTMLVideoElement', 'HTMLAudioElement', 'HTMLCanvasElement', 'HTMLInputElement', 'HTMLTextAreaElement', 'HTMLSelectElement',
+    'BroadcastChannel', 'WebSocket', 'EventSource', 'AudioContext', 'webkitAudioContext', 'MediaSource', 'VTTCue', 'TextTrackCue',
+    'Promise', 'Object', 'Array', 'String', 'Number', 'Boolean', 'RegExp', 'Date', 'Math', 'JSON',
+    'Error', 'TypeError', 'RangeError', 'SyntaxError', 'Map', 'Set', 'WeakMap', 'WeakSet', 'Uint8Array', 'ArrayBuffer', 'DataView',
+    'parseInt', 'parseFloat', 'isNaN', 'isFinite', 'encodeURIComponent', 'decodeURIComponent', 'encodeURI', 'decodeURI',
+    'atob', 'btoa', 'escape', 'unescape', 'undefined', 'NaN', 'Infinity',
+    'getComputedStyle', 'matchMedia', 'performance', 'crypto', 'Intl', 'CSS', 'DOMParser', 'XMLSerializer', 'NodeFilter', 'getSelection',
+    'alert', 'confirm', 'prompt', 'open', 'close', 'scrollTo', 'scrollBy', 'queueMicrotask', 'structuredClone',
+    'ApiClient', 'Dashboard', 'Emby', 'playbackManager', 'Hls', 'chrome', 'webOS', 'tizen', 'NativeShell', 'Android', 'webkit',
+    'PublicKeyCredential', 'AuthenticatorAssertionResponse', 'AuthenticatorAttestationResponse'
+]);
+
+function analyzeBundleScopes(acorn, dir, files, label) {
+    const parts = [];
+    const lineMap = [];
+    let offset = 0;
+
+    for (const file of files) {
+        const src = fs.readFileSync(path.join(dir, file), 'utf8').replace(/\r\n/g, '\n');
+        const lineCount = src.split('\n').length;
+        lineMap.push({ file, start: offset + 1, end: offset + lineCount });
+        parts.push(src);
+        offset += lineCount;
+    }
+
+    const bundle = parts.join('\n');
+    const ast = acorn.parse(bundle, { ecmaVersion: 5, locations: true });
+
+    const locate = (line) => {
+        for (const entry of lineMap) {
+            if (line >= entry.start && line <= entry.end) {
+                return `${entry.file}:${line - entry.start + 1}`;
+            }
+        }
+        return `bundle:${line}`;
+    };
+
+    const unknownRefs = [];
+    const undeclaredTypeof = [];
+    const duplicateFunctions = [];
+
+    function collectHoisted(node, fnScope) {
+        if (!node || typeof node !== 'object') return;
+        if (Array.isArray(node)) {
+            for (const child of node) collectHoisted(child, fnScope);
+            return;
+        }
+        if (node.type === 'FunctionDeclaration') {
+            if (node.id) {
+                const loc = locate(node.loc.start.line);
+                if (fnScope.fns.has(node.id.name)) {
+                    duplicateFunctions.push(`${node.id.name} (${fnScope.fns.get(node.id.name)} & ${loc})`);
+                } else {
+                    fnScope.fns.set(node.id.name, loc);
+                }
+                fnScope.vars.add(node.id.name);
+            }
+            return;
+        }
+        if (node.type === 'FunctionExpression') return;
+        if (node.type === 'VariableDeclaration' && node.kind === 'var') {
+            for (const decl of node.declarations) {
+                if (decl.id && decl.id.type === 'Identifier') {
+                    fnScope.vars.add(decl.id.name);
+                }
+            }
+        }
+        for (const key of Object.keys(node)) {
+            if (key === 'loc' || key === 'start' || key === 'end' || key === 'type') continue;
+            collectHoisted(node[key], fnScope);
+        }
+    }
+
+    function isDeclared(name, scope) {
+        let cur = scope;
+        while (cur) {
+            if (cur.vars.has(name)) return true;
+            cur = cur.parent;
+        }
+        return false;
+    }
+
+    function walk(node, scope) {
+        if (!node || typeof node !== 'object') return;
+        if (Array.isArray(node)) {
+            for (const child of node) walk(child, scope);
+            return;
+        }
+        if (node.type === 'FunctionDeclaration' || node.type === 'FunctionExpression') {
+            const fnScope = { parent: scope, vars: new Set(['arguments']), fns: new Map() };
+            if (node.type === 'FunctionExpression' && node.id) {
+                fnScope.vars.add(node.id.name);
+            }
+            for (const param of node.params) {
+                if (param && param.type === 'Identifier') fnScope.vars.add(param.name);
+            }
+            collectHoisted(node.body, fnScope);
+            walk(node.body, fnScope);
+            return;
+        }
+        if (node.type === 'CatchClause') {
+            const catchScope = { parent: scope, vars: new Set(), fns: new Map() };
+            if (node.param && node.param.type === 'Identifier') catchScope.vars.add(node.param.name);
+            walk(node.body, catchScope);
+            return;
+        }
+        if (node.type === 'MemberExpression') {
+            walk(node.object, scope);
+            if (node.computed) walk(node.property, scope);
+            return;
+        }
+        if (node.type === 'Property') {
+            if (node.computed) walk(node.key, scope);
+            walk(node.value, scope);
+            return;
+        }
+        if (node.type === 'LabeledStatement' || node.type === 'BreakStatement' || node.type === 'ContinueStatement') {
+            if (node.body) walk(node.body, scope);
+            return;
+        }
+        if (node.type === 'VariableDeclarator') {
+            if (node.init) walk(node.init, scope);
+            return;
+        }
+        if (node.type === 'UnaryExpression' && node.operator === 'typeof' && node.argument.type === 'Identifier') {
+            const name = node.argument.name;
+            if (!isDeclared(name, scope) && !ALLOWED_HOST_GLOBALS.has(name)) {
+                undeclaredTypeof.push(`${name} @ ${locate(node.loc.start.line)}`);
+            }
+            return;
+        }
+        if (node.type === 'Identifier') {
+            if (!isDeclared(node.name, scope) && !ALLOWED_HOST_GLOBALS.has(node.name)) {
+                unknownRefs.push(`${node.name} @ ${locate(node.loc.start.line)}`);
+            }
+            return;
+        }
+        for (const key of Object.keys(node)) {
+            if (key === 'loc' || key === 'start' || key === 'end' || key === 'type') continue;
+            walk(node[key], scope);
+        }
+    }
+
+    const rootScope = { parent: null, vars: new Set(), fns: new Map() };
+    collectHoisted(ast, rootScope);
+    walk(ast, rootScope);
+
+    assert.deepEqual(
+        unknownRefs,
+        [],
+        `${label}: found undeclared free identifier(s): ${unknownRefs.slice(0, 10).join(', ')}`
+    );
+    assert.deepEqual(
+        undeclaredTypeof,
+        [],
+        `${label}: found undeclared typeof probe(s) (dead guard risk): ${undeclaredTypeof.slice(0, 10).join(', ')}`
+    );
+    assert.deepEqual(
+        duplicateFunctions,
+        [],
+        `${label}: found duplicate function declaration(s) in same scope: ${duplicateFunctions.slice(0, 10).join(', ')}`
+    );
+
+    return Buffer.byteLength(bundle, 'utf8');
+}
+
+function lintStylesheet(fileName, src) {
+    const stripped = src.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '));
+    const lines = stripped.split(/\r?\n/);
+
+    let inColorMixSupports = 0;
+    let braceDepth = 0;
+
+    for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        const loc = `${fileName}:${i + 1}`;
+
+        assert.equal(
+            /--streamflix-accent\b/.test(line),
+            false,
+            `${loc}: forbidden --streamflix-accent token (use --bfx-accent / --streamflix-red)`
+        );
+        assert.equal(
+            /:hover\s*:\s*not\s*\(\s*:focus-visible\s*\)/.test(line),
+            false,
+            `${loc}: forbidden :hover:not(:focus-visible) selector (breaks Chromium 83 / QtWebEngine)`
+        );
+        assert.equal(
+            /:not\s*\([^)]*,[^)]*\)/.test(line),
+            false,
+            `${loc}: forbidden CSS4 :not(a, b) list (chain CSS3 :not(a):not(b))`
+        );
+        assert.equal(
+            /url\(\s*['"]?https?:\/\//i.test(line),
+            false,
+            `${loc}: forbidden external HTTP(S) url() in CSS`
+        );
+
+        if (/@supports\b.*color-mix/i.test(line)) {
+            inColorMixSupports = braceDepth + 1;
+        }
+        for (const ch of line) {
+            if (ch === '{') {
+                braceDepth++;
+            } else if (ch === '}') {
+                if (inColorMixSupports && braceDepth === inColorMixSupports) {
+                    inColorMixSupports = 0;
+                }
+                braceDepth--;
+            }
+        }
+        if (/color-mix\(/i.test(line) && !/@supports\b/i.test(line) && !inColorMixSupports) {
+            assert.fail(`${loc}: unguarded color-mix() outside @supports block`);
+        }
+    }
+
+    const blocks = stripped.split('{');
+    let lineNo = 1;
+    for (let b = 0; b < blocks.length - 1; b++) {
+        const chunk = blocks[b];
+        const selector = chunk.split('}').pop();
+        const selLine = lineNo + chunk.slice(0, chunk.length - selector.length).split('\n').length - 1;
+        lineNo += chunk.split('\n').length - 1;
+
+        if (selector.includes(':hover') && selector.includes(':focus-visible') && selector.includes(',')) {
+            assert.fail(`${fileName}:${selLine}: do not combine :hover and :focus-visible in a comma selector list`);
+        }
+        if (selector.includes(':has(') && selector.includes(',')) {
+            const siblings = selector.split(',');
+            if (siblings.some((s) => s.includes(':has(')) && siblings.some((s) => !s.includes(':has('))) {
+                assert.fail(`${fileName}:${selLine}: do not mix :has(...) with standard selectors in the same rule`);
+            }
+        }
+    }
+}
+
+export function runStaticRegressionGuards() {
+    // 1. CSS ordering invariant: 09b-livetv-fallbacks-and-safeguards.css MUST remain last alphabetically.
+    assert.equal(
+        cssFiles[cssFiles.length - 1],
+        '09b-livetv-fallbacks-and-safeguards.css',
+        '09b-livetv-fallbacks-and-safeguards.css must remain the final stylesheet alphabetically'
+    );
+
+    // 2. Legacy CSS3, token, zero-CDN, and drawer-spacing lint across all client & admin stylesheets.
+    let totalCssBytes = 0;
+    for (const file of cssFiles) {
+        const src = fs.readFileSync(path.join(cssDir, file), 'utf8');
+        totalCssBytes += Buffer.byteLength(src, 'utf8');
+        lintStylesheet(file, src);
+    }
+    lintStylesheet('configPage.css', fs.readFileSync(configCssPath, 'utf8'));
+
+    const css08c = fs.readFileSync(path.join(cssDir, '08c-admin-dashboard-theme.css'), 'utf8');
+    assert.match(
+        css08c,
+        /\.MuiListItemButton-root\[href="#\/"\]\s+\.MuiListItemIcon-root[\s\S]{0,180}min-width:\s*56px\s*!important;/,
+        '08c-admin-dashboard-theme.css must keep 56px min-width on dashboard sidebar header logo icon'
+    );
+
+    // 3. UI minimalism & anti-duplication structural contracts.
+    const js06a = fs.readFileSync(path.join(jsDir, '06a-header-brand-and-account-menu.js'), 'utf8');
+    const dropdownIdx = js06a.indexOf('streamflix-account-dropdown');
+    assert.ok(dropdownIdx !== -1, 'Expected streamflix-account-dropdown builder in 06a');
+    for (const forbiddenLabel of ['Watch Stats & Year in Review', 'Offline Downloads', 'Notifications Center']) {
+        assert.equal(
+            js06a.includes(forbiddenLabel),
+            false,
+            `Account Menu module 06a must not contain secondary utility "${forbiddenLabel}" (belongs in Settings)`
+        );
+    }
+
+    const js11 = fs.readFileSync(path.join(jsDir, '11-media-detail-modal.js'), 'utf8');
+    assert.equal(
+        js11.includes('Find Subtitles'),
+        false,
+        '11-media-detail-modal.js must not duplicate an inline "Find Subtitles" button (lives in More menu)'
+    );
+
+    // 4. Acorn strict ES5 AST scope, undefined-identifier, dead-typeof, and duplicate-function checks.
+    const acornMarker = path.join(rootDir, 'node_modules', 'acorn', 'package.json');
+    let totalJsBytes = 0;
+    let astStatus = 'skipped (acorn not installed)';
+    if (fs.existsSync(acornMarker)) {
+        const acorn = require('acorn');
+        totalJsBytes = analyzeBundleScopes(acorn, jsDir, jsFiles, 'Web/js');
+        analyzeBundleScopes(acorn, configJsDir, configJsFiles, 'Configuration/js');
+        astStatus = 'Acorn ES5 AST scope + typeof + duplicate-fn verified';
+    } else {
+        for (const file of jsFiles) {
+            totalJsBytes += fs.statSync(path.join(jsDir, file)).size;
+        }
+    }
+
+    const jsKb = (totalJsBytes / 1024).toFixed(1);
+    const cssKb = (totalCssBytes / 1024).toFixed(1);
+    console.log(`[PASS] Static regression guards (${astStatus}; ${jsFiles.length} JS=${jsKb} KB, ${cssFiles.length} CSS=${cssKb} KB)`);
+}
