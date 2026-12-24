@@ -541,15 +541,8 @@ public partial class StreamFlixController
             });
         }
 
-        if (request == null
-            || string.IsNullOrWhiteSpace(request.ChallengeId)
-            || string.IsNullOrEmpty(rawCredId)
-            || rawCredId.Length > 1500)
-        {
-            return FailGeneric("passkey-payload");
-        }
-
-        if (!StreamFlixWebAuthnService.TryConsumeChallenge(request.ChallengeId, PasskeyFlowLogin, out var challenge) || challenge == null)
+        var payload = request ?? new PasskeyLoginCompleteRequest();
+        if (!StreamFlixWebAuthnService.TryConsumeChallenge(payload.ChallengeId, PasskeyFlowLogin, out var challenge) || challenge == null)
         {
             return FailGeneric("passkey-challenge");
         }
@@ -559,8 +552,10 @@ public partial class StreamFlixController
             return FailGeneric("passkey-origin");
         }
 
-        var matchedCred = (config.Passkeys ?? new List<StreamFlixPasskeyCredential>())
-            .FirstOrDefault(pk => pk != null && string.Equals(pk.Id, rawCredId, StringComparison.Ordinal));
+        var matchedCred = rawCredId.Length > 0 && rawCredId.Length <= 1500
+            ? (config.Passkeys ?? new List<StreamFlixPasskeyCredential>())
+                .FirstOrDefault(pk => pk != null && string.Equals(pk.Id, rawCredId, StringComparison.Ordinal))
+            : null;
         if (matchedCred == null)
         {
             return FailGeneric("passkey-unknown");
@@ -595,9 +590,9 @@ public partial class StreamFlixController
 
         var verified = StreamFlixWebAuthnService.VerifyAssertion(
             matchedCred,
-            request.ClientDataJson,
-            request.AuthenticatorData,
-            request.Signature,
+            payload.ClientDataJson,
+            payload.AuthenticatorData,
+            payload.Signature,
             challenge.ChallengeBase64Url,
             challenge.ExpectedOrigin,
             challenge.RpId);
@@ -667,15 +662,15 @@ public partial class StreamFlixController
             matchedCred.Id,
             out var sessionToken);
 
-        var safeApp = NormalizeAuthDeviceField(request.AppName, "Jellyfin Web", 64);
-        var safeAppVer = NormalizeAuthDeviceField(request.AppVersion, "10.11.0", 32);
-        var safeDeviceId = NormalizeAuthDeviceField(request.DeviceId, $"streamflix-passkey-{profile.Id}", 128);
+        var safeApp = NormalizeAuthDeviceField(payload.AppName, "Jellyfin Web", 64);
+        var safeAppVer = NormalizeAuthDeviceField(payload.AppVersion, "10.11.0", 32);
+        var safeDeviceId = NormalizeAuthDeviceField(payload.DeviceId, $"streamflix-passkey-{profile.Id}", 128);
         if (safeDeviceId.StartsWith("streamflix-guest-", StringComparison.OrdinalIgnoreCase))
         {
             safeDeviceId = $"streamflix-passkey-{profile.Id}";
         }
 
-        var safeDeviceName = NormalizeAuthDeviceField(request.DeviceName, $"StreamFlix ({profile.Name})", 128);
+        var safeDeviceName = NormalizeAuthDeviceField(payload.DeviceName, $"StreamFlix ({profile.Name})", 128);
         var authRequest = new AuthenticationRequest
         {
             App = safeApp,
