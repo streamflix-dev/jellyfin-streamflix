@@ -313,7 +313,6 @@ tests/
 docs/
 ├── screenshots/                                   # Real Chromium showcase captures (CC-BY Blender Open Movies)
 └── wiki/                                          # Official GitHub Wiki source pages (auto-synced via Actions)
-AGENTS.md                                          # Coding, ABI compatibility, CSS/ES5, and security invariants guide
 ```
 
 ---

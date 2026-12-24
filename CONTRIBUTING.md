@@ -3,7 +3,7 @@
 Thank you for your interest in contributing to **StreamFlix**!
 
 > [!NOTE]
-> **`1.0.x` Stable Maintenance & `dev` Channel:** StreamFlix `v1.0.2` (`1.0.2.0`) is the current stable release on `main`, and active feature development lands on `dev`. See [AGENTS.md](AGENTS.md) for full multi-ABI, ES5, CSS3, video transparency, and security invariants.
+> **`1.0.x` Stable Maintenance & `dev` Channel:** Stable releases ship on `main`, and active feature development lands on `dev`. Please review the architecture principles, multi-ABI targets, and verification steps below before opening a pull request.
 
 ---
 
