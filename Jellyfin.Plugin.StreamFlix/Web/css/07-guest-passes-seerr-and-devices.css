@@ -78,7 +78,7 @@
 /* ---------- Temporary Guest Passes Modal ---------- */
 .bfx-gp-form {
     display: grid;
-    grid-template-columns: minmax(160px, 1.5fr) minmax(135px, 1.1fr) minmax(115px, 0.9fr) minmax(115px, 0.9fr) auto;
+    grid-template-columns: minmax(190px, 1.65fr) minmax(180px, 1.4fr) minmax(106px, 0.85fr) minmax(112px, 0.9fr) auto;
     gap: 10px;
     align-items: end;
     padding: 14px;
@@ -104,12 +104,17 @@
 }
 .bfx-gp-field .streamflix-login-input,
 .bfx-gp-field .streamflix-select {
-    height: 40px;
+    height: 40px !important;
+    min-height: 40px !important;
     padding: 0 12px;
     border-radius: 9px;
     border: 1px solid rgba(255, 255, 255, 0.16);
     background: rgba(255, 255, 255, 0.06);
     font-size: 13px;
+    line-height: 38px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
     min-width: 0;
     max-width: 100%;
     box-sizing: border-box;
@@ -1353,7 +1358,7 @@ html.layout-desktop .bfx-gp-phone-share-inline {
     flex-shrink: 0;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 900px) {
     .bfx-gp-form {
         grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
         padding: 12px;
@@ -1363,6 +1368,8 @@ html.layout-desktop .bfx-gp-phone-share-inline {
     .bfx-gp-field-btn {
         grid-column: 1 / -1;
     }
+}
+@media (max-width: 760px) {
     .bfx-gp-spotlight {
         flex-direction: column;
         align-items: stretch;

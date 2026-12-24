@@ -61,6 +61,9 @@
         if (item.Type === 'Program' && item.ChannelId) {
             return buildItemImageUrl(item.ChannelId, 'Primary', w);
         }
+        if (item.ImageTags && typeof item.ImageTags === 'object' && !tags.Primary) {
+            return '';
+        }
         return buildItemImageUrl(item.Id, 'Primary', w, tags.Primary);
     }
 

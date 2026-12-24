@@ -701,9 +701,20 @@
 
     function heroHardPaused() {
         var hub = document.getElementById('streamflix-cinema-hub');
-        return Boolean(document.hidden || state.searchQuery || state.browseFilter || isGateOpen() || isVideoPlayerActive()
+        if (document.hidden || state.searchQuery || state.browseFilter || isGateOpen() || isVideoPlayerActive()
             || !hub || hub.style.display === 'none' || !isOnHomeRoute()
-            || document.body.classList.contains('streamflix-modal-open') || document.querySelector('.streamflix-modal-backdrop'));
+            || state.accountDropdownOpen || document.getElementById('streamflix-account-dropdown')
+            || document.body.classList.contains('streamflix-modal-open') || document.querySelector('.streamflix-modal-backdrop')) {
+            return true;
+        }
+        var heroEl = document.getElementById('streamflix-hero-billboard');
+        if (heroEl && heroEl.getBoundingClientRect) {
+            var rect = heroEl.getBoundingClientRect();
+            if (rect && rect.height > 0 && rect.bottom < 160) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /* Ambient colour: sample the backdrop and let the page below the hero take on its hue */

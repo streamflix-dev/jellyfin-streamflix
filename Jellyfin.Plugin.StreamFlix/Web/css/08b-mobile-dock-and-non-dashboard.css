@@ -68,9 +68,14 @@
 
     /* Lift Jellyfin's native Play On .nowPlayingBar and StreamFlix's remote cast bar above the floating mobile dock */
     html:not(.layout-tv) body.bfx-phone-mode.bfx-mobile-dock-ready:not(.bfx-tv-mode):not(.streamflix-in-video-player):not(.bfx-native-exo-playing):not(.streamflix-gate-locked):not(.bfx-admin-route) .nowPlayingBar,
+    html:not(.layout-tv) body.bfx-phone-mode.bfx-mobile-dock-ready:not(.bfx-tv-mode):not(.streamflix-in-video-player):not(.bfx-native-exo-playing):not(.streamflix-gate-locked):not(.bfx-admin-route) .nowPlayingBarPositionContainer,
     html:not(.layout-tv) body.bfx-phone-mode.bfx-mobile-dock-ready:not(.bfx-tv-mode):not(.streamflix-in-video-player):not(.bfx-native-exo-playing):not(.streamflix-gate-locked):not(.bfx-admin-route) #streamflix-remote-cast-bar {
         bottom: calc(78px + env(safe-area-inset-bottom, 0px)) !important;
         z-index: 9986 !important;
+    }
+    html:not(.layout-tv) body.bfx-phone-mode.bfx-mobile-dock-ready.bfx-has-miniplayer .nowPlayingBar,
+    html:not(.layout-tv) body.bfx-phone-mode.bfx-mobile-dock-ready.bfx-has-miniplayer .nowPlayingBarPositionContainer {
+        display: none !important;
     }
 
     /* Spring-animated gliding inner glass capsule behind the active tab */

@@ -947,7 +947,7 @@
         }
         var bar = document.getElementById('bfx-audio-miniplayer');
         var artUrl = getItemPosterUrl(cur, 240)
-            || (cur.AlbumId ? (apiBase() + '/Items/' + encodeURIComponent(cur.AlbumId) + '/Images/Primary?maxWidth=240&quality=85') : '');
+            || ((cur.AlbumId && cur.AlbumPrimaryImageTag) ? buildItemImageUrl(cur.AlbumId, 'Primary', 240, cur.AlbumPrimaryImageTag) : '');
         var artistOrAlbum = [
             Array.isArray(cur.Artists) && cur.Artists.length ? cur.Artists.join(', ') : (cur.AlbumArtist || ''),
             cur.Album || (cur.Type === 'AudioBook' ? 'Audiobook' : '')
@@ -1087,9 +1087,24 @@
 
         var artEl = bar.querySelector('#bfx-mp-art');
         if (artEl) {
-            artEl.innerHTML = artUrl
-                ? '<img src="' + escapeHtml(artUrl) + '" alt="" />'
-                : icon('play');
+            var artKey = String(cur.Id || '') + '|' + String(artUrl || '');
+            if (artEl.getAttribute('data-art-key') !== artKey) {
+                artEl.setAttribute('data-art-key', artKey);
+                var fallbackIcon = icon(cur.Type === 'AudioBook' ? 'headphones' : 'music');
+                if (artUrl) {
+                    artEl.innerHTML = '<img src="' + escapeHtml(artUrl) + '" alt="" />';
+                    var artImg = artEl.querySelector('img');
+                    if (artImg) {
+                        artImg.addEventListener('error', function () {
+                            if (artImg.parentNode === artEl) {
+                                artEl.innerHTML = fallbackIcon;
+                            }
+                        }, { once: true });
+                    }
+                } else {
+                    artEl.innerHTML = fallbackIcon;
+                }
+            }
         }
         var titleEl = bar.querySelector('#bfx-mp-title');
         if (titleEl) { titleEl.textContent = cur.Name || 'Untitled Track'; }

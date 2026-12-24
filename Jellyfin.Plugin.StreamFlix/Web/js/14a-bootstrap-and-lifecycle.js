@@ -1044,6 +1044,9 @@
             (window.requestAnimationFrame || setTimeout)(function () {
                 scrollQueued = false;
                 var t = ev && ev.target;
+                if (t && t.nodeType === 1 && t.closest && t.closest('#bfx-book-reader, #bfx-photo-lightbox, .streamflix-modal-backdrop')) {
+                    return;
+                }
                 var y = window.pageYOffset || (document.documentElement && document.documentElement.scrollTop) || 0;
                 if (t && t.nodeType === 1 && t !== document.documentElement && t !== document.body) {
                     if (t.scrollHeight - t.clientHeight < 40 || (t.classList && t.classList.contains('streamflix-carousel-track'))) {
@@ -1055,6 +1058,9 @@
                 if (scrolled !== Boolean(state.headerScrolled)) {
                     state.headerScrolled = scrolled;
                     document.body.classList.toggle('streamflix-scrolled', scrolled);
+                }
+                if (state.heroVideoActive && typeof heroHardPaused === 'function' && heroHardPaused() && typeof stopHeroVideoPreview === 'function') {
+                    stopHeroVideoPreview(false);
                 }
             });
         };

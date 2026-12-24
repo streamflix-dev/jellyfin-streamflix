@@ -95,7 +95,13 @@ body.bfx-active.bfx-dashboard-theme .skinHeader.focuscontainer-x.skinHeader-with
 body.bfx-active.bfx-dashboard-theme header.MuiAppBar-root .MuiToolbar-root {
     min-height: 58px !important;
     padding-left: 16px !important;
-    padding-right: 16px !important;
+    padding-right: 224px !important;
+    box-sizing: border-box !important;
+}
+@media (max-width: 1000px) {
+    body.bfx-active.bfx-dashboard-theme header.MuiAppBar-root .MuiToolbar-root {
+        padding-right: 88px !important;
+    }
 }
 
 body.bfx-active.bfx-dashboard-theme .skinHeader:not(.osdHeader) .mainDrawerButton,

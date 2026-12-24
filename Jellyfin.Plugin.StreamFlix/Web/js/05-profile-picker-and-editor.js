@@ -240,8 +240,9 @@
             var canDelete = isAdmin && profiles.length > 1 && !p.isOwner;
             var title = lockedOut ? (lockBadgeTitle || ('Locked to ' + lockLabel)) : (manage ? (canEditTile ? 'Edit ' + p.name : p.name) : 'Open ' + p.name);
 
+            var hasTileActionButtons = Boolean(manage && (isAdmin || canEditTile));
             return ''
-                + '<div class="streamflix-profile-tile' + (lockedOut ? ' streamflix-tile-locked' : '') + (p.isExternalUser ? ' streamflix-tile-external' : '') + '" tabindex="0" role="button" style="--i:' + idx + ';--pc:' + escapeHtml(p.color || '#E50914') + ';"'
+                + '<div class="streamflix-profile-tile' + (lockedOut ? ' streamflix-tile-locked' : '') + (p.isExternalUser ? ' streamflix-tile-external' : '') + '" tabindex="0" ' + (hasTileActionButtons ? 'role="group" aria-label="' + escapeHtml(title) + '"' : 'role="button"') + ' style="--i:' + idx + ';--pc:' + escapeHtml(p.color || '#E50914') + ';"'
                 + (manage && isAdmin ? ' draggable="true"' : '')
                 + ' data-profile-id="' + escapeHtml(p.id) + '" data-profile-idx="' + idx + '" title="' + escapeHtml(title) + '">'
                 + '  <div class="streamflix-profile-avatar" style="background:' + escapeHtml(p.color || '#E50914') + ';">'

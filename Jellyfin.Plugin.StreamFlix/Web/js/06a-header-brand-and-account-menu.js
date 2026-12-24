@@ -968,6 +968,9 @@
             return;
         }
         ensureSeerrReadyBadgeChecked();
+        if (typeof stopHeroVideoPreview === 'function') {
+            stopHeroVideoPreview(false);
+        }
         state.accountDropdownOpen = true;
         var btn = document.getElementById('streamflix-header-profile-btn');
         if (btn) {

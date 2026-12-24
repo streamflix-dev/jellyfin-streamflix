@@ -1764,9 +1764,10 @@
             return;
         }
         var iid = encodeURIComponent(item.Id);
+        var isEpisodeItem = String(item.Type || '') === 'Episode';
         var pMediaSegs = apiFetch('/MediaSegments/' + iid).catch(function () { return null; });
-        var pIntroV2 = apiFetch('/Episode/' + iid + '/IntroSkipperSegments').catch(function () { return null; });
-        var pIntroV1 = apiFetch('/Episode/' + iid + '/IntroTimestamps').catch(function () { return null; });
+        var pIntroV2 = isEpisodeItem ? apiFetch('/Episode/' + iid + '/IntroSkipperSegments').catch(function () { return null; }) : Promise.resolve(null);
+        var pIntroV1 = isEpisodeItem ? apiFetch('/Episode/' + iid + '/IntroTimestamps').catch(function () { return null; }) : Promise.resolve(null);
 
         Promise.all([pMediaSegs, pIntroV2, pIntroV1]).then(function (arr) {
             var parsed = parseAllSkipSegments(item, arr[0], arr[1], arr[2]);
