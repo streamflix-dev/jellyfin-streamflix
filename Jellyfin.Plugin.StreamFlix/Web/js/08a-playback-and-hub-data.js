@@ -1403,6 +1403,9 @@
     }
 
     function getHeroIntervalMs() {
+        if (typeof prefersReducedMotion === 'function' && prefersReducedMotion()) {
+            return 0;
+        }
         if (state.config && state.config.heroRotationSeconds !== undefined && state.config.heroRotationSeconds !== null) {
             var sec = Number(state.config.heroRotationSeconds);
             if (!isNaN(sec) && sec <= 0) {

@@ -130,13 +130,13 @@
         order: 2 !important;
     }
 
-    /* Hero Billboard: balanced mobile height so Continue Watching & Top Picks sit above the fold */
+    /* Hero Billboard: balanced mobile height with unobstructed 24px dot hit area above first row */
     #streamflix-hero-billboard {
         min-height: clamp(428px, 58vh, 500px) !important;
         min-height: clamp(428px, 58svh, 500px) !important;
-        margin-bottom: -20px !important;
+        margin-bottom: 0 !important;
         padding-top: var(--bfx-hero-pad-top, 128px) !important;
-        padding-bottom: 44px !important;
+        padding-bottom: 50px !important;
     }
     .streamflix-subnav.is-search-open + #streamflix-hero-billboard {
         padding-top: var(--bfx-hero-pad-top, 176px) !important;

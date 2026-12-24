@@ -243,16 +243,16 @@ public partial class StreamFlixController
     public async Task<ActionResult<object>> ImportAdminConfigBackup([FromBody] ImportConfigBackupRequest? request)
     {
         SetNoStoreSecurityHeaders();
-        if (request == null)
-        {
-            return BadRequest(new { message = "Missing backup JSON payload." });
-        }
-
         var config = Config;
         var caller = await GetCallerAsync(config).ConfigureAwait(false);
         if (!IsEffectiveActiveAdmin(caller))
         {
             return StatusCode(403, new { code = "admin_required", message = "Only an active Jellyfin administrator profile can import StreamFlix backups." });
+        }
+
+        if (request == null)
+        {
+            return BadRequest(new { message = "Missing backup JSON payload." });
         }
 
         var isLayoutOnly = string.Equals((request.ImportScope ?? string.Empty).Trim(), "layout", StringComparison.OrdinalIgnoreCase);

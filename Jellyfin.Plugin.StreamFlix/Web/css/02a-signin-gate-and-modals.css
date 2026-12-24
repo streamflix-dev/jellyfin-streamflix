@@ -797,6 +797,9 @@
     display: flex;
     flex-direction: column;
 }
+.streamflix-detail-modal:focus {
+    outline: none;
+}
 .streamflix-detail-scroll { overflow-y: auto; flex: 1; }
 .streamflix-detail-hero {
     position: relative;

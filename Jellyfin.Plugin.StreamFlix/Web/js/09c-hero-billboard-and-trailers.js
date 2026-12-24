@@ -542,12 +542,16 @@
 
             var heroEl = document.getElementById('streamflix-hero-billboard');
             var curHero = getActiveHeroItems();
+            var reducedNow = typeof prefersReducedMotion === 'function' && prefersReducedMotion();
             var curInterval = getHeroIntervalMs();
-            var trailerOnlyTick = curInterval <= 0 && Boolean(state.heroTrailerOnlyActive);
+            var trailerOnlyTick = !reducedNow && curInterval <= 0 && Boolean(state.heroTrailerOnlyActive);
             if (!heroEl || (curInterval <= 0 && !trailerOnlyTick)) {
                 clearInterval(state.heroTimer);
                 state.heroTimer = null;
                 state.heroTrailerOnlyActive = false;
+                if (reducedNow) {
+                    stopHeroVideoPreview(false);
+                }
                 if (heroEl && curInterval <= 0) {
                     heroEl.classList.add('is-static-rotation');
                     paintHeroProgress();
@@ -1152,6 +1156,9 @@
     }
 
     function canAutoplayHeroVideoPreview() {
+        if (typeof prefersReducedMotion === 'function' && prefersReducedMotion()) {
+            return false;
+        }
         if (!state.config || state.config.enableHeroTrailerPreview === false) {
             return false;
         }

@@ -169,5 +169,40 @@ export function runIssues61To67Checks() {
         }
     }
 
-    console.log('[PASS] Issues #61-#67 checks (docspinner/curtain hold, stuck loading gate, classic header brand, detectTvEnvironment, drawer logo spacing, onAuthenticated dedupe, ES5 terser minification) verified');
+    // #71 — prefers-reduced-motion VM behavioral check (disables hero auto-rotation & hero/hover trailer autoplay)
+    {
+        let reduced = true;
+        const js09c = readJs('09c-hero-billboard-and-trailers.js');
+        const js10 = readJs('10-personalized-rows-and-hover.js');
+        const ctx = vm.createContext({
+            window: {
+                innerWidth: 1440,
+                matchMedia: (q) => ({ matches: q === '(prefers-reduced-motion: reduce)' && reduced })
+            },
+            navigator: {},
+            state: {
+                config: { heroRotationSeconds: 9, enableHeroTrailerPreview: true, enableHoverVideoPreviews: true },
+                activeProfile: { autoplayPreviews: true }
+            },
+            heroHardPaused: () => false,
+            isGateOpen: () => false,
+            isVideoPlayerActive: () => false,
+            isMobileDockViewportActive: () => false
+        });
+        vm.runInContext(extractFunction(js04, 'prefersReducedMotion'), ctx);
+        vm.runInContext(extractFunction(js08a, 'getHeroIntervalMs'), ctx);
+        vm.runInContext(extractFunction(js09c, 'canAutoplayHeroVideoPreview'), ctx);
+        vm.runInContext(extractFunction(js10, 'canAutoplayHoverCardVideo'), ctx);
+
+        assert.equal(ctx.getHeroIntervalMs(), 0, '#71 VM: hero rotation interval must be 0 when prefers-reduced-motion: reduce');
+        assert.equal(ctx.canAutoplayHeroVideoPreview(), false, '#71 VM: hero trailer preview must be disabled under reduced motion');
+        assert.equal(ctx.canAutoplayHoverCardVideo(), false, '#71 VM: hover card video preview must be disabled under reduced motion');
+
+        reduced = false;
+        assert.equal(ctx.getHeroIntervalMs(), 9000, '#71 VM: hero rotation interval restores when reduced motion is off');
+        assert.equal(ctx.canAutoplayHeroVideoPreview(), true, '#71 VM: hero trailer preview restores when reduced motion is off');
+        assert.equal(ctx.canAutoplayHoverCardVideo(), true, '#71 VM: hover card video preview restores when reduced motion is off');
+    }
+
+    console.log('[PASS] Issues #61-#67 & #71 checks (docspinner/curtain hold, stuck loading gate, classic header brand, detectTvEnvironment, drawer logo spacing, onAuthenticated dedupe, ES5 terser minification, reduced motion) verified');
 }

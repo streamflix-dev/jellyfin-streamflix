@@ -203,6 +203,9 @@
     var PREVIEW_BLOCKER_SEL = '.streamflix-paddle, .streamflix-row-link';
 
     function canAutoplayHoverCardVideo() {
+        if (typeof prefersReducedMotion === 'function' && prefersReducedMotion()) {
+            return false;
+        }
         if (!state.config || state.config.enableHoverVideoPreviews === false) {
             return false;
         }
