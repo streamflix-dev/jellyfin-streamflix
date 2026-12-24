@@ -1059,6 +1059,15 @@
         return firstMoviesPos !== -1 && (firstSeriesPos === -1 || firstMoviesPos < firstSeriesPos);
     }
 
+    function hasHubViewsOfTypes(d, types) {
+        var views = (d && Array.isArray(d.views)) ? d.views : ((state.hubData && Array.isArray(state.hubData.views)) ? state.hubData.views : []);
+        return views.some(function (v) {
+            if (!v || !v.Id) { return false; }
+            var ct = String(v.CollectionType || '').toLowerCase();
+            return types.indexOf(ct) !== -1;
+        });
+    }
+
     function getConfiguredNavPills(d) {
         d = d || state.hubData || {};
         var cfg = state.config || {};
@@ -1133,6 +1142,13 @@
             var hasBooksTab = !(typeof isKidsProfileActive === 'function' && isKidsProfileActive())
                 && Boolean((Array.isArray(d.allBooks) && d.allBooks.length > 0) || (Array.isArray(d.resumeBookItems) && d.resumeBookItems.length > 0));
             pills.push({ id: 'books', label: sfT('nav_books'), hide: !hasBooksTab });
+        }
+        var navHubRestricted = typeof isMediaHubRestrictedSession === 'function' && isMediaHubRestrictedSession();
+        if (!hiddenBuiltInMap.music) {
+            pills.push({ id: 'music', label: sfT('nav_music'), hide: navHubRestricted || !hasHubViewsOfTypes(d, ['music', 'audiobooks']) });
+        }
+        if (!hiddenBuiltInMap.photos) {
+            pills.push({ id: 'photos', label: sfT('nav_photos'), hide: navHubRestricted || !hasHubViewsOfTypes(d, ['photos', 'homevideos']) });
         }
         if (!hiddenBuiltInMap.hot) {
             pills.push({ id: 'hot', label: sfT('nav_hot'), hide: !(d.allMovies.length || d.allSeries.length) });
@@ -1353,26 +1369,35 @@
             : getDefaultVisibleLibraryIdsMap(eligibleViews, hiddenMap);
 
         var isKidsNow = typeof isKidsProfileActive === 'function' && isKidsProfileActive();
+        var hubRestrictedNow = typeof isMediaHubRestrictedSession === 'function' && isMediaHubRestrictedSession();
         var hasBooksAvailable = !isKidsNow && Boolean(
             (Array.isArray(d.allBooks) && d.allBooks.length > 0)
             || (Array.isArray(d.resumeBookItems) && d.resumeBookItems.length > 0)
             || eligibleViews.some(function (v) { return String(v.CollectionType || '').toLowerCase() === 'books'; })
         );
+        var hasMusicAvailable = !hubRestrictedNow && (Boolean(hiddenMap.music) || hasHubViewsOfTypes(d, ['music', 'audiobooks']));
+        var hasPhotosAvailable = !hubRestrictedNow && (Boolean(hiddenMap.photos) || hasHubViewsOfTypes(d, ['photos', 'homevideos']));
         var builtIns = [
-            { id: 'series', label: 'Shows' },
-            { id: 'movies', label: 'Movies' }
+            { id: 'series', label: sfT('nav_shows') },
+            { id: 'movies', label: sfT('nav_movies') }
         ];
         if (hasBooksAvailable) {
-            builtIns.push({ id: 'books', label: 'Books' });
+            builtIns.push({ id: 'books', label: sfT('nav_books') });
         }
-        builtIns.push({ id: 'hot', label: 'New & Popular' });
+        if (hasMusicAvailable) {
+            builtIns.push({ id: 'music', label: sfT('nav_music') });
+        }
+        if (hasPhotosAvailable) {
+            builtIns.push({ id: 'photos', label: sfT('nav_photos') });
+        }
+        builtIns.push({ id: 'hot', label: sfT('nav_hot') });
         if (typeof isLiveTvEnabledForCurrentProfile === 'function' && isLiveTvEnabledForCurrentProfile()) {
-            builtIns.push({ id: 'livetv', label: 'Live TV' });
+            builtIns.push({ id: 'livetv', label: sfT('nav_livetv') });
         }
         builtIns.push(
-            { id: 'collections', label: 'Collections' },
-            { id: 'top10', label: 'Top 10' },
-            { id: 'mylist', label: 'My List' }
+            { id: 'collections', label: sfT('nav_collections') },
+            { id: 'top10', label: sfT('nav_top10') },
+            { id: 'mylist', label: sfT('nav_mylist') }
         );
 
         var draftNavHidden = {};

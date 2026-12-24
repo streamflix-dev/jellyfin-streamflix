@@ -1216,7 +1216,7 @@
 
     var SF_I18N = {
         en: {
-            nav_home: 'Home', nav_shows: 'Shows', nav_movies: 'Movies', nav_books: 'Books', nav_hot: 'New & Popular',
+            nav_home: 'Home', nav_shows: 'Shows', nav_movies: 'Movies', nav_books: 'Books', nav_music: 'Music', nav_photos: 'Photos', nav_hot: 'New & Popular',
             nav_livetv: 'Live TV', nav_collections: 'Collections', nav_top10: 'Top 10', nav_mylist: 'My List',
             nav_search: 'Search', nav_new_hot: 'New & Hot',
             surprise_me: 'Surprise Me', play: 'Play', resume: 'Resume', more_info: 'More Info',
@@ -1247,7 +1247,7 @@
             ready_badge: '{n} Ready', upload_photo: 'Upload Photo', remove_photo: 'Remove Photo', unwatched: 'Unwatched', all: 'All'
         },
         es: {
-            nav_home: 'Inicio', nav_shows: 'Series', nav_movies: 'Películas', nav_books: 'Libros', nav_hot: 'Novedades populares',
+            nav_home: 'Inicio', nav_shows: 'Series', nav_movies: 'Películas', nav_books: 'Libros', nav_music: 'Música', nav_photos: 'Fotos', nav_hot: 'Novedades populares',
             nav_livetv: 'TV en vivo', nav_collections: 'Colecciones', nav_top10: 'Top 10', nav_mylist: 'Mi lista',
             nav_search: 'Buscar', nav_new_hot: 'Novedades',
             surprise_me: 'Sorpréndeme', play: 'Reproducir', resume: 'Reanudar', more_info: 'Más información',
@@ -1278,7 +1278,7 @@
             ready_badge: '{n} listos', upload_photo: 'Subir foto', remove_photo: 'Quitar foto', unwatched: 'No vistos', all: 'Todo'
         },
         fr: {
-            nav_home: 'Accueil', nav_shows: 'Séries', nav_movies: 'Films', nav_books: 'Livres', nav_hot: 'Nouveautés',
+            nav_home: 'Accueil', nav_shows: 'Séries', nav_movies: 'Films', nav_books: 'Livres', nav_music: 'Musique', nav_photos: 'Photos', nav_hot: 'Nouveautés',
             nav_livetv: 'TV en direct', nav_collections: 'Collections', nav_top10: 'Top 10', nav_mylist: 'Ma liste',
             nav_search: 'Rechercher', nav_new_hot: 'Nouveautés',
             surprise_me: 'Surprenez-moi', play: 'Lecture', resume: 'Reprendre', more_info: 'Plus d\'infos',
@@ -1309,7 +1309,7 @@
             ready_badge: '{n} prêts', upload_photo: 'Importer une photo', remove_photo: 'Retirer la photo', unwatched: 'Non vus', all: 'Tout'
         },
         de: {
-            nav_home: 'Startseite', nav_shows: 'Serien', nav_movies: 'Filme', nav_books: 'Bücher', nav_hot: 'Neu & beliebt',
+            nav_home: 'Startseite', nav_shows: 'Serien', nav_movies: 'Filme', nav_books: 'Bücher', nav_music: 'Musik', nav_photos: 'Fotos', nav_hot: 'Neu & beliebt',
             nav_livetv: 'Live-TV', nav_collections: 'Sammlungen', nav_top10: 'Top 10', nav_mylist: 'Meine Liste',
             nav_search: 'Suche', nav_new_hot: 'Neu & beliebt',
             surprise_me: 'Überrasch mich', play: 'Abspielen', resume: 'Fortsetzen', more_info: 'Weitere Infos',
@@ -1340,7 +1340,7 @@
             ready_badge: '{n} bereit', upload_photo: 'Foto hochladen', remove_photo: 'Foto entfernen', unwatched: 'Ungesehen', all: 'Alle'
         },
         pt: {
-            nav_home: 'Início', nav_shows: 'Séries', nav_movies: 'Filmes', nav_books: 'Livros', nav_hot: 'Bombando',
+            nav_home: 'Início', nav_shows: 'Séries', nav_movies: 'Filmes', nav_books: 'Livros', nav_music: 'Música', nav_photos: 'Fotos', nav_hot: 'Bombando',
             nav_livetv: 'TV ao vivo', nav_collections: 'Coleções', nav_top10: 'Top 10', nav_mylist: 'Minha lista',
             nav_search: 'Buscar', nav_new_hot: 'Novidades',
             surprise_me: 'Surpreenda-me', play: 'Assistir', resume: 'Continuar', more_info: 'Mais informações',
@@ -1371,7 +1371,7 @@
             ready_badge: '{n} prontos', upload_photo: 'Enviar foto', remove_photo: 'Remover foto', unwatched: 'Não assistidos', all: 'Tudo'
         },
         it: {
-            nav_home: 'Home', nav_shows: 'Serie TV', nav_movies: 'Film', nav_books: 'Libri', nav_hot: 'Nuovi e popolari',
+            nav_home: 'Home', nav_shows: 'Serie TV', nav_movies: 'Film', nav_books: 'Libri', nav_music: 'Musica', nav_photos: 'Foto', nav_hot: 'Nuovi e popolari',
             nav_livetv: 'TV dal vivo', nav_collections: 'Collezioni', nav_top10: 'Top 10', nav_mylist: 'La mia lista',
             nav_search: 'Cerca', nav_new_hot: 'Novità',
             surprise_me: 'Sorprendimi', play: 'Riproduci', resume: 'Riprendi', more_info: 'Altre info',
@@ -1402,7 +1402,7 @@
             ready_badge: '{n} pronti', upload_photo: 'Carica foto', remove_photo: 'Rimuovi foto', unwatched: 'Non visti', all: 'Tutti'
         },
         nl: {
-            nav_home: 'Home', nav_shows: 'Series', nav_movies: 'Films', nav_books: 'Boeken', nav_hot: 'Nieuw & populair',
+            nav_home: 'Home', nav_shows: 'Series', nav_movies: 'Films', nav_books: 'Boeken', nav_music: 'Muziek', nav_photos: 'Foto\'s', nav_hot: 'Nieuw & populair',
             nav_livetv: 'Live-tv', nav_collections: 'Collecties', nav_top10: 'Top 10', nav_mylist: 'Mijn lijst',
             nav_search: 'Zoeken', nav_new_hot: 'Nieuw',
             surprise_me: 'Verras mij', play: 'Afspelen', resume: 'Hervatten', more_info: 'Meer info',
@@ -1433,7 +1433,7 @@
             ready_badge: '{n} klaar', upload_photo: 'Foto uploaden', remove_photo: 'Foto verwijderen', unwatched: 'Onbekeken', all: 'Alles'
         },
         pl: {
-            nav_home: 'Strona główna', nav_shows: 'Seriale', nav_movies: 'Filmy', nav_books: 'Książki', nav_hot: 'Nowe i popularne',
+            nav_home: 'Strona główna', nav_shows: 'Seriale', nav_movies: 'Filmy', nav_books: 'Książki', nav_music: 'Muzyka', nav_photos: 'Zdjęcia', nav_hot: 'Nowe i popularne',
             nav_livetv: 'TV na żywo', nav_collections: 'Kolekcje', nav_top10: 'Top 10', nav_mylist: 'Moja lista',
             nav_search: 'Szukaj', nav_new_hot: 'Nowości',
             surprise_me: 'Zaskocz mnie', play: 'Odtwórz', resume: 'Wznów', more_info: 'Więcej informacji',
@@ -1464,7 +1464,7 @@
             ready_badge: '{n} gotowe', upload_photo: 'Prześlij zdjęcie', remove_photo: 'Usuń zdjęcie', unwatched: 'Nieobejrzane', all: 'Wszystko'
         },
         ru: {
-            nav_home: 'Главная', nav_shows: 'Сериалы', nav_movies: 'Фильмы', nav_books: 'Книги', nav_hot: 'Новинки и популярное',
+            nav_home: 'Главная', nav_shows: 'Сериалы', nav_movies: 'Фильмы', nav_books: 'Книги', nav_music: 'Музыка', nav_photos: 'Фото', nav_hot: 'Новинки и популярное',
             nav_livetv: 'ТВ-эфир', nav_collections: 'Коллекции', nav_top10: 'Топ-10', nav_mylist: 'Мой список',
             nav_search: 'Поиск', nav_new_hot: 'Новинки',
             surprise_me: 'Удиви меня', play: 'Смотреть', resume: 'Продолжить', more_info: 'Подробнее',
@@ -1495,7 +1495,7 @@
             ready_badge: '{n} готово', upload_photo: 'Загрузить фото', remove_photo: 'Удалить фото', unwatched: 'Непросмотренные', all: 'Все'
         },
         tr: {
-            nav_home: 'Ana Sayfa', nav_shows: 'Diziler', nav_movies: 'Filmler', nav_books: 'Kitaplar', nav_hot: 'Yeni ve Popüler',
+            nav_home: 'Ana Sayfa', nav_shows: 'Diziler', nav_movies: 'Filmler', nav_books: 'Kitaplar', nav_music: 'Müzik', nav_photos: 'Fotoğraflar', nav_hot: 'Yeni ve Popüler',
             nav_livetv: 'Canlı TV', nav_collections: 'Koleksiyonlar', nav_top10: 'Top 10', nav_mylist: 'Listem',
             nav_search: 'Ara', nav_new_hot: 'Yeni',
             surprise_me: 'Şaşırt Beni', play: 'Oynat', resume: 'Devam Et', more_info: 'Daha Fazla Bilgi',
@@ -1526,7 +1526,7 @@
             ready_badge: '{n} Hazır', upload_photo: 'Fotoğraf Yükle', remove_photo: 'Fotoğrafı Kaldır', unwatched: 'İzlenmeyenler', all: 'Tümü'
         },
         ja: {
-            nav_home: 'ホーム', nav_shows: 'シリーズ', nav_movies: '映画', nav_books: '本', nav_hot: '新着＆人気',
+            nav_home: 'ホーム', nav_shows: 'シリーズ', nav_movies: '映画', nav_books: '本', nav_music: '音楽', nav_photos: '写真', nav_hot: '新着＆人気',
             nav_livetv: 'ライブTV', nav_collections: 'コレクション', nav_top10: 'トップ10', nav_mylist: 'マイリスト',
             nav_search: '検索', nav_new_hot: '新着',
             surprise_me: 'おまかせ再生', play: '再生', resume: '続きから再生', more_info: '詳細情報',
@@ -1557,7 +1557,7 @@
             ready_badge: '{n}件 準備完了', upload_photo: '写真をアップロード', remove_photo: '写真を削除', unwatched: '未視聴', all: 'すべて'
         },
         ko: {
-            nav_home: '홈', nav_shows: '시리즈', nav_movies: '영화', nav_books: '도서', nav_hot: 'NEW! 요즘 대세',
+            nav_home: '홈', nav_shows: '시리즈', nav_movies: '영화', nav_books: '도서', nav_music: '음악', nav_photos: '사진', nav_hot: 'NEW! 요즘 대세',
             nav_livetv: '실시간 TV', nav_collections: '컬렉션', nav_top10: 'TOP 10', nav_mylist: '내가 찜한 리스트',
             nav_search: '검색', nav_new_hot: '대세 콘텐츠',
             surprise_me: '랜덤 추천', play: '재생', resume: '이어보기', more_info: '상세 정보',
@@ -1588,7 +1588,7 @@
             ready_badge: '{n}개 준비됨', upload_photo: '사진 업로드', remove_photo: '사진 제거', unwatched: '미시청', all: '전체'
         },
         zh: {
-            nav_home: '首页', nav_shows: '剧集', nav_movies: '电影', nav_books: '图书', nav_hot: '最新热播',
+            nav_home: '首页', nav_shows: '剧集', nav_movies: '电影', nav_books: '图书', nav_music: '音乐', nav_photos: '照片', nav_hot: '最新热播',
             nav_livetv: '直播电视', nav_collections: '合集', nav_top10: '热门前10', nav_mylist: '我的片单',
             nav_search: '搜索', nav_new_hot: '热播',
             surprise_me: '随机推荐', play: '播放', resume: '继续播放', more_info: '更多信息',
@@ -1619,7 +1619,7 @@
             ready_badge: '{n} 部已就绪', upload_photo: '上传照片', remove_photo: '移除照片', unwatched: '未观看', all: '全部'
         },
         ar: {
-            nav_home: 'الرئيسية', nav_shows: 'مسلسلات', nav_movies: 'أفلام', nav_books: 'الكتب', nav_hot: 'جديد ورائج',
+            nav_home: 'الرئيسية', nav_shows: 'مسلسلات', nav_movies: 'أفلام', nav_books: 'الكتب', nav_music: 'الموسيقى', nav_photos: 'الصور', nav_hot: 'جديد ورائج',
             nav_livetv: 'بث مباشر', nav_collections: 'مجموعات', nav_top10: 'أفضل 10', nav_mylist: 'قائمتي',
             nav_search: 'بحث', nav_new_hot: 'رائج',
             surprise_me: 'فاجئني', play: 'تشغيل', resume: 'استئناف', more_info: 'مزيد من المعلومات',

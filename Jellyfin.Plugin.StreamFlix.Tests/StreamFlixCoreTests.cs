@@ -46,11 +46,11 @@ public partial class StreamFlixCoreTests
     }
 
     [Fact]
-    public void NormalizeNavHiddenBuiltIns_PreservesLiveTvAndBooksAndStripsInvalidEntries()
+    public void NormalizeNavHiddenBuiltIns_PreservesLiveTvBooksMusicPhotosAndStripsInvalidEntries()
     {
         var normalized = StreamFlixController.NormalizeNavHiddenBuiltIns(
-            new[] { "Series", " livetv ", "MOVIES", "BOOKS", "unknown_tab", string.Empty, null, "LIVETV", "hot" });
-        Assert.Equal(new[] { "series", "livetv", "movies", "books", "hot" }, normalized);
+            new[] { "Series", " livetv ", "MOVIES", "BOOKS", "Music", "PHOTOS", "unknown_tab", string.Empty, null, "LIVETV", "music", "hot" });
+        Assert.Equal(new[] { "series", "livetv", "movies", "books", "music", "photos", "hot" }, normalized);
         Assert.Empty(StreamFlixController.NormalizeNavHiddenBuiltIns(null));
     }
 

@@ -1640,6 +1640,41 @@
         return { html: pillsHtml, hasStrip: false, prefs: prefs };
     }
 
+    function buildCardFallbackHtml(item, titleOverride, isWide, hasArtwork) {
+        var label = titleOverride || (item && item.Name) || 'Untitled';
+        if (hasArtwork) {
+            return '<div class="streamflix-card-fallback is-img-backed' + (isWide ? ' is-wide' : '') + '" aria-hidden="true">'
+                + (!isWide ? ('<span class="bfx-fb-title">' + escapeHtml(label) + '</span>') : '')
+                + '</div>';
+        }
+        var t = String((item && item.Type) || '');
+        var glyph = t === 'Book' ? 'book'
+            : ((t === 'Series' || t === 'Episode' || t === 'TvChannel' || t === 'Program') ? 'tv'
+                : (t === 'AudioBook' ? 'headphones'
+                    : ((t === 'MusicAlbum' || t === 'Audio') ? 'music'
+                        : (t === 'BoxSet' ? 'sliders' : 'film'))));
+        var year = (item && item.ProductionYear) ? String(item.ProductionYear) : '';
+        var typeTag = t === 'Movie' ? 'Film'
+            : (t === 'Book' ? (year ? '' : 'Book')
+                : (t === 'Series' ? 'Series'
+                    : (t === 'Episode' ? 'Episode'
+                        : (t === 'TvChannel' ? 'Channel'
+                            : (t === 'Program' ? 'Live'
+                                : (t === 'BoxSet' ? 'Collection'
+                                    : (t === 'AudioBook' ? 'Audiobook'
+                                        : (t === 'MusicAlbum' || t === 'PhotoAlbum' ? 'Album'
+                                            : (t === 'Audio' ? 'Audio'
+                                                : (t === 'Photo' ? 'Photo'
+                                                    : (t === 'Video' ? 'Video' : '')))))))))));
+        var meta = [year, typeTag].filter(Boolean).join(' · ');
+        return ''
+            + '<div class="streamflix-card-fallback' + (isWide ? ' is-wide' : '') + '" aria-hidden="true">'
+            + '  <span class="bfx-fb-icon">' + icon(glyph) + '</span>'
+            + (!isWide ? '  <span class="bfx-fb-title">' + escapeHtml(label) + '</span>' : '')
+            + (!isWide && meta ? '  <span class="bfx-fb-meta">' + escapeHtml(meta) + '</span>' : '')
+            + '</div>';
+    }
+
     function buildPosterCardHtml(item) {
         if (!item || !item.Id) {
             return '';
@@ -1691,7 +1726,7 @@
             return ''
                 + '<div class="streamflix-poster-card' + (isBook ? ' is-book-card' : '') + (bookBarPct > 0 ? ' has-progress' : '') + '" data-item-id="' + escapeHtml(item.Id) + '" tabindex="0" role="button" aria-label="' + escapeHtml((topRank ? '#' + topRank + ' ' : '') + item.Name) + '">'
                 + '  <div class="streamflix-poster-img-wrap' + (specBadgeRes.hasStrip ? ' has-spec-strip' : '') + '">'
-                + '    <div class="streamflix-card-fallback">' + escapeHtml(item.Name) + '</div>'
+                + '    ' + buildCardFallbackHtml(item, null, false, Boolean(posterUrl))
                 + (posterUrl ? '    <img class="streamflix-poster-img" loading="lazy" src="' + escapeHtml(posterUrl) + '" alt="" data-bfx-img="fade" />' : '')
                 + specBadgeRes.html
                 + topLeftHtml
@@ -1737,8 +1772,8 @@
             return ''
                 + '<div class="streamflix-wide-card' + (pct > 0 ? ' has-progress' : '') + '" data-item-id="' + escapeHtml(item.Id) + '" tabindex="0" role="button" aria-label="' + escapeHtml(title) + '">'
                 + '  <div class="streamflix-wide-img-wrap' + (specBadgeRes.hasStrip ? ' has-spec-strip' : '') + '">'
-                + '    <div class="streamflix-card-fallback">' + escapeHtml(title) + '</div>'
-                + '    <img class="streamflix-wide-img" loading="lazy" src="' + escapeHtml(backdropUrl) + '" alt="" data-bfx-img="fade" />'
+                + '    ' + buildCardFallbackHtml(item, title, true, Boolean(backdropUrl))
+                + (backdropUrl ? '    <img class="streamflix-wide-img" loading="lazy" src="' + escapeHtml(backdropUrl) + '" alt="" data-bfx-img="fade" />' : '')
                 + '    <div class="streamflix-wide-scrim"></div>'
                 + specBadgeRes.html
                 + '    <button type="button" class="streamflix-wide-play" data-action="play" title="' + (pct > 0 ? 'Resume' : 'Play') + '" aria-label="Play">' + icon('play') + '</button>'
@@ -1771,7 +1806,7 @@
                 + '<div class="streamflix-top10-card" data-rank="' + rank + '" data-item-id="' + escapeHtml(item.Id) + '" tabindex="0" role="button" aria-label="' + escapeHtml('#' + rank + ' ' + item.Name) + '">'
                 + '  <span class="streamflix-top10-num" aria-hidden="true">' + rank + '</span>'
                 + '  <div class="streamflix-top10-poster' + (specBadgeRes.hasStrip ? ' has-spec-strip' : '') + '">'
-                + '    <div class="streamflix-card-fallback">' + escapeHtml(item.Name) + '</div>'
+                + '    ' + buildCardFallbackHtml(item, null, false, Boolean(posterUrl))
                 + (posterUrl ? '    <img loading="lazy" src="' + escapeHtml(posterUrl) + '" alt="" data-bfx-img="fade" />' : '')
                 + specBadgeRes.html
                 + (showStatus ? ('    <span class="streamflix-top10-rank-badge" aria-hidden="true">#' + rank + '</span>') : '')
@@ -1805,10 +1840,13 @@
                 var sub = it.SeriesName
                     ? ('S' + (it.ParentIndexNumber || 1) + ' E' + (it.IndexNumber || 1) + ' · ' + (it.Name || '') + (pct ? ' (' + pct + '%)' : ''))
                     : ((it.ProductionYear ? it.ProductionYear + ' · ' : '') + (pct ? pct + '% watched' : 'Started'));
+                var cwThumbUrl = getItemBackdropUrl(it, 320);
                 return ''
                     + '<label class="bfx-cw-row' + (checked ? ' is-checked' : '') + '">'
                     + '  <input type="checkbox" data-cw-id="' + escapeHtml(nid) + '"' + (checked ? ' checked' : '') + ' />'
-                    + '  <img class="bfx-cw-thumb" src="' + escapeHtml(getItemBackdropUrl(it, 320)) + '" alt="" data-bfx-img="fade" />'
+                    + (cwThumbUrl
+                        ? '  <img class="bfx-cw-thumb" src="' + escapeHtml(cwThumbUrl) + '" alt="" data-bfx-img="fade" />'
+                        : '  <span class="bfx-cw-thumb bfx-cw-thumb-fallback" aria-hidden="true">' + icon('film') + '</span>')
                     + '  <span class="bfx-cw-meta">'
                     + '    <span class="bfx-cw-title">' + escapeHtml(title) + '</span>'
                     + '    <span class="bfx-cw-sub">' + escapeHtml(sub) + '</span>'

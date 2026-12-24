@@ -45,6 +45,8 @@
                     { id: 'series', label: 'Shows' },
                     { id: 'movies', label: 'Movies' },
                     { id: 'books', label: 'Books' },
+                    { id: 'music', label: 'Music' },
+                    { id: 'photos', label: 'Photos' },
                     { id: 'hot', label: 'New & Popular' },
                     { id: 'livetv', label: 'Live TV' },
                     { id: 'collections', label: 'Collections' },
@@ -71,7 +73,7 @@
                 }
 
                 function buildDefaultAdminNavOrder() {
-                    var pre = ['series', 'movies', 'books', 'hot', 'livetv'];
+                    var pre = ['series', 'movies', 'books', 'music', 'photos', 'hot', 'livetv'];
                     var libs = availableLibraries
                         .map(function (lib) {
                             var norm = normalizeIdKey(lib.id);
@@ -246,20 +248,35 @@
                     }
                 }
 
-                function getAdminOrderedBuiltIns(includeHiddenLiveTv) {
+                function isAdminBuiltInNavVisible(id) {
                     var liveTvOn = Boolean($('#EnableLiveTv') && $('#EnableLiveTv').checked);
+                    if (id === 'livetv') {
+                        return liveTvOn;
+                    }
+                    if (id === 'music') {
+                        return hasMusicLibraries || selectedNavHiddenBuiltIns.indexOf('music') !== -1;
+                    }
+                    if (id === 'photos') {
+                        return hasPhotosLibraries || selectedNavHiddenBuiltIns.indexOf('photos') !== -1;
+                    }
+                    return true;
+                }
+
+                function getAdminOrderedBuiltIns(includeHidden) {
                     var labelMap = {};
                     CANONICAL_NAV_BUILTINS.forEach(function (b) { labelMap[b.id] = b.label; });
                     var ordered = [];
                     currentNavOrder.forEach(function (tok) {
-                        if (labelMap[tok] && (includeHiddenLiveTv || tok !== 'livetv' || liveTvOn)) {
-                            ordered.push({ id: tok, label: labelMap[tok], visible: tok !== 'livetv' || liveTvOn });
+                        var vis = isAdminBuiltInNavVisible(tok);
+                        if (labelMap[tok] && (includeHidden || vis)) {
+                            ordered.push({ id: tok, label: labelMap[tok], visible: vis });
                         }
                     });
                     CANONICAL_NAV_BUILTINS.forEach(function (b) {
                         var exists = ordered.some(function (x) { return x.id === b.id; });
-                        if (!exists && (includeHiddenLiveTv || b.id !== 'livetv' || liveTvOn)) {
-                            ordered.push({ id: b.id, label: b.label, visible: b.id !== 'livetv' || liveTvOn });
+                        var vis = isAdminBuiltInNavVisible(b.id);
+                        if (!exists && (includeHidden || vis)) {
+                            ordered.push({ id: b.id, label: b.label, visible: vis });
                         }
                     });
                     return ordered;
@@ -437,7 +454,6 @@
                         return;
                     }
                     var showLibsOn = Boolean($('#ShowLibrariesInNav') && $('#ShowLibrariesInNav').checked);
-                    var liveTvOn = Boolean($('#EnableLiveTv') && $('#EnableLiveTv').checked);
                     var hiddenMap = {};
                     getUncheckedNavBuiltIns().forEach(function (id) { hiddenMap[id] = true; });
 
@@ -475,7 +491,7 @@
                     var activePills = [];
                     currentNavOrder.forEach(function (tok) {
                         if (builtInLabelMap[tok]) {
-                            if (tok === 'livetv' && !liveTvOn) {
+                            if (!isAdminBuiltInNavVisible(tok)) {
                                 return;
                             }
                             if (!hiddenMap[tok] && !suppressBuiltIn[tok]) {
@@ -523,14 +539,13 @@
                 }
 
                 function getUncheckedNavBuiltIns() {
-                    var liveTvOn = Boolean($('#EnableLiveTv') && $('#EnableLiveTv').checked);
                     var out = [];
                     Array.prototype.forEach.call(page.querySelectorAll('input[data-nav-builtin]'), function (cb) {
                         var id = cb.getAttribute('data-nav-builtin');
-                        if (id === 'livetv' && !liveTvOn) {
+                        if (!id || !isAdminBuiltInNavVisible(id)) {
                             return;
                         }
-                        if (!cb.checked && id) {
+                        if (!cb.checked) {
                             out.push(id);
                         }
                     });
@@ -564,6 +579,14 @@
                         : window.fetch('/Library/VirtualFolders', { headers: { 'Accept': 'application/json' } }).then(function (r) { return r.ok ? r.json() : []; });
                     return fetchFolders.then(function (folders) {
                         var list = Array.isArray(folders) ? folders : [];
+                        hasMusicLibraries = list.some(function (f) {
+                            var ct = String((f && f.CollectionType) || '').toLowerCase();
+                            return ct === 'music' || ct === 'audiobooks';
+                        });
+                        hasPhotosLibraries = list.some(function (f) {
+                            var ct = String((f && f.CollectionType) || '').toLowerCase();
+                            return ct === 'photos' || ct === 'homevideos';
+                        });
                         availableLibraries = list
                             .map(function (f) {
                                 var cType = String(f.CollectionType || '').toLowerCase();
@@ -575,7 +598,7 @@
                                 };
                             })
                             .filter(function (f) {
-                                return f.id && f.rawType !== 'music' && f.rawType !== 'photos' && f.rawType !== 'playlists' && f.rawType !== 'livetv';
+                                return f.id && f.rawType !== 'music' && f.rawType !== 'audiobooks' && f.rawType !== 'photos' && f.rawType !== 'homevideos' && f.rawType !== 'playlists' && f.rawType !== 'livetv';
                             });
                         heroLibrariesLoaded = true;
                         normalizeAdminNavOrder(currentNavOrder);

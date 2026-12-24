@@ -1663,7 +1663,7 @@
     function buildMusicSquareCardHtml(item, kind) {
         var isArtist = kind === 'artist';
         var artUrl = getItemPosterUrl(item, 360)
-            || (item.AlbumId ? buildItemImageUrl(item.AlbumId, 'Primary', 360) : '');
+            || ((item.AlbumId && item.AlbumPrimaryImageTag) ? buildItemImageUrl(item.AlbumId, 'Primary', 360, item.AlbumPrimaryImageTag) : '');
         var sub = isArtist
             ? ((Array.isArray(item.Genres) && item.Genres.length) ? item.Genres.slice(0, 2).join(' · ') : 'Artist')
             : (item.Type === 'AudioBook'
@@ -1673,7 +1673,7 @@
             ? Math.min(100, Math.max(2, Math.round(item.UserData.PlayedPercentage)))
             : 0;
         return ''
-            + '<div class="bfx-mh-card' + (isArtist ? ' is-artist' : '') + '" tabindex="0" role="button" data-mh-kind="' + escapeHtml(kind) + '" data-mh-id="' + escapeHtml(item.Id) + '">'
+            + '<div class="bfx-mh-card' + (isArtist ? ' is-artist' : '') + '" tabindex="0" role="' + (isArtist ? 'button' : 'group') + '" aria-label="' + escapeHtml(item.Name || 'Untitled') + '" data-mh-kind="' + escapeHtml(kind) + '" data-mh-id="' + escapeHtml(item.Id) + '">'
             + '  <div class="bfx-mh-art-wrap' + (isArtist ? ' is-round' : '') + '">'
             + (artUrl
                 ? '    <img loading="lazy" src="' + escapeHtml(artUrl) + '" alt="' + escapeHtml(item.Name || '') + '" data-bfx-img="fade" />'
@@ -1868,6 +1868,7 @@
             };
             card.addEventListener('click', openCard);
             card.addEventListener('keydown', function (ev) {
+                if (ev.target !== card) { return; }
                 if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); openCard(); }
             });
         });
@@ -1925,6 +1926,7 @@
 
         var modal = openModal(
             '<div class="bfx-mh-modal">'
+            + '  <button type="button" class="streamflix-detail-close bfx-mh-modal-close" id="bfx-al-close" aria-label="Close">' + icon('close') + '</button>'
             + '  <div class="bfx-mh-modal-head">'
             + '    <div class="bfx-mh-modal-cover">' + (artUrl ? ('<img src="' + escapeHtml(artUrl) + '" alt="" />') : icon('music')) + '</div>'
             + '    <div class="bfx-mh-modal-info">'
@@ -1946,6 +1948,8 @@
         );
 
         var loadedTracks = [];
+        var alCloseBtn = modal.modal.querySelector('#bfx-al-close');
+        if (alCloseBtn) { alCloseBtn.addEventListener('click', function () { modal.close(); }); }
         var artistBtn = modal.modal.querySelector('#bfx-al-artist-btn');
         if (artistBtn && artistId) {
             artistBtn.addEventListener('click', function () {
@@ -1992,6 +1996,7 @@
         var artUrl = getItemPosterUrl(artist, 420);
         var modal = openModal(
             '<div class="bfx-mh-modal">'
+            + '  <button type="button" class="streamflix-detail-close bfx-mh-modal-close" id="bfx-ar-close" aria-label="Close">' + icon('close') + '</button>'
             + '  <div class="bfx-mh-modal-head">'
             + '    <div class="bfx-mh-modal-cover is-round">' + (artUrl ? ('<img src="' + escapeHtml(artUrl) + '" alt="" />') : icon('user')) + '</div>'
             + '    <div class="bfx-mh-modal-info">'
@@ -2011,6 +2016,8 @@
 
         var uid = encodeURIComponent(auth.userId);
         var topTracks = [];
+        var arCloseBtn = modal.modal.querySelector('#bfx-ar-close');
+        if (arCloseBtn) { arCloseBtn.addEventListener('click', function () { modal.close(); }); }
         modal.modal.querySelector('#bfx-ar-play').addEventListener('click', function () {
             if (topTracks.length) { playStreamFlixAudioQueue(topTracks, 0, { shuffle: false }); }
         });
@@ -2057,9 +2064,14 @@
                 });
             });
             Array.prototype.forEach.call(host.querySelectorAll('[data-mh-kind="album"]'), function (c) {
-                c.addEventListener('click', function () {
+                var openArtistAlbum = function () {
                     var al = alMap[c.getAttribute('data-mh-id')];
                     if (al) { modal.close(); openMusicAlbumDetailModal(al); }
+                };
+                c.addEventListener('click', openArtistAlbum);
+                c.addEventListener('keydown', function (ev) {
+                    if (ev.target !== c) { return; }
+                    if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); openArtistAlbum(); }
                 });
             });
             bindTrackListRows(host, topTracks.slice(0, 15));
@@ -2603,7 +2615,10 @@
 
         var modal = openModal(
             '<div class="bfx-pl-modal">'
-            + '  <h2 class="streamflix-modal-title">' + escapeHtml(heading) + '</h2>'
+            + '  <div class="bfx-pl-modal-head">'
+            + '    <h2 class="streamflix-modal-title">' + escapeHtml(heading) + '</h2>'
+            + '    <button type="button" class="streamflix-detail-close bfx-modal-close-inline bfx-notif-close" id="bfx-pl-close" aria-label="Close">' + icon('close') + '</button>'
+            + '  </div>'
             + '  <form id="bfx-pl-create-form" class="bfx-pl-create-row">'
             + '    <input type="text" id="bfx-pl-new-name" class="streamflix-input" maxlength="80" placeholder="New playlist name…" required />'
             + '    <select id="bfx-pl-new-type" class="streamflix-input bfx-pl-type-sel" aria-label="Playlist type">'
@@ -2620,6 +2635,8 @@
             { className: 'streamflix-modal-sm' }
         );
 
+        var plCloseBtn = modal.modal.querySelector('#bfx-pl-close');
+        if (plCloseBtn) { plCloseBtn.addEventListener('click', function () { modal.close(); }); }
         var form = modal.modal.querySelector('#bfx-pl-create-form');
         form.addEventListener('submit', function (ev) {
             ev.preventDefault();
@@ -2699,6 +2716,7 @@
 
         var modal = openModal(
             '<div class="bfx-mh-modal">'
+            + '  <button type="button" class="streamflix-detail-close bfx-mh-modal-close" id="bfx-pld-close" aria-label="Close">' + icon('close') + '</button>'
             + '  <div class="bfx-mh-modal-head">'
             + '    <div class="bfx-mh-modal-cover">' + (getItemPosterUrl(playlist, 320) ? ('<img src="' + escapeHtml(getItemPosterUrl(playlist, 320)) + '" alt="" />') : icon('listMusic')) + '</div>'
             + '    <div class="bfx-mh-modal-info">'
@@ -2721,6 +2739,9 @@
                 }
             }
         );
+
+        var pldCloseBtn = modal.modal.querySelector('#bfx-pld-close');
+        if (pldCloseBtn) { pldCloseBtn.addEventListener('click', function () { modal.close(); }); }
 
         function playPlaylistOrder(shuffled) {
             if (!plItems.length) { return; }
@@ -2758,7 +2779,7 @@
                 return;
             }
             host.innerHTML = '<div class="bfx-trk-list">' + plItems.map(function (it, idx) {
-                var thumb = getItemPosterUrl(it, 120) || (it.AlbumId ? buildItemImageUrl(it.AlbumId, 'Primary', 120) : '');
+                var thumb = getItemPosterUrl(it, 120) || ((it.AlbumId && it.AlbumPrimaryImageTag) ? buildItemImageUrl(it.AlbumId, 'Primary', 120, it.AlbumPrimaryImageTag) : '');
                 var sub = [it.SeriesName || (Array.isArray(it.Artists) && it.Artists[0]) || it.Type || '', formatRuntimeTicks(it.RunTimeTicks)].filter(Boolean).join(' · ');
                 var entryId = it.PlaylistItemId || '';
                 return ''

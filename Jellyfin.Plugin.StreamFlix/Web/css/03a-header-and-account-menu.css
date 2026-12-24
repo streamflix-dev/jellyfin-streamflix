@@ -987,16 +987,122 @@ video.bfx-modal-trailer-video {
     left: 0;
     inset: 0;
     display: flex;
+    flex-direction: column;
     align-items: center;
     justify-content: center;
-    padding: 12px;
+    gap: 8px;
+    padding: 28px 12px 26px;
     text-align: center;
-    font-size: 14px;
-    font-weight: 700;
-    line-height: 1.25;
-    color: rgba(255, 255, 255, 0.6);
-    background: linear-gradient(160deg, #2a2a30 0%, #18181c 100%);
+    color: rgba(255, 255, 255, 0.88);
+    background:
+        radial-gradient(circle at 50% 18%, rgba(var(--bfx-accent-rgb, 229, 9, 20), 0.22) 0%, rgba(var(--bfx-accent-rgb, 229, 9, 20), 0) 64%),
+        linear-gradient(165deg, #252834 0%, #151720 55%, #0e1017 100%);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
     box-sizing: border-box;
+    overflow: hidden;
+}
+.streamflix-card-fallback.is-wide {
+    padding: 14px 16px 42px;
+}
+.bfx-fb-icon {
+    width: 38px;
+    height: 38px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.07);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    color: rgba(255, 255, 255, 0.72);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+.bfx-fb-icon .bfx-icon {
+    width: 19px;
+    height: 19px;
+}
+.streamflix-card-fallback.is-wide .bfx-fb-icon {
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+}
+.bfx-fb-title {
+    max-width: 100%;
+    font-size: 13.5px;
+    font-weight: 800;
+    line-height: 1.28;
+    letter-spacing: -0.01em;
+    color: rgba(255, 255, 255, 0.92);
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    word-break: break-word;
+}
+.bfx-fb-meta {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: rgba(255, 255, 255, 0.5);
+    max-width: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+body.bfx-active[data-bfx-preset="oled"] .streamflix-card-fallback {
+    background:
+        radial-gradient(circle at 50% 18%, rgba(var(--bfx-accent-rgb, 229, 9, 20), 0.18) 0%, rgba(var(--bfx-accent-rgb, 229, 9, 20), 0) 62%),
+        linear-gradient(165deg, #121216 0%, #070709 60%, #000000 100%);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.11);
+}
+body.bfx-active[data-bfx-preset="glass"] .streamflix-card-fallback {
+    background:
+        radial-gradient(circle at 50% 18%, rgba(96, 165, 250, 0.2) 0%, rgba(96, 165, 250, 0) 64%),
+        linear-gradient(165deg, rgba(30, 41, 66, 0.94) 0%, rgba(15, 23, 42, 0.96) 58%, rgba(10, 15, 28, 0.98) 100%);
+    box-shadow: inset 0 0 0 1px rgba(148, 163, 184, 0.22);
+}
+body.bfx-active[data-bfx-preset="midnight"] .streamflix-card-fallback {
+    background:
+        radial-gradient(circle at 50% 18%, rgba(var(--bfx-accent-rgb, 229, 9, 20), 0.2) 0%, rgba(var(--bfx-accent-rgb, 229, 9, 20), 0) 64%),
+        linear-gradient(165deg, #1b2740 0%, #10182b 58%, #0a1020 100%);
+    box-shadow: inset 0 0 0 1px rgba(148, 163, 184, 0.16);
+}
+html.bfx-no-flex-gap .streamflix-card-fallback > * + * {
+    margin-top: 8px;
+}
+.streamflix-card-fallback.is-img-backed {
+    background: linear-gradient(165deg, #1f212a 0%, #14151c 100%);
+    box-shadow: none;
+}
+.streamflix-card-fallback.is-img-backed .bfx-fb-title {
+    color: rgba(255, 255, 255, 0.42);
+    font-weight: 700;
+}
+@media (max-width: 640px) {
+    .streamflix-card-fallback {
+        gap: 5px;
+        padding: 32px 8px 30px;
+    }
+    .bfx-fb-icon {
+        width: 28px;
+        height: 28px;
+        border-radius: 8px;
+    }
+    .bfx-fb-icon .bfx-icon {
+        width: 15px;
+        height: 15px;
+    }
+    .bfx-fb-title {
+        font-size: 11.5px;
+        line-height: 1.22;
+        -webkit-line-clamp: 2;
+    }
+    .bfx-fb-meta {
+        font-size: 9.5px;
+    }
+    html.bfx-no-flex-gap .streamflix-card-fallback > * + * {
+        margin-top: 5px;
+    }
 }
 .streamflix-poster-img,
 .streamflix-wide-img,

@@ -1037,6 +1037,19 @@ html.layout-tv .streamflix-profile-tile:focus .streamflix-profile-avatar {
     background: #1f1f24;
     flex: none;
 }
+.bfx-cw-thumb-fallback {
+    min-height: 47px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: rgba(255, 255, 255, 0.55);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: linear-gradient(160deg, #252834 0%, #13151d 100%);
+}
+.bfx-cw-thumb-fallback .bfx-icon {
+    width: 18px;
+    height: 18px;
+}
 .bfx-cw-meta {
     display: flex;
     flex-direction: column;

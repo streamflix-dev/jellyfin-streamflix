@@ -1504,7 +1504,7 @@ export async function runIssuesAndPolishChecks() {
             const ctrlClientApi = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Controllers/StreamFlixController.ClientApi.cs'), 'utf8');
             assert.match(ctrlClientApi, /BuildEffectiveClientPreferencesDto\(config, p, allowLibraries: exposeLinkScope\)/, 'Client API profile list must scope navOrder library tokens to callers allowed to see link scope');
             assert.match(ctrlClientApi, /FilterNavOrderForPublicScope\([\s\S]{0,160}?allowLibraries\)/, 'Client API navOrder must filter lib:<guid> tokens via FilterNavOrderForPublicScope');
-            assert.match(ctrlClientApi, /p\?\.IsKids == true\)\s*\{\s*navOrder\.RemoveAll\(id => id == "books" \|\| id == "livetv"\)/, 'Client API navOrder must strip books/livetv for Kids profiles');
+            assert.match(ctrlClientApi, /p\?\.IsKids == true\)\s*\{\s*navOrder\.RemoveAll\(id => id == "books" \|\| id == "music" \|\| id == "photos" \|\| id == "livetv"\)/, 'Client API navOrder must strip books/music/photos/livetv for Kids profiles');
             assert.match(cfgJs02, /if \(!heroLibrariesLoaded\) \{\s*return navOrderCustomized \? currentNavOrder\.slice\(0, 64\) : \[\];/, 'Admin nav order save must not wipe lib:<guid> order before libraries load');
             assert.match(cfgJs02, /!heroLibrariesLoaded && currentNavOrder\.some\(function \(tok\) \{ return tok\.indexOf\('lib:'\) === 0; \}\)/, 'Admin nav order default check must treat unloaded lib tokens as customized');
             assert.doesNotMatch(cfgJs02, /if \(isAdminNavOrderDefault\(\)\) \{\s*return \[\];\s*\}/, 'Duplicate dead isAdminNavOrderDefault save branch must be removed');
