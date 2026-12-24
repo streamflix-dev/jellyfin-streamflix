@@ -8,6 +8,10 @@ on:
       - 'dist/**'
       - 'manifest.json'
       - 'README.md'
+      - 'CHANGELOG.md'
+      - 'CONTRIBUTING.md'
+      - 'LICENSE'
+      - '.gitignore'
       - 'docs/**'
   workflow_dispatch:
 
