@@ -433,6 +433,26 @@
             var idMatch = h.match(/[?&]id=([a-f0-9-]+)/i);
             var itemId = idMatch ? idMatch[1] : null;
 
+            // If playback launched via the hidden #itemDetailPage trampoline has now exited, return straight to Home
+            var tramp = (typeof state !== 'undefined' && state) ? state.trampolineDetailLaunch : null;
+            if (tramp && !tramp.videoEntered && (Date.now() - (tramp.startedAt || 0)) >= 20000) {
+                state.trampolineDetailLaunch = null;
+                tramp = null;
+            }
+            if (tramp && tramp.videoEntered && itemId && typeof normalizeGuid === 'function' && normalizeGuid(itemId) === tramp.itemId) {
+                var backTarget = tramp.returnHash || '#/home';
+                state.trampolineDetailLaunch = null;
+                document.body.classList.remove('streamflix-on-details-page');
+                if (window.location.hash !== backTarget) {
+                    try {
+                        window.location.replace(window.location.pathname + window.location.search + backTarget);
+                    } catch (eTramp) {
+                        window.location.hash = backTarget;
+                    }
+                }
+                return;
+            }
+
             // Inject top-right '✕' close button inside #itemDetailPage so it behaves identically to 'The Devil Wears Prada 2' card
             if (detailPage && !document.getElementById('streamflix-detail-page-close')) {
                 var closeBtn = document.createElement('button');
@@ -1098,6 +1118,13 @@
             && !(typeof getValidKidsExitSession === 'function' && getValidKidsExitSession());
 
         var hasActivityRows = Boolean(liveTvMenuEnabled || wpEnabled || isCurrentProfileSeerrAllowed() || canManageGuests);
+        var clientDuoHtml = (showClientSettingsRow && showSwitchServerRow)
+            ? ('<div class="bfx-dd-duo bfx-dd-client-duo">'
+                + '<button type="button" role="menuitem" class="bfx-dd-duo-btn is-client-settings" id="streamflix-dd-client-settings">' + icon('smartphone') + '<span>' + escapeHtml(sfT('client_settings')) + '</span></button>'
+                + '<button type="button" role="menuitem" class="bfx-dd-duo-btn is-switch-server" id="streamflix-dd-switch-server">' + icon('server') + '<span>' + escapeHtml(sfT('switch_server')) + '</span></button>'
+                + '</div>')
+            : ((showClientSettingsRow ? ddItem('streamflix-dd-client-settings', 'smartphone', sfT('client_settings'), '', 'is-client-settings') : '')
+                + (showSwitchServerRow ? ddItem('streamflix-dd-switch-server', 'server', sfT('switch_server'), '', 'is-switch-server') : ''));
         var adminDuoHtml = isAdmin
             ? ('<div class="bfx-dd-duo">'
                 + '<button type="button" role="menuitem" class="bfx-dd-duo-btn" id="streamflix-dd-plugin-settings">' + icon('sliders') + '<span>' + escapeHtml(getBrandName()) + '</span></button>'
@@ -1152,8 +1179,7 @@
                     + (canManageGuests ? ddItem('streamflix-dd-guest-passes', 'ticket', sfT('guest_passes'), '', '') : '')
                     + ((!isGuest || showSwitchServerRow) ? '<div class="streamflix-dd-divider"></div>' : '')
                     + (!isGuest ? ddItem('streamflix-dd-user-prefs', 'gear', sfT('settings'), '', '') : '')
-                    + (showClientSettingsRow ? ddItem('streamflix-dd-client-settings', 'smartphone', sfT('client_settings'), '', 'is-client-settings') : '')
-                    + (showSwitchServerRow ? ddItem('streamflix-dd-switch-server', 'server', sfT('switch_server'), '', 'is-switch-server') : '')
+                    + clientDuoHtml
                     + adminDuoHtml
                     + '<div class="streamflix-dd-divider"></div>'
                     + ddItem('streamflix-dd-signout', 'logout', isGuest ? sfT('exit_guest') : sfT('sign_out'), '', 'danger')));
@@ -1339,6 +1365,21 @@
                 inlines[i].parentNode.removeChild(inlines[i]);
             }
         }
+        var hiddenIcons = el.querySelectorAll('[data-bfx-hidden-icon="1"]');
+        for (var k = 0; k < hiddenIcons.length; k++) {
+            hiddenIcons[k].removeAttribute('data-bfx-hidden-icon');
+            hiddenIcons[k].style.removeProperty('display');
+        }
+        try {
+            var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
+            var node;
+            while ((node = walker.nextNode())) {
+                if (typeof node.__bfxOrigBrandText === 'string') {
+                    node.nodeValue = node.__bfxOrigBrandText;
+                    delete node.__bfxOrigBrandText;
+                }
+            }
+        } catch (eUnmarkTxt) {}
     }
 
     function styleCornerBrandElement(el) {
@@ -1367,6 +1408,7 @@
         // Hide any Jellyfin triangle icon img / svg / startIcon inside the brand button
         var icons = el.querySelectorAll('img, svg, .MuiButton-startIcon, .MuiButton-icon');
         for (var k = 0; k < icons.length; k++) {
+            icons[k].setAttribute('data-bfx-hidden-icon', '1');
             icons[k].style.setProperty('display', 'none', 'important');
         }
 
@@ -1386,11 +1428,17 @@
             var val = (node.nodeValue || '').trim();
             if (val) {
                 if (!foundFirstText) {
+                    if (typeof node.__bfxOrigBrandText !== 'string') {
+                        node.__bfxOrigBrandText = node.nodeValue;
+                    }
                     if (node.nodeValue !== brandLogo) {
                         node.nodeValue = brandLogo;
                     }
                     foundFirstText = true;
                 } else {
+                    if (typeof node.__bfxOrigBrandText !== 'string') {
+                        node.__bfxOrigBrandText = node.nodeValue;
+                    }
                     // Clear any secondary text node so it can NEVER double
                     node.nodeValue = '';
                 }
@@ -1467,13 +1515,11 @@
                 legacyFixed.parentNode.removeChild(legacyFixed);
             }
 
-            // Never inject STREAMFLIX into the Video Player OSD header!
+            // Never inject STREAMFLIX into the Video Player OSD header (classic .skinHeader OR React .MuiToolbar-root)!
             if (isVideoPlayerActive()) {
-                var osdTitles = document.querySelectorAll('.skinHeader .pageTitle, .osdHeader .pageTitle, [data-streamflix-corner-brand="true"]');
+                var osdTitles = document.querySelectorAll('.skinHeader .pageTitle, .osdHeader .pageTitle, [data-streamflix-corner-brand="true"], .streamflix-toolbar-brand-link');
                 for (var z = 0; z < osdTitles.length; z++) {
-                    if (osdTitles[z].closest && osdTitles[z].closest('.skinHeader')) {
-                        unmarkCornerBrandElement(osdTitles[z]);
-                    }
+                    unmarkCornerBrandElement(osdTitles[z]);
                 }
                 syncFallbackCornerBrand(false);
                 if (typeof syncKidsModeChrome === 'function') {
@@ -1527,7 +1573,9 @@
                     if (!styledOne && (isHomeHref || hasBrandImg || isBrandText || el.getAttribute('data-streamflix-corner-brand') === 'true')) {
                         styleCornerBrandElement(el);
                         styledOne = true;
-                        if (el.offsetParent !== null && el.getBoundingClientRect().width > 8) {
+                        var elCs = window.getComputedStyle ? window.getComputedStyle(el) : null;
+                        var elShown = el.offsetParent !== null || (elCs && elCs.position === 'fixed' && elCs.display !== 'none' && elCs.visibility !== 'hidden');
+                        if (elShown && el.getBoundingClientRect().width > 8) {
                             visibleStyledEl = el;
                         }
                     } else if (el.getAttribute('data-streamflix-corner-brand') === 'true') {

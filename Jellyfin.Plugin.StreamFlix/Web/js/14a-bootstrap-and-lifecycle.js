@@ -178,7 +178,6 @@
                 '#streamflix-osd-upnext',
                 '#streamflix-osd-paused',
                 '#streamflix-osd-flash',
-                '#bfx-osd-stats',
                 '#bfx-osd-trickplay',
                 '#bfx-audio-miniplayer',
                 '#streamflix-remote-cast-bar',
@@ -934,7 +933,7 @@
 
     var OWN_UI_SELECTOR = '#streamflix-overlay-root, #streamflix-overlay-root-closing, #streamflix-cinema-hub, #streamflix-account-dropdown, #streamflix-notif-dropdown, '
         + '#streamflix-header-profile-btn, #streamflix-header-bell-btn, #bfx-exit-kids-btn, #bfx-kids-brand-pill, #bfx-bedtime-lock-overlay, #bfx-embedded-admin-modal, #bfx-server-select-bar, #streamflix-mobile-dock, #streamflix-toast-host, .streamflix-modal-backdrop, #streamflix-library-page-fallback, #bfx-hover-preview, '
-        + '#streamflix-osd-episodes, #streamflix-osd-tracks, #streamflix-osd-upnext, #streamflix-osd-paused, #streamflix-osd-flash, #bfx-wp-osd-banner, #bfx-wp-autoplay-unlock';
+        + '#streamflix-osd-episodes, #streamflix-osd-upnext, #streamflix-osd-paused, #streamflix-osd-flash, #bfx-wp-osd-banner, #bfx-wp-autoplay-unlock';
 
     function isOwnNode(node) {
         if (!node) {
@@ -1083,7 +1082,7 @@
             if (!isStreamFlixRuntimeEnabled()) {
                 return;
             }
-            if (isRemoteBackEvent(ev) && (osdState.episodesOpen || osdState.tracksOpen || wpSocialUi.drawerOpen)) {
+            if (isRemoteBackEvent(ev) && (osdState.episodesOpen || wpSocialUi.drawerOpen)) {
                 ev.preventDefault();
                 ev.stopPropagation();
                 closeOsdOverlays();

@@ -762,7 +762,7 @@ export async function runIssuesAndPolishChecks() {
         assert.doesNotMatch(detailJs, /Play on Device \/ MPV Shim/, 'Media detail modal must use neutral Cast / Play on Device wording');
         assert.doesNotMatch(headerJs, /MPV SHIM|Play on Device \/ MPV Shim|findGoogleCastMenuItemInDom/, 'Header JS must not expose MPV Shim branding or dead helpers');
         assert.match(css03Full, /body\.streamflix-in-video-player #streamflix-remote-cast-bar[\s\S]*?display:\s*none\s*!important;/, 'Remote cast bar must hide inside video player');
-        assert.match(css08Full, /\.nowPlayingBar,[\s\S]*?#streamflix-remote-cast-bar\s*\{\s*bottom:\s*calc\(78px \+ env\(safe-area-inset-bottom, 0px\)\) !important;\s*z-index:\s*9986 !important;/, 'Mobile dock CSS must lift .nowPlayingBar and #streamflix-remote-cast-bar above mobile dock');
+        assert.match(css08Full, /\.nowPlayingBar,[\s\S]*?#streamflix-remote-cast-bar\s*\{\s*bottom:\s*calc\(68px \+ env\(safe-area-inset-bottom, 0px\)\) !important;\s*z-index:\s*9986 !important;/, 'Mobile dock CSS must lift .nowPlayingBar and #streamflix-remote-cast-bar above mobile dock');
 
         // Behavioral VM test for Play On non-hijacking, MPV Shim discovery/sorting, play URL & 404 recovery
         const castSlice = headerJs.slice(
@@ -1081,8 +1081,8 @@ export async function runIssuesAndPolishChecks() {
         assert.doesNotMatch(js10Full, /\(hover:\s*hover\)\s*and\s*\(pointer:\s*fine\)/, 'Hover previews must not block touchscreen laptops with (pointer: fine)');
         assert.match(js10Full, /lastPointerWasTouch/, 'Hover previews must suppress touch taps while allowing mouse/trackpad');
 
-        // 3. Account menu 4-column unclipped profile grid, Watch Together scroll root & copy trim, mobile polish
-        assert.match(css03Full, /\.bfx-dd-profiles\s*\{[\s\S]*?grid-template-columns:\s*repeat\(4,\s*minmax\(0,\s*1fr\)\);[\s\S]*?overflow:\s*visible;/, 'Account dropdown profiles must use unclipped 4-column grid');
+        // 3. Account menu single-row profile strip, Watch Together scroll root & copy trim, mobile polish
+        assert.match(css03Full, /\.bfx-dd-profiles\s*\{[\s\S]*?display:\s*flex;\s*flex-wrap:\s*nowrap;[\s\S]*?overflow-x:\s*auto;/, 'Account dropdown profiles must stay on a single scrollable horizontal row');
         assert.match(css09Full, /\.bfx-wp-modal\s*\{[^}]*padding:\s*0\s*!important;[^}]*overflow:\s*hidden\s*!important;/, 'Watch Together modal outer shell must clip rounded corners cleanly');
         assert.match(css09Full, /#bfx-wp-modal-root\s*\{[^}]*overflow-y:\s*auto;/, 'Watch Together modal scrolling must live on #bfx-wp-modal-root');
         assert.doesNotMatch(js12cFull, /SYNCED CINEMA/, 'Watch Together idle kicker copy bloat must stay trimmed');
@@ -1206,7 +1206,7 @@ export async function runIssuesAndPolishChecks() {
         assert.match(css08aFull, /\.bfx-server-select-bar\s*\{/, 'Server selection action bar styles must be present');
         assert.match(css09bFull, /html\.bfx-no-flex-gap \.bfx-prefs-profile-card > \* \+ \*/, 'QtWebEngine/JMP flex-gap fallback must space Settings profile card');
         assert.match(css09bFull, /html\.bfx-no-flex-gap \.bfx-prefs-feature-card > \* \+ \*/, 'QtWebEngine/JMP flex-gap fallback must space Settings feature rows');
-        assert.doesNotMatch(css09bFull, /html\.bfx-no-flex-gap \.bfx-dd-profiles > \* \+ \*/, 'CSS grid .bfx-dd-profiles must not receive legacy flex margin stagger');
+        assert.match(css09bFull, /html\.bfx-no-flex-gap \.bfx-dd-profiles > \* \+ \*/, 'Single-row flex .bfx-dd-profiles must have Chromium 83 flex-gap spacing');
         assert.doesNotMatch(css09bFull, /html\.bfx-no-flex-gap \.bfx-dd-tiles > \* \+ \*/, 'CSS grid .bfx-dd-tiles must not receive legacy flex margin stagger');
         assert.match(pairingCs, /function tryCloseQrTab\(\)/, 'Standalone TV QR approval page must auto-close tab after approval');
         assert.match(pairingCs, /var approved = false;[\s\S]*?if \(approved\)\s*\{\{[\s\S]*?tryCloseQrTab\(\);/, 'Standalone TV QR approval button must guard against duplicate POST after approval');
@@ -1318,9 +1318,7 @@ export async function runIssuesAndPolishChecks() {
             assert.match(js11bFull, /\/Videos\/' \+ encodeURIComponent\(itemId\) \+ '\/Subtitles\//, 'External subtitle delete must call Jellyfin DELETE /Videos/{id}/Subtitles/{idx}');
             assert.doesNotMatch(js11Full, /id="streamflix-modal-sub-search-btn"/, 'Detail modal track bar must not render an inline Find Subtitles button');
             assert.match(js11Full, /id="streamflix-modal-subtitles-btn"[\s\S]*?Search Subtitles/, 'Detail modal More menu must retain Search Subtitles');
-            assert.match(js07bFull, /id="bfx-tracks-sub-search-btn"/, 'Video Player Audio & Subtitles popover must include Search Subtitles button');
             assert.match(css06Full, /\.bfx-sub-modal\s*\{/, 'Remote Subtitle Search modal CSS must exist');
-            assert.match(css05Full, /\.bfx-tracks-sub-search-btn\s*\{/, 'Video player OSD subtitle search button CSS must exist');
 
             // 10c. UI polish & verified bloat removal + runtime formatter checks
             assert.doesNotMatch(js01aFull, /\bheroPaused\b|\bnotificationsLoadedForUser\b|\bnotificationsLoading\b/, 'Dead state properties must stay removed');
@@ -1336,13 +1334,6 @@ export async function runIssuesAndPolishChecks() {
             const js12bFull = fs.readFileSync(path.join(jsDir, '12b-kids-mode.js'), 'utf8');
             assert.match(js08aFull, /var mediaTypeAttr = itemType === 'Book'\s*\? 'Book'/, 'Shortcut dispatch must tag Books with data-mediatype="Book"');
             assert.match(js08aFull, /function openBookReaderItem\([\s\S]*?if \(tryInPlaceJellyfinShortcutPlay\(id, [^\n]*\)\) \{\s*return;\s*\}[\s\S]*?var pm = /, 'Book reader must dispatch through Jellyfin shortcuts before playbackManager/details fallbacks');
-            assert.match(js07bFull, /function showOsdDynamicSubtitleTrack\(idx\)[\s\S]*?'\/Subtitles\/' \+ encodeURIComponent\(String\(idx\)\) \+ '\/0\/Stream\.vtt'[\s\S]*?buildJellyfinAuthHeaders\([\s\S]*?new Blob\(\[vtt\], \{ type: 'text\/vtt' \}\)[\s\S]*?trackEl\.track\.mode = 'showing'/, 'Mid-playback subtitles must load as an authenticated WebVTT Blob track');
-            assert.match(js07bFull, /function clearOsdDynamicSubtitleTrack\(\)[\s\S]*?removeChild\(dyn\.el\)[\s\S]*?URL\.revokeObjectURL\(dyn\.url\)/, 'Dynamic subtitle track teardown must remove the <track> and revoke its Blob URL');
-            assert.match(js07bFull, /clearOsdDynamicSubtitleTrack\(\);\s*if \(safeIdx >= 0 && isOsdDynamicSubtitleIndex\(safeIdx\)\) \{\s*playerIdx = -1;/, 'Track switches must tear down the dynamic track and turn native subtitles off for dynamic indices');
-            assert.match(js07aFull, /function unbindOsdVideo\(\)[\s\S]*?clearOsdDynamicSubtitleTrack\(\);/, 'Exiting playback must tear down the dynamic subtitle track');
-            assert.match(js07bFull, /onSubtitleDeleted: function \(deletedIdx\)[\s\S]*?applyOsdTrackSelection\('subtitle', -1, true\)/, 'Deleting the active external subtitle must reset the OSD selection');
-            assert.match(js07bFull, /var wasPlaying = Boolean\(!inWatchParty && /, 'Subtitle search must not pause/resume during Watch Party playback');
-            assert.doesNotMatch(js07bFull, /Subtitle downloaded and selected\./, 'Subtitle download must not double-toast in the video player');
             assert.match(js11bFull, /opts\.onSubtitleDeleted\(safeIdx\)/, 'Subtitle modal must notify callers about deleted external subtitles');
             assert.match(js09aFull, /IncludeItemTypes=Movie,Series' \+ \(allowBooks \? ',Book' : ''\)/, 'Browse filters must include Books outside Kids Mode');
             assert.match(js09aFull, /state\.browseFilter\.items = filterItemsForKidsMode\(/, 'Browse filter results must pass through the Kids filter');
@@ -1478,7 +1469,6 @@ export async function runIssuesAndPolishChecks() {
             assert.doesNotMatch(allWebCss, /--streamflix-accent\b/, 'Undefined --streamflix-accent CSS variable must not exist in Web/css');
             assert.doesNotMatch(css04, /:hover:not\(:focus-visible\)/, 'Hover preview overlay suppression must not use Chromium-83-incompatible :hover:not(:focus-visible)');
             assert.match(css06, /@media \(max-width: 640px\)[\s\S]*?\.bfx-sub-lang-wrap\s*\{\s*flex:\s*0 0 auto;/, 'Subtitle Search language picker must reset flex-basis on mobile column layout');
-            assert.match(css05, /\.bfx-tracks-heading-row\s*\{[\s\S]*?flex-wrap:\s*wrap;/, 'Player Audio & Subtitles heading row must wrap cleanly on narrow phones');
             assert.match(js09a, /var stWrap = document\.getElementById\('bfx-lb-studio-wrap'\);/, 'Library Browser must toggle display on #bfx-lb-studio-wrap');
             assert.match(js08a, /var listKey = isBookItem \? 'resumeBookItems' : 'resumeItems';/, 'Continue Reading removal and undo must target resumeBookItems for Books');
 
@@ -1780,10 +1770,13 @@ export async function runIssuesAndPolishChecks() {
             assert.match(css08c, /\.serverPaths/, '08c must polish Server Paths blocks');
             assert.match(css08c, /\.MuiTableContainer-root/, '08c must polish mobile admin tables');
 
-            // Trickplay, Subtitle Style, Subtitle Sync, Night Mode, Bitrate, Stats HUD & Smart Language wiring
+            // Native Player Bar Restoration + Trickplay, Subtitle Style & Smart Language wiring
             assert.match(js07a, /Trickplay/, 'refreshOsdInfo must request Trickplay field');
             assert.match(js07a, /bindOsdTrickplayScrubber\(/, 'enhanceVideoOsd must bind Trickplay scrubber');
-            assert.match(js07a, /k\s*===\s*'d'\s*&&\s*ev\.shiftKey/, 'OSD keyboard handler must bind Shift+D for Stats for Nerds');
+            assert.match(js07a, /streamflix-osd-episodes-btn/, 'Player bar must keep StreamFlix Episodes & Chapters drawer button');
+            assert.match(js07a, /streamflix-osd-watchparty-btn/, 'Player bar must keep StreamFlix Watch Together button');
+            assert.doesNotMatch(js07a, /bfx-unified-tracks|streamflix-osd-tracks-btn|streamflix-osd-extras-btn/, 'Player bar must not hide native Audio/Subtitles or mount custom Tracks/Extras popovers');
+            assert.doesNotMatch(css05, /bfx-unified-tracks|#streamflix-osd-tracks|#streamflix-osd-extras|#bfx-osd-stats/, '05 CSS must keep native Audio/Subtitles visible and drop removed custom OSD popover styles');
             assert.match(js07b, /'\/Trickplay\/' \+ spec\.width \+ '\/' \+ Math\.floor\(thumbIdx \/ perTile\) \+ '\.jpg'/, 'Trickplay URL must target Jellyfin /Videos/{id}/Trickplay/{w}/{tile}.jpg');
             assert.match(js07b, /isOsdGuid\(spec\.mediaSourceId\) \? \('\?mediaSourceId='/, 'Trickplay must only send mediaSourceId when it is a valid GUID');
             assert.match(js07b, /trickplayFailedForId = normId/, 'Trickplay loader must suppress repeated 404 requests per item');
@@ -1791,15 +1784,9 @@ export async function runIssuesAndPolishChecks() {
             assert.doesNotMatch(js07b, /data-bfx-src/, 'Trickplay must not mirror tile URLs into DOM attributes');
             assert.match(js07b, /'touchend', 'touchcancel', 'pointercancel'/, 'Interrupted touch scrubs must hide the Trickplay preview');
             assert.doesNotMatch(js07b, /className = 'bfx-osd-(?:trickplay|stats)'/, 'Unused Trickplay/Stats class names must stay removed');
-            assert.doesNotMatch(js07b, /appSettings\.maxStreamingBitrate/, 'Bitrate picker must not call appSettings.maxStreamingBitrate with the wrong arity');
-            assert.match(js07a, /if \(osdState\.subOffsetMs\) \{\s*applyOsdSubtitleOffset\(0\);\s*\}\s*clearOsdTrickplayTileCache\(\);/, 'loadstart must reset the player subtitle offset and revoke Trickplay Blob URLs');
-            assert.match(js07b, /clearOsdTrickplayTileCache\(\);\s*if \(osdState\.subOffsetMs\) \{\s*applyOsdSubtitleOffset\(0\);\s*\}[\s\S]{0,200}osdState\.maxBitrate = null;/, 'teardownVideoOsd must revoke Trickplay Blob URLs, reset the subtitle offset and the bitrate cap');
-            assert.match(js07a, /function unbindOsdVideo\(\)[\s\S]*?releaseOsdAudioGraphs\(\);/, 'unbindOsdVideo must release Night Mode audio graphs of detached elements');
-            assert.match(js07a, /var carryNight = osdState\.nightMode;[\s\S]*?canplay: function \(\) \{\s*applyCarriedNight\(\);/, 'Night Mode must carry over to swapped <video> elements');
-            assert.match(js07b, /function setOsdNightMode\(enabled\)/, '07b must define Night Mode audio boost');
-            assert.match(js07b, /function setOsdMaxBitrate\(bps\)/, '07b must define Bitrate / Quality picker');
-            assert.match(js07b, /clearInterval\(osdState\.statsTimer\)/, 'Stats HUD must clear its interval timer on close/teardown');
-            assert.match(js07b, /setOsdNightMode\(false\);\s*unbindOsdVideo\(\);[\s\S]*?closeOsdStatsHud\(\);\s*hideOsdTrickplayPreview\(\);/, 'teardownVideoOsd must bypass Night Mode before unbindOsdVideo and clean up Stats HUD and Trickplay');
+            assert.doesNotMatch(js07b, /appSettings\.maxStreamingBitrate|setOsdMaxBitrate|setOsdNightMode|toggleOsdTracksPopover|toggleOsdExtrasPopover/, 'Removed player popovers and bitrate/night-mode workarounds must stay removed');
+            assert.match(js07a, /clearOsdTrickplayTileCache\(\);/, 'loadstart must revoke Trickplay Blob URLs');
+            assert.match(js07b, /hideOsdTrickplayPreview\(\);\s*clearOsdTrickplayTileCache\(\);/, 'teardownVideoOsd must hide Trickplay and revoke Blob URLs');
             assert.match(js09a, /applySubtitleStylePrefs\(\)/, 'applyVisualPresetAndDensity must sync per-profile subtitle styles');
             assert.match(js14a, /removeAttribute\('data-bfx-sub-size'\)/, 'Plugin disable lifecycle must clean up subtitle style attributes');
             assert.match(js13, /ensureSynthPrefsRow\('smart-lang-subs', !isKidsActiveNow,/, 'Settings must expose Smart Audio, Subtitles & Style row (hidden for Kids profiles)');
@@ -1808,84 +1795,32 @@ export async function runIssuesAndPolishChecks() {
             assert.match(js13, /normalizeGuid\(hub\.userId\) === activeUid/, 'Smart Language modal must ignore hub views cached for another user');
             assert.match(js13, /!lazyViews && activeUid && !wpScoped\) \{[\s\S]*?fetchUserViews\(encodeURIComponent\(activeUid\)\)[\s\S]*?!modalRef\.isClosed\(\)/, 'Direct Settings loads must lazy-fetch libraries (never for Watch Party Guest Passes) and skip closed modals');
             assert.match(js13, /libIdSel\.addEventListener\('change', syncLibRuleSelects\)/, 'Picking a library must pre-populate its saved rule');
-            assert.match(js07b, /clearSmartLanguageRule\(scope, libId\);[\s\S]{0,200}else if \(!aLang && !sLang && !subOff\)/, 'In-player Smart Default must toggle-clear identical rules and skip empty no-op rules');
-            assert.equal((`${js07b}\n${js13}`.match(/buildSubtitleStyleRowsHtml\(/g) || []).length, 3, 'Subtitle Appearance rows must come from one shared builder');
+            assert.equal((`${js07b}\n${js13}`.match(/buildSubtitleStyleRowsHtml\(/g) || []).length, 2, 'Subtitle Appearance rows must come from one shared builder');
             assert.doesNotMatch(css05, /min\(600px/, 'Smart Language modal width must not rely on CSS min()');
-            assert.match(css05, /html\.bfx-no-flex-gap \.bfx-sub-sync-row > \* \+ \*,[\s\S]*?html\.bfx-no-flex-gap \.bfx-smart-lib-row > \* \+ \*/, 'Subtitle/Smart rows need flex-gap fallbacks');
+            assert.match(css05, /html\.bfx-no-flex-gap \.bfx-sub-style-row > \* \+ \*,[\s\S]*?html\.bfx-no-flex-gap \.bfx-smart-lib-row > \* \+ \*/, 'Subtitle/Smart rows need flex-gap fallbacks');
             assert.match(css05, /html\.bfx-no-flex-gap \.bfx-smart-field > \* \+ \* \{\s*margin-top: 5px;/, 'Smart field columns need a flex-gap fallback');
-            assert.match(css05, /\.bfx-tracks-card \{[^}]*overflow-y: auto;/, 'Audio & Subtitles card must scroll vertically instead of clipping');
-            assert.match(css05, /\.bfx-extras-card \{[^}]*max-height: calc\(100vh - 128px\);[^}]*overflow-y: auto;/, 'Extras card must scroll on short viewports');
-            assert.match(css05, /\.bfx-tracks-memory-bar \{[^}]*flex-wrap: wrap;/, 'Memory bar must wrap');
             assert.match(css05, /html\[data-bfx-sub-size="xl"\] \.videoSubtitles/, '05 CSS must style subtitles via allowlisted data-bfx-sub-* attributes');
             assert.match(css05, /#bfx-osd-trickplay/, '05 CSS must style #bfx-osd-trickplay');
-            assert.match(css05, /#bfx-osd-stats/, '05 CSS must style #bfx-osd-stats');
             assert.match(css05, /\.bfx-smart-lang-modal/, '05 CSS must style Smart Language Settings modal');
 
-            // Behavioral VM check: Subtitle Style allowlist, Subtitle Sync clamping/idempotency & Trickplay spec selection
+            // Behavioral VM check: Subtitle Style allowlist & Trickplay spec selection
             const playerHelpersSrc = js07b.slice(
                 js07b.indexOf('    var SUB_STYLE_DEFAULTS ='),
                 js07b.indexOf('    function hideOsdTrickplayPreview(')
             );
             const docAttrs = {};
-            const pmCalls = [];
-            const pmBitrateCalls = [];
-            const appSettingsCalls = [];
-            const timers = [];
-            const cues = [
-                { startTime: 10.0, endTime: 12.5 },
-                { startTime: 0.2, endTime: 1.0 },
-            ];
-            const subTrack = { mode: 'showing', cues };
-            const attachedEls = new Set();
-            const audioCtxs = [];
-            class FakeNode { constructor() { this.out = []; } connect(n) { this.out.push(n); } disconnect() { this.out = []; } }
-            class FakeAudioContext {
-                constructor() { this.state = 'running'; this.destination = new FakeNode(); audioCtxs.push(this); }
-                createMediaElementSource(el) { if (el.__srcNode) throw new Error('InvalidStateError'); el.__srcNode = new FakeNode(); return el.__srcNode; }
-                createBiquadFilter() { return Object.assign(new FakeNode(), { frequency: {}, Q: {}, gain: {} }); }
-                createDynamicsCompressor() { return Object.assign(new FakeNode(), { threshold: {}, knee: {}, ratio: {}, attack: {}, release: {} }); }
-                createGain() { return Object.assign(new FakeNode(), { gain: {} }); }
-                suspend() { this.state = 'suspended'; return Promise.resolve(); }
-                resume() { this.state = 'running'; return Promise.resolve(); }
-            }
             const playerCtx = vm.createContext({
                 SUBTITLE_STYLE_PREF_PREFIX: 'sf_sub_',
-                URL,
                 state: { activeProfile: { id: 'p1' } },
-                osdState: {
-                    subOffsetMs: 0,
-                    statsOpen: false,
-                    maxBitrate: null,
-                    nightMode: false,
-                    playState: null,
-                    video: { textTracks: [subTrack] },
-                },
-                window: {
-                    AudioContext: FakeAudioContext,
-                    location: { href: 'https://jf.example.com/web/index.html', origin: 'https://jf.example.com' },
-                    appSettings: { maxStreamingBitrate: (...a) => appSettingsCalls.push(a) },
-                    playbackManager: {
-                        // Simulates the player shifting the same cues itself before StreamFlix rewrites them
-                        setSubtitleOffset: (sec) => { pmCalls.push(sec); cues.forEach((c) => { c.startTime += 100; c.endTime += 100; }); },
-                        getMaxStreamingBitrate: () => 4000000,
-                        setMaxStreamingBitrate: (o) => pmBitrateCalls.push(o),
-                    },
-                },
+                osdState: { playState: null },
                 document: {
                     documentElement: {
                         setAttribute: (k, v) => { docAttrs[k] = String(v); },
-                        contains: (el) => attachedEls.has(el),
                     },
                 },
-                setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; },
-                clearTimeout: () => {},
                 normalizeGuid: (s) => String(s || '').replace(/-/g, '').toLowerCase(),
-                refreshOsdInfo: () => {},
                 loadJson: () => null,
                 saveJson: () => {},
-                isWebGpuCustomPlaybackActive: () => false,
-                renderOsdStatsHud: () => {},
-                showToast: () => {},
             });
             vm.runInContext(playerHelpersSrc, playerCtx);
 
@@ -1894,64 +1829,6 @@ export async function runIssuesAndPolishChecks() {
             assert.deepEqual(JSON.parse(JSON.stringify(normBad)), { size: 'md', color: 'white', bg: 'shadow', pos: 'default' }, 'Subtitle style allowlist must reject invalid values');
             playerCtx.applySubtitleStylePrefs({ size: 'lg', color: 'yellow', bg: 'pill', pos: 'raised' });
             assert.deepEqual(docAttrs, { 'data-bfx-sub-size': 'lg', 'data-bfx-sub-color': 'yellow', 'data-bfx-sub-bg': 'pill', 'data-bfx-sub-pos': 'raised' });
-
-            // Subtitle offset clamps to [-10000, 10000] and shifts cues idempotently without drift
-            assert.equal(playerCtx.applyOsdSubtitleOffset(25000), 10000);
-            assert.equal(playerCtx.applyOsdSubtitleOffset(-25000), -10000);
-            assert.equal(playerCtx.applyOsdSubtitleOffset(500), 500);
-            assert.equal(cues[0].startTime, 10.5);
-            assert.equal(cues[0].endTime, 13.0);
-            assert.equal(playerCtx.applyOsdSubtitleOffset(750), 750);
-            assert.equal(cues[0].startTime, 10.75, 'Repeated subtitle offset nudges must not accumulate drift');
-            assert.equal(playerCtx.applyOsdSubtitleOffset(0), 0);
-            assert.equal(cues[0].startTime, 10.0, 'Resetting subtitle offset to 0 must restore exact original cue times');
-            assert.equal(pmCalls[pmCalls.length - 1], 0);
-            // Tracks that stop showing are restored to their original timing on the next offset change
-            playerCtx.applyOsdSubtitleOffset(500);
-            subTrack.mode = 'hidden';
-            playerCtx.applyOsdSubtitleOffset(500);
-            assert.equal(cues[0].startTime, 10.0, 'Previously shifted tracks that are no longer showing must be restored');
-            assert.equal(subTrack.__bfxShifted, false);
-            subTrack.mode = 'showing';
-
-            // Bitrate picker: Auto (0) stays selected after a preset; no wrong-arity appSettings call; Stats refresh scheduled
-            assert.equal(playerCtx.getOsdCurrentMaxBitrate(), 4000000, 'Unset cap must fall back to the player bitrate');
-            playerCtx.setOsdMaxBitrate(4000000);
-            assert.deepEqual({ ...pmBitrateCalls[0] }, { maxBitrate: 4000000, enableAutomaticBitrateDetection: false });
-            playerCtx.setOsdMaxBitrate(0);
-            assert.equal(playerCtx.getOsdCurrentMaxBitrate(), 0, 'Auto (0) must stay selected after picking a preset');
-            assert.deepEqual({ ...pmBitrateCalls[1] }, { maxBitrate: 120000000, enableAutomaticBitrateDetection: true });
-            assert.equal(appSettingsCalls.length, 0, 'appSettings.maxStreamingBitrate must not be called');
-            assert.ok(timers.some((t) => t.ms === 2500), 'Bitrate changes must schedule a Stats for Nerds refresh');
-
-            // Night Mode: only blob:, same-origin or CORS-enabled media may be routed through Web Audio
-            const nightVideo = (src, extra = {}) => Object.assign({ currentSrc: src, src, textTracks: [] }, extra);
-            const canNight = (v) => { playerCtx.osdState.video = v; return playerCtx.canUseOsdNightMode(); };
-            assert.equal(canNight(nightVideo('https://cdn.other.example/Videos/1/stream.mp4')), false, 'Cross-origin DirectPlay without CORS must never enable Night Mode');
-            assert.equal(canNight(nightVideo('https://cdn.other.example/Videos/1/stream.mp4', { crossOrigin: 'anonymous' })), true);
-            assert.equal(canNight(nightVideo('/Videos/1/stream.mp4')), true);
-            assert.equal(canNight(nightVideo('blob:https://jf.example.com/abc')), true);
-            assert.equal(canNight(nightVideo('')), false, 'Elements without media must not enable Night Mode');
-            // One shared AudioContext; detached elements are released and the context suspended once unused
-            const vidA = nightVideo('/Videos/a/stream.mp4');
-            const vidB = nightVideo('/Videos/b/stream.mp4');
-            attachedEls.add(vidA).add(vidB);
-            playerCtx.osdState.video = vidA;
-            assert.equal(playerCtx.setOsdNightMode(true), true);
-            playerCtx.osdState.video = vidB;
-            assert.equal(playerCtx.setOsdNightMode(true), true);
-            assert.equal(audioCtxs.length, 1, 'Night Mode must reuse one shared AudioContext');
-            assert.equal(vidB.__srcNode.out[0], vidB.__bfxAudioGraph.voiceEq, 'Night Mode routes the source through the voice EQ chain');
-            assert.equal(playerCtx.setOsdNightMode(false), false);
-            assert.equal(vidB.__srcNode.out[0], audioCtxs[0].destination, 'Turning Night Mode off must bypass the chain');
-            attachedEls.delete(vidA);
-            playerCtx.releaseOsdAudioGraphs();
-            assert.equal(vidA.__bfxAudioGraph, null);
-            assert.equal(audioCtxs[0].state, 'running', 'Context must keep running while an attached element uses it');
-            attachedEls.delete(vidB);
-            playerCtx.releaseOsdAudioGraphs();
-            assert.equal(audioCtxs[0].state, 'suspended', 'Context must be suspended once no attached element uses it');
-            playerCtx.osdState.video = { textTracks: [subTrack] };
 
             // Trickplay spec chooses resolution closest to 280px and ignores corrupt entries
             const tpSpec = playerCtx.resolveOsdTrickplaySpec({
@@ -2063,7 +1940,7 @@ export async function runIssuesAndPolishChecks() {
             smartCtx.maybeApplyRememberedSeriesTracks(smartCtx.osdState.info, testAudios, testSubs);
             assert.deepEqual(appliedSelections.map((s) => `${s.kind}:${s.idx}`), ['audio:2', 'subtitle:3'], 'Per-library override must beat profile default');
 
-            // 3) Per-Series memory beats Per-Library override (including subOff -> -1)
+            // 3) Stale invisible bySeries entries must NOT override playback, and explicit user launch picks must beat Per-Library / Profile defaults
             appliedSelections.length = 0;
             smartCtx.osdState.audioIndex = 2;
             smartCtx.osdState.subtitleIndex = 3;
@@ -2071,7 +1948,14 @@ export async function runIssuesAndPolishChecks() {
             stNow.bySeries.ser1 = { audio: { lang: 'en', isCommentary: false }, sub: { off: true } };
             smartCtx.saveProfileSeriesTrackStore(stNow);
             smartCtx.maybeApplyRememberedSeriesTracks(smartCtx.osdState.info, testAudios, testSubs);
-            assert.deepEqual(appliedSelections.map((s) => `${s.kind}:${s.idx}`), ['audio:1', 'subtitle:-1'], 'Per-series preference must beat per-library override');
+            assert.deepEqual(appliedSelections.map((s) => `${s.kind}:${s.idx}`), [], 'Stale bySeries records must never silently override active tracks');
+            smartCtx.osdState.audioIndex = 1;
+            smartCtx.osdState.subtitleIndex = -1;
+            smartCtx.maybeApplyRememberedSeriesTracks(smartCtx.osdState.info, testAudios, testSubs, true, false);
+            assert.deepEqual(appliedSelections.map((s) => `${s.kind}:${s.idx}`), ['subtitle:3'], 'Explicit Detail Modal audio pick must never be overwritten by Per-Library default');
+            appliedSelections.length = 0;
+            smartCtx.maybeApplyRememberedSeriesTracks(smartCtx.osdState.info, testAudios, testSubs, true, true);
+            assert.deepEqual(appliedSelections.map((s) => `${s.kind}:${s.idx}`), [], 'Explicit audio and subtitle picks must suppress both Smart Language defaults');
 
             // Canonical 2-letter codes: every Settings option is a canonical fixed point and its English name maps onto it
             const langOpts = [...js13.matchAll(/\['([a-z]{2})', '([A-Za-z]+)'\]/g)].map((m) => [m[1], m[2]]);

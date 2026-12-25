@@ -381,6 +381,14 @@
 
     function showPlaybackLoader(labelText) {
         try {
+            if (state.autoPlayTimer) {
+                clearInterval(state.autoPlayTimer);
+                state.autoPlayTimer = null;
+            }
+            if (state.shortcutPollTimer) {
+                clearInterval(state.shortcutPollTimer);
+                state.shortcutPollTimer = null;
+            }
             document.body.classList.add('streamflix-autoplaying');
             var loader = document.getElementById('streamflix-playback-loader');
             if (!loader) {
@@ -571,24 +579,34 @@
         });
     }
 
+    function selectOptionValueIfPresent(sel, targetVal) {
+        if (!sel || !sel.options || !sel.options.length) {
+            return false;
+        }
+        var want = String(targetVal);
+        for (var i = 0; i < sel.options.length; i++) {
+            if (String(sel.options[i].value) === want) {
+                if (String(sel.value) !== want) {
+                    sel.value = want;
+                    try { sel.dispatchEvent(new Event('input', { bubbles: true })); } catch (eIn) {}
+                    try { sel.dispatchEvent(new Event('change', { bubbles: true })); } catch (eCh) {}
+                }
+                return true;
+            }
+        }
+        return false;
+    }
+
     function applyTrackSelectionToDetailDom(detailPage, audioIdx, subIdx) {
         if (!detailPage) {
             return;
         }
         try {
             if (audioIdx !== undefined && audioIdx !== null && audioIdx !== '') {
-                var audioSel = detailPage.querySelector('.selectAudio');
-                if (audioSel && String(audioSel.value) !== String(audioIdx)) {
-                    audioSel.value = String(audioIdx);
-                    audioSel.dispatchEvent(new Event('change', { bubbles: true }));
-                }
+                selectOptionValueIfPresent(detailPage.querySelector('.selectAudio'), audioIdx);
             }
             if (subIdx !== undefined && subIdx !== null && subIdx !== '') {
-                var subSel = detailPage.querySelector('.selectSubtitles');
-                if (subSel && String(subSel.value) !== String(subIdx)) {
-                    subSel.value = String(subIdx);
-                    subSel.dispatchEvent(new Event('change', { bubbles: true }));
-                }
+                selectOptionValueIfPresent(detailPage.querySelector('.selectSubtitles'), subIdx);
             }
         } catch (e) {}
     }
@@ -781,6 +799,11 @@
             showPlaybackLoader(isWpFollow ? 'Syncing Watch Party…' : 'Starting playback…');
         }
 
+        var rawPreHash = String(window.location.hash || '');
+        var rawPreLow = rawPreHash.toLowerCase();
+        var preLaunchHash = (rawPreHash && rawPreLow.indexOf('details') === -1 && rawPreLow.indexOf('video') === -1)
+            ? rawPreHash
+            : '#/home';
         var hasCustomTracks = (audioStreamIndex !== undefined && audioStreamIndex !== null && audioStreamIndex !== '')
             || (subtitleStreamIndex !== undefined && subtitleStreamIndex !== null && subtitleStreamIndex !== '');
 
@@ -881,13 +904,28 @@
                 if (!allowedToPlay) {
                     return;
                 }
-            state.lastPlayNormId = normalizeGuid(playableId);
+            var launchSeq = (state.playLaunchSeq = (state.playLaunchSeq || 0) + 1);
+            var launchStartedAt = Date.now();
+            var normPlayableId = normalizeGuid(playableId);
+            state.lastPlayNormId = normPlayableId;
             state.lastPlayRawTarget = playableItem || playableId;
-            state.lastPlayTimestamp = Date.now();
+            state.lastPlayTimestamp = launchStartedAt;
             if (typeof syncAutomaticWebGpuPlayerPreference === 'function') {
                 syncAutomaticWebGpuPlayerPreference(null, playableId);
             }
             var serverId = (playableItem && playableItem.ServerId) || resolveKnownServerId();
+
+            function isStaleLaunch() {
+                return state.playLaunchSeq !== launchSeq;
+            }
+
+            function hasPlaybackInfoAlreadyDispatchedForLaunch() {
+                return Boolean(
+                    state.lastPlaybackInfoNormId === normPlayableId
+                    && state.lastPlaybackInfoAt
+                    && state.lastPlaybackInfoAt >= launchStartedAt
+                );
+            }
 
             var effectiveForcedTicks = forcedStartPositionTicks;
             if (typeof onWatchPartyBeforePlayResolved === 'function') {
@@ -899,6 +937,207 @@
             }
             state.lastPlayForcedTicks = effectiveForcedTicks;
             var hasForcedStart = typeof effectiveForcedTicks === 'number' && isFinite(effectiveForcedTicks) && effectiveForcedTicks >= 0;
+
+            var forceFromBeginning = hasForcedStart && Math.floor(effectiveForcedTicks) === 0;
+            var detailBtnSelector = forceFromBeginning
+                ? '.btnPlay:not(.hide), .mainDetailButtons button[data-action="play"]:not(.hide), .btnResume:not(.hide), .mainDetailButtons button[data-action="resume"]:not(.hide)'
+                : '.btnResume:not(.hide), .btnPlay:not(.hide), .mainDetailButtons button[data-action="resume"]:not(.hide), .mainDetailButtons button[data-action="play"]:not(.hide)';
+
+            var parsedLaunchAudio = (audioStreamIndex !== undefined && audioStreamIndex !== null && audioStreamIndex !== '')
+                ? parseInt(audioStreamIndex, 10)
+                : null;
+            var parsedLaunchSub = (subtitleStreamIndex !== undefined && subtitleStreamIndex !== null && subtitleStreamIndex !== '')
+                ? parseInt(subtitleStreamIndex, 10)
+                : null;
+            if ((parsedLaunchAudio !== null && !isNaN(parsedLaunchAudio)) || (parsedLaunchSub !== null && !isNaN(parsedLaunchSub))) {
+                state.pendingLaunchTracks = {
+                    itemId: normPlayableId,
+                    audioIndex: (parsedLaunchAudio !== null && !isNaN(parsedLaunchAudio)) ? parsedLaunchAudio : null,
+                    subtitleIndex: (parsedLaunchSub !== null && !isNaN(parsedLaunchSub)) ? parsedLaunchSub : null,
+                    expiresAt: Date.now() + 20000
+                };
+            } else {
+                state.pendingLaunchTracks = null;
+            }
+            state.trampolineDetailLaunch = null;
+
+            function pollUntilVideoPlayerStarts(maxWaitMs, onStalled) {
+                var pollStarted = Date.now();
+                var waitLimit = maxWaitMs || 6500;
+                if (state.shortcutPollTimer) {
+                    clearInterval(state.shortcutPollTimer);
+                }
+                state.shortcutPollTimer = setInterval(function () {
+                    if (isStaleLaunch()) {
+                        clearInterval(state.shortcutPollTimer);
+                        state.shortcutPollTimer = null;
+                        return;
+                    }
+                    if (isVideoPlayerActive()) {
+                        if (state.trampolineDetailLaunch) {
+                            state.trampolineDetailLaunch.videoEntered = true;
+                        }
+                        hidePlaybackLoader();
+                        return;
+                    }
+                    if (document.querySelector('.dialogContainer:not([data-bfx-dismissing="true"]) .dialog:not(.hide)')) {
+                        state.trampolineDetailLaunch = null;
+                        hidePlaybackLoader();
+                        return;
+                    }
+                    if (Date.now() - pollStarted > waitLimit) {
+                        hidePlaybackLoader();
+                        if (!isRemoteCasting && !hasPlaybackInfoAlreadyDispatchedForLaunch() && typeof onStalled === 'function') {
+                            onStalled();
+                        }
+                    }
+                }, 100);
+            }
+
+            function recoverFromFailedTrampoline() {
+                var tramp = state.trampolineDetailLaunch;
+                state.trampolineDetailLaunch = null;
+                if (tramp && !tramp.videoEntered && !isVideoPlayerActive()) {
+                    var backHash = tramp.returnHash || '#/home';
+                    var curHash = String(window.location.hash || '');
+                    var hm = curHash.match(/[?&]id=([a-f0-9-]+)/i);
+                    if (curHash.toLowerCase().indexOf('details') !== -1 && hm && normalizeGuid(hm[1]) === tramp.itemId) {
+                        try {
+                            window.location.replace(window.location.pathname + window.location.search + backHash);
+                        } catch (eRec) {
+                            window.location.hash = backHash;
+                        }
+                    }
+                    if (!isRemoteCasting && typeof showToast === 'function') {
+                        showToast('Could not start playback. Please try again.', 'error');
+                    }
+                }
+            }
+
+            function navigateAndClickDetailPlay() {
+                if (isStaleLaunch()) {
+                    return;
+                }
+                if (state.shortcutPollTimer) {
+                    clearInterval(state.shortcutPollTimer);
+                    state.shortcutPollTimer = null;
+                }
+                if (!isRemoteCasting) {
+                    showPlaybackLoader(isWpFollow ? 'Syncing Watch Party…' : 'Starting playback…');
+                }
+                state.trampolineDetailLaunch = {
+                    itemId: normPlayableId,
+                    returnHash: preLaunchHash,
+                    startedAt: Date.now(),
+                    videoEntered: false
+                };
+                state.autoPlayPending = {
+                    id: playableId,
+                    audioIndex: audioStreamIndex,
+                    subtitleIndex: subtitleStreamIndex,
+                    startedAt: Date.now(),
+                    clickCount: 0,
+                    lastClickAt: 0
+                };
+
+                var nowHash = window.location.hash || '';
+                var nowMatch = nowHash.match(/[?&]id=([a-f0-9-]+)/i);
+                var nowId = nowMatch ? nowMatch[1] : '';
+                if (normalizeGuid(nowId) !== normPlayableId || nowHash.indexOf('details') === -1 || (serverId && nowHash.indexOf('serverId=') === -1)) {
+                    window.location.hash = '#/details?id=' + encodeURIComponent(playableId)
+                        + (serverId ? '&serverId=' + encodeURIComponent(serverId) : '');
+                }
+
+                if (state.autoPlayTimer) {
+                    clearInterval(state.autoPlayTimer);
+                }
+                state.autoPlayTimer = setInterval(function () {
+                    if (isStaleLaunch() || !state.autoPlayPending) {
+                        if (!isStaleLaunch()) {
+                            hidePlaybackLoader();
+                        } else if (state.autoPlayTimer) {
+                            clearInterval(state.autoPlayTimer);
+                            state.autoPlayTimer = null;
+                        }
+                        return;
+                    }
+                    if (state.autoPlayPending.clickCount > 0 && isVideoPlayerActive()) {
+                        if (state.trampolineDetailLaunch) {
+                            state.trampolineDetailLaunch.videoEntered = true;
+                        }
+                        hidePlaybackLoader();
+                        return;
+                    }
+                    if (isRemoteCasting && state.autoPlayPending.clickCount > 0 && (Date.now() - state.autoPlayPending.lastClickAt) >= 1200) {
+                        var remoteBackHash = (state.trampolineDetailLaunch && state.trampolineDetailLaunch.returnHash) || '#/home';
+                        state.trampolineDetailLaunch = null;
+                        hidePlaybackLoader();
+                        var rHash = String(window.location.hash || '');
+                        var rMatch = rHash.match(/[?&]id=([a-f0-9-]+)/i);
+                        if (rHash.toLowerCase().indexOf('details') !== -1 && rMatch && normalizeGuid(rMatch[1]) === normPlayableId) {
+                            try {
+                                window.location.replace(window.location.pathname + window.location.search + remoteBackHash);
+                            } catch (eRemBack) {
+                                window.location.hash = remoteBackHash;
+                            }
+                        }
+                        return;
+                    }
+                    if (document.querySelector('.dialogContainer:not([data-bfx-dismissing="true"]) .dialog:not(.hide)')) {
+                        state.trampolineDetailLaunch = null;
+                        hidePlaybackLoader();
+                        return;
+                    }
+                    var elapsed = Date.now() - state.autoPlayPending.startedAt;
+                    if (elapsed > 1000 && !isVideoPlayerActive()) {
+                        var liveHash = String(window.location.hash || '').toLowerCase();
+                        if (liveHash.indexOf('details') === -1 && liveHash.indexOf('video') === -1) {
+                            state.trampolineDetailLaunch = null;
+                            hidePlaybackLoader();
+                            return;
+                        }
+                    }
+                    if (elapsed > 7500) {
+                        hidePlaybackLoader();
+                        if (!hasPlaybackInfoAlreadyDispatchedForLaunch()) {
+                            recoverFromFailedTrampoline();
+                        }
+                        return;
+                    }
+                    var dp = document.querySelector('#itemDetailPage:not(.hide)');
+                    if (!dp) {
+                        return;
+                    }
+                    var mainBtns = dp.querySelector('.mainDetailButtons:not(.hide)');
+                    var nameEl = dp.querySelector('.itemName, h1.itemName, .parentName');
+                    var hasLoadedTitle = Boolean(nameEl && (nameEl.textContent || '').trim().length > 0);
+                    var playBtn = dp.querySelector(detailBtnSelector);
+                    if (playBtn && mainBtns && hasLoadedTitle) {
+                        var pending = state.autoPlayPending;
+                        // Give Jellyfin detailpage.js a brief moment to populate track <select> options before clicking Play
+                        if (hasCustomTracks && elapsed < 1200) {
+                            var aSelWait = parsedLaunchAudio !== null ? dp.querySelector('.selectAudio') : null;
+                            var sSelWait = parsedLaunchSub !== null ? dp.querySelector('.selectSubtitles') : null;
+                            if ((aSelWait && (!aSelWait.options || !aSelWait.options.length))
+                                || (sSelWait && (!sSelWait.options || !sSelWait.options.length))) {
+                                return;
+                            }
+                        }
+                        if (pending.clickCount === 0) {
+                            pending.clickCount = 1;
+                            pending.lastClickAt = Date.now();
+                            applyTrackSelectionToDetailDom(dp, pending.audioIndex, pending.subtitleIndex);
+                            playBtn.click();
+                        } else if (!isRemoteCasting && pending.clickCount === 1 && (Date.now() - pending.lastClickAt) >= 2200 && !isVideoPlayerActive() && !hasPlaybackInfoAlreadyDispatchedForLaunch()) {
+                            // JMP/slow detailpage.js async handler safety retry
+                            pending.clickCount = 2;
+                            pending.lastClickAt = Date.now();
+                            applyTrackSelectionToDetailDom(dp, pending.audioIndex, pending.subtitleIndex);
+                            playBtn.click();
+                        }
+                    }
+                }, 90);
+            }
 
             if (isRemoteCasting) {
                 var castTitle = (playableItem && playableItem.Name) || (itemObj && itemObj.Name) || 'title';
@@ -914,7 +1153,7 @@
                 }
                 if (hasCustomTracks && typeof dispatchPlayToNativeCastSession === 'function') {
                     dispatchPlayToNativeCastSession(remoteCast, playableItem || { Id: playableId, Name: castTitle }, audioStreamIndex, subtitleStreamIndex, startTicks).then(function (sent) {
-                        if (!sent) {
+                        if (!sent && !isStaleLaunch()) {
                             if (tryInPlaceJellyfinShortcutPlay(playableId, playableItem, effectiveForcedTicks)) {
                                 showToast('Sending "' + castTitle + '" to ' + castTargetName + '…', 'info');
                             } else {
@@ -928,91 +1167,76 @@
                     showToast('Sending "' + castTitle + '" to ' + castTargetName + '…', 'info');
                     return;
                 }
-            }
-
-            var forceFromBeginning = hasForcedStart && Math.floor(effectiveForcedTicks) === 0;
-            var detailBtnSelector = forceFromBeginning
-                ? '.btnPlay:not(.hide), .mainDetailButtons button[data-action="play"]:not(.hide), .btnResume:not(.hide), .mainDetailButtons button[data-action="resume"]:not(.hide)'
-                : '.btnResume:not(.hide), .btnPlay:not(.hide), .mainDetailButtons button[data-action="resume"]:not(.hide), .mainDetailButtons button[data-action="play"]:not(.hide)';
-
-            function pollUntilVideoPlayerStarts(maxWaitMs) {
-                var pollStarted = Date.now();
-                var waitLimit = maxWaitMs || 6500;
-                if (state.shortcutPollTimer) {
-                    clearInterval(state.shortcutPollTimer);
-                }
-                state.shortcutPollTimer = setInterval(function () {
-                    if (isVideoPlayerActive() || document.querySelector('.dialogContainer:not([data-bfx-dismissing="true"]) .dialog:not(.hide)')) {
-                        hidePlaybackLoader();
-                        return;
-                    }
-                    if (Date.now() - pollStarted > waitLimit) {
-                        hidePlaybackLoader();
-                    }
-                }, 100);
-            }
-
-            function navigateAndClickDetailPlay() {
-                if (!isRemoteCasting) {
-                    showPlaybackLoader(isWpFollow ? 'Syncing Watch Party…' : 'Starting playback…');
-                }
-                state.autoPlayPending = {
-                    id: playableId,
-                    audioIndex: audioStreamIndex,
-                    subtitleIndex: subtitleStreamIndex,
-                    startedAt: Date.now(),
-                    clickedOnce: false
-                };
-
-                var nowHash = window.location.hash || '';
-                var nowMatch = nowHash.match(/[?&]id=([a-f0-9-]+)/i);
-                var nowId = nowMatch ? nowMatch[1] : '';
-                if (normalizeGuid(nowId) !== normalizeGuid(playableId) || nowHash.indexOf('details') === -1 || (serverId && nowHash.indexOf('serverId=') === -1)) {
-                    window.location.hash = '#/details?id=' + encodeURIComponent(playableId)
-                        + (serverId ? '&serverId=' + encodeURIComponent(serverId) : '');
-                }
-
-                if (state.autoPlayTimer) {
-                    clearInterval(state.autoPlayTimer);
-                }
-                state.autoPlayTimer = setInterval(function () {
-                    if (!state.autoPlayPending) {
-                        hidePlaybackLoader();
-                        return;
-                    }
-                    if ((state.autoPlayPending.clickedOnce && isVideoPlayerActive()) || document.querySelector('.dialogContainer:not([data-bfx-dismissing="true"]) .dialog:not(.hide)')) {
-                        hidePlaybackLoader();
-                        return;
-                    }
-                    if (Date.now() - state.autoPlayPending.startedAt > 7500) {
-                        hidePlaybackLoader();
-                        return;
-                    }
-                    var dp = document.querySelector('#itemDetailPage:not(.hide)');
-                    if (!dp) {
-                        return;
-                    }
-                    var mainBtns = dp.querySelector('.mainDetailButtons:not(.hide)');
-                    var nameEl = dp.querySelector('.itemName, h1.itemName, .parentName');
-                    var hasLoadedTitle = Boolean(nameEl && (nameEl.textContent || '').trim().length > 0);
-                    var playBtn = dp.querySelector(detailBtnSelector);
-                    if (playBtn && mainBtns && hasLoadedTitle) {
-                        var pending = state.autoPlayPending;
-                        if (!pending.clickedOnce) {
-                            pending.clickedOnce = true;
-                            applyTrackSelectionToDetailDom(dp, pending.audioIndex, pending.subtitleIndex);
-                            playBtn.click();
-                            pollUntilVideoPlayerStarts(6000);
+                try {
+                    var castPm = window.StreamFlixPlaybackManager || window.playbackManager;
+                    if (castPm && typeof castPm.play === 'function') {
+                        var castPmOpts = { items: [playableItem || { Id: playableId, ServerId: serverId }] };
+                        if (startTicks > 0) {
+                            castPmOpts.startPositionTicks = startTicks;
                         }
+                        if (parsedLaunchAudio !== null && !isNaN(parsedLaunchAudio)) {
+                            castPmOpts.audioStreamIndex = parsedLaunchAudio;
+                        }
+                        if (parsedLaunchSub !== null && !isNaN(parsedLaunchSub)) {
+                            castPmOpts.subtitleStreamIndex = parsedLaunchSub;
+                        }
+                        var castRet = castPm.play(castPmOpts);
+                        showToast('Sending "' + castTitle + '" to ' + castTargetName + '…', 'info');
+                        if (castRet && typeof castRet.catch === 'function') {
+                            castRet.catch(function () {
+                                if (!isStaleLaunch()) {
+                                    navigateAndClickDetailPlay();
+                                }
+                            });
+                        }
+                        return;
                     }
-                }, 90);
+                } catch (eCastPm) {}
+                navigateAndClickDetailPlay();
+                return;
             }
 
-            // 2. Try in-place Jellyfin shortcut playback first whenever default tracks are used (or whenever Watch Party forces an exact start position!).
-            // When tryInPlaceJellyfinShortcutPlay returns true, shortcuts.js has synchronously called playbackManager.play() —
-            // do NOT fire a second navigateAndClickDetailPlay() call that would collide with POST /Items/{id}/PlaybackInfo!
-            if ((!hasCustomTracks || hasForcedStart) && tryInPlaceJellyfinShortcutPlay(playableId, playableItem, effectiveForcedTicks)) {
-                pollUntilVideoPlayerStarts(6500);
+            // 1. Direct Jellyfin playbackManager.play() if exposed globally (avoids any #/details trampoline & passes exact tracks)
+            try {
+                var directPm = window.StreamFlixPlaybackManager || window.playbackManager;
+                if (directPm && typeof directPm.play === 'function') {
+                    var pmOpts = { items: [playableItem || { Id: playableId, ServerId: serverId }] };
+                    if (hasForcedStart) {
+                        pmOpts.startPositionTicks = Math.floor(effectiveForcedTicks);
+                    } else if (playableItem && playableItem.UserData && Number(playableItem.UserData.PlaybackPositionTicks) > 0) {
+                        pmOpts.startPositionTicks = Math.floor(Number(playableItem.UserData.PlaybackPositionTicks));
+                    }
+                    if (parsedLaunchAudio !== null && !isNaN(parsedLaunchAudio)) {
+                        pmOpts.audioStreamIndex = parsedLaunchAudio;
+                    }
+                    if (parsedLaunchSub !== null && !isNaN(parsedLaunchSub)) {
+                        pmOpts.subtitleStreamIndex = parsedLaunchSub;
+                    }
+                    var pmRet = directPm.play(pmOpts);
+                    if (pmRet && typeof pmRet.catch === 'function') {
+                        pmRet.catch(function () {
+                            if (!isStaleLaunch() && !isVideoPlayerActive() && !hasPlaybackInfoAlreadyDispatchedForLaunch()) {
+                                navigateAndClickDetailPlay();
+                            }
+                        });
+                    }
+                    pollUntilVideoPlayerStarts(5500, function () {
+                        if (!isStaleLaunch() && !isVideoPlayerActive() && !hasPlaybackInfoAlreadyDispatchedForLaunch()) {
+                            navigateAndClickDetailPlay();
+                        }
+                    });
+                    return;
+                }
+            } catch (eDirectPm) {}
+
+            // 2. Try in-place Jellyfin shortcut playback FIRST (even with custom tracks — PlaybackInfo interceptor & OSD sync apply pendingLaunchTracks!).
+            // Never pushes #/details onto history, so exiting playback returns cleanly to StreamFlix Home.
+            if (tryInPlaceJellyfinShortcutPlay(playableId, playableItem, effectiveForcedTicks)) {
+                pollUntilVideoPlayerStarts(4500, function () {
+                    if (!isStaleLaunch() && !isVideoPlayerActive() && !hasPlaybackInfoAlreadyDispatchedForLaunch()) {
+                        navigateAndClickDetailPlay();
+                    }
+                });
                 return;
             }
 

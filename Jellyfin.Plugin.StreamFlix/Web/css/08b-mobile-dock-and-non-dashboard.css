@@ -14,7 +14,7 @@
         left: 0;
         right: 0;
         bottom: 0;
-        height: calc(88px + env(safe-area-inset-bottom, 0px));
+        height: calc(76px + env(safe-area-inset-bottom, 0px));
         background: linear-gradient(180deg, rgba(14, 14, 16, 0) 0%, rgba(12, 12, 14, 0.72) 58%, rgba(10, 10, 12, 0.96) 100%);
         pointer-events: none;
         z-index: 9980;
@@ -32,19 +32,19 @@
     html:not(.layout-tv) body.bfx-phone-mode.bfx-mobile-dock-ready:not(.bfx-tv-mode):not(.streamflix-in-video-player):not(.bfx-native-exo-playing):not(.streamflix-gate-locked):not(.bfx-admin-route) #streamflix-mobile-dock {
         position: fixed;
         left: 50%;
-        bottom: calc(11px + env(safe-area-inset-bottom, 0px));
+        bottom: calc(9px + env(safe-area-inset-bottom, 0px));
         transform: translateX(-50%);
-        width: calc(100vw - 44px);
-        max-width: 348px;
-        height: 58px;
-        padding: 4px;
+        width: calc(100vw - 40px);
+        max-width: 332px;
+        height: 50px;
+        padding: 3px;
         box-sizing: border-box;
         border-radius: 999px;
         background: linear-gradient(180deg, rgba(42, 42, 48, 0.80) 0%, rgba(20, 20, 24, 0.90) 100%);
         backdrop-filter: blur(30px) saturate(190%);
         -webkit-backdrop-filter: blur(30px) saturate(190%);
         border: 1px solid rgba(255, 255, 255, 0.13);
-        box-shadow: 0 16px 40px rgba(0, 0, 0, 0.82), 0 4px 12px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+        box-shadow: 0 14px 34px rgba(0, 0, 0, 0.8), 0 3px 10px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.14);
         z-index: 9985;
         display: flex !important;
         align-items: center;
@@ -70,7 +70,7 @@
     html:not(.layout-tv) body.bfx-phone-mode.bfx-mobile-dock-ready:not(.bfx-tv-mode):not(.streamflix-in-video-player):not(.bfx-native-exo-playing):not(.streamflix-gate-locked):not(.bfx-admin-route) .nowPlayingBar,
     html:not(.layout-tv) body.bfx-phone-mode.bfx-mobile-dock-ready:not(.bfx-tv-mode):not(.streamflix-in-video-player):not(.bfx-native-exo-playing):not(.streamflix-gate-locked):not(.bfx-admin-route) .nowPlayingBarPositionContainer,
     html:not(.layout-tv) body.bfx-phone-mode.bfx-mobile-dock-ready:not(.bfx-tv-mode):not(.streamflix-in-video-player):not(.bfx-native-exo-playing):not(.streamflix-gate-locked):not(.bfx-admin-route) #streamflix-remote-cast-bar {
-        bottom: calc(78px + env(safe-area-inset-bottom, 0px)) !important;
+        bottom: calc(68px + env(safe-area-inset-bottom, 0px)) !important;
         z-index: 9986 !important;
     }
     html:not(.layout-tv) body.bfx-phone-mode.bfx-mobile-dock-ready.bfx-has-miniplayer .nowPlayingBar,
@@ -81,10 +81,10 @@
     /* Spring-animated gliding inner glass capsule behind the active tab */
     .bfx-dock-glider {
         position: absolute;
-        top: 4px;
-        bottom: 4px;
-        left: 4px;
-        width: calc((100% - 8px) / 4);
+        top: 3px;
+        bottom: 3px;
+        left: 3px;
+        width: calc((100% - 6px) / 4);
         border-radius: 999px;
         background: linear-gradient(180deg, rgba(255, 255, 255, 0.17) 0%, rgba(255, 255, 255, 0.085) 100%);
         box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 2px 10px rgba(0, 0, 0, 0.30);
@@ -111,7 +111,7 @@
         flex-direction: column;
         align-items: center;
         justify-content: center;
-        gap: 2.5px;
+        gap: 1.5px;
         cursor: pointer;
         user-select: none;
         -webkit-tap-highlight-color: transparent;
@@ -133,14 +133,14 @@
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        width: 22px;
-        height: 22px;
+        width: 19px;
+        height: 19px;
         flex: none;
         transition: transform 0.18s ease;
     }
     .bfx-dock-ico .bfx-icon {
-        width: 21px;
-        height: 21px;
+        width: 18px;
+        height: 18px;
         stroke-width: 1.85;
         transition: stroke-width 0.18s ease, filter 0.18s ease;
     }
@@ -153,15 +153,15 @@
     }
 
     .bfx-dock-avatar {
-        width: 23px;
-        height: 23px;
-        min-width: 23px;
-        flex: 0 0 23px;
-        border-radius: 6px;
+        width: 20px;
+        height: 20px;
+        min-width: 20px;
+        flex: 0 0 20px;
+        border-radius: 5px;
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        font-size: 13.5px;
+        font-size: 12px;
         line-height: 1;
         box-sizing: border-box;
         background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.18) 0%, rgba(0, 0, 0, 0.14) 100%);
@@ -176,10 +176,10 @@
     }
 
     .bfx-dock-label {
-        font-size: 10px;
+        font-size: 9.5px;
         font-weight: 500;
         letter-spacing: 0.01em;
-        line-height: 1.1;
+        line-height: 1.05;
         max-width: 100%;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -198,124 +198,126 @@
         pointer-events: none !important;
     }
 
-    /* Anchor Account Sheet cleanly right above the floating dock with generous touch-sized controls */
+    /* Anchor Account Sheet cleanly right above the floating dock with restrained floating height */
     html:not(.layout-tv) body.bfx-phone-mode.bfx-mobile-dock-ready:not(.bfx-tv-mode) #streamflix-account-dropdown {
         top: auto !important;
-        bottom: calc(78px + env(safe-area-inset-bottom, 0px)) !important;
+        bottom: calc(68px + env(safe-area-inset-bottom, 0px)) !important;
         left: 12px !important;
         right: 12px !important;
         width: auto !important;
         max-width: none !important;
-        padding: 12px !important;
-        max-height: calc(100vh - 96px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) !important;
-        max-height: calc(100dvh - 96px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) !important;
-        border-radius: 24px !important;
+        padding: 10px !important;
+        max-height: min(74vh, calc(100vh - 88px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))) !important;
+        max-height: min(74dvh, calc(100dvh - 88px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))) !important;
+        border-radius: 20px !important;
         transform-origin: bottom center !important;
     }
     html:not(.layout-tv) body.bfx-phone-mode:not(.bfx-tv-mode) #streamflix-account-dropdown {
-        padding: 12px !important;
-        border-radius: 24px !important;
+        padding: 10px !important;
+        border-radius: 20px !important;
     }
     html:not(.layout-tv) body.bfx-phone-mode:not(.bfx-tv-mode) #streamflix-account-dropdown .streamflix-dd-active-header {
-        padding: 10px 8px 10px 10px;
-        gap: 13px;
+        padding: 6px 6px 6px 8px;
+        gap: 10px;
     }
     html:not(.layout-tv) body.bfx-phone-mode:not(.bfx-tv-mode) #streamflix-account-dropdown .streamflix-dd-active-avatar {
-        width: 50px;
-        height: 50px;
-        border-radius: 15px;
-        font-size: 25px;
+        width: 40px;
+        height: 40px;
+        border-radius: 12px;
+        font-size: 20px;
     }
     html:not(.layout-tv) body.bfx-phone-mode:not(.bfx-tv-mode) #streamflix-account-dropdown .streamflix-dd-active-name {
-        font-size: 17px;
+        font-size: 15px;
     }
     html:not(.layout-tv) body.bfx-phone-mode:not(.bfx-tv-mode) #streamflix-account-dropdown .streamflix-dd-active-sub {
-        font-size: 13px;
+        font-size: 12px;
     }
     html:not(.layout-tv) body.bfx-phone-mode:not(.bfx-tv-mode) #streamflix-account-dropdown .bfx-dd-close {
-        width: 38px;
-        height: 38px;
+        width: 34px;
+        height: 34px;
         background: rgba(255, 255, 255, 0.08);
     }
     html:not(.layout-tv) body.bfx-phone-mode:not(.bfx-tv-mode) #streamflix-account-dropdown .bfx-dd-profiles {
-        gap: 8px;
-        padding: 8px 4px 10px 4px;
+        gap: 6px;
+        padding: 6px 2px 8px 2px;
     }
     html:not(.layout-tv) body.bfx-phone-mode:not(.bfx-tv-mode) #streamflix-account-dropdown .bfx-dd-prof {
-        flex: 0 0 74px;
-        gap: 7px;
-        padding: 7px 3px;
-        border-radius: 14px;
+        flex: 0 0 60px;
+        min-width: 60px;
+        max-width: 66px;
+        gap: 5px;
+        padding: 5px 2px;
+        border-radius: 12px;
     }
     html:not(.layout-tv) body.bfx-phone-mode:not(.bfx-tv-mode) #streamflix-account-dropdown .bfx-dd-prof-av {
-        width: 50px;
-        height: 50px;
-        border-radius: 14px;
-        font-size: 24px;
+        width: 40px;
+        height: 40px;
+        border-radius: 12px;
+        font-size: 20px;
     }
     html:not(.layout-tv) body.bfx-phone-mode:not(.bfx-tv-mode) #streamflix-account-dropdown .bfx-dd-prof-manage .bfx-dd-prof-av .bfx-icon {
-        width: 22px;
-        height: 22px;
+        width: 19px;
+        height: 19px;
     }
     html:not(.layout-tv) body.bfx-phone-mode:not(.bfx-tv-mode) #streamflix-account-dropdown .bfx-dd-prof-name {
         max-width: 100%;
-        font-size: 12.5px;
+        font-size: 11.5px;
     }
     html:not(.layout-tv) body.bfx-phone-mode:not(.bfx-tv-mode) #streamflix-account-dropdown .bfx-dd-tiles {
         grid-auto-flow: row !important;
         grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-        gap: 9px !important;
-        padding: 4px 4px 10px 4px !important;
+        gap: 7px !important;
+        padding: 3px 2px 7px 2px !important;
     }
     html:not(.layout-tv) body.bfx-phone-mode:not(.bfx-tv-mode) #streamflix-account-dropdown .bfx-dd-tiles > .bfx-dd-tile:last-child:nth-child(odd) {
         grid-column: 1 / -1 !important;
     }
     html:not(.layout-tv) body.bfx-phone-mode:not(.bfx-tv-mode) #streamflix-account-dropdown .bfx-dd-tile {
-        min-height: 46px;
-        padding: 8px 9px 8px 8px;
-        gap: 7px;
-        border-radius: 13px;
+        min-height: 40px;
+        padding: 6px 8px 6px 7px;
+        gap: 6px;
+        border-radius: 11px;
     }
     html:not(.layout-tv) body.bfx-phone-mode:not(.bfx-tv-mode) #streamflix-account-dropdown .bfx-dd-tile-ico {
-        width: 28px;
-        height: 28px;
-        border-radius: 9px;
+        width: 26px;
+        height: 26px;
+        border-radius: 8px;
     }
     html:not(.layout-tv) body.bfx-phone-mode:not(.bfx-tv-mode) #streamflix-account-dropdown .bfx-dd-tile-ico .bfx-icon {
-        width: 16px;
-        height: 16px;
+        width: 15px;
+        height: 15px;
     }
     html:not(.layout-tv) body.bfx-phone-mode:not(.bfx-tv-mode) #streamflix-account-dropdown .bfx-dd-tile-label {
-        font-size: 13px;
+        font-size: 12.5px;
     }
     html:not(.layout-tv) body.bfx-phone-mode:not(.bfx-tv-mode) #streamflix-account-dropdown .streamflix-dd-item {
-        min-height: 48px;
-        padding: 10px 12px;
-        gap: 14px;
-        border-radius: 13px;
-        font-size: 15.5px;
+        min-height: 40px;
+        padding: 7px 10px;
+        gap: 12px;
+        border-radius: 11px;
+        font-size: 14px;
     }
     html:not(.layout-tv) body.bfx-phone-mode:not(.bfx-tv-mode) #streamflix-account-dropdown .bfx-dd-ico {
-        width: 24px;
-        height: 24px;
-    }
-    html:not(.layout-tv) body.bfx-phone-mode:not(.bfx-tv-mode) #streamflix-account-dropdown .bfx-dd-ico .bfx-icon {
         width: 20px;
         height: 20px;
     }
+    html:not(.layout-tv) body.bfx-phone-mode:not(.bfx-tv-mode) #streamflix-account-dropdown .bfx-dd-ico .bfx-icon {
+        width: 18px;
+        height: 18px;
+    }
     html:not(.layout-tv) body.bfx-phone-mode:not(.bfx-tv-mode) #streamflix-account-dropdown .bfx-dd-duo {
-        gap: 9px;
-        padding: 6px 4px 4px 4px;
+        gap: 7px;
+        padding: 4px 2px 2px 2px;
     }
     html:not(.layout-tv) body.bfx-phone-mode:not(.bfx-tv-mode) #streamflix-account-dropdown .bfx-dd-duo-btn {
-        height: 46px;
-        border-radius: 13px;
-        font-size: 14px;
-        gap: 8px;
+        height: 40px;
+        border-radius: 11px;
+        font-size: 13px;
+        gap: 7px;
     }
     html:not(.layout-tv) body.bfx-phone-mode:not(.bfx-tv-mode) #streamflix-account-dropdown .bfx-dd-duo-btn .bfx-icon {
-        width: 17px;
-        height: 17px;
+        width: 16px;
+        height: 16px;
     }
 
     /* De-clutter Mobile Subnav: clean individual Netflix-style category pills, edge-to-edge scroll without gutter clipping */
@@ -424,10 +426,10 @@
         padding-bottom: calc(104px + env(safe-area-inset-bottom, 0px)) !important;
     }
     html:not(.layout-tv) body.bfx-phone-mode.bfx-mobile-dock-ready:not(.bfx-tv-mode) #streamflix-toast-host {
-        bottom: calc(82px + env(safe-area-inset-bottom, 0px)) !important;
+        bottom: calc(70px + env(safe-area-inset-bottom, 0px)) !important;
     }
     html:not(.layout-tv) body.bfx-phone-mode.bfx-mobile-dock-ready.bfx-remote-cast-bar-open:not(.bfx-tv-mode) #streamflix-toast-host {
-        bottom: calc(160px + env(safe-area-inset-bottom, 0px)) !important;
+        bottom: calc(148px + env(safe-area-inset-bottom, 0px)) !important;
     }
 }
 

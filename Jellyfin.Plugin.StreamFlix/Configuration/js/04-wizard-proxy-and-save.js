@@ -204,7 +204,7 @@
                 function syncExtrasAndClientApiUi() {
                     var extraIds = [
                         '#EnableHoverVideoPreviews', '#EnableCommandPalette', '#EnableCollectionShowcase',
-                        '#EnableMyListTools', '#EnablePlayerExtras', '#AllowAutoSkipSegments', '#EnablePlayerChapterStrip'
+                        '#EnableMyListTools', '#AllowAutoSkipSegments', '#EnablePlayerChapterStrip'
                     ];
                     var enCount = extraIds.filter(function (sel) { return Boolean($(sel) && $(sel).checked); }).length;
                     setPill('ExtrasSummaryPill', enCount > 0 ? 'ok' : '', enCount + ' / ' + extraIds.length + ' Enabled');
@@ -234,7 +234,7 @@
 
                 [
                     '#EnableHoverVideoPreviews', '#EnableCommandPalette', '#EnableCollectionShowcase',
-                    '#EnableMyListTools', '#EnablePlayerExtras', '#AllowAutoSkipSegments', '#EnablePlayerChapterStrip',
+                    '#EnableMyListTools', '#AllowAutoSkipSegments', '#EnablePlayerChapterStrip',
                     '#EnableCustomClientApi', '#ClientApiAllowAuth', '#ClientApiAllowSegments', '#ClientApiAllowDiscovery',
                     '#ClientApiAllowProfileSync', '#ClientApiAllowWatchParty', '#ClientApiAllowSeerr'
                 ].forEach(function (sel) {
@@ -447,7 +447,6 @@
                         enableCommandPalette: $('#EnableCommandPalette').checked,
                         enableCollectionShowcase: $('#EnableCollectionShowcase').checked,
                         enableMyListTools: $('#EnableMyListTools').checked,
-                        enablePlayerExtras: $('#EnablePlayerExtras').checked,
                         allowAutoSkipSegments: $('#AllowAutoSkipSegments').checked,
                         enablePlayerChapterStrip: $('#EnablePlayerChapterStrip').checked,
                         enableSeerrReadyBadge: $('#EnableSeerrReadyBadge').checked,

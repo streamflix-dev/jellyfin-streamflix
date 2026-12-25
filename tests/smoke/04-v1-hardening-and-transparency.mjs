@@ -57,8 +57,8 @@ export async function runV1HardeningAndTransparencyChecks() {
     assert.match(combinedJs, /function fadeHeroTrailerVolume\b/, 'Hero trailer must ramp audio volume smoothly via cosine ease-in-out');
     assert.match(combinedJs, /function isHeroTrailerAudioAllowed\b/, 'Hero trailer must enforce server-wide allowHeroTrailerAudio off toggle');
     assert.doesNotMatch(combinedJs, /stopHeroVideoPreview\(true\);\s*restartHeroTimer\(\);/, 'Ending a Hero trailer preview must NEVER call restartHeroTimer() and reset progress to 0');
-    assert.match(combinedJs, /function recordSeriesTrackPreference\b/, 'OSD track switcher must persist per-series audio & subtitle preferences');
-    assert.match(combinedJs, /function maybeApplyRememberedSeriesTracks\b/, 'OSD track switcher must auto-apply remembered audio & subtitle streams on subsequent episodes');
+    assert.match(combinedJs, /function saveSmartLanguageRule\b/, 'Smart Language helper must persist per-library & per-profile audio & subtitle defaults');
+    assert.match(combinedJs, /function maybeApplyRememberedSeriesTracks\b/, 'OSD track sync must apply explicit launch tracks & smart language defaults');
     assert.match(combinedJs, /function checkServiceWorkerVersionSkew\b/, 'Client must detect stale service-worker bundle skew and refresh safely');
     assert.match(css08, /body\.bfx-active:not\(\.bfx-admin-route\):not\(\.dashboardDocument\)/, 'Non-dashboard dark cinema theme must strictly exclude Dashboard routes');
     assert.match(configHtmlV1, /id="HeroTrailerPreviewSeconds"/, 'Admin console must expose Hero Trailer Preview Duration selector');

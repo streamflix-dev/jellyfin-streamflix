@@ -21,7 +21,6 @@ html.bfx-no-flex-gap #streamflix-surprise-btn > * + *,
 html.bfx-no-flex-gap .streamflix-hero-genres > * + *,
 html.bfx-no-flex-gap .streamflix-hero-dots > * + *,
 html.bfx-no-flex-gap .streamflix-row-title > * + *,
-html.bfx-no-flex-gap .streamflix-wide-actions > * + *,
 html.bfx-no-flex-gap .streamflix-ghost-btn > * + *,
 html.bfx-no-flex-gap .streamflix-manage-btn > * + *,
 html.bfx-no-flex-gap .streamflix-btn-primary > * + *,
@@ -73,6 +72,8 @@ html.bfx-no-flex-gap .bfx-dd-duo-btn > * + *,
 html.bfx-no-flex-gap .bfx-prefs-pill-btn > * + * {
     margin-left: 7px;
 }
+html.bfx-no-flex-gap .bfx-dd-profiles > * + *,
+html.bfx-no-flex-gap .streamflix-wide-actions > * + *,
 html.bfx-no-flex-gap .streamflix-profile-linked > * + *,
 html.bfx-no-flex-gap .bfx-prefs-badge > * + *,
 html.bfx-no-flex-gap .bfx-prefs-inline-pills > * + *,

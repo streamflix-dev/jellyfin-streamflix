@@ -193,7 +193,7 @@
                 + (year ? '<span>' + escapeHtml(year) + '</span>' : '')
                 + (rating ? '<span class="streamflix-maturity-pill">' + escapeHtml(rating) + '</span>' : '')
                 + (runtime ? '<span>' + escapeHtml(runtime.trim()) + '</span>' : '')
-                + (genres.length ? '<span class="streamflix-hero-genres">' + genres.map(escapeHtml).join('<i></i>') + '</span>' : '')
+                + (genres.length ? '<span class="streamflix-hero-genres">' + genres.map(function (g) { return '<span>' + escapeHtml(g) + '</span>'; }).join('<i aria-hidden="true"></i>') + '</span>' : '')
                 + '  </div>'
                 + (item.Overview ? '<p class="streamflix-hero-overview">' + escapeHtml(item.Overview) + '</p>' : '')
                 + (resumePct
