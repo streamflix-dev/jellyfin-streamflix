@@ -48,6 +48,7 @@ public static class StreamFlixSessionService
     private static readonly TimeSpan PinLockout = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan LoginLockout = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan GuestLockout = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan InFlightLeaseTimeout = TimeSpan.FromMinutes(2);
 
     private static readonly ConcurrentDictionary<string, PinAttemptState> PinAttempts = new(StringComparer.OrdinalIgnoreCase);
     private static readonly ConcurrentDictionary<string, PinAttemptState> PinTargetAttempts = new(StringComparer.OrdinalIgnoreCase);
@@ -61,6 +62,7 @@ public static class StreamFlixSessionService
     private static readonly TimeSpan MaxAllowedTokenHorizon = TimeSpan.FromDays(366);
 
     private static readonly object KeyLock = new();
+    private static readonly object AttemptLock = new();
 
     /// <summary>
     /// A validated household or guest session.
@@ -1485,6 +1487,120 @@ public static class StreamFlixSessionService
         }
     }
 
+    public sealed class AttemptReservation : IDisposable
+    {
+        internal static readonly AttemptReservation Denied = new(allowed: false);
+
+        private readonly ConcurrentDictionary<string, PinAttemptState>? _primaryMap;
+        private readonly string? _primaryKey;
+        private readonly int _primaryMaxFailures;
+        private readonly TimeSpan _primaryLockout;
+        private readonly ConcurrentDictionary<string, PinAttemptState>? _secondaryMap;
+        private readonly string? _secondaryKey;
+        private readonly int _secondaryMaxFailures;
+        private readonly TimeSpan _secondaryLockout;
+        private int _settled;
+
+        public bool Allowed { get; }
+
+        internal AttemptReservation(
+            bool allowed,
+            ConcurrentDictionary<string, PinAttemptState>? primaryMap = null,
+            string? primaryKey = null,
+            int primaryMaxFailures = 0,
+            TimeSpan primaryLockout = default,
+            ConcurrentDictionary<string, PinAttemptState>? secondaryMap = null,
+            string? secondaryKey = null,
+            int secondaryMaxFailures = 0,
+            TimeSpan secondaryLockout = default)
+        {
+            Allowed = allowed;
+            _primaryMap = primaryMap;
+            _primaryKey = primaryKey;
+            _primaryMaxFailures = primaryMaxFailures;
+            _primaryLockout = primaryLockout;
+            _secondaryMap = secondaryMap;
+            _secondaryKey = secondaryKey;
+            _secondaryMaxFailures = secondaryMaxFailures;
+            _secondaryLockout = secondaryLockout;
+            _settled = allowed ? 0 : 1;
+        }
+
+        public void RecordFailure()
+        {
+            if (Interlocked.Exchange(ref _settled, 1) != 0)
+            {
+                return;
+            }
+
+            SettleAttemptFailure(
+                _primaryMap,
+                _primaryKey,
+                _primaryMaxFailures,
+                _primaryLockout,
+                _secondaryMap,
+                _secondaryKey,
+                _secondaryMaxFailures,
+                _secondaryLockout);
+        }
+
+        public void RecordSuccess()
+        {
+            if (Interlocked.Exchange(ref _settled, 1) != 0)
+            {
+                return;
+            }
+
+            SettleAttemptSuccess(_primaryMap, _primaryKey, _secondaryMap, _secondaryKey);
+        }
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _settled, 1) != 0)
+            {
+                return;
+            }
+
+            ReleaseAttemptSlot(_primaryMap, _primaryKey, _secondaryMap, _secondaryKey);
+        }
+    }
+
+    public static AttemptReservation TryReservePinAttempt(string key, string? profileId, out TimeSpan retryAfter) =>
+        TryReserveAttemptSlots(
+            PinAttempts,
+            key,
+            MaxPinFailures,
+            PinLockout,
+            string.IsNullOrEmpty(profileId) ? null : PinTargetAttempts,
+            string.IsNullOrEmpty(profileId) ? null : "profile:" + profileId,
+            MaxPinTargetFailures,
+            PinLockout,
+            out retryAfter);
+
+    public static AttemptReservation TryReserveLoginAttempt(string key, string? targetKey, out TimeSpan retryAfter) =>
+        TryReserveAttemptSlots(
+            LoginAttempts,
+            key,
+            MaxLoginFailures,
+            LoginLockout,
+            string.IsNullOrEmpty(targetKey) ? null : LoginAttempts,
+            string.IsNullOrEmpty(targetKey) ? null : targetKey,
+            MaxLoginFailures,
+            LoginLockout,
+            out retryAfter);
+
+    public static AttemptReservation TryReserveGuestAttempt(string key, out TimeSpan retryAfter) =>
+        TryReserveAttemptSlots(
+            GuestAttempts,
+            key,
+            MaxGuestFailures,
+            GuestLockout,
+            null,
+            null,
+            0,
+            TimeSpan.Zero,
+            out retryAfter);
+
     public static bool IsPinLockedOut(string key, out TimeSpan retryAfter) =>
         IsAttemptLockedOut(PinAttempts, key, out retryAfter);
 
@@ -1492,7 +1608,7 @@ public static class StreamFlixSessionService
         RegisterAttemptFailure(PinAttempts, key, MaxPinFailures, PinLockout);
 
     public static void ResetPinFailures(string key) =>
-        PinAttempts.TryRemove(key, out _);
+        ResetAttemptState(PinAttempts, key);
 
     public static bool IsPinTargetLockedOut(string profileId, out TimeSpan retryAfter) =>
         IsAttemptLockedOut(PinTargetAttempts, "profile:" + profileId, out retryAfter);
@@ -1501,7 +1617,7 @@ public static class StreamFlixSessionService
         RegisterAttemptFailure(PinTargetAttempts, "profile:" + profileId, MaxPinTargetFailures, PinLockout);
 
     public static void ResetPinTargetFailures(string profileId) =>
-        PinTargetAttempts.TryRemove("profile:" + profileId, out _);
+        ResetAttemptState(PinTargetAttempts, "profile:" + profileId);
 
     public static bool IsLoginLockedOut(string key, out TimeSpan retryAfter) =>
         IsAttemptLockedOut(LoginAttempts, key, out retryAfter);
@@ -1510,7 +1626,7 @@ public static class StreamFlixSessionService
         RegisterAttemptFailure(LoginAttempts, key, MaxLoginFailures, LoginLockout);
 
     public static void ResetLoginFailures(string key) =>
-        LoginAttempts.TryRemove(key, out _);
+        ResetAttemptState(LoginAttempts, key);
 
     public static bool IsGuestLockedOut(string key, out TimeSpan retryAfter) =>
         IsAttemptLockedOut(GuestAttempts, key, out retryAfter);
@@ -1519,7 +1635,7 @@ public static class StreamFlixSessionService
         RegisterAttemptFailure(GuestAttempts, key, MaxGuestFailures, GuestLockout);
 
     public static void ResetGuestFailures(string key) =>
-        GuestAttempts.TryRemove(key, out _);
+        ResetAttemptState(GuestAttempts, key);
 
     public static bool TryConsumeRateWindow(string key, int maxRequests, TimeSpan window, out TimeSpan retryAfter)
     {
@@ -1560,21 +1676,267 @@ public static class StreamFlixSessionService
         return true;
     }
 
+    private static (bool IsLocked, int Failures, int InFlight, DateTimeOffset LockedUntil) NormalizeAttemptStateNoLock(
+        PinAttemptState st,
+        DateTimeOffset now)
+    {
+        if (st.LockedUntil > now)
+        {
+            return (true, 0, 0, st.LockedUntil);
+        }
+
+        if (st.LockedUntil > DateTimeOffset.MinValue && st.LockedUntil <= now)
+        {
+            return (false, 0, 0, DateTimeOffset.MinValue);
+        }
+
+        var inFlight = (st.InFlight > 0 && st.UpdatedAt <= now - InFlightLeaseTimeout)
+            ? 0
+            : Math.Max(0, st.InFlight);
+        return (false, Math.Max(0, st.Failures), inFlight, DateTimeOffset.MinValue);
+    }
+
+    private static AttemptReservation TryReserveAttemptSlots(
+        ConcurrentDictionary<string, PinAttemptState> primaryMap,
+        string primaryKey,
+        int primaryMaxFailures,
+        TimeSpan primaryLockout,
+        ConcurrentDictionary<string, PinAttemptState>? secondaryMap,
+        string? secondaryKey,
+        int secondaryMaxFailures,
+        TimeSpan secondaryLockout,
+        out TimeSpan retryAfter)
+    {
+        retryAfter = TimeSpan.Zero;
+        var hasSecondary = secondaryMap != null
+            && !string.IsNullOrEmpty(secondaryKey)
+            && !(ReferenceEquals(primaryMap, secondaryMap) && string.Equals(primaryKey, secondaryKey, StringComparison.OrdinalIgnoreCase));
+
+        lock (AttemptLock)
+        {
+            var now = DateTimeOffset.UtcNow;
+            PruneExpiredAttemptsNoLock(primaryMap, now);
+            if (hasSecondary && !ReferenceEquals(primaryMap, secondaryMap))
+            {
+                PruneExpiredAttemptsNoLock(secondaryMap!, now);
+            }
+
+            if (!CheckSlotAvailableNoLock(primaryMap, primaryKey, primaryMaxFailures, now, out var f1, out var if1, out retryAfter))
+            {
+                return AttemptReservation.Denied;
+            }
+
+            var f2 = 0;
+            var if2 = 0;
+            if (hasSecondary
+                && !CheckSlotAvailableNoLock(secondaryMap!, secondaryKey!, secondaryMaxFailures, now, out f2, out if2, out retryAfter))
+            {
+                return AttemptReservation.Denied;
+            }
+
+            primaryMap[primaryKey] = new PinAttemptState(f1, if1 + 1, DateTimeOffset.MinValue, now);
+            if (hasSecondary)
+            {
+                secondaryMap![secondaryKey!] = new PinAttemptState(f2, if2 + 1, DateTimeOffset.MinValue, now);
+            }
+
+            return new AttemptReservation(
+                allowed: true,
+                primaryMap: primaryMap,
+                primaryKey: primaryKey,
+                primaryMaxFailures: primaryMaxFailures,
+                primaryLockout: primaryLockout,
+                secondaryMap: hasSecondary ? secondaryMap : null,
+                secondaryKey: hasSecondary ? secondaryKey : null,
+                secondaryMaxFailures: hasSecondary ? secondaryMaxFailures : 0,
+                secondaryLockout: hasSecondary ? secondaryLockout : TimeSpan.Zero);
+        }
+    }
+
+    private static bool CheckSlotAvailableNoLock(
+        ConcurrentDictionary<string, PinAttemptState> map,
+        string key,
+        int maxFailures,
+        DateTimeOffset now,
+        out int activeFailures,
+        out int activeInFlight,
+        out TimeSpan retryAfter)
+    {
+        activeFailures = 0;
+        activeInFlight = 0;
+        retryAfter = TimeSpan.Zero;
+
+        if (!map.TryGetValue(key, out var st))
+        {
+            return true;
+        }
+
+        var norm = NormalizeAttemptStateNoLock(st, now);
+        if (norm.IsLocked)
+        {
+            retryAfter = norm.LockedUntil - now;
+            return false;
+        }
+
+        if (st.LockedUntil > DateTimeOffset.MinValue && st.LockedUntil <= now)
+        {
+            map.TryRemove(key, out _);
+            return true;
+        }
+
+        activeFailures = norm.Failures;
+        activeInFlight = norm.InFlight;
+        if (activeFailures + activeInFlight >= maxFailures)
+        {
+            retryAfter = TimeSpan.FromSeconds(5);
+            return false;
+        }
+
+        return true;
+    }
+
+    private static void SettleAttemptFailure(
+        ConcurrentDictionary<string, PinAttemptState>? primaryMap,
+        string? primaryKey,
+        int primaryMaxFailures,
+        TimeSpan primaryLockout,
+        ConcurrentDictionary<string, PinAttemptState>? secondaryMap,
+        string? secondaryKey,
+        int secondaryMaxFailures,
+        TimeSpan secondaryLockout)
+    {
+        lock (AttemptLock)
+        {
+            var now = DateTimeOffset.UtcNow;
+            if (primaryMap != null && !string.IsNullOrEmpty(primaryKey))
+            {
+                RegisterAttemptFailureNoLock(primaryMap, primaryKey, primaryMaxFailures, primaryLockout, decrementInFlight: true, now);
+            }
+
+            if (secondaryMap != null && !string.IsNullOrEmpty(secondaryKey))
+            {
+                RegisterAttemptFailureNoLock(secondaryMap, secondaryKey, secondaryMaxFailures, secondaryLockout, decrementInFlight: true, now);
+            }
+        }
+    }
+
+    private static void SettleAttemptSuccess(
+        ConcurrentDictionary<string, PinAttemptState>? primaryMap,
+        string? primaryKey,
+        ConcurrentDictionary<string, PinAttemptState>? secondaryMap,
+        string? secondaryKey)
+    {
+        lock (AttemptLock)
+        {
+            var now = DateTimeOffset.UtcNow;
+            ClearFailuresOnSuccessNoLock(primaryMap, primaryKey, now);
+            ClearFailuresOnSuccessNoLock(secondaryMap, secondaryKey, now);
+        }
+    }
+
+    private static void ClearFailuresOnSuccessNoLock(
+        ConcurrentDictionary<string, PinAttemptState>? map,
+        string? key,
+        DateTimeOffset now)
+    {
+        if (map == null || string.IsNullOrEmpty(key))
+        {
+            return;
+        }
+
+        if (!map.TryGetValue(key, out var st))
+        {
+            return;
+        }
+
+        // A success settled after another attempt tripped the lockout (lease expiry or eviction) must not clear it.
+        if (st.LockedUntil > now)
+        {
+            if (st.InFlight > 0)
+            {
+                map[key] = new PinAttemptState(0, st.InFlight - 1, st.LockedUntil, st.UpdatedAt);
+            }
+
+            return;
+        }
+
+        var remainingInFlight = Math.Max(0, st.InFlight - 1);
+        if (remainingInFlight == 0)
+        {
+            map.TryRemove(key, out _);
+        }
+        else
+        {
+            map[key] = new PinAttemptState(0, remainingInFlight, DateTimeOffset.MinValue, now);
+        }
+    }
+
+    private static void ReleaseAttemptSlot(
+        ConcurrentDictionary<string, PinAttemptState>? primaryMap,
+        string? primaryKey,
+        ConcurrentDictionary<string, PinAttemptState>? secondaryMap,
+        string? secondaryKey)
+    {
+        lock (AttemptLock)
+        {
+            var now = DateTimeOffset.UtcNow;
+            ReleaseSingleSlotNoLock(primaryMap, primaryKey, now);
+            ReleaseSingleSlotNoLock(secondaryMap, secondaryKey, now);
+        }
+    }
+
+    private static void ReleaseSingleSlotNoLock(
+        ConcurrentDictionary<string, PinAttemptState>? map,
+        string? key,
+        DateTimeOffset now)
+    {
+        if (map == null || string.IsNullOrEmpty(key) || !map.TryGetValue(key, out var st))
+        {
+            return;
+        }
+
+        if (st.LockedUntil > now)
+        {
+            return;
+        }
+
+        var remainingInFlight = Math.Max(0, st.InFlight - 1);
+        if (st.Failures == 0 && remainingInFlight == 0)
+        {
+            map.TryRemove(key, out _);
+        }
+        else
+        {
+            map[key] = new PinAttemptState(st.Failures, remainingInFlight, DateTimeOffset.MinValue, st.UpdatedAt);
+        }
+    }
+
+    private static void ResetAttemptState(ConcurrentDictionary<string, PinAttemptState> map, string key)
+    {
+        lock (AttemptLock)
+        {
+            map.TryRemove(key, out _);
+        }
+    }
+
     private static bool IsAttemptLockedOut(ConcurrentDictionary<string, PinAttemptState> map, string key, out TimeSpan retryAfter)
     {
         retryAfter = TimeSpan.Zero;
-        if (map.TryGetValue(key, out var st))
+        lock (AttemptLock)
         {
-            var now = DateTimeOffset.UtcNow;
-            if (st.LockedUntil > now)
+            if (map.TryGetValue(key, out var st))
             {
-                retryAfter = st.LockedUntil - now;
-                return true;
-            }
+                var now = DateTimeOffset.UtcNow;
+                if (st.LockedUntil > now)
+                {
+                    retryAfter = st.LockedUntil - now;
+                    return true;
+                }
 
-            if (st.LockedUntil > DateTimeOffset.MinValue && st.LockedUntil <= now)
-            {
-                map.TryRemove(key, out _);
+                if (st.LockedUntil > DateTimeOffset.MinValue && st.LockedUntil <= now)
+                {
+                    map.TryRemove(key, out _);
+                }
             }
         }
 
@@ -1583,34 +1945,62 @@ public static class StreamFlixSessionService
 
     private static void RegisterAttemptFailure(ConcurrentDictionary<string, PinAttemptState> map, string key, int maxFailures, TimeSpan lockout)
     {
-        PruneExpiredAttemptsIfNeeded(map);
-        var now = DateTimeOffset.UtcNow;
-        map.AddOrUpdate(
-            key,
-            _ => new PinAttemptState(1, DateTimeOffset.MinValue, now),
-            (_, st) =>
-            {
-                var failures = st.LockedUntil > DateTimeOffset.MinValue && st.LockedUntil <= now ? 1 : st.Failures + 1;
-                return failures >= maxFailures
-                    ? new PinAttemptState(0, now.Add(lockout), now)
-                    : new PinAttemptState(failures, DateTimeOffset.MinValue, now);
-            });
+        lock (AttemptLock)
+        {
+            var now = DateTimeOffset.UtcNow;
+            PruneExpiredAttemptsNoLock(map, now);
+            RegisterAttemptFailureNoLock(map, key, maxFailures, lockout, decrementInFlight: false, now);
+        }
     }
 
-    private static void PruneExpiredAttemptsIfNeeded(ConcurrentDictionary<string, PinAttemptState> map)
+    private static void RegisterAttemptFailureNoLock(
+        ConcurrentDictionary<string, PinAttemptState> map,
+        string key,
+        int maxFailures,
+        TimeSpan lockout,
+        bool decrementInFlight,
+        DateTimeOffset now)
+    {
+        if (map.TryGetValue(key, out var st))
+        {
+            // Never allow an in-flight or late-finishing failure to clear an active lockout.
+            if (st.LockedUntil > now)
+            {
+                if (decrementInFlight && st.InFlight > 0)
+                {
+                    map[key] = new PinAttemptState(0, Math.Max(0, st.InFlight - 1), st.LockedUntil, st.UpdatedAt);
+                }
+
+                return;
+            }
+
+            var norm = NormalizeAttemptStateNoLock(st, now);
+            var failures = norm.Failures + 1;
+            var inFlight = decrementInFlight ? Math.Max(0, norm.InFlight - 1) : norm.InFlight;
+            map[key] = failures >= maxFailures
+                ? new PinAttemptState(0, 0, now.Add(lockout), now)
+                : new PinAttemptState(failures, inFlight, DateTimeOffset.MinValue, now);
+            return;
+        }
+
+        map[key] = 1 >= maxFailures
+            ? new PinAttemptState(0, 0, now.Add(lockout), now)
+            : new PinAttemptState(1, 0, DateTimeOffset.MinValue, now);
+    }
+
+    private static void PruneExpiredAttemptsNoLock(ConcurrentDictionary<string, PinAttemptState> map, DateTimeOffset now)
     {
         if (map.Count < 256)
         {
             return;
         }
 
-        var now = DateTimeOffset.UtcNow;
         var staleCutoff = now - TimeSpan.FromHours(1);
         foreach (var kvp in map)
         {
             var st = kvp.Value;
             if ((st.LockedUntil > DateTimeOffset.MinValue && st.LockedUntil <= now)
-                || (st.LockedUntil == DateTimeOffset.MinValue && st.UpdatedAt <= staleCutoff))
+                || (st.LockedUntil == DateTimeOffset.MinValue && st.InFlight <= 0 && st.UpdatedAt <= staleCutoff))
             {
                 map.TryRemove(kvp.Key, out _);
             }
@@ -1619,7 +2009,13 @@ public static class StreamFlixSessionService
         if (map.Count >= MaxAttemptMapEntries)
         {
             var excess = (map.Count - MaxAttemptMapEntries) + 256;
-            foreach (var oldKey in map.OrderBy(k => k.Value.UpdatedAt).Take(excess).Select(k => k.Key).ToList())
+            foreach (var oldKey in map
+                .OrderBy(k => k.Value.LockedUntil > now ? 1 : 0)
+                .ThenBy(k => k.Value.InFlight > 0 ? 1 : 0)
+                .ThenBy(k => k.Value.UpdatedAt)
+                .Take(excess)
+                .Select(k => k.Key)
+                .ToList())
             {
                 map.TryRemove(oldKey, out _);
             }
@@ -1713,7 +2109,7 @@ public static class StreamFlixSessionService
         return Convert.FromBase64String(s);
     }
 
-    private sealed record PinAttemptState(int Failures, DateTimeOffset LockedUntil, DateTimeOffset UpdatedAt);
+    internal sealed record PinAttemptState(int Failures, int InFlight, DateTimeOffset LockedUntil, DateTimeOffset UpdatedAt);
 
     private sealed record RateWindowState(int Count, DateTimeOffset WindowReset);
 

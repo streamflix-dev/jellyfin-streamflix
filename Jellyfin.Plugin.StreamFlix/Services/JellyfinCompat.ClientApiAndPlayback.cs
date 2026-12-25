@@ -77,7 +77,10 @@ public static partial class JellyfinCompat
                 checkQuery.AncestorIds = ancestorScope;
             }
 
-            return SafeGetItems(libraryManager, checkQuery).Any(x => x != null && x.Id == item.Id);
+            // Jellyfin's LibraryManager.AddUserToQuery skips library scoping when ItemIds is set,
+            // so enforce standalone item visibility (parental ratings, tags, and per-user library access) explicitly.
+            return IsItemVisibleCompat(item, user)
+                && SafeGetItems(libraryManager, checkQuery).Any(x => x != null && x.Id == item.Id);
         }
         catch
         {
@@ -266,11 +269,14 @@ public static partial class JellyfinCompat
             },
         };
 
+        // Jellyfin skips per-user library scoping for ParentId queries, so check every BoxSet child individually.
         var children = SafeGetItems(libraryManager, query)
             .Where(it => it != null
                 && it.Id != Guid.Empty
                 && (!enforceKidsSafeRatings || IsKidsSafeOfficialRating(it.OfficialRating))
-                && (!hasProfileLibFilter || IsItemAccessibleToUser(libraryManager, it, user, profileAllowedLibIds)))
+                && (hasProfileLibFilter
+                    ? IsItemAccessibleToUser(libraryManager, it, user, profileAllowedLibIds)
+                    : IsItemVisibleCompat(it, user)))
             .ToList();
 
         // Unrated BoxSets whose children are all filtered out must not leak adult titles/artwork to Kids profiles.
@@ -774,9 +780,10 @@ public static partial class JellyfinCompat
     }
 
     /// <summary>
-    /// Invokes <see cref="BaseItem.IsVisible"/> safely across Jellyfin 10.9 (1-arg) and 10.10+ (2-arg
-    /// with optional <c>skipAllowedTagsCheck</c>) without emitting a 10.9-only <c>MemberRef</c> in <c>jf109</c>.
-    /// Fails closed (<see langword="false"/>) when inputs are null, no matching signature is found, or the check throws.
+    /// Invokes <see cref="BaseItem.IsVisibleStandalone"/> and <see cref="BaseItem.IsVisible"/> safely across Jellyfin
+    /// 10.9 (1-arg) and 10.10+ (2-arg with optional <c>skipAllowedTagsCheck</c>) without emitting a 10.9-only
+    /// <c>MemberRef</c> in <c>jf109</c>. Enforces both per-user library folder access and parental ratings/tags,
+    /// failing closed (<see langword="false"/>) when inputs are null, no matching signature is found, or the check throws.
     /// </summary>
     public static bool IsItemVisibleCompat(BaseItem? item, JUser? user)
     {
@@ -787,6 +794,13 @@ public static partial class JellyfinCompat
 
         try
         {
+            // BaseItem.IsVisible(user) only checks parental ratings and tags;
+            // BaseItem.IsVisibleStandalone(user) also enforces Jellyfin per-user library folder access.
+            if (!item.IsVisibleStandalone(user))
+            {
+                return false;
+            }
+
 #if JF1011 || JF12
             return item.IsVisible(user);
 #else
