@@ -119,7 +119,8 @@ public partial class StreamFlixController
         }
 
         var targetLockKey = "adm_target|" + username.ToLowerInvariant();
-        if (StreamFlixSessionService.IsLoginLockedOut(targetLockKey, out var targetRetryAfter))
+        using var attempt = StreamFlixSessionService.TryReserveLoginAttempt(lockKey, targetLockKey, out var targetRetryAfter);
+        if (!attempt.Allowed)
         {
             return BuildLoginLockedResult(targetRetryAfter, secs => $"Too many failed recovery sign-in attempts. Please wait {secs} seconds.");
         }
@@ -134,8 +135,7 @@ public partial class StreamFlixController
 
         if (user == null || StreamFlixStartupTask.IsUserDisabledCompat(user) || !StreamFlixStartupTask.IsUserAdminCompat(user))
         {
-            StreamFlixSessionService.RegisterLoginFailure(lockKey);
-            StreamFlixSessionService.RegisterLoginFailure(targetLockKey);
+            attempt.RecordFailure();
             LogFail2BanAuthDenied(user?.Username ?? username, config);
             if (user != null)
             {
@@ -151,8 +151,7 @@ public partial class StreamFlixController
             });
         }
 
-        StreamFlixSessionService.ResetLoginFailures(lockKey);
-        StreamFlixSessionService.ResetLoginFailures(targetLockKey);
+        attempt.RecordSuccess();
         var session = StreamFlixSessionService.IssueJellyfinSession(
             config,
             StreamFlixSessionService.AuthKindJellyfinAdmin,
@@ -665,8 +664,8 @@ public partial class StreamFlixController
         var remoteIp = StreamFlixSessionService.GetTrustedClientIp(HttpContext, config.TreatTailscaleAsLocalLan);
         var lockKey = "std|" + StreamFlixSessionService.GetRateLimitClientKey(HttpContext);
         var targetLockKey = "std_target|" + username.ToLowerInvariant();
-        if (StreamFlixSessionService.IsLoginLockedOut(lockKey, out var retryAfter)
-            || StreamFlixSessionService.IsLoginLockedOut(targetLockKey, out retryAfter))
+        using var attempt = StreamFlixSessionService.TryReserveLoginAttempt(lockKey, targetLockKey, out var retryAfter);
+        if (!attempt.Allowed)
         {
             return BuildLoginLockedResult(retryAfter, secs => $"Too many failed sign-in attempts. Try again in {Math.Max(1, (secs + 59) / 60)} min.");
         }
@@ -680,8 +679,7 @@ public partial class StreamFlixController
 
         if (user == null)
         {
-            StreamFlixSessionService.RegisterLoginFailure(lockKey);
-            StreamFlixSessionService.RegisterLoginFailure(targetLockKey);
+            attempt.RecordFailure();
             LogFail2BanAuthDenied(username, config);
             return StatusCode(401, new
             {
@@ -691,8 +689,7 @@ public partial class StreamFlixController
             });
         }
 
-        StreamFlixSessionService.ResetLoginFailures(lockKey);
-        StreamFlixSessionService.ResetLoginFailures(targetLockKey);
+        attempt.RecordSuccess();
         await SyncProfilesAsync(config, force: false).ConfigureAwait(false);
         var isAdmin = StreamFlixStartupTask.IsUserAdminCompat(user);
         var isLocalLan = StreamFlixSessionService.IsLocalLanRequest(HttpContext, config.TreatTailscaleAsLocalLan);
@@ -1023,8 +1020,8 @@ public partial class StreamFlixController
         var remoteIp = StreamFlixSessionService.GetTrustedClientIp(HttpContext, config.TreatTailscaleAsLocalLan);
         var lockKey = "adm|" + StreamFlixSessionService.GetRateLimitClientKey(HttpContext);
         var targetLockKey = "adm_target|" + username.ToLowerInvariant();
-        if (StreamFlixSessionService.IsLoginLockedOut(lockKey, out var retryAfter)
-            || StreamFlixSessionService.IsLoginLockedOut(targetLockKey, out retryAfter))
+        using var attempt = StreamFlixSessionService.TryReserveLoginAttempt(lockKey, targetLockKey, out var retryAfter);
+        if (!attempt.Allowed)
         {
             return BuildLoginLockedResult(retryAfter, secs => $"Too many failed sign-in attempts. Try again in {Math.Max(1, (secs + 59) / 60)} min.");
         }
@@ -1038,8 +1035,7 @@ public partial class StreamFlixController
 
         if (user == null)
         {
-            StreamFlixSessionService.RegisterLoginFailure(lockKey);
-            StreamFlixSessionService.RegisterLoginFailure(targetLockKey);
+            attempt.RecordFailure();
             LogFail2BanAuthDenied(username, config);
             return StatusCode(401, new
             {
@@ -1052,8 +1048,7 @@ public partial class StreamFlixController
         // Strict backend Administrator privilege enforcement — non-admin Jellyfin accounts are never allowed here
         if (!StreamFlixStartupTask.IsUserAdminCompat(user))
         {
-            StreamFlixSessionService.RegisterLoginFailure(lockKey);
-            StreamFlixSessionService.RegisterLoginFailure(targetLockKey);
+            attempt.RecordFailure();
             LogFail2BanAuthDenied(user.Username ?? username, config);
             _logger.LogWarning("StreamFlix: denied Admin Sign-In attempt for non-administrator Jellyfin user '{Username}'.", user.Username);
             return StatusCode(403, new
@@ -1064,8 +1059,7 @@ public partial class StreamFlixController
             });
         }
 
-        StreamFlixSessionService.ResetLoginFailures(lockKey);
-        StreamFlixSessionService.ResetLoginFailures(targetLockKey);
+        attempt.RecordSuccess();
         await SyncProfilesAsync(config, force: true).ConfigureAwait(false);
         var session = StreamFlixSessionService.IssueJellyfinSession(
             config,

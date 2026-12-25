@@ -1380,7 +1380,7 @@ public partial class StreamFlixController
         if (StreamFlixSessionService.IsPinLockedOut(lockKey, out var retryAfter)
             || StreamFlixSessionService.IsPinTargetLockedOut(profile.Id, out retryAfter))
         {
-            var secs = (int)Math.Ceiling(retryAfter.TotalSeconds);
+            var secs = Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds));
             Response.Headers["Retry-After"] = secs.ToString(CultureInfo.InvariantCulture);
             return StatusCode(429, new { code = "pin_locked", retryAfterSeconds = secs, message = $"Too many wrong PINs. Try again in {Math.Max(1, (secs + 59) / 60)} min." });
         }
@@ -1390,16 +1390,22 @@ public partial class StreamFlixController
             return StatusCode(403, new { code = "pin_required", message = "Enter the profile PIN." });
         }
 
+        using var attempt = StreamFlixSessionService.TryReservePinAttempt(lockKey, profile.Id, out retryAfter);
+        if (!attempt.Allowed)
+        {
+            var secs = Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds));
+            Response.Headers["Retry-After"] = secs.ToString(CultureInfo.InvariantCulture);
+            return StatusCode(429, new { code = "pin_locked", retryAfterSeconds = secs, message = $"Too many wrong PINs. Try again in {Math.Max(1, (secs + 59) / 60)} min." });
+        }
+
         if (!StreamFlixSessionService.VerifyPin(profile.PinCode, suppliedPin))
         {
-            StreamFlixSessionService.RegisterPinFailure(lockKey);
-            StreamFlixSessionService.RegisterPinTargetFailure(profile.Id);
+            attempt.RecordFailure();
             LogFail2BanAuthDenied("pin:" + profile.Name);
             return StatusCode(403, new { code = "pin_invalid", message = "Incorrect PIN. Please try again." });
         }
 
-        StreamFlixSessionService.ResetPinFailures(lockKey);
-        StreamFlixSessionService.ResetPinTargetFailures(profile.Id);
+        attempt.RecordSuccess();
         return null;
     }
 
@@ -1460,8 +1466,8 @@ public partial class StreamFlixController
 
         const string targetKey = "__adult_exit__";
         var lockKey = StreamFlixSessionService.GetRateLimitClientKey(HttpContext) + "|" + targetKey;
-        if (StreamFlixSessionService.IsPinLockedOut(lockKey, out var retryAfter)
-            || StreamFlixSessionService.IsPinTargetLockedOut(targetKey, out retryAfter))
+        using var attempt = StreamFlixSessionService.TryReservePinAttempt(lockKey, targetKey, out var retryAfter);
+        if (!attempt.Allowed)
         {
             var secs = Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds));
             Response.Headers["Retry-After"] = secs.ToString(CultureInfo.InvariantCulture);
@@ -1479,14 +1485,12 @@ public partial class StreamFlixController
 
         if (!matched)
         {
-            StreamFlixSessionService.RegisterPinFailure(lockKey);
-            StreamFlixSessionService.RegisterPinTargetFailure(targetKey);
+            attempt.RecordFailure();
             LogFail2BanAuthDenied("adult-pin", config);
             return StatusCode(403, new { code = "pin_invalid", message = "Incorrect adult PIN. Please try again." });
         }
 
-        StreamFlixSessionService.ResetPinFailures(lockKey);
-        StreamFlixSessionService.ResetPinTargetFailures(targetKey);
+        attempt.RecordSuccess();
         return null;
     }
 

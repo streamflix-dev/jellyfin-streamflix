@@ -2,11 +2,11 @@
 
 ## Supported Versions
 
-StreamFlix publishes security updates on the latest `1.0.x` stable release (`main` branch, currently `v1.0.0` / `1.0.1.0`) and the `dev` development branch.
+StreamFlix publishes security updates on the latest `1.0.x` stable release (`main` branch), active release staging branches (`release/*`), and the `dev` development branch.
 
 | Version | Channel | Supported |
 | :--- | :--- | :--- |
-| **`1.0.x` (`>= v1.0.0` / `1.0.1.0`)** | Stable (`main`) & Development (`dev`) | Supported |
+| **`1.0.x`** | Stable (`main`), Release Staging (`release/*`) & Development (`dev`) | Supported |
 | **`0.9.x` (`<= 0.9.10.4`)** | Legacy | Upgrade to `1.0.x` |
 
 ## Reporting a Vulnerability Privately

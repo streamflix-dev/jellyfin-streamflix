@@ -242,7 +242,8 @@ public partial class StreamFlixController
         }
 
         var lockKey = "tvpair_approve|" + StreamFlixSessionService.GetRateLimitClientKey(HttpContext);
-        if (StreamFlixSessionService.IsLoginLockedOut(lockKey, out var retryAfter))
+        using var attempt = StreamFlixSessionService.TryReserveLoginAttempt(lockKey, null, out var retryAfter);
+        if (!attempt.Allowed)
         {
             var secs = Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds));
             Response.Headers["Retry-After"] = secs.ToString(CultureInfo.InvariantCulture);
@@ -326,11 +327,11 @@ public partial class StreamFlixController
 
         if (!StreamFlixTvPairService.ApprovePair(cleanCode, approvedPayload))
         {
-            StreamFlixSessionService.RegisterLoginFailure(lockKey);
+            attempt.RecordFailure();
             return StatusCode(404, new { ok = false, code = "code_expired", message = "That TV QR code has expired or was already used. Scan the new code shown on your TV." });
         }
 
-        StreamFlixSessionService.ResetLoginFailures(lockKey);
+        attempt.RecordSuccess();
         StreamFlixWebhookService.DispatchEventBackground(
             config,
             StreamFlixWebhookService.EventDeviceLogin,

@@ -540,7 +540,35 @@ public partial class StreamFlixCoreTests
             MediaBrowser.Controller.Entities.InternalItemsQuery? query = null) => Libraries;
     }
 
-    private static MediaBrowser.Controller.Entities.Movies.Movie BackdropMovie(string name, string rating) => new()
+    private sealed class StandaloneVisibleMovie : MediaBrowser.Controller.Entities.Movies.Movie
+    {
+        public bool StandaloneVisible { get; set; } = true;
+
+        public bool? VisibleOverride { get; set; }
+
+        public override bool IsVisibleStandalone(Jellyfin.Database.Implementations.Entities.User user) => StandaloneVisible;
+
+        public override bool IsVisible(Jellyfin.Database.Implementations.Entities.User user, bool skipAllowedTagsCheck = false) =>
+            VisibleOverride ?? base.IsVisible(user, skipAllowedTagsCheck);
+    }
+
+    private sealed class StandaloneVisibleBook : MediaBrowser.Controller.Entities.Book
+    {
+        public bool StandaloneVisible { get; set; }
+
+        public override bool IsVisibleStandalone(Jellyfin.Database.Implementations.Entities.User user) => StandaloneVisible;
+    }
+
+    private sealed class StandaloneVisibleBoxSet : MediaBrowser.Controller.Entities.Movies.BoxSet
+    {
+        public bool StandaloneVisible { get; set; } = true;
+
+        public override bool IsVisibleStandalone(Jellyfin.Database.Implementations.Entities.User user) => StandaloneVisible;
+
+        public override bool IsVisible(Jellyfin.Database.Implementations.Entities.User user, bool skipAllowedTagsCheck = false) => StandaloneVisible;
+    }
+
+    private static MediaBrowser.Controller.Entities.Movies.Movie BackdropMovie(string name, string rating) => new StandaloneVisibleMovie
     {
         Id = Guid.NewGuid(),
         Name = name,
@@ -616,6 +644,210 @@ public partial class StreamFlixCoreTests
         Scenario(() => new List<MediaBrowser.Controller.Entities.Folder> { new MediaBrowser.Controller.Entities.CollectionFolder { Id = allowedLib } });
         Assert.Contains(JellyfinCompat.GetShowcaseItemsForUser(libraryManager, user, null), d => d.Id == movie.Id.ToString("N"));
         Assert.Equal(9.5, JellyfinCompat.FilterPopularScoresForUser(libraryManager, user, null, rawScores)[movie.Id.ToString("N")]);
+    }
+
+    [Fact]
+    public void ItemVisibilityAndAccess_EnforceIsVisibleStandaloneEvenWhenItemIdsQueryMatches()
+    {
+        var libraryManager = System.Reflection.DispatchProxy.Create<MediaBrowser.Controller.Library.ILibraryManager, FakeLibraryManagerProxy>();
+        var proxy = (FakeLibraryManagerProxy)(object)libraryManager;
+        var user = new Jellyfin.Database.Implementations.Entities.User("alice", "provider", "reset");
+        var allowedLib = Guid.NewGuid();
+        var root = new FakeRootFolder { Id = Guid.NewGuid() };
+        root.Libraries.Add(new MediaBrowser.Controller.Entities.CollectionFolder { Id = allowedLib, Name = "Movies" });
+
+        // Book passes IsVisible(user) (no blocking rating/tags) but fails IsVisibleStandalone(user) (blocked library).
+        var blockedBook = new StandaloneVisibleBook
+        {
+            Id = Guid.NewGuid(),
+            Name = "Restricted Book",
+            PreferredMetadataCountryCode = "US",
+            StandaloneVisible = false,
+        };
+        var allowedBook = new StandaloneVisibleBook
+        {
+            Id = Guid.NewGuid(),
+            Name = "Allowed Book",
+            PreferredMetadataCountryCode = "US",
+            StandaloneVisible = true,
+        };
+
+        // Simulate Jellyfin's LibraryManager.AddUserToQuery skipping folder filters when ItemIds is set.
+        proxy.Handler = (m, args) => m.Name switch
+        {
+            "GetUserRootFolder" => root,
+            "GetItemList" when args is { Length: > 0 } && args[0] is MediaBrowser.Controller.Entities.InternalItemsQuery q
+                && q.ItemIds is { Length: > 0 } => q.ItemIds.Contains(blockedBook.Id)
+                    ? new List<MediaBrowser.Controller.Entities.BaseItem> { blockedBook }
+                    : new List<MediaBrowser.Controller.Entities.BaseItem> { allowedBook },
+            _ => null,
+        };
+
+        Assert.True(blockedBook.IsVisible(user));
+        Assert.False(JellyfinCompat.IsItemVisibleCompat(blockedBook, user));
+        Assert.False(JellyfinCompat.IsItemAccessibleToUser(libraryManager, blockedBook, user, null));
+
+        Assert.True(JellyfinCompat.IsItemVisibleCompat(allowedBook, user));
+        Assert.True(JellyfinCompat.IsItemAccessibleToUser(libraryManager, allowedBook, user, null));
+    }
+
+    [Fact]
+    public void AttemptLockout_InFlightFailureDoesNotClearActiveLockout()
+    {
+        var suffix = Guid.NewGuid().ToString("N");
+        var loginKey = "test_login_race|" + suffix;
+        var pinKey = "test_pin_race|" + suffix;
+        var guestKey = "test_guest_race|" + suffix;
+
+        for (var i = 0; i < 6; i++)
+        {
+            StreamFlixSessionService.RegisterLoginFailure(loginKey);
+        }
+
+        Assert.True(StreamFlixSessionService.IsLoginLockedOut(loginKey, out var loginRetry));
+        Assert.True(loginRetry > TimeSpan.Zero);
+
+        // Late-finishing parallel failures must preserve the active lockout rather than resetting LockedUntil.
+        StreamFlixSessionService.RegisterLoginFailure(loginKey);
+        StreamFlixSessionService.RegisterLoginFailure(loginKey);
+        Assert.True(StreamFlixSessionService.IsLoginLockedOut(loginKey, out var loginRetryAfterRace));
+        Assert.True(loginRetryAfterRace > TimeSpan.Zero);
+
+        for (var i = 0; i < 5; i++)
+        {
+            StreamFlixSessionService.RegisterPinFailure(pinKey);
+        }
+
+        Assert.True(StreamFlixSessionService.IsPinLockedOut(pinKey, out _));
+        StreamFlixSessionService.RegisterPinFailure(pinKey);
+        Assert.True(StreamFlixSessionService.IsPinLockedOut(pinKey, out _));
+
+        for (var i = 0; i < 8; i++)
+        {
+            StreamFlixSessionService.RegisterGuestFailure(guestKey);
+        }
+
+        Assert.True(StreamFlixSessionService.IsGuestLockedOut(guestKey, out _));
+        StreamFlixSessionService.RegisterGuestFailure(guestKey);
+        Assert.True(StreamFlixSessionService.IsGuestLockedOut(guestKey, out _));
+
+        StreamFlixSessionService.ResetLoginFailures(loginKey);
+        StreamFlixSessionService.ResetPinFailures(pinKey);
+        StreamFlixSessionService.ResetGuestFailures(guestKey);
+    }
+
+    [Fact]
+    public async Task AttemptReservation_ParallelBurstCannotExceedMaxFailuresAndCleansUpOnDisposeOrSuccess()
+    {
+        var suffix = Guid.NewGuid().ToString("N");
+        var loginKey = "test_burst_ip|" + suffix;
+        var loginTarget = "test_burst_user|" + suffix;
+
+        using var loginGate = new ManualResetEventSlim(false);
+        var loginEvaluated = 0;
+        var loginTasks = Enumerable.Range(0, 40).Select(i => Task.Run(() =>
+        {
+            _ = i;
+            loginGate.Wait();
+            using var attempt = StreamFlixSessionService.TryReserveLoginAttempt(loginKey, loginTarget, out _);
+            if (!attempt.Allowed)
+            {
+                return;
+            }
+
+            Interlocked.Increment(ref loginEvaluated);
+            Thread.Sleep(15);
+            attempt.RecordFailure();
+        })).ToArray();
+
+        loginGate.Set();
+        await Task.WhenAll(loginTasks);
+
+        Assert.Equal(6, loginEvaluated);
+        Assert.True(StreamFlixSessionService.IsLoginLockedOut(loginKey, out _));
+        Assert.True(StreamFlixSessionService.IsLoginLockedOut(loginTarget, out _));
+
+        // Same parallel guarantee for PIN verification (limit 5 per IP + profile)
+        var pinKey = "test_pin_burst|" + suffix;
+        var pinProfile = "prof_" + suffix;
+        using var pinGate = new ManualResetEventSlim(false);
+        var pinEvaluated = 0;
+        var pinTasks = Enumerable.Range(0, 30).Select(i => Task.Run(() =>
+        {
+            _ = i;
+            pinGate.Wait();
+            using var attempt = StreamFlixSessionService.TryReservePinAttempt(pinKey, pinProfile, out _);
+            if (!attempt.Allowed)
+            {
+                return;
+            }
+
+            Interlocked.Increment(ref pinEvaluated);
+            Thread.Sleep(15);
+            attempt.RecordFailure();
+        })).ToArray();
+
+        pinGate.Set();
+        await Task.WhenAll(pinTasks);
+
+        Assert.Equal(5, pinEvaluated);
+        Assert.True(StreamFlixSessionService.IsPinLockedOut(pinKey, out _));
+
+        // Disposing without RecordFailure/RecordSuccess releases the in-flight slot cleanly without counting a failure.
+        var releaseKey = "test_release|" + suffix;
+        var releaseProfile = "prof_rel_" + suffix;
+        var held = Enumerable.Range(0, 5)
+            .Select(_ => StreamFlixSessionService.TryReservePinAttempt(releaseKey, releaseProfile, out TimeSpan _))
+            .ToList();
+        Assert.All(held, h => Assert.True(h.Allowed));
+        using (var blocked = StreamFlixSessionService.TryReservePinAttempt(releaseKey, releaseProfile, out var retryWhenSaturated))
+        {
+            Assert.False(blocked.Allowed);
+            Assert.True(retryWhenSaturated > TimeSpan.Zero);
+        }
+
+        foreach (var h in held)
+        {
+            h.Dispose();
+        }
+
+        Assert.False(StreamFlixSessionService.IsPinLockedOut(releaseKey, out _));
+        using (var afterRelease = StreamFlixSessionService.TryReservePinAttempt(releaseKey, releaseProfile, out _))
+        {
+            Assert.True(afterRelease.Allowed);
+            afterRelease.RecordSuccess();
+        }
+
+        // Guest Pass parallel burst capped at 8
+        var guestKey = "test_guest_burst|" + suffix;
+        using var guestGate = new ManualResetEventSlim(false);
+        var guestEvaluated = 0;
+        var guestTasks = Enumerable.Range(0, 30).Select(i => Task.Run(() =>
+        {
+            _ = i;
+            guestGate.Wait();
+            using var attempt = StreamFlixSessionService.TryReserveGuestAttempt(guestKey, out _);
+            if (!attempt.Allowed)
+            {
+                return;
+            }
+
+            Interlocked.Increment(ref guestEvaluated);
+            Thread.Sleep(10);
+            attempt.RecordFailure();
+        })).ToArray();
+
+        guestGate.Set();
+        await Task.WhenAll(guestTasks);
+
+        Assert.Equal(8, guestEvaluated);
+        Assert.True(StreamFlixSessionService.IsGuestLockedOut(guestKey, out _));
+
+        StreamFlixSessionService.ResetLoginFailures(loginKey);
+        StreamFlixSessionService.ResetLoginFailures(loginTarget);
+        StreamFlixSessionService.ResetPinFailures(pinKey);
+        StreamFlixSessionService.ResetPinTargetFailures(pinProfile);
+        StreamFlixSessionService.ResetGuestFailures(guestKey);
     }
 
     [Fact]
@@ -885,8 +1117,11 @@ public partial class StreamFlixCoreTests
         var perms = permsProp.GetValue(user)!;
         perms.GetType().GetMethod("Add")!.Invoke(perms, new[] { Activator.CreateInstance(permType, Enum.Parse(kindType, "IsAdministrator"), true) });
 
-        var boxSet = new MediaBrowser.Controller.Entities.Movies.BoxSet { Id = Guid.NewGuid(), Name = "Adult Collection", OfficialRating = string.Empty };
-        var adultMovie = new MediaBrowser.Controller.Entities.Movies.Movie { Id = Guid.NewGuid(), Name = "Rated R", OfficialRating = "R" };
+        var boxSet = new StandaloneVisibleBoxSet { Id = Guid.NewGuid(), Name = "Mixed Collection", OfficialRating = string.Empty, PreferredMetadataCountryCode = "US" };
+        var adultMovie = new StandaloneVisibleMovie { Id = Guid.NewGuid(), Name = "Rated R", OfficialRating = "R", PreferredMetadataCountryCode = "US", StandaloneVisible = true, VisibleOverride = true };
+        var blockedKidsMovie = new StandaloneVisibleMovie { Id = Guid.NewGuid(), Name = "Blocked Family", OfficialRating = "G", PreferredMetadataCountryCode = "US", StandaloneVisible = false, VisibleOverride = true };
+        var allowedKidsMovie = new StandaloneVisibleMovie { Id = Guid.NewGuid(), Name = "Allowed Family", OfficialRating = "G", PreferredMetadataCountryCode = "US", StandaloneVisible = true, VisibleOverride = true };
+        var currentChildren = new List<MediaBrowser.Controller.Entities.BaseItem> { adultMovie, blockedKidsMovie };
         var libraryManager = System.Reflection.DispatchProxy.Create<MediaBrowser.Controller.Library.ILibraryManager, FakeLibraryManagerProxy>();
         ((FakeLibraryManagerProxy)(object)libraryManager).Handler = (m, args) =>
         {
@@ -899,7 +1134,7 @@ public partial class StreamFlixCoreTests
             {
                 return q.ItemIds is { Length: > 0 }
                     ? new List<MediaBrowser.Controller.Entities.BaseItem> { boxSet }
-                    : new List<MediaBrowser.Controller.Entities.BaseItem> { adultMovie };
+                    : currentChildren;
             }
 
             return null;
@@ -908,6 +1143,13 @@ public partial class StreamFlixCoreTests
 
         Assert.True(StreamFlixStartupTask.IsUserAdminCompat(user));
         Assert.Null(method.Invoke(null, new object?[] { libraryManager, userDataManager, user, "server", boxSet.Id, null, true }));
+
+        // Positive control + BoxSet child library-scoping check: only the visible, Kids-safe child is returned.
+        currentChildren = new List<MediaBrowser.Controller.Entities.BaseItem> { adultMovie, blockedKidsMovie, allowedKidsMovie };
+        var res = method.Invoke(null, new object?[] { libraryManager, userDataManager, user, "server", boxSet.Id, null, true });
+        Assert.NotNull(res);
+        Assert.Equal(1, (int)res!.GetType().GetProperty("totalItems")!.GetValue(res)!);
+        Assert.Equal(allowedKidsMovie.Id.ToString("N"), (string?)res.GetType().GetProperty("recommendedPlayItemId")!.GetValue(res));
     }
 
     [Fact]

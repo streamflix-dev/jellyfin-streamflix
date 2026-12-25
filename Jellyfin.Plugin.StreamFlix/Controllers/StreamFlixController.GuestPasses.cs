@@ -405,7 +405,8 @@ public partial class StreamFlixController
         }
 
         var lockKey = "guest|" + StreamFlixSessionService.GetRateLimitClientKey(HttpContext);
-        if (StreamFlixSessionService.IsGuestLockedOut(lockKey, out var retryAfter))
+        using var attempt = StreamFlixSessionService.TryReserveGuestAttempt(lockKey, out var retryAfter);
+        if (!attempt.Allowed)
         {
             var mins = Math.Max(1, ((int)Math.Ceiling(retryAfter.TotalSeconds) + 59) / 60);
             return LocalRedirect(BuildGuestReturnUrl(safeWebBase, $"Too many Guest Pass attempts. Please wait {mins} min and try again."));
@@ -414,10 +415,12 @@ public partial class StreamFlixController
         if (!StreamFlixSessionService.TryVerifyGuestPassForRedemption(config, code, out var pass, out var failureReason)
             || pass == null)
         {
-            StreamFlixSessionService.RegisterGuestFailure(lockKey);
+            attempt.RecordFailure();
             LogFail2BanAuthDenied("guest-pass", config);
             return LocalRedirect(BuildGuestReturnUrl(safeWebBase, failureReason));
         }
+
+        attempt.RecordSuccess();
 
         var profile = FindProfile(config, pass.ProfileId);
         if (profile == null || IsProfileLinkedToAdmin(profile))
@@ -1475,9 +1478,10 @@ public partial class StreamFlixController
         RedeemGuestPassRequest? request)
     {
         var lockKey = "guest|" + StreamFlixSessionService.GetRateLimitClientKey(HttpContext);
-        if (StreamFlixSessionService.IsGuestLockedOut(lockKey, out var retryAfter))
+        using var attempt = StreamFlixSessionService.TryReserveGuestAttempt(lockKey, out var retryAfter);
+        if (!attempt.Allowed)
         {
-            var secs = (int)Math.Ceiling(retryAfter.TotalSeconds);
+            var secs = Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds));
             Response.Headers["Retry-After"] = secs.ToString(CultureInfo.InvariantCulture);
             return StatusCode(429, new
             {
@@ -1502,7 +1506,7 @@ public partial class StreamFlixController
             if (!StreamFlixSessionService.TryVerifyGuestPassForRedemption(config, rawCode, out pass, out var failureReason)
                 || pass == null)
             {
-                StreamFlixSessionService.RegisterGuestFailure(lockKey);
+                attempt.RecordFailure();
                 LogFail2BanAuthDenied("guest-pass", config);
                 return StatusCode(403, new
                 {
@@ -1545,7 +1549,7 @@ public partial class StreamFlixController
             await RevokeGuestJellyfinSessionsAsync(gpId).ConfigureAwait(false);
         }
 
-        StreamFlixSessionService.ResetGuestFailures(lockKey);
+        attempt.RecordSuccess();
 
         // Resolve the assigned non-administrator Jellyfin user and sign the guest directly into it (never create users during guest redemption)
         var primaryAdmin = StreamFlixStartupTask.GetPrimaryAdminUserCompat(_userManager);
