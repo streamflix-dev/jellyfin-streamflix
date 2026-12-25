@@ -610,7 +610,7 @@
             + (isBook && left && runtime ? '<span>' + escapeHtml(runtime) + '</span>' : '')
             + '  </div>'
             + (sub ? '<div class="bfx-pv-sub">' + escapeHtml(sub) + '</div>' : '')
-            + (genres.length ? '<div class="bfx-pv-genres">' + genres.map(escapeHtml).join('<i></i>') + '</div>' : '')
+            + (genres.length ? '<div class="bfx-pv-genres">' + genres.map(function (g) { return '<span>' + escapeHtml(g) + '</span>'; }).join('<i aria-hidden="true"></i>') + '</div>' : '')
             + '</div>';
     }
 

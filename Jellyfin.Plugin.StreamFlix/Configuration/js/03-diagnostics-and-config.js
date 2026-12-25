@@ -960,7 +960,6 @@
                     $('#EnableCommandPalette').checked = cfg.enableCommandPalette !== false;
                     $('#EnableCollectionShowcase').checked = cfg.enableCollectionShowcase !== false;
                     $('#EnableMyListTools').checked = cfg.enableMyListTools !== false;
-                    $('#EnablePlayerExtras').checked = cfg.enablePlayerExtras !== false;
                     $('#AllowAutoSkipSegments').checked = cfg.allowAutoSkipSegments !== false;
                     $('#EnablePlayerChapterStrip').checked = cfg.enablePlayerChapterStrip !== false;
                     $('#EnableSeerrReadyBadge').checked = cfg.enableSeerrReadyBadge !== false;

@@ -37,47 +37,47 @@
         border-radius: 8px;
     }
 
-    /* Account Dropdown: full-width floating card with touch-sized controls and zero overflow */
+    /* Account Dropdown: compact floating card with clean touch spacing */
     #streamflix-account-dropdown {
         top: calc(env(safe-area-inset-top, 0px) + 8px) !important;
         left: 10px !important;
         right: 10px !important;
         width: auto !important;
         max-width: none !important;
-        padding: 12px !important;
-        border-radius: 24px !important;
-        max-height: calc(100vh - 20px) !important;
-        max-height: calc(100dvh - 20px) !important;
+        padding: 10px !important;
+        border-radius: 20px !important;
+        max-height: min(74vh, calc(100vh - 20px)) !important;
+        max-height: min(74dvh, calc(100dvh - 20px)) !important;
     }
     #streamflix-account-dropdown .streamflix-dd-active-avatar,
     #streamflix-account-dropdown .bfx-dd-prof-av {
-        width: 50px;
-        height: 50px;
-        border-radius: 14px;
-        font-size: 24px;
+        width: 40px;
+        height: 40px;
+        border-radius: 12px;
+        font-size: 20px;
     }
-    #streamflix-account-dropdown .streamflix-dd-active-name { font-size: 17px; }
-    #streamflix-account-dropdown .streamflix-dd-active-sub { font-size: 13px; }
-    #streamflix-account-dropdown .bfx-dd-close { width: 38px; height: 38px; }
-    #streamflix-account-dropdown .bfx-dd-prof { flex: 0 0 74px; gap: 7px; padding: 7px 3px; }
-    #streamflix-account-dropdown .bfx-dd-prof-name { max-width: 72px; font-size: 12.5px; }
+    #streamflix-account-dropdown .streamflix-dd-active-name { font-size: 15px; }
+    #streamflix-account-dropdown .streamflix-dd-active-sub { font-size: 12px; }
+    #streamflix-account-dropdown .bfx-dd-close { width: 34px; height: 34px; }
+    #streamflix-account-dropdown .bfx-dd-prof { flex: 0 0 60px; min-width: 60px; max-width: 66px; gap: 5px; padding: 5px 2px; }
+    #streamflix-account-dropdown .bfx-dd-prof-name { max-width: 60px; font-size: 11.5px; }
     #streamflix-account-dropdown .bfx-dd-tiles {
         grid-auto-flow: row !important;
         grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-        gap: 8px !important;
-        padding: 4px 4px 8px 4px !important;
+        gap: 7px !important;
+        padding: 3px 2px 7px 2px !important;
     }
     #streamflix-account-dropdown .bfx-dd-tiles > .bfx-dd-tile:last-child:nth-child(odd) {
         grid-column: 1 / -1 !important;
     }
-    #streamflix-account-dropdown .bfx-dd-tile { min-height: 46px; padding: 8px 9px 8px 8px; gap: 7px; border-radius: 13px; }
-    #streamflix-account-dropdown .bfx-dd-tile-ico { width: 28px; height: 28px; border-radius: 9px; }
-    #streamflix-account-dropdown .bfx-dd-tile-ico .bfx-icon { width: 16px; height: 16px; }
-    #streamflix-account-dropdown .bfx-dd-tile-label { font-size: 13px; }
-    #streamflix-account-dropdown .streamflix-dd-item { min-height: 48px; padding: 10px 12px; gap: 14px; border-radius: 13px; font-size: 15.5px; }
-    #streamflix-account-dropdown .bfx-dd-ico { width: 24px; height: 24px; }
-    #streamflix-account-dropdown .bfx-dd-ico .bfx-icon { width: 20px; height: 20px; }
-    #streamflix-account-dropdown .bfx-dd-duo-btn { height: 46px; border-radius: 13px; font-size: 14px; gap: 8px; }
+    #streamflix-account-dropdown .bfx-dd-tile { min-height: 40px; padding: 6px 8px 6px 7px; gap: 6px; border-radius: 11px; }
+    #streamflix-account-dropdown .bfx-dd-tile-ico { width: 26px; height: 26px; border-radius: 8px; }
+    #streamflix-account-dropdown .bfx-dd-tile-ico .bfx-icon { width: 15px; height: 15px; }
+    #streamflix-account-dropdown .bfx-dd-tile-label { font-size: 12.5px; }
+    #streamflix-account-dropdown .streamflix-dd-item { min-height: 40px; padding: 7px 10px; gap: 12px; border-radius: 11px; font-size: 14px; }
+    #streamflix-account-dropdown .bfx-dd-ico { width: 20px; height: 20px; }
+    #streamflix-account-dropdown .bfx-dd-ico .bfx-icon { width: 18px; height: 18px; }
+    #streamflix-account-dropdown .bfx-dd-duo-btn { height: 40px; border-radius: 11px; font-size: 13px; gap: 7px; }
 
     /* Single-row Subnav: scrollable category pills + compact search circle that expands on tap */
     .streamflix-subnav {
@@ -482,6 +482,53 @@ html.layout-tv .streamflix-search-box {
     font-size: 16px;
 }
 
+/* Desktop Jellyfin Media Player windows running TV/Auto layout with a mouse/fine pointer stay proportional */
+@media (pointer: fine) and (max-width: 1600px), (pointer: fine) and (max-height: 840px) {
+    html.layout-tv body.bfx-native-shell,
+    body.bfx-tv-mode.bfx-native-shell {
+        --bfx-gutter: clamp(24px, 3vw, 48px);
+        --bfx-header-h: 58px;
+    }
+    html.layout-tv body.bfx-native-shell [data-streamflix-corner-brand="true"],
+    html.layout-tv body.bfx-native-shell .streamflix-toolbar-brand-link,
+    body.bfx-tv-mode.bfx-native-shell [data-streamflix-corner-brand="true"],
+    body.bfx-tv-mode.bfx-native-shell .streamflix-toolbar-brand-link {
+        font-size: 22px !important;
+    }
+    html.layout-tv body.bfx-native-shell .skinHeader:not(.osdHeader) .headerRight,
+    body.bfx-tv-mode.bfx-native-shell .skinHeader:not(.osdHeader) .headerRight {
+        padding-right: calc(var(--bfx-gutter, 32px) + 128px) !important;
+    }
+    html.layout-tv body.bfx-native-shell #streamflix-header-profile-btn,
+    body.bfx-tv-mode.bfx-native-shell #streamflix-header-profile-btn {
+        top: 9px !important;
+        height: 38px !important;
+        padding: 3px 11px 3px 4px !important;
+        border-radius: 11px !important;
+        gap: 7px !important;
+        font-size: 13.5px !important;
+    }
+    html.layout-tv body.bfx-native-shell .streamflix-header-avatar,
+    body.bfx-tv-mode.bfx-native-shell .streamflix-header-avatar {
+        width: 30px;
+        height: 30px;
+        min-width: 30px;
+        flex: 0 0 30px;
+        font-size: 16px;
+        border-radius: 8px;
+    }
+    html.layout-tv body.bfx-native-shell .streamflix-pill,
+    body.bfx-tv-mode.bfx-native-shell .streamflix-pill {
+        padding: 5px 12px;
+        font-size: 13px;
+    }
+    html.layout-tv body.bfx-native-shell .streamflix-search-box,
+    body.bfx-tv-mode.bfx-native-shell .streamflix-search-box {
+        height: 36px;
+        font-size: 13.5px;
+    }
+}
+
 /* TV Hero Billboard */
 body.bfx-tv-mode #streamflix-hero-billboard,
 html.layout-tv #streamflix-hero-billboard {
@@ -701,13 +748,11 @@ body.bfx-dpad-nav [role="button"]:focus {
 .bfx-lb-alpha-btn:focus-visible,
 .bfx-prof-ed-tab:focus-visible,
 .bfx-osd-season-tab:focus-visible,
-.bfx-osd-extra-pill:focus-visible,
 .bfx-sp-genre-pill:focus-visible,
 .bfx-req-filter-pill:focus-visible,
 .bfx-wp-seg-btn:focus-visible,
 .streamflix-paddle:focus-visible,
 .streamflix-ep-watched-btn:focus-visible,
-.bfx-tracks-sub-search-btn:focus-visible,
 .bfx-sub-dl-btn:focus-visible,
 .bfx-sub-track-del:focus-visible {
     outline: 2px solid #ffffff !important;
@@ -816,11 +861,7 @@ body.bfx-dpad-nav [role="button"]:focus {
     to { transform: scaleX(0); }
 }
 
-/* ---------- Player Bar Custom Buttons (Episodes & Unified Audio/Subtitles) ---------- */
-body.streamflix-nf-player.bfx-unified-tracks .videoOsdBottom .btnSubtitles,
-body.streamflix-nf-player.bfx-unified-tracks .videoOsdBottom .btnAudio {
-    display: none !important;
-}
+/* ---------- Player Bar Custom Buttons (Episodes & Watch Together) ---------- */
 body.streamflix-nf-player .videoOsdBottom .buttons .streamflix-osd-custom-btn {
     position: relative;
     border: 0;
@@ -1161,245 +1202,6 @@ html.layout-tv body.streamflix-nf-player .videoOsdBottom .buttons .streamflix-os
     overflow: hidden;
 }
 
-/* ---------- Netflix-Style Two-Column Audio & Subtitles Popover ---------- */
-#streamflix-osd-tracks {
-    position: fixed;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    left: 0;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    z-index: 10020;
-    font-family: "Netflix Sans", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-}
-.bfx-tracks-scrim {
-    position: absolute;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    left: 0;
-    inset: 0;
-    background: transparent;
-}
-.bfx-tracks-card {
-    position: fixed;
-    right: clamp(16px, 3vw, 48px);
-    bottom: clamp(84px, 12vh, 110px);
-    z-index: 1;
-    width: 580px;
-    max-width: calc(100vw - 24px);
-    max-height: 80vh;
-    max-height: min(560px, 80vh);
-    box-sizing: border-box;
-    padding: 18px 20px;
-    border-radius: 14px;
-    background: rgba(18, 18, 20, 0.94);
-    -webkit-backdrop-filter: blur(24px) saturate(140%);
-    backdrop-filter: blur(24px) saturate(140%);
-    border: 1px solid rgba(255, 255, 255, 0.13);
-    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.82);
-    color: #ffffff;
-    display: flex;
-    flex-direction: column;
-    overflow-x: hidden;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    animation: streamflixPopIn 0.2s cubic-bezier(0.2, 0.8, 0.2, 1) both;
-}
-.bfx-tracks-cols {
-    display: grid;
-    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
-    gap: 18px;
-    min-height: 0;
-    flex: 0 0 auto;
-}
-.bfx-tracks-col {
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-}
-.bfx-tracks-col + .bfx-tracks-col {
-    border-left: 1px solid rgba(255, 255, 255, 0.09);
-    padding-left: 18px;
-}
-.bfx-tracks-heading-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 6px 8px;
-    margin-bottom: 10px;
-}
-.bfx-tracks-heading-row .bfx-tracks-heading {
-    margin-bottom: 0;
-}
-.bfx-tracks-sub-search-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    padding: 4px 10px;
-    border-radius: 999px;
-    border: 1px solid rgba(255, 255, 255, 0.18);
-    background: rgba(255, 255, 255, 0.08);
-    color: #f4f4f8;
-    font-family: inherit;
-    font-size: 11.5px;
-    font-weight: 700;
-    cursor: pointer;
-    transition: background-color 0.15s ease, border-color 0.15s ease;
-}
-.bfx-tracks-sub-search-btn svg {
-    width: 12px;
-    height: 12px;
-    flex-shrink: 0;
-}
-.bfx-tracks-sub-search-btn:hover {
-    background: rgba(255, 255, 255, 0.18);
-    border-color: rgba(255, 255, 255, 0.36);
-}
-.bfx-tracks-sub-search-btn:focus-visible {
-    outline: 2px solid #ffffff;
-    outline-offset: 2px;
-}
-html.bfx-no-flex-gap .bfx-tracks-heading-row > * + * { margin-left: 8px; }
-html.bfx-no-flex-gap .bfx-tracks-sub-search-btn > * + * { margin-left: 5px; }
-html.bfx-no-flex-gap .bfx-tracks-list > * + * { margin-top: 3px; }
-html.bfx-no-flex-gap .bfx-tracks-memory-bar > * + *,
-html.bfx-no-flex-gap .bfx-tracks-mem-toggle > * + *,
-html.bfx-no-flex-gap .bfx-track-opt > * + * { margin-left: 8px; }
-.bfx-tracks-heading {
-    font-size: 13px;
-    font-weight: 800;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    color: rgba(255, 255, 255, 0.58);
-    margin-bottom: 10px;
-    padding-left: 6px;
-}
-.bfx-tracks-list {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    overflow-y: auto;
-    max-height: 278px;
-    padding-right: 4px;
-}
-.bfx-tracks-memory-bar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 10px;
-    margin-top: 12px;
-    padding-top: 11px;
-    border-top: 1px solid rgba(255, 255, 255, 0.09);
-    flex-shrink: 0;
-}
-.bfx-tracks-mem-toggle {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    padding: 6px 11px;
-    border-radius: 999px;
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    background: rgba(255, 255, 255, 0.05);
-    color: rgba(255, 255, 255, 0.72);
-    font: inherit;
-    font-size: 12px;
-    font-weight: 700;
-    cursor: pointer;
-    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
-}
-.bfx-tracks-mem-toggle:hover {
-    background: rgba(255, 255, 255, 0.1);
-    color: #ffffff;
-}
-.bfx-tracks-mem-toggle.is-on {
-    background: rgba(70, 211, 105, 0.13);
-    border-color: rgba(70, 211, 105, 0.42);
-    color: #e6f9ec;
-}
-.bfx-tracks-mem-dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: rgba(255, 255, 255, 0.35);
-    flex-shrink: 0;
-}
-.bfx-tracks-mem-toggle.is-on .bfx-tracks-mem-dot {
-    background: #46d369;
-    box-shadow: 0 0 8px rgba(70, 211, 105, 0.65);
-}
-.bfx-tracks-mem-saved {
-    font-size: 11px;
-    font-weight: 800;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
-    padding: 3px 8px;
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.08);
-    color: rgba(255, 255, 255, 0.78);
-}
-.bfx-track-opt {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    width: 100%;
-    padding: 9px 10px;
-    border: 0;
-    border-radius: 9px;
-    background: transparent;
-    color: rgba(255, 255, 255, 0.74);
-    font-family: inherit;
-    font-size: 14px;
-    font-weight: 500;
-    text-align: left;
-    cursor: pointer;
-    transition: background 0.14s ease, color 0.14s ease;
-}
-.bfx-track-opt:hover {
-    background: rgba(255, 255, 255, 0.09);
-    color: #ffffff;
-    outline: none;
-}
-.bfx-track-opt:focus-visible {
-    background: rgba(255, 255, 255, 0.09);
-    color: #ffffff;
-    outline: none;
-}
-.bfx-track-opt.is-selected {
-    color: #ffffff;
-    font-weight: 700;
-    background: rgba(255, 255, 255, 0.06);
-}
-.bfx-track-check {
-    width: 18px;
-    height: 18px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    color: #ffffff;
-    flex: none;
-}
-.bfx-track-check .bfx-icon {
-    width: 16px;
-    height: 16px;
-    stroke-width: 2.6;
-}
-.bfx-track-label {
-    min-width: 0;
-    line-height: 1.28;
-    white-space: normal;
-    word-break: break-word;
-}
-.bfx-track-empty {
-    padding: 8px 6px;
-    font-size: 13px;
-    color: rgba(255, 255, 255, 0.45);
-}
-
 /* ---------- End-of-Episode "Next Episode" Thumbnail Countdown Card ---------- */
 #streamflix-osd-upnext {
     position: fixed;
@@ -1561,43 +1363,6 @@ html.bfx-no-flex-gap .bfx-track-opt > * + * { margin-left: 8px; }
     .bfx-osd-ep-thumb {
         width: 106px;
     }
-    .bfx-tracks-scrim {
-        background: rgba(0, 0, 0, 0.45);
-    }
-    .bfx-tracks-card {
-        left: 10px;
-        right: 10px;
-        bottom: max(12px, env(safe-area-inset-bottom, 12px));
-        width: auto;
-        padding: 16px;
-    }
-    .bfx-tracks-cols {
-        gap: 12px;
-    }
-    .bfx-tracks-col + .bfx-tracks-col {
-        padding-left: 12px;
-    }
-    .bfx-tracks-sub-search-btn {
-        padding: 3px 8px;
-        font-size: 11px;
-    }
-}
-@media (max-width: 440px) {
-    .bfx-tracks-cols {
-        grid-template-columns: 1fr;
-        gap: 14px;
-    }
-    .bfx-tracks-col + .bfx-tracks-col {
-        border-left: 0;
-        border-top: 1px solid rgba(255, 255, 255, 0.09);
-        padding-left: 0;
-        padding-top: 12px;
-    }
-    .bfx-tracks-list {
-        max-height: 170px;
-    }
-}
-@media (max-width: 640px) {
     #streamflix-osd-upnext {
         left: 12px;
         right: 12px;
@@ -1618,10 +1383,6 @@ html.bfx-no-flex-gap .bfx-track-opt > * + * { margin-left: 8px; }
     .bfx-upnext-thumb {
         width: 112px;
     }
-    .bfx-tracks-card {
-        bottom: 68px;
-        max-height: 76vh;
-    }
 }
 body.bfx-tv-mode .bfx-osd-drawer-panel,
 html.layout-tv .bfx-osd-drawer-panel {
@@ -1631,19 +1392,8 @@ body.bfx-tv-mode .bfx-osd-ep-name,
 html.layout-tv .bfx-osd-ep-name {
     font-size: 16px;
 }
-body.bfx-tv-mode .bfx-tracks-card,
-html.layout-tv .bfx-tracks-card {
-    width: min(580px, 50vw);
-    padding: 22px 24px;
-}
-body.bfx-tv-mode .bfx-track-opt,
-html.layout-tv .bfx-track-opt {
-    font-size: 16px;
-    padding: 11px 12px;
-}
 @media (prefers-reduced-motion: reduce) {
     .bfx-osd-drawer-panel,
-    .bfx-tracks-card,
     #streamflix-osd-upnext,
     #streamflix-osd-skip-pill,
     .bfx-miniplayer {
@@ -1873,7 +1623,7 @@ body.bfx-native-exo-playing #videoOsdPage {
 body.bfx-phone-mode .bfx-miniplayer {
     left: 10px;
     right: 10px;
-    bottom: 86px;
+    bottom: calc(68px + env(safe-area-inset-bottom, 0px));
 }
 .bfx-mp-progress-wrap {
     width: 100%;
@@ -1986,152 +1736,7 @@ body.bfx-phone-mode .bfx-miniplayer {
     .bfx-mp-time { display: none; }
 }
 
-/* ---------- v1.0 Player Extras (Speed / Sleep / PiP), Chapters Tab & Auto-Skip Undo ---------- */
-.bfx-osd-speed-lbl {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    padding: 3px 7px;
-    border-radius: 6px;
-    border: 1.5px solid rgba(255, 255, 255, 0.72);
-    font-size: 11.5px;
-    font-weight: 800;
-    letter-spacing: -0.02em;
-    line-height: 1;
-    color: #ffffff;
-}
-.bfx-osd-speed-lbl.has-sleep {
-    border-color: #60a5fa;
-    box-shadow: 0 0 0 2px rgba(96, 165, 250, 0.25);
-}
-#streamflix-osd-extras {
-    position: fixed;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    left: 0;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    z-index: 10020;
-    font-family: "Netflix Sans", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-}
-.bfx-extras-card {
-    position: fixed;
-    right: clamp(16px, 3vw, 48px);
-    bottom: clamp(84px, 12vh, 110px);
-    z-index: 1;
-    width: 340px;
-    max-width: calc(100vw - 24px);
-    max-height: calc(100vh - 128px);
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    box-sizing: border-box;
-    padding: 16px 18px;
-    border-radius: 14px;
-    background: rgba(18, 18, 22, 0.95);
-    -webkit-backdrop-filter: blur(24px) saturate(140%);
-    backdrop-filter: blur(24px) saturate(140%);
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.82);
-    color: #ffffff;
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-    animation: streamflixPopIn 0.18s cubic-bezier(0.2, 0.8, 0.2, 1) both;
-}
-.bfx-extras-group {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-}
-.bfx-extras-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    font-size: 11.5px;
-    font-weight: 800;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: rgba(255, 255, 255, 0.62);
-}
-.bfx-osd-sleep-rem {
-    font-size: 11.5px;
-    font-weight: 800;
-    color: #93c5fd;
-    font-variant-numeric: tabular-nums;
-}
-.bfx-extras-pills {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-}
-.bfx-osd-extra-pill {
-    flex: 1 1 auto;
-    min-width: 48px;
-    height: 34px;
-    padding: 0 10px;
-    border-radius: 9px;
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    background: rgba(255, 255, 255, 0.06);
-    color: rgba(255, 255, 255, 0.86);
-    font-family: inherit;
-    font-size: 12.5px;
-    font-weight: 700;
-    cursor: pointer;
-    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
-}
-.bfx-osd-extra-pill:hover {
-    background: rgba(255, 255, 255, 0.14);
-    color: #ffffff;
-}
-.bfx-osd-extra-pill.is-on {
-    background: #ffffff;
-    color: #09090b;
-    border-color: #ffffff;
-}
-.bfx-extras-pip-row {
-    padding-top: 10px;
-    border-top: 1px solid rgba(255, 255, 255, 0.09);
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-}
-html.bfx-no-flex-gap .bfx-extras-pip-row > * + * {
-    margin-top: 6px;
-}
-.bfx-extras-pip-btn {
-    width: 100%;
-    height: 36px;
-    padding: 0 12px;
-    border-radius: 9px;
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    background: rgba(255, 255, 255, 0.06);
-    color: #ffffff;
-    font-family: inherit;
-    font-size: 12.5px;
-    font-weight: 700;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    cursor: pointer;
-    transition: background 0.15s ease, border-color 0.15s ease;
-}
-.bfx-extras-pip-btn:hover {
-    background: rgba(255, 255, 255, 0.14);
-}
-.bfx-extras-pip-btn.is-on {
-    border-color: var(--bfx-accent, var(--streamflix-red, #E50914));
-    background: rgba(var(--bfx-accent-rgb, 229, 9, 20), 0.18);
-}
-.bfx-extras-pip-btn b {
-    color: #93c5fd;
-    font-weight: 800;
-}
-.bfx-extras-pip-btn.is-on b {
-    color: #ffffff;
-}
-
+/* ---------- v1.0 Chapters Tab & Auto-Skip Undo ---------- */
 .bfx-osd-drawer-mode-bar {
     display: flex;
     gap: 8px;
@@ -2271,117 +1876,6 @@ html.bfx-no-flex-gap .bfx-extras-pip-row > * + * {
     margin-top: 1px;
 }
 
-#bfx-osd-stats {
-    position: fixed;
-    top: 72px;
-    left: 20px;
-    z-index: 10042;
-    width: 340px;
-    max-width: calc(100vw - 32px);
-    box-sizing: border-box;
-    padding: 12px 14px;
-    border-radius: 12px;
-    background: rgba(12, 12, 16, 0.88);
-    border: 1px solid rgba(255, 255, 255, 0.16);
-    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.7);
-    -webkit-backdrop-filter: blur(18px);
-    backdrop-filter: blur(18px);
-    color: #f3f4f6;
-    font-family: "Netflix Sans", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-}
-.bfx-stats-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-bottom: 8px;
-    font-size: 11px;
-    font-weight: 800;
-    letter-spacing: 0.09em;
-    text-transform: uppercase;
-    color: rgba(255, 255, 255, 0.68);
-}
-.bfx-stats-close {
-    width: 24px;
-    height: 24px;
-    border-radius: 6px;
-    border: 0;
-    background: rgba(255, 255, 255, 0.08);
-    color: #ffffff;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    padding: 0;
-}
-.bfx-stats-close:hover {
-    background: rgba(255, 255, 255, 0.18);
-}
-.bfx-stats-close .bfx-icon {
-    width: 13px;
-    height: 13px;
-}
-.bfx-stats-grid {
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-}
-html.bfx-no-flex-gap .bfx-stats-grid > * + * {
-    margin-top: 5px;
-}
-.bfx-stats-row {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 10px;
-    font-size: 12px;
-    line-height: 1.35;
-}
-html.bfx-no-flex-gap .bfx-stats-row > * + * {
-    margin-left: 10px;
-}
-.bfx-stats-row span {
-    color: rgba(255, 255, 255, 0.56);
-    font-weight: 600;
-    flex-shrink: 0;
-}
-.bfx-stats-row b {
-    color: #ffffff;
-    font-weight: 700;
-    font-variant-numeric: tabular-nums;
-    text-align: right;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.bfx-tracks-sub-tools {
-    margin-top: 12px;
-    padding-top: 11px;
-    border-top: 1px solid rgba(255, 255, 255, 0.1);
-}
-.bfx-sub-sync-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 8px;
-}
-.bfx-sub-sync-lbl {
-    font-size: 11.5px;
-    font-weight: 800;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    color: rgba(255, 255, 255, 0.64);
-}
-.bfx-sub-sync-ctrls {
-    display: inline-flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 5px;
-}
-html.bfx-no-flex-gap .bfx-sub-sync-ctrls > * + * {
-    margin-left: 5px;
-}
 .bfx-sub-mini-pill {
     height: 27px;
     padding: 0 9px;
@@ -2436,7 +1930,6 @@ html.bfx-no-flex-gap .bfx-sub-style-panel > * + * {
 html.bfx-no-flex-gap .bfx-sub-style-pills > * + * {
     margin-left: 4px;
 }
-html.bfx-no-flex-gap .bfx-sub-sync-row > * + *,
 html.bfx-no-flex-gap .bfx-sub-style-row > * + *,
 html.bfx-no-flex-gap .bfx-smart-head > * + *,
 html.bfx-no-flex-gap .bfx-smart-lib-row > * + * {
@@ -2608,12 +2101,6 @@ html.bfx-no-flex-gap .bfx-smart-lib-list > * + * {
 .bfx-smart-sub-preview[data-bg="box"] span { background: rgba(0, 0, 0, 0.94); padding: 3px 10px; border-radius: 2px; }
 
 @media (max-width: 640px) {
-    #bfx-osd-stats {
-        top: 58px;
-        left: 10px;
-        right: 10px;
-        width: auto;
-    }
     .bfx-smart-pair,
     .bfx-smart-add-grid {
         grid-template-columns: 1fr;

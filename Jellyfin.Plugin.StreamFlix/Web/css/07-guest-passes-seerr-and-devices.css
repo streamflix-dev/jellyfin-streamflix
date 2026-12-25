@@ -1529,6 +1529,10 @@ body.bfx-active .MuiToolbar-root .bfx-mui-back-btn {
     color: #ffffff !important;
 }
 @supports selector(:has(*)) {
+    body.bfx-active:not(.bfx-settings-route):has(.MuiToolbar-root [data-streamflix-corner-brand="true"]) #bfx-fixed-corner-brand,
+    body.bfx-active:not(.bfx-settings-route):has(.skinHeader:not(.hide):not(.osdHeader) .pageTitleWithDefaultLogo .streamflix-inline-brand) #bfx-fixed-corner-brand {
+        display: none !important;
+    }
     body.bfx-active:not(.bfx-settings-route):has(.MuiToolbar-root svg[data-testid="ArrowBackIcon"]) #bfx-fixed-corner-brand {
         left: 64px !important;
     }

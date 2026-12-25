@@ -5,13 +5,21 @@
    - Top-Right: Sleek frosted micro-pills or steelbook corner ribbon (never overlaps Top-Left flags)
    - Bottom-Right: Watched checkmark & Series unwatched count on non-Book posters */
 
+.streamflix-poster-img-wrap.has-spec-strip,
+.streamflix-wide-img-wrap.has-spec-strip,
+.streamflix-top10-poster.has-spec-strip {
+    transform: translateZ(0);
+}
 .streamflix-poster-img-wrap.has-spec-strip .streamflix-top10-rank-badge,
 .streamflix-poster-img-wrap.has-spec-strip .streamflix-card-flag,
 .streamflix-top10-poster.has-spec-strip .streamflix-top10-rank-badge {
     top: 25px;
 }
 .streamflix-wide-img-wrap.has-spec-strip .streamflix-wide-actions {
-    top: 25px;
+    top: 23px;
+}
+.streamflix-wide-img-wrap.has-spec-strip .streamflix-wide-play {
+    top: 52%;
 }
 
 /* Bottom-right Watched checkmark & Series Unwatched count (non-Book posters) */
@@ -184,6 +192,8 @@ html.bfx-no-flex-gap .bfx-spec-pill > * + * {
     gap: 5.5px;
     padding: 0 7px;
     box-sizing: border-box;
+    border-top-left-radius: inherit;
+    border-top-right-radius: inherit;
     background: linear-gradient(180deg, rgba(6, 7, 11, 0.80) 0%, rgba(7, 9, 14, 0.48) 100%);
     backdrop-filter: blur(12px) saturate(155%);
     -webkit-backdrop-filter: blur(12px) saturate(155%);

@@ -380,6 +380,33 @@ export function runStaticRegressionGuards() {
         '10 canAutoplayHoverCardVideo must return false under prefers-reduced-motion (#71)'
     );
 
+    // v1.0.4 final polish guards: compact Account Menu, slimmer nav without red active bar, genre span spacing,
+    // top spec strip corner rounding, native player Audio/Subtitles/Settings restoration, #/video brand cleanup,
+    // PlaybackInfo track injection, and trampoline exit recovery.
+    assert.match(css03a, /\.bfx-dd-profiles\s*\{[\s\S]{0,160}display:\s*flex;\s*flex-wrap:\s*nowrap;/, '03a .bfx-dd-profiles must stay on a single horizontal row');
+    assert.ok(js06a.includes('bfx-dd-client-duo'), '06a must pair Client Settings and Switch Server in a compact duo row when both are shown');
+    const css04 = fs.readFileSync(path.join(cssDir, '04-hover-preview-and-player-osd.css'), 'utf8');
+    assert.doesNotMatch(css04, /\.streamflix-pill\.active\s*\{\s*box-shadow:\s*inset 0 -2px 0/, '04 CSS must not draw a thick red bottom border on .streamflix-pill.active');
+    assert.match(js09c, /genres\.map\(function \(g\) \{ return '<span>' \+ escapeHtml\(g\) \+ '<\/span>'; \}\)\.join\('<i aria-hidden="true"><\/i>'\)/, '09c hero genres must wrap each label in <span> for Chromium 83 flex-gap spacing');
+    const css08f = fs.readFileSync(path.join(cssDir, '08f-poster-media-badges.css'), 'utf8');
+    assert.match(css08f, /\.bfx-spec-strip\s*\{[\s\S]{0,360}border-top-left-radius:\s*inherit;\s*border-top-right-radius:\s*inherit;/, '08f .bfx-spec-strip must inherit top corner radii so bars clip cleanly inside rounded posters');
+    const js07a = fs.readFileSync(path.join(jsDir, '07a-video-player-osd-core.js'), 'utf8');
+    assert.doesNotMatch(js07a, /bfx-unified-tracks|streamflix-osd-tracks-btn|streamflix-osd-extras-btn/, '07a must keep Jellyfin native Audio/Subtitles/Settings controls visible');
+    assert.match(js06a, /if \(isVideoPlayerActive\(\)\) \{\s*var osdTitles = document\.querySelectorAll\([^\n]+\);\s*for \(var z = 0; z < osdTitles\.length; z\+\+\) \{\s*unmarkCornerBrandElement\(osdTitles\[z\]\);/, '06a replaceToolbarLogoInPlace must unmark all corner brand elements (including MUI toolbar) on #/video');
+    const js02 = fs.readFileSync(path.join(jsDir, '02-jf12-interceptors-and-sync.js'), 'utf8');
+    assert.ok(js02.includes('function applyPendingLaunchTracksToPlaybackInfo('), '02 must inject explicit Detail Modal tracks into POST /Items/{id}/PlaybackInfo');
+    assert.ok(js02.includes('function markPlaybackInfoDispatched(') && js02.includes('function deleteSearchParamCI('), '02 must track PlaybackInfo dispatch timestamps and delete track query params case-insensitively');
+    assert.ok(js02.includes('input instanceof Request') && js02.includes('new Request(pbRes.url, input)'), '02 fetch interceptor must rewrite Request objects for PlaybackInfo track injection');
+    assert.ok(js08a.includes('state.playLaunchSeq') && js08a.includes('function hasPlaybackInfoAlreadyDispatchedForLaunch('), '08a must sequence launches with playLaunchSeq and suppress duplicate fallbacks once PlaybackInfo fires');
+    assert.ok(js08a.includes('state.trampolineDetailLaunch') && js08a.includes('function recoverFromFailedTrampoline('), '08a must guard trampoline launches with failure recovery and post-playback exit return');
+    assert.ok(js07b.includes('state.trampolineDetailLaunch'), '07b teardownVideoOsd must return cleanly from hidden detail trampolines');
+    assert.doesNotMatch(js07a, /store\.bySeries\[sKey\]/, '07a maybeApplyRememberedSeriesTracks must not silently force stale invisible bySeries overrides');
+    assert.match(js07a, /var streams = getOsdMediaStreams\(\);\s*if \(!streams\.length\) \{/, '07a syncOsdActiveTracksFromInfo must defer locking tracksItemId and consuming pendingLaunchTracks until MediaStreams load');
+    const css01 = fs.readFileSync(path.join(cssDir, '01-base-and-native-detail.css'), 'utf8');
+    assert.ok(css01.includes('body.streamflix-in-video-player .MuiToolbar-root a[href="#/home"]'), '01 CSS must keep stock corner brand links hidden during #/video playback');
+    const configHtml = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix', 'Configuration', 'configPage.html'), 'utf8');
+    assert.ok(!configHtml.includes('id="EnablePlayerExtras"'), 'configPage.html must not expose dead #EnablePlayerExtras toggle after native OSD restoration');
+
     // 4. Acorn strict ES5 AST scope, undefined-identifier, dead-typeof, and duplicate-function checks.
     const acornMarker = path.join(rootDir, 'node_modules', 'acorn', 'package.json');
     let totalJsBytes = 0;

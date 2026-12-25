@@ -77,6 +77,83 @@
             || (lowUrl.indexOf('/users/') !== -1 && lowUrl.indexOf('/configuration') !== -1);
     }
 
+    function deleteSearchParamCI(searchParams, targetLower) {
+        var toDelete = [];
+        searchParams.forEach(function (_val, key) {
+            if (String(key || '').toLowerCase() === targetLower) {
+                toDelete.push(key);
+            }
+        });
+        for (var i = 0; i < toDelete.length; i++) {
+            searchParams.delete(toDelete[i]);
+        }
+    }
+
+    function markPlaybackInfoDispatched(urlStr) {
+        try {
+            var u = resolveHttpUrl(urlStr);
+            var m = (u.pathname || '').match(/\/items\/([a-f0-9-]+)\/playbackinfo$/i);
+            if (m && m[1]) {
+                state.lastPlaybackInfoNormId = normalizeGuid(m[1]);
+                state.lastPlaybackInfoAt = Date.now();
+            }
+        } catch (ePbMark) {}
+    }
+
+    function applyPendingLaunchTracksToPlaybackInfo(urlStr, bodyArg) {
+        var result = { url: urlStr, body: bodyArg, matched: false };
+        var pending = state.pendingLaunchTracks;
+        if (!pending || !pending.itemId || (pending.expiresAt && Date.now() > pending.expiresAt)) {
+            return result;
+        }
+        if (pending.audioIndex === null && pending.subtitleIndex === null) {
+            return result;
+        }
+        try {
+            var u = resolveHttpUrl(urlStr);
+            var m = (u.pathname || '').match(/\/items\/([a-f0-9-]+)\/playbackinfo$/i);
+            if (!m || normalizeGuid(m[1]) !== pending.itemId) {
+                return result;
+            }
+            var hasA = typeof pending.audioIndex === 'number' && isFinite(pending.audioIndex);
+            var hasS = typeof pending.subtitleIndex === 'number' && isFinite(pending.subtitleIndex);
+            if (!hasA && !hasS) {
+                return result;
+            }
+            var changedUrl = false;
+            if (hasA) {
+                deleteSearchParamCI(u.searchParams, 'audiostreamindex');
+                u.searchParams.set('AudioStreamIndex', String(pending.audioIndex));
+                changedUrl = true;
+            }
+            if (hasS) {
+                deleteSearchParamCI(u.searchParams, 'subtitlestreamindex');
+                u.searchParams.set('SubtitleStreamIndex', String(pending.subtitleIndex));
+                changedUrl = true;
+            }
+            if (changedUrl) {
+                result.url = /^https?:\/\//i.test(urlStr)
+                    ? u.toString()
+                    : (u.pathname + u.search);
+            }
+            var trimmedBody = typeof bodyArg === 'string' ? bodyArg.trim() : '';
+            if (trimmedBody && trimmedBody.charAt(0) === '{') {
+                var parsed = JSON.parse(trimmedBody);
+                if (parsed && typeof parsed === 'object') {
+                    if (hasA) {
+                        parsed.AudioStreamIndex = pending.audioIndex;
+                    }
+                    if (hasS) {
+                        parsed.SubtitleStreamIndex = pending.subtitleIndex;
+                    }
+                    result.body = JSON.stringify(parsed);
+                }
+            }
+            result.matched = true;
+        } catch (ePbTracks) {}
+        return result;
+    }
+
     function installJellyfin12XhrInterceptor() {
         if (window.__STREAMFLIX_XHR_PATCHED__ || typeof XMLHttpRequest === 'undefined') {
             return;
@@ -97,6 +174,14 @@
 
             if (isSameOrigin && this.__streamflixMethod === 'GET') {
                 urlStr = rewriteJellyfinItemsQueryUrl(urlStr);
+            } else if (isSameOrigin && this.__streamflixMethod === 'POST') {
+                if (urlStr.toLowerCase().indexOf('/playbackinfo') !== -1) {
+                    markPlaybackInfoDispatched(urlStr);
+                }
+                var xhrPbRes = applyPendingLaunchTracksToPlaybackInfo(urlStr, null);
+                if (xhrPbRes.matched) {
+                    urlStr = xhrPbRes.url;
+                }
             }
             this.__streamflixUrl = urlStr;
             var args = Array.prototype.slice.call(arguments);
@@ -146,6 +231,13 @@
                     }
                     if (this.__streamflixMethod === 'POST') {
                         var xUrlLow = String(this.__streamflixUrl || '').toLowerCase();
+                        if (xUrlLow.indexOf('/playbackinfo') !== -1 && typeof bodyArg === 'string') {
+                            var xhrBodyRes = applyPendingLaunchTracksToPlaybackInfo(this.__streamflixUrl, bodyArg);
+                            if (xhrBodyRes.matched && typeof xhrBodyRes.body === 'string') {
+                                bodyArg = xhrBodyRes.body;
+                                arguments[0] = bodyArg;
+                            }
+                        }
                         if (typeof bodyArg === 'string' && typeof onWatchPartyNativeProgressReport === 'function') {
                             if (xUrlLow.indexOf('/sessions/playing') !== -1 && bodyArg.charAt(0) === '{') {
                                 onWatchPartyNativeProgressReport(JSON.parse(bodyArg), xUrlLow);
@@ -187,6 +279,29 @@
             var isSameOrigin = isSafeSameOriginUrl(urlStr);
 
             var method = ((init && init.method) || (input && input.method) || 'GET').toUpperCase();
+
+            if (isSameOrigin && method === 'POST' && lowCheckUrl.indexOf('/playbackinfo') !== -1) {
+                markPlaybackInfoDispatched(urlStr);
+                var pbRes = applyPendingLaunchTracksToPlaybackInfo(urlStr, init && typeof init.body === 'string' ? init.body : null);
+                if (pbRes.matched) {
+                    if (pbRes.url !== urlStr) {
+                        if (typeof input === 'string' || (typeof URL !== 'undefined' && input instanceof URL)) {
+                            urlStr = pbRes.url;
+                            input = urlStr;
+                            lowCheckUrl = String(urlStr || '').toLowerCase();
+                        } else if (typeof Request !== 'undefined' && input instanceof Request) {
+                            try {
+                                input = new Request(pbRes.url, input);
+                                urlStr = pbRes.url;
+                                lowCheckUrl = String(urlStr || '').toLowerCase();
+                            } catch (eReqPb) {}
+                        }
+                    }
+                    if (init && typeof pbRes.body === 'string' && pbRes.body !== init.body) {
+                        init = Object.assign({}, init, { body: pbRes.body });
+                    }
+                }
+            }
 
             if (isSameOrigin && method === 'POST' && init && typeof init.body === 'string' && typeof onWatchPartyNativeProgressReport === 'function') {
                 try {

@@ -2002,13 +2002,13 @@
                     + '<select id="bfx-smart-lib-sub" class="streamflix-select" aria-label="Library subtitle language">' + buildLangSelectOptions('', true) + '</select>'
                     + '<button type="button" class="streamflix-btn-primary bfx-smart-add-btn" id="bfx-smart-lib-save">Save</button>'
                     + '</div>')
-                : '<div class="bfx-smart-empty">Open Home first to load your Jellyfin libraries, or save directly inside the video player\'s Audio &amp; Subtitles menu.</div>';
+                : '<div class="bfx-smart-empty">Open Home first to load your Jellyfin libraries.</div>';
 
             host.innerHTML = ''
                 + '<div class="bfx-smart-head">'
                 + '  <div>'
                 + '    <h2>Smart Audio, Subtitles &amp; Style</h2>'
-                + '    <p class="streamflix-modal-text">Applied automatically in order: Per-Series &rarr; Per-Library &rarr; Profile Default.</p>'
+                + '    <p class="streamflix-modal-text">Applied automatically in order: Per-Library &rarr; Profile Default.</p>'
                 + '  </div>'
                 + '  <button type="button" class="streamflix-ghost-btn" id="bfx-smart-close" aria-label="Close">' + icon('close') + '</button>'
                 + '</div>'

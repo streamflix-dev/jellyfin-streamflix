@@ -1314,16 +1314,45 @@
                     var vLabel = videoStreams[0].DisplayTitle || videoStreams[0].Codec || 'HD';
                     pillsHtml += '<div class="streamflix-modal-track-pill is-static"><span class="track-label">Video</span><span class="track-static-val">' + escapeHtml(vLabel) + '</span></div>';
                 }
+                var smartAudioIdx = null;
+                var smartSubIdx = null;
+                if (typeof loadProfileSeriesTrackStore === 'function' && typeof buildSmartRulePref === 'function') {
+                    try {
+                        var modalStore = loadProfileSeriesTrackStore();
+                        var modalLib = typeof resolveOsdItemLibrarySync === 'function' ? resolveOsdItemLibrarySync(fullItem) : null;
+                        var modalRule = (modalLib && modalLib.id && modalStore.byLibrary && modalStore.byLibrary[modalLib.id])
+                            || modalStore.profileDefault
+                            || null;
+                        if (modalRule && typeof modalRule === 'object') {
+                            var modalPref = buildSmartRulePref(modalRule.audioLang, modalRule.subLang, modalRule.subOff);
+                            if (modalPref.audio && typeof pickBestMatchingAudioIndex === 'function') {
+                                smartAudioIdx = pickBestMatchingAudioIndex(audioStreams, modalPref.audio);
+                            }
+                            if (modalPref.sub && typeof pickBestMatchingSubtitleIndex === 'function') {
+                                smartSubIdx = pickBestMatchingSubtitleIndex(subStreams, modalPref.sub);
+                            }
+                        }
+                    } catch (eModalSmart) {}
+                }
                 if (audioStreams.length > 0) {
+                    var effAudioIdx = selectedAudioStreamIndex !== null
+                        ? selectedAudioStreamIndex
+                        : (smartAudioIdx !== null
+                            ? smartAudioIdx
+                            : ((audioStreams.filter(function (a) { return a.IsDefault; })[0] || audioStreams[0]).Index));
                     var aOpts = audioStreams.map(function (a) {
-                        var isDef = (selectedAudioStreamIndex !== null ? a.Index === selectedAudioStreamIndex : a.IsDefault) ? ' selected' : '';
+                        var isDef = a.Index === effAudioIdx ? ' selected' : '';
                         return '<option value="' + a.Index + '"' + isDef + '>' + escapeHtml(a.DisplayTitle || a.Language || ('Track ' + a.Index)) + '</option>';
                     }).join('');
                     pillsHtml += '<div class="streamflix-modal-track-pill"><span class="track-label">Audio</span><select id="streamflix-modal-audio-select" aria-label="Audio">' + aOpts + '</select></div>';
                 }
                 if (subStreams.length > 0) {
-                    var sOpts = '<option value="-1"' + (selectedSubtitleStreamIndex === -1 ? ' selected' : '') + '>Off</option>' + subStreams.map(function (s) {
-                        var isDef = (selectedSubtitleStreamIndex !== null ? s.Index === selectedSubtitleStreamIndex : s.IsDefault) ? ' selected' : '';
+                    var defSubStream = subStreams.filter(function (s) { return s.IsDefault || s.IsForced; })[0];
+                    var effSubIdx = selectedSubtitleStreamIndex !== null
+                        ? selectedSubtitleStreamIndex
+                        : (smartSubIdx !== null ? smartSubIdx : (defSubStream ? defSubStream.Index : -1));
+                    var sOpts = '<option value="-1"' + (effSubIdx === -1 ? ' selected' : '') + '>Off</option>' + subStreams.map(function (s) {
+                        var isDef = s.Index === effSubIdx ? ' selected' : '';
                         return '<option value="' + s.Index + '"' + isDef + '>' + escapeHtml(s.DisplayTitle || s.Language || ('Sub ' + s.Index)) + '</option>';
                     }).join('');
                     pillsHtml += '<div class="streamflix-modal-track-pill"><span class="track-label">Subtitles</span><select id="streamflix-modal-sub-select" aria-label="Subtitles">' + sOpts + '</select></div>';
@@ -1333,13 +1362,15 @@
                 var aSelEl = qModal('#streamflix-modal-audio-select');
                 if (aSelEl) {
                     aSelEl.addEventListener('change', function () {
-                        selectedAudioStreamIndex = parseInt(aSelEl.value, 10);
+                        var parsedA = parseInt(aSelEl.value, 10);
+                        selectedAudioStreamIndex = isNaN(parsedA) ? null : parsedA;
                     });
                 }
                 var sSelEl = qModal('#streamflix-modal-sub-select');
                 if (sSelEl) {
                     sSelEl.addEventListener('change', function () {
-                        selectedSubtitleStreamIndex = parseInt(sSelEl.value, 10);
+                        var parsedS = parseInt(sSelEl.value, 10);
+                        selectedSubtitleStreamIndex = isNaN(parsedS) ? null : parsedS;
                     });
                 }
             } else if (tracksEl) {

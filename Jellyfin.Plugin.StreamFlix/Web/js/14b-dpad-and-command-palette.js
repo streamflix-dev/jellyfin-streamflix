@@ -211,10 +211,6 @@
         if (osdState.episodesOpen && epDrawer) {
             return { kind: 'osd-overlay', roots: [epDrawer] };
         }
-        var trPop = document.getElementById('streamflix-osd-tracks');
-        if (osdState.tracksOpen && trPop) {
-            return { kind: 'osd-overlay', roots: [trPop] };
-        }
         var upNextEl = document.getElementById('streamflix-osd-upnext');
         if (osdState.upNextVisible && upNextEl) {
             return { kind: 'osd-overlay', roots: [upNextEl] };
@@ -385,7 +381,7 @@
             return false;
         }
         if ((isVideoPlayerActive() || (document.body && document.body.classList.contains('streamflix-in-video-player')))
-            && !osdState.episodesOpen && !osdState.tracksOpen && !osdState.upNextVisible && !wpSocialUi.drawerOpen
+            && !osdState.episodesOpen && !osdState.upNextVisible && !wpSocialUi.drawerOpen
             && !document.querySelector('.streamflix-modal-backdrop.is-over-player:not(.streamflix-modal-leave)')) {
             return false;
         }

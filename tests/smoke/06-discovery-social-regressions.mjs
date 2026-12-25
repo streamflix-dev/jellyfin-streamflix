@@ -46,7 +46,7 @@ export function runDiscoverySocialRegressionChecks() {
     assert.match(extractFunction(js07a, 'onOsdActivity'), /ev\.type === 'keydown' && !isEditableTarget\(ev\.target\)/, 'Typing in inputs must not count as a Watch Party player gesture');
     assert.match(extractFunction(js07b, 'closeOsdOverlays'), /return collapseInPlayerWatchPartyChat\(false\) \|\| closed;/, 'closeOsdOverlays must collapse the chat drawer');
     assert.match(extractFunction(js12c, 'onWatchPartyOsdTeardown'), /closeInPlayerWatchPartyChat\(\)/, 'Video teardown must remove the in-player chat');
-    assert.match(js14a, /isRemoteBackEvent\(ev\) && \(osdState\.episodesOpen \|\| osdState\.tracksOpen \|\| wpSocialUi\.drawerOpen\)/, 'Back must close the open chat drawer');
+    assert.match(js14a, /isRemoteBackEvent\(ev\) && \(osdState\.episodesOpen \|\| wpSocialUi\.drawerOpen\)/, 'Back must close the open chat drawer');
     assert.match(extractFunction(js14b, 'getActiveDpadScope'), /getElementById\('bfx-wp-player-chat'\)[\s\S]{0,120}wpSocialUi\.drawerOpen && wpChatEl/, 'D-pad scope must include the open chat drawer');
     assert.match(extractFunction(js14b, 'handleDpadArrowKey'), /!osdState\.upNextVisible && !wpSocialUi\.drawerOpen/, 'D-pad arrows must navigate the open chat drawer during playback');
     assert.match(css08e, /body:not\(\.streamflix-in-video-player\):not\(\.streamflix-nf-player\) \.bfx-wp-chat-fab,\s*body:not\(\.streamflix-in-video-player\):not\(\.streamflix-nf-player\) \.bfx-wp-player-chat \{\s*display: none;/, 'Chat FAB/panel must be hidden outside the video player');
