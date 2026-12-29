@@ -147,7 +147,10 @@ public static partial class StreamFlixSeerrService
         bool PartialRequestsEnabled,
         List<SeerrSeasonItem> Seasons,
         List<SeerrServiceServer> Servers,
-        int? TvdbId = null);
+        int? TvdbId = null,
+        List<SeerrNamedId>? GenreItems = null,
+        List<SeerrNamedId>? Studios = null,
+        SeerrNamedId? Collection = null);
 
     public sealed record SeerrRequestEntry(
         int RequestId,
@@ -193,6 +196,7 @@ public static partial class StreamFlixSeerrService
         PublicSettingsCache.Clear();
         SearchCache.Clear();
         RecentRequestsCache.Clear();
+        ResetDiscoverCaches();
     }
 
     public static string NormalizeBaseUrl(string? rawUrl)
@@ -363,6 +367,16 @@ public static partial class StreamFlixSeerrService
         await ValidateSafeSeerrBaseUrlAsync(baseUrl, cancellationToken).ConfigureAwait(false);
         var apiCtx = await ResolveSeerrApiUserContextAsync(baseUrl, apiKey, cancellationToken).ConfigureAwait(false);
 
+        // Support direct external ID searches (tmdb:157336, imdb:tt0816692, tvdb:81189, bare tt0816692)
+        var extQuery = TryParseExternalIdQuery(q);
+        if (extQuery != null)
+        {
+            var resolved = await ResolveExternalIdCoreAsync(baseUrl, apiKey, apiCtx?.ApiUserHeader, extQuery, isKidsProfile, cancellationToken).ConfigureAwait(false);
+            PruneSearchCacheIfNeeded();
+            SearchCache[cacheKey] = new CachedSearchResult(resolved, DateTime.UtcNow.AddSeconds(75));
+            return resolved;
+        }
+
         // Match Seerr's own encodeURIExtraParams (encoding parentheses, !, * cleanly and letting Seerr apply its configured locale)
         var url = $"{baseUrl}/api/v1/search?page=1&query={EncodeSeerrQueryParam(q)}";
         using var resp = await SendSeerrWithCircuitBreakerAsync(HttpMethod.Get, url, baseUrl, apiKey, apiCtx?.ApiUserHeader, null, cancellationToken).ConfigureAwait(false);
@@ -380,91 +394,13 @@ public static partial class StreamFlixSeerrService
 
         foreach (var el in results.EnumerateArray())
         {
-            var mediaType = JsonStr(el, "mediaType").Trim().ToLowerInvariant();
-            if (mediaType is not ("movie" or "tv"))
+            if (TryParseSeerrMediaItem(el, isKidsProfile, null, out var parsed))
             {
-                continue;
-            }
-
-            if (JsonBool(el, "adult"))
-            {
-                continue;
-            }
-
-            if (isKidsProfile && HasMatureTmdbGenre(el))
-            {
-                continue;
-            }
-
-            var tmdbId = JsonInt(el, "id");
-            if (tmdbId <= 0)
-            {
-                continue;
-            }
-
-            var title = FirstNonEmpty(JsonStr(el, "title"), JsonStr(el, "name"), JsonStr(el, "originalTitle"), JsonStr(el, "originalName"));
-            if (string.IsNullOrEmpty(title))
-            {
-                continue;
-            }
-
-            var dateRaw = FirstNonEmpty(JsonStr(el, "releaseDate"), JsonStr(el, "firstAirDate"));
-            var year = dateRaw.Length >= 4 && int.TryParse(dateRaw.AsSpan(0, 4), out var yr) && yr >= 1888 && yr <= 2100
-                ? yr.ToString(CultureInfo.InvariantCulture)
-                : string.Empty;
-
-            var overview = JsonStr(el, "overview").Trim();
-            var rating = Math.Round(Math.Clamp(JsonDouble(el, "voteAverage"), 0, 10), 1);
-            var posterUrl = BuildSafeTmdbImageUrl(JsonStr(el, "posterPath"), "w342");
-            var backdropUrl = BuildSafeTmdbImageUrl(JsonStr(el, "backdropPath"), "w1280");
-
-            var mediaStatus = 1;
-            int? downloadProgress = null;
-            var isDownloading = false;
-            string? jfMediaId = null;
-            int? tvdbId = null;
-            if (el.TryGetProperty("mediaInfo", out var mi) && mi.ValueKind == JsonValueKind.Object)
-            {
-                var stStandard = NormalizeMediaStatus(JsonInt(mi, "status", 1));
-                var st4k = NormalizeMediaStatus(JsonInt(mi, "status4k", 1));
-                mediaStatus = stStandard != 1 ? stStandard : st4k;
-                (isDownloading, downloadProgress) = ExtractDownloadProgress(mi);
-                var jfId = FirstNonEmpty(JsonStr(mi, "jellyfinMediaId"), JsonStr(mi, "jellyfinMediaId4k"));
-                if (!string.IsNullOrEmpty(jfId))
+                items.Add(parsed);
+                if (items.Count >= 24)
                 {
-                    jfMediaId = jfId;
+                    break;
                 }
-
-                var rawTvdb = JsonInt(mi, "tvdbId", 0);
-                if (rawTvdb > 0)
-                {
-                    tvdbId = rawTvdb;
-                }
-            }
-
-            StoreCachedMediaMeta(mediaType, tmdbId, title, year, posterUrl, backdropUrl, tvdbId, isAdult: false, isMatureForKids: HasMatureTmdbGenre(el));
-
-            var statusLabel = isDownloading && mediaStatus is 2 or 3
-                ? (downloadProgress.HasValue && downloadProgress.Value > 0 ? $"Downloading · {downloadProgress.Value}%" : "Downloading")
-                : MapStatusLabel(mediaStatus);
-
-            items.Add(new SeerrMediaItem(
-                TmdbId: tmdbId,
-                MediaType: mediaType,
-                Title: title,
-                Year: year,
-                Overview: overview,
-                Rating: rating,
-                PosterUrl: posterUrl,
-                BackdropUrl: backdropUrl,
-                MediaStatus: mediaStatus,
-                StatusLabel: statusLabel,
-                DownloadProgress: isDownloading ? downloadProgress : null,
-                JellyfinMediaId: jfMediaId));
-
-            if (items.Count >= 24)
-            {
-                break;
             }
         }
 
@@ -545,14 +481,51 @@ public static partial class StreamFlixSeerrService
 
         var rating = Math.Round(Math.Clamp(JsonDouble(root, "voteAverage"), 0, 10), 1);
         var genres = new List<string>();
+        var genreItems = new List<SeerrNamedId>();
         if (root.TryGetProperty("genres", out var gArr) && gArr.ValueKind == JsonValueKind.Array)
         {
             foreach (var gEl in gArr.EnumerateArray())
             {
+                var gId = JsonInt(gEl, "id", 0);
                 var gName = JsonStr(gEl, "name").Trim();
                 if (!string.IsNullOrEmpty(gName) && genres.Count < 4)
                 {
                     genres.Add(gName);
+                    if (gId > 0)
+                    {
+                        genreItems.Add(new SeerrNamedId(gId, gName));
+                    }
+                }
+            }
+        }
+
+        var studios = new List<SeerrNamedId>();
+        var studioProp = cleanType == "tv" ? "networks" : "productionCompanies";
+        if (root.TryGetProperty(studioProp, out var stArr) && stArr.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var stEl in stArr.EnumerateArray())
+            {
+                var sId = JsonInt(stEl, "id", 0);
+                var sName = JsonStr(stEl, "name").Trim();
+                if (sId > 0 && !string.IsNullOrEmpty(sName) && studios.Count < 4)
+                {
+                    studios.Add(new SeerrNamedId(sId, sName));
+                }
+            }
+        }
+
+        SeerrNamedId? collection = null;
+        if (cleanType == "movie")
+        {
+            JsonElement colEl;
+            if ((root.TryGetProperty("collection", out colEl) && colEl.ValueKind == JsonValueKind.Object)
+                || (root.TryGetProperty("belongsToCollection", out colEl) && colEl.ValueKind == JsonValueKind.Object))
+            {
+                var cId = JsonInt(colEl, "id", 0);
+                var cName = JsonStr(colEl, "name").Trim();
+                if (cId > 0 && !string.IsNullOrEmpty(cName))
+                {
+                    collection = new SeerrNamedId(cId, cName);
                 }
             }
         }
@@ -700,6 +673,9 @@ public static partial class StreamFlixSeerrService
             PartialRequestsEnabled: partialRequestsEnabled,
             Seasons: seasons,
             Servers: servers,
-            TvdbId: tvdbId);
+            TvdbId: tvdbId,
+            GenreItems: genreItems,
+            Studios: studios,
+            Collection: collection);
     }
 }

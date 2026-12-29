@@ -1457,7 +1457,7 @@ export async function runIssuesAndPolishChecks() {
 
             // 12a. Nav bar item reordering (C#, Admin Console, Per-Profile Modal)
             assert.match(ctrlMain, /NormalizeNavOrderIds\(/, 'Server must validate and normalize NavOrder tokens');
-            assert.match(ctrlMain, /FilterNavOrderForPublicScope\(config\.NavOrder, allowLibraries: hasAccess\)/, 'PublicConfig navOrder must strip library GUIDs when caller lacks access');
+            assert.match(ctrlMain, /FilterNavOrderForPublicScope\(config\.NavOrder, allowLibraries: hasAccess, allowDiscover: hasAccess && seerrEnabled && config\.EnableSeerrDiscover\)/, 'PublicConfig navOrder must strip library GUIDs and discover when caller lacks access or Seerr Discover is disabled');
             assert.match(cfgHtml, /id="StreamFlixNavOrderBar"/, 'Admin Console must render live Navigation bar order strip');
             assert.match(cfgJs02, /function renderNavOrderPreview\(/, 'Admin Console must wire live NavOrder preview and reordering');
             assert.match(cfgJs04, /navOrder:\s*getNavOrderForSave\(\)/, 'Admin Console save payload must include navOrder');

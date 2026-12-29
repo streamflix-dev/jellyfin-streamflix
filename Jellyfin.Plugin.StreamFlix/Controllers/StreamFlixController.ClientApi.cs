@@ -305,6 +305,7 @@ public partial class StreamFlixController
                 watchTogether = config.EnableWatchTogether,
                 liveTv = config.EnableLiveTv,
                 seerrRequests = StreamFlixSeerrService.IsConfigured(config),
+                seerrDiscover = StreamFlixSeerrService.IsConfigured(config) && config.EnableSeerrDiscover,
                 kidsMode = true,
             },
             user = new
@@ -1105,6 +1106,129 @@ public partial class StreamFlixController
         return await SubmitSeerrRequestCoreAsync(request, allowClientApiTokenAuth: true).ConfigureAwait(false);
     }
 
+    [HttpGet("Api/v1/Seerr/Discover")]
+    [AllowAnonymous]
+    [Produces(MediaTypeNames.Application.Json)]
+    public async Task<ActionResult<object>> ClientApiDiscoverSeerr(
+        [FromQuery] string? feed = null,
+        [FromQuery] string? mediaType = null,
+        [FromQuery] string? sortBy = null,
+        [FromQuery] string? genres = null,
+        [FromQuery] int? yearFrom = null,
+        [FromQuery] int? yearTo = null,
+        [FromQuery] double? minRating = null,
+        [FromQuery] double? maxRating = null,
+        [FromQuery] int? minVotes = null,
+        [FromQuery] string? language = null,
+        [FromQuery] string? watchRegion = null,
+        [FromQuery] string? watchProviders = null,
+        [FromQuery] int? minRuntime = null,
+        [FromQuery] int? maxRuntime = null,
+        [FromQuery] int? studioId = null,
+        [FromQuery] int? networkId = null,
+        [FromQuery] int? personId = null,
+        [FromQuery] int? collectionId = null,
+        [FromQuery] string? keywords = null,
+        [FromQuery] string? certification = null,
+        [FromQuery] string? availability = null,
+        [FromQuery] int? page = null,
+        [FromQuery] string? query = null)
+    {
+        var (ok, _, _, profile, _, errResult) = await AuthenticateClientApiAsync(requiredScope: "seerr", maxPerMinute: 60).ConfigureAwait(false);
+        if (!ok)
+        {
+            return errResult!;
+        }
+
+        return await DiscoverSeerrCoreAsync(
+            feed,
+            mediaType,
+            sortBy,
+            genres,
+            yearFrom,
+            yearTo,
+            minRating,
+            maxRating,
+            minVotes,
+            language,
+            watchRegion,
+            watchProviders,
+            minRuntime,
+            maxRuntime,
+            studioId,
+            networkId,
+            personId,
+            collectionId,
+            keywords,
+            certification,
+            availability,
+            page,
+            query,
+            profile?.Id,
+            allowClientApiTokenAuth: true).ConfigureAwait(false);
+    }
+
+    [HttpGet("Api/v1/Seerr/Discover/Filters")]
+    [AllowAnonymous]
+    [Produces(MediaTypeNames.Application.Json)]
+    public async Task<ActionResult<object>> ClientApiGetSeerrDiscoverFilters([FromQuery] string? watchRegion = null)
+    {
+        var (ok, _, _, profile, _, errResult) = await AuthenticateClientApiAsync(requiredScope: "seerr", maxPerMinute: 60).ConfigureAwait(false);
+        if (!ok)
+        {
+            return errResult!;
+        }
+
+        return await GetSeerrDiscoverFiltersCoreAsync(watchRegion, profile?.Id, allowClientApiTokenAuth: true).ConfigureAwait(false);
+    }
+
+    [HttpGet("Api/v1/Seerr/Discover/Lookup")]
+    [AllowAnonymous]
+    [Produces(MediaTypeNames.Application.Json)]
+    public async Task<ActionResult<object>> ClientApiLookupSeerrDiscoverEntity(
+        [FromQuery] string? kind = null,
+        [FromQuery] string? query = null)
+    {
+        var (ok, _, _, profile, _, errResult) = await AuthenticateClientApiAsync(requiredScope: "seerr", maxPerMinute: 60).ConfigureAwait(false);
+        if (!ok)
+        {
+            return errResult!;
+        }
+
+        return await LookupSeerrDiscoverEntityCoreAsync(kind, query, profile?.Id, allowClientApiTokenAuth: true).ConfigureAwait(false);
+    }
+
+    [HttpGet("Api/v1/Seerr/Similar/{mediaType}/{tmdbId:int}")]
+    [AllowAnonymous]
+    [Produces(MediaTypeNames.Application.Json)]
+    public async Task<ActionResult<object>> ClientApiGetSeerrSimilar(
+        [FromRoute] string mediaType,
+        [FromRoute] int tmdbId,
+        [FromQuery] string? kind = "recommendations")
+    {
+        var (ok, _, _, profile, _, errResult) = await AuthenticateClientApiAsync(requiredScope: "seerr", maxPerMinute: 60).ConfigureAwait(false);
+        if (!ok)
+        {
+            return errResult!;
+        }
+
+        return await GetSeerrSimilarCoreAsync(mediaType, tmdbId, kind, profile?.Id, allowClientApiTokenAuth: true).ConfigureAwait(false);
+    }
+
+    [HttpGet("Api/v1/Seerr/Collection/{collectionId:int}")]
+    [AllowAnonymous]
+    [Produces(MediaTypeNames.Application.Json)]
+    public async Task<ActionResult<object>> ClientApiGetSeerrCollection([FromRoute] int collectionId)
+    {
+        var (ok, _, _, profile, _, errResult) = await AuthenticateClientApiAsync(requiredScope: "seerr", maxPerMinute: 60).ConfigureAwait(false);
+        if (!ok)
+        {
+            return errResult!;
+        }
+
+        return await GetSeerrCollectionCoreAsync(collectionId, profile?.Id, allowClientApiTokenAuth: true).ConfigureAwait(false);
+    }
+
     // =========================================================================
     // INTERNAL SECURITY GATES, ORIGIN POLICY & RATE LIMITING
     // =========================================================================
@@ -1449,6 +1573,14 @@ public partial class StreamFlixController
         if (p?.IsKids == true)
         {
             navOrder.RemoveAll(id => id == "books" || id == "music" || id == "photos" || id == "livetv");
+        }
+
+        if (!StreamFlixSeerrService.IsConfigured(config)
+            || !config.EnableSeerrDiscover
+            || (p?.IsKids == true && !config.SeerrAllowKids)
+            || p is { SeerrRequestQuota: < 0 })
+        {
+            navOrder.RemoveAll(id => id == "discover");
         }
 
         return navOrder;

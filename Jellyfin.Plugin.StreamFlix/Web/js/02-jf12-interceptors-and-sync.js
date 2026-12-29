@@ -1820,6 +1820,7 @@
             allowAutoSkipSegments: cfg.allowAutoSkipSegments !== false,
             enablePlayerChapterStrip: cfg.enablePlayerChapterStrip !== false,
             enableSeerrReadyBadge: cfg.enableSeerrReadyBadge !== false,
+            enableSeerrDiscover: cfg.enableSeerrDiscover !== false,
             dismissedWelcomeV1Banner: Boolean(cfg.dismissedWelcomeV1Banner),
             enableCustomClientApi: cfg.enableCustomClientApi !== false,
             visualPreset: nextVisualPreset,

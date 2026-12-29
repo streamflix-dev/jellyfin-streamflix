@@ -167,21 +167,7 @@ public partial class StreamFlixController
             var items = await StreamFlixSeerrService.SearchAsync(config, q, isKids, cts.Token).ConfigureAwait(false);
             return Ok(new
             {
-                results = items.Select(i => new
-                {
-                    tmdbId = i.TmdbId,
-                    mediaType = i.MediaType,
-                    title = i.Title,
-                    year = i.Year,
-                    overview = i.Overview,
-                    rating = i.Rating,
-                    posterUrl = i.PosterUrl,
-                    backdropUrl = i.BackdropUrl,
-                    mediaStatus = i.MediaStatus,
-                    statusLabel = i.StatusLabel,
-                    downloadProgress = i.DownloadProgress,
-                    jellyfinMediaId = VerifyLocalJellyfinMediaId(i.JellyfinMediaId, caller, resolvedProfile),
-                }).ToList(),
+                results = items.Select(i => SerializeSeerrMediaItem(i, caller, resolvedProfile)).ToList(),
             });
         }
         catch (OperationCanceledException) when (HttpContext.RequestAborted.IsCancellationRequested)
@@ -199,6 +185,522 @@ public partial class StreamFlixController
             return StatusCode(502, new { code = "seerr_unreachable", message = msg });
         }
     }
+
+    [HttpGet("Seerr/Discover")]
+    [AllowAnonymous]
+    [Produces(MediaTypeNames.Application.Json)]
+    public Task<ActionResult<object>> DiscoverSeerr(
+        [FromQuery] string? feed = null,
+        [FromQuery] string? mediaType = null,
+        [FromQuery] string? sortBy = null,
+        [FromQuery] string? genres = null,
+        [FromQuery] int? yearFrom = null,
+        [FromQuery] int? yearTo = null,
+        [FromQuery] double? minRating = null,
+        [FromQuery] double? maxRating = null,
+        [FromQuery] int? minVotes = null,
+        [FromQuery] string? language = null,
+        [FromQuery] string? watchRegion = null,
+        [FromQuery] string? watchProviders = null,
+        [FromQuery] int? minRuntime = null,
+        [FromQuery] int? maxRuntime = null,
+        [FromQuery] int? studioId = null,
+        [FromQuery] int? networkId = null,
+        [FromQuery] int? personId = null,
+        [FromQuery] int? collectionId = null,
+        [FromQuery] string? keywords = null,
+        [FromQuery] string? certification = null,
+        [FromQuery] string? availability = null,
+        [FromQuery] int? page = null,
+        [FromQuery] string? query = null,
+        [FromQuery] string? profileId = null) =>
+        DiscoverSeerrCoreAsync(
+            feed,
+            mediaType,
+            sortBy,
+            genres,
+            yearFrom,
+            yearTo,
+            minRating,
+            maxRating,
+            minVotes,
+            language,
+            watchRegion,
+            watchProviders,
+            minRuntime,
+            maxRuntime,
+            studioId,
+            networkId,
+            personId,
+            collectionId,
+            keywords,
+            certification,
+            availability,
+            page,
+            query,
+            profileId,
+            allowClientApiTokenAuth: false);
+
+    private async Task<ActionResult<object>> DiscoverSeerrCoreAsync(
+        string? feed,
+        string? mediaType,
+        string? sortBy,
+        string? genres,
+        int? yearFrom,
+        int? yearTo,
+        double? minRating,
+        double? maxRating,
+        int? minVotes,
+        string? language,
+        string? watchRegion,
+        string? watchProviders,
+        int? minRuntime,
+        int? maxRuntime,
+        int? studioId,
+        int? networkId,
+        int? personId,
+        int? collectionId,
+        string? keywords,
+        string? certification,
+        string? availability,
+        int? page,
+        string? query,
+        string? profileId,
+        bool allowClientApiTokenAuth)
+    {
+        SetNoStoreSecurityHeaders();
+        var config = Config;
+        var caller = await GetCallerAsync(config).ConfigureAwait(false);
+        var (ok, isKids, resolvedProfile, errResult) = await EvaluateSeerrDiscoverAccessAsync(
+            config,
+            caller,
+            profileId,
+            allowClientApiTokenAuth,
+            "seerr_discover",
+            60).ConfigureAwait(false);
+        if (!ok)
+        {
+            return errResult!;
+        }
+
+        var criteria = StreamFlixSeerrService.NormalizeDiscoverCriteria(
+            feed,
+            mediaType,
+            sortBy,
+            genres,
+            yearFrom,
+            yearTo,
+            minRating,
+            maxRating,
+            minVotes,
+            language,
+            watchRegion,
+            watchProviders,
+            minRuntime,
+            maxRuntime,
+            studioId,
+            networkId,
+            personId,
+            collectionId,
+            keywords,
+            certification,
+            availability,
+            page,
+            query,
+            isKids);
+
+        var effectiveAdmin = IsEffectiveActiveAdmin(caller);
+        var callerIsGuest = IsGuestSession(caller);
+        try
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(HttpContext.RequestAborted);
+            cts.CancelAfter(TimeSpan.FromSeconds(12));
+            var result = await StreamFlixSeerrService.DiscoverAsync(
+                config,
+                criteria,
+                isKids,
+                effectiveAdmin,
+                resolvedProfile,
+                caller.Session?.Email,
+                cts.Token,
+                callerIsGuest).ConfigureAwait(false);
+            return Ok(SerializeSeerrDiscoverPage(result, caller, resolvedProfile));
+        }
+        catch (OperationCanceledException) when (HttpContext.RequestAborted.IsCancellationRequested)
+        {
+            return Ok(new
+            {
+                feed = criteria.Feed,
+                mediaType = criteria.MediaType,
+                page = criteria.Page,
+                totalPages = 1,
+                totalResults = 0,
+                mappedToSeerrUser = false,
+                results = Array.Empty<object>(),
+                shelves = Array.Empty<object>(),
+            });
+        }
+        catch (OperationCanceledException)
+        {
+            return StatusCode(504, new { code = "seerr_timeout", message = "Seerr Discover timed out. Verify your Seerr URL is reachable from the Jellyfin server." });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "StreamFlix: Seerr discover failed for feed {Feed}.", criteria.Feed);
+            var msg = effectiveAdmin ? ex.Message : "Seerr Discover is currently unreachable. Please try again shortly.";
+            return StatusCode(502, new { code = "seerr_unreachable", message = msg });
+        }
+    }
+
+    [HttpGet("Seerr/Discover/Filters")]
+    [AllowAnonymous]
+    [Produces(MediaTypeNames.Application.Json)]
+    public Task<ActionResult<object>> GetSeerrDiscoverFilters(
+        [FromQuery] string? watchRegion = null,
+        [FromQuery] string? profileId = null) =>
+        GetSeerrDiscoverFiltersCoreAsync(watchRegion, profileId, allowClientApiTokenAuth: false);
+
+    private async Task<ActionResult<object>> GetSeerrDiscoverFiltersCoreAsync(
+        string? watchRegion,
+        string? profileId,
+        bool allowClientApiTokenAuth)
+    {
+        SetNoStoreSecurityHeaders();
+        var config = Config;
+        var caller = await GetCallerAsync(config).ConfigureAwait(false);
+        var (ok, isKids, _, errResult) = await EvaluateSeerrDiscoverAccessAsync(
+            config,
+            caller,
+            profileId,
+            allowClientApiTokenAuth,
+            "seerr_discover_filters",
+            30).ConfigureAwait(false);
+        if (!ok)
+        {
+            return errResult!;
+        }
+
+        try
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(HttpContext.RequestAborted);
+            cts.CancelAfter(TimeSpan.FromSeconds(10));
+            var filters = await StreamFlixSeerrService.GetDiscoverFiltersAsync(config, watchRegion, isKids, cts.Token).ConfigureAwait(false);
+            return Ok(new
+            {
+                watchRegion = filters.WatchRegion,
+                movieGenres = filters.MovieGenres.Select(g => new { id = g.Id, name = g.Name }).ToList(),
+                tvGenres = filters.TvGenres.Select(g => new { id = g.Id, name = g.Name }).ToList(),
+                movieWatchProviders = filters.MovieWatchProviders.Select(p => new { id = p.Id, name = p.Name, imageUrl = p.ImageUrl }).ToList(),
+                tvWatchProviders = filters.TvWatchProviders.Select(p => new { id = p.Id, name = p.Name, imageUrl = p.ImageUrl }).ToList(),
+                languages = filters.Languages.Select(l => new { code = l.Code, name = l.Name }).ToList(),
+            });
+        }
+        catch (OperationCanceledException) when (!HttpContext.RequestAborted.IsCancellationRequested)
+        {
+            return StatusCode(504, new { code = "seerr_timeout", message = "Loading Seerr Discover filters timed out." });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "StreamFlix: Seerr discover filters lookup failed.");
+            var msg = IsEffectiveActiveAdmin(caller) ? ex.Message : "Could not load Seerr Discover filters right now.";
+            return StatusCode(502, new { code = "seerr_unreachable", message = msg });
+        }
+    }
+
+    [HttpGet("Seerr/Discover/Lookup")]
+    [AllowAnonymous]
+    [Produces(MediaTypeNames.Application.Json)]
+    public Task<ActionResult<object>> LookupSeerrDiscoverEntity(
+        [FromQuery] string? kind = null,
+        [FromQuery] string? query = null,
+        [FromQuery] string? profileId = null) =>
+        LookupSeerrDiscoverEntityCoreAsync(kind, query, profileId, allowClientApiTokenAuth: false);
+
+    private async Task<ActionResult<object>> LookupSeerrDiscoverEntityCoreAsync(
+        string? kind,
+        string? query,
+        string? profileId,
+        bool allowClientApiTokenAuth)
+    {
+        SetNoStoreSecurityHeaders();
+        var config = Config;
+        var caller = await GetCallerAsync(config).ConfigureAwait(false);
+        var (ok, _, _, errResult) = await EvaluateSeerrDiscoverAccessAsync(
+            config,
+            caller,
+            profileId,
+            allowClientApiTokenAuth,
+            "seerr_discover_lookup",
+            60).ConfigureAwait(false);
+        if (!ok)
+        {
+            return errResult!;
+        }
+
+        var cleanKind = (kind ?? string.Empty).Trim().ToLowerInvariant();
+        if (cleanKind is not ("keyword" or "studio" or "person"))
+        {
+            return BadRequest(new { code = "invalid_media", message = "Specify kind as 'keyword', 'studio', or 'person'." });
+        }
+
+        var q = (query ?? string.Empty).Trim();
+        if (q.Length < 2)
+        {
+            return Ok(new { results = Array.Empty<object>() });
+        }
+
+        try
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(HttpContext.RequestAborted);
+            cts.CancelAfter(TimeSpan.FromSeconds(8));
+            var items = await StreamFlixSeerrService.LookupDiscoverEntityAsync(config, cleanKind, q, cts.Token).ConfigureAwait(false);
+            return Ok(new
+            {
+                results = items.Select(i => new { id = i.Id, name = i.Name, imageUrl = i.ImageUrl }).ToList(),
+            });
+        }
+        catch (OperationCanceledException) when (HttpContext.RequestAborted.IsCancellationRequested)
+        {
+            return Ok(new { results = Array.Empty<object>() });
+        }
+        catch (OperationCanceledException)
+        {
+            return StatusCode(504, new { code = "seerr_timeout", message = "Seerr entity lookup timed out." });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "StreamFlix: Seerr entity lookup failed for kind {Kind}.", cleanKind);
+            var msg = IsEffectiveActiveAdmin(caller) ? ex.Message : "Could not search Seerr entities right now.";
+            return StatusCode(502, new { code = "seerr_unreachable", message = msg });
+        }
+    }
+
+    [HttpGet("Seerr/Similar/{mediaType}/{tmdbId:int}")]
+    [AllowAnonymous]
+    [Produces(MediaTypeNames.Application.Json)]
+    public Task<ActionResult<object>> GetSeerrSimilar(
+        [FromRoute] string mediaType,
+        [FromRoute] int tmdbId,
+        [FromQuery] string? kind = "recommendations",
+        [FromQuery] string? profileId = null) =>
+        GetSeerrSimilarCoreAsync(mediaType, tmdbId, kind, profileId, allowClientApiTokenAuth: false);
+
+    private async Task<ActionResult<object>> GetSeerrSimilarCoreAsync(
+        string mediaType,
+        int tmdbId,
+        string? kind,
+        string? profileId,
+        bool allowClientApiTokenAuth)
+    {
+        SetNoStoreSecurityHeaders();
+        var config = Config;
+        var caller = await GetCallerAsync(config).ConfigureAwait(false);
+        var (ok, isKids, resolvedProfile, errResult) = await EvaluateSeerrDiscoverAccessAsync(
+            config,
+            caller,
+            profileId,
+            allowClientApiTokenAuth,
+            "seerr_similar",
+            60).ConfigureAwait(false);
+        if (!ok)
+        {
+            return errResult!;
+        }
+
+        var cleanType = (mediaType ?? string.Empty).Trim().ToLowerInvariant();
+        if (cleanType is not ("movie" or "tv") || tmdbId <= 0)
+        {
+            return BadRequest(new { code = "invalid_media", message = "Specify 'movie' or 'tv' and a valid TMDB ID." });
+        }
+
+        var cleanKind = string.Equals((kind ?? string.Empty).Trim(), "similar", StringComparison.OrdinalIgnoreCase)
+            ? "similar"
+            : "recommendations";
+
+        var effectiveAdmin = IsEffectiveActiveAdmin(caller);
+        var callerIsGuest = IsGuestSession(caller);
+        try
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(HttpContext.RequestAborted);
+            cts.CancelAfter(TimeSpan.FromSeconds(10));
+            var items = await StreamFlixSeerrService.GetSimilarOrRecommendedAsync(
+                config,
+                cleanType,
+                tmdbId,
+                isKids,
+                effectiveAdmin,
+                resolvedProfile,
+                caller.Session?.Email,
+                cleanKind,
+                cts.Token,
+                callerIsGuest).ConfigureAwait(false);
+            return Ok(new
+            {
+                mediaType = cleanType,
+                tmdbId,
+                kind = cleanKind,
+                results = items.Select(i => SerializeSeerrMediaItem(i, caller, resolvedProfile)).ToList(),
+            });
+        }
+        catch (OperationCanceledException) when (HttpContext.RequestAborted.IsCancellationRequested)
+        {
+            return Ok(new { mediaType = cleanType, tmdbId, kind = cleanKind, results = Array.Empty<object>() });
+        }
+        catch (OperationCanceledException)
+        {
+            return StatusCode(504, new { code = "seerr_timeout", message = "Loading Seerr recommendations timed out." });
+        }
+        catch (Exception ex)
+        {
+            var logType = string.Equals(cleanType, "tv", StringComparison.Ordinal) ? "tv" : "movie";
+            _logger.LogWarning(ex, "StreamFlix: Seerr similar lookup failed for {MediaType} TMDB {TmdbId}.", logType, tmdbId);
+            var msg = effectiveAdmin ? ex.Message : "Could not load recommendations from Seerr right now.";
+            return StatusCode(502, new { code = "seerr_unreachable", message = msg });
+        }
+    }
+
+    [HttpGet("Seerr/Collection/{collectionId:int}")]
+    [AllowAnonymous]
+    [Produces(MediaTypeNames.Application.Json)]
+    public Task<ActionResult<object>> GetSeerrCollection(
+        [FromRoute] int collectionId,
+        [FromQuery] string? profileId = null) =>
+        GetSeerrCollectionCoreAsync(collectionId, profileId, allowClientApiTokenAuth: false);
+
+    private async Task<ActionResult<object>> GetSeerrCollectionCoreAsync(
+        int collectionId,
+        string? profileId,
+        bool allowClientApiTokenAuth)
+    {
+        SetNoStoreSecurityHeaders();
+        var config = Config;
+        var caller = await GetCallerAsync(config).ConfigureAwait(false);
+        var (ok, isKids, resolvedProfile, errResult) = await EvaluateSeerrDiscoverAccessAsync(
+            config,
+            caller,
+            profileId,
+            allowClientApiTokenAuth,
+            "seerr_collection",
+            60).ConfigureAwait(false);
+        if (!ok)
+        {
+            return errResult!;
+        }
+
+        if (collectionId <= 0)
+        {
+            return BadRequest(new { code = "invalid_media", message = "Specify a valid TMDB collection ID." });
+        }
+
+        var effectiveAdmin = IsEffectiveActiveAdmin(caller);
+        var callerIsGuest = IsGuestSession(caller);
+        try
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(HttpContext.RequestAborted);
+            cts.CancelAfter(TimeSpan.FromSeconds(10));
+            var page = await StreamFlixSeerrService.GetCollectionAsync(
+                config,
+                collectionId,
+                isKids,
+                effectiveAdmin,
+                resolvedProfile,
+                caller.Session?.Email,
+                cts.Token,
+                callerIsGuest).ConfigureAwait(false);
+            return Ok(SerializeSeerrDiscoverPage(page, caller, resolvedProfile));
+        }
+        catch (OperationCanceledException) when (!HttpContext.RequestAborted.IsCancellationRequested)
+        {
+            return StatusCode(504, new { code = "seerr_timeout", message = "Loading Seerr collection timed out." });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "StreamFlix: Seerr collection lookup failed for Collection {CollectionId}.", collectionId);
+            var msg = effectiveAdmin ? ex.Message : "Could not load collection details from Seerr right now.";
+            return StatusCode(502, new { code = "seerr_unreachable", message = msg });
+        }
+    }
+
+    private async Task<(bool Ok, bool IsKids, StreamFlixProfileConfig? Profile, ActionResult<object>? ErrorResult)> EvaluateSeerrDiscoverAccessAsync(
+        PluginConfiguration config,
+        CallerContext caller,
+        string? profileId,
+        bool allowClientApiTokenAuth,
+        string rateBucket,
+        int maxPerMinute)
+    {
+        var (allowed, isKids, resolvedProfile, denyReason) = await EvaluateSeerrPermissionAsync(
+            config,
+            caller,
+            profileId,
+            allowClientApiTokenAuth).ConfigureAwait(false);
+        if (!allowed)
+        {
+            return (false, isKids, resolvedProfile, StatusCode(403, new { code = "seerr_forbidden", message = denyReason }));
+        }
+
+        if (!config.EnableSeerrDiscover)
+        {
+            return (false, isKids, resolvedProfile, StatusCode(403, new { code = "seerr_discover_disabled", message = "Seerr Discover is disabled by your server administrator." }));
+        }
+
+        if (!allowClientApiTokenAuth)
+        {
+            var rateKey = rateBucket + "|" + StreamFlixSessionService.GetRateLimitClientKey(HttpContext);
+            if (!StreamFlixSessionService.TryConsumeRateWindow(rateKey, maxPerMinute, TimeSpan.FromMinutes(1), out var retryAfter))
+            {
+                Response.Headers["Retry-After"] = Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds)).ToString(CultureInfo.InvariantCulture);
+                return (false, isKids, resolvedProfile, StatusCode(429, new { code = "seerr_rate_limited", message = "Too many Seerr Discover requests. Please wait a moment." }));
+            }
+        }
+
+        return (true, isKids, resolvedProfile, null);
+    }
+
+    private object SerializeSeerrMediaItem(
+        StreamFlixSeerrService.SeerrMediaItem i,
+        CallerContext caller,
+        StreamFlixProfileConfig? resolvedProfile) =>
+        new
+        {
+            tmdbId = i.TmdbId,
+            mediaType = i.MediaType,
+            title = i.Title,
+            year = i.Year,
+            overview = i.Overview,
+            rating = i.Rating,
+            posterUrl = i.PosterUrl,
+            backdropUrl = i.BackdropUrl,
+            mediaStatus = i.MediaStatus,
+            statusLabel = i.StatusLabel,
+            downloadProgress = i.DownloadProgress,
+            jellyfinMediaId = VerifyLocalJellyfinMediaId(i.JellyfinMediaId, caller, resolvedProfile),
+        };
+
+    private object SerializeSeerrDiscoverPage(
+        StreamFlixSeerrService.SeerrDiscoverPage p,
+        CallerContext caller,
+        StreamFlixProfileConfig? resolvedProfile) =>
+        new
+        {
+            feed = p.Feed,
+            mediaType = p.MediaType,
+            page = p.Page,
+            totalPages = p.TotalPages,
+            totalResults = p.TotalResults,
+            mappedToSeerrUser = p.MappedToSeerrUser,
+            results = p.Results.Select(i => SerializeSeerrMediaItem(i, caller, resolvedProfile)).ToList(),
+            shelves = p.Shelves?.Select(s => new
+            {
+                key = s.Key,
+                title = s.Title,
+                mediaType = s.MediaType,
+                items = s.Items.Select(i => SerializeSeerrMediaItem(i, caller, resolvedProfile)).ToList(),
+            }).ToList(),
+            collectionName = p.CollectionName,
+            collectionOverview = p.CollectionOverview,
+            collectionBackdropUrl = p.CollectionBackdropUrl,
+        };
 
     [HttpGet("Seerr/Details/{mediaType}/{tmdbId:int}")]
     [AllowAnonymous]
@@ -1149,6 +1651,9 @@ public partial class StreamFlixController
             runtimeMinutes = d.RuntimeMinutes,
             rating = d.Rating,
             genres = d.Genres,
+            genreItems = (d.GenreItems ?? new List<StreamFlixSeerrService.SeerrNamedId>()).Select(g => new { id = g.Id, name = g.Name }).ToList(),
+            studios = (d.Studios ?? new List<StreamFlixSeerrService.SeerrNamedId>()).Select(st => new { id = st.Id, name = st.Name, imageUrl = st.ImageUrl }).ToList(),
+            collection = d.Collection != null ? new { id = d.Collection.Id, name = d.Collection.Name } : null,
             overview = d.Overview,
             posterUrl = d.PosterUrl,
             backdropUrl = d.BackdropUrl,

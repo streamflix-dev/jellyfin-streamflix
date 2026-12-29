@@ -391,7 +391,7 @@ public static partial class StreamFlixSeerrService
     private static void PruneSearchCacheIfNeeded() =>
         PruneBoundedSeerrCache(SearchCache, 256, v => v.ExpiresAtUtc);
 
-    private static void StoreCachedMediaMeta(
+    internal static void StoreCachedMediaMeta(
         string mediaType,
         int tmdbId,
         string title,
@@ -417,9 +417,29 @@ public static partial class StreamFlixSeerrService
             PosterUrl: !string.IsNullOrEmpty(posterUrl) ? posterUrl : (existing?.PosterUrl ?? string.Empty),
             BackdropUrl: !string.IsNullOrEmpty(backdropUrl) ? backdropUrl : (existing?.BackdropUrl ?? string.Empty),
             TvdbId: tvdbId ?? existing?.TvdbId,
-            IsAdult: isAdult,
-            IsMatureForKids: isMatureForKids,
+            IsAdult: isAdult || existing?.IsAdult == true,
+            IsMatureForKids: isMatureForKids || existing?.IsMatureForKids == true,
             ExpiresAtUtc: DateTime.UtcNow.AddMinutes(60));
+    }
+
+    internal static bool TryGetCachedMediaMetaFlags(string mediaType, int tmdbId, out bool isAdult, out bool isMatureForKids)
+    {
+        isAdult = false;
+        isMatureForKids = false;
+        if (tmdbId <= 0 || string.IsNullOrWhiteSpace(mediaType))
+        {
+            return false;
+        }
+
+        var key = $"{mediaType.Trim().ToLowerInvariant()}:{tmdbId.ToString(CultureInfo.InvariantCulture)}";
+        if (MediaMetaCache.TryGetValue(key, out var cached) && cached.ExpiresAtUtc > DateTime.UtcNow)
+        {
+            isAdult = cached.IsAdult;
+            isMatureForKids = cached.IsMatureForKids;
+            return true;
+        }
+
+        return false;
     }
 
     private static (bool IsDownloading, int? ProgressPercent) ExtractDownloadProgress(JsonElement mediaObj)
@@ -472,6 +492,14 @@ public static partial class StreamFlixSeerrService
         return (true, null);
     }
 
+    private static readonly HashSet<string> KidsBlockedGenreNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Horror",
+        "Thriller",
+        "Crime",
+        "War",
+    };
+
     private static bool HasMatureDetailGenres(JsonElement root)
     {
         if (HasMatureTmdbGenre(root))
@@ -484,8 +512,8 @@ public static partial class StreamFlixSeerrService
             foreach (var g in gArr.EnumerateArray())
             {
                 var gid = JsonInt(g, "id", 0);
-                var gName = JsonStr(g, "name");
-                if (gid == 27 || string.Equals(gName, "Horror", StringComparison.OrdinalIgnoreCase))
+                var gName = JsonStr(g, "name").Trim();
+                if (KidsBlockedTmdbGenres.Contains(gid) || KidsBlockedGenreNames.Contains(gName))
                 {
                     return true;
                 }
@@ -515,12 +543,9 @@ public static partial class StreamFlixSeerrService
 
         foreach (var item in arr.EnumerateArray())
         {
-            if (item.ValueKind == JsonValueKind.Number && item.TryGetInt32(out var gid))
+            if (item.ValueKind == JsonValueKind.Number && item.TryGetInt32(out var gid) && KidsBlockedTmdbGenres.Contains(gid))
             {
-                if (gid == 27)
-                {
-                    return true;
-                }
+                return true;
             }
         }
 

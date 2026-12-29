@@ -626,6 +626,8 @@ public static partial class StreamFlixSeerrService
 
         SearchCache.Clear();
         RecentRequestsCache.Clear();
+        DiscoverCache.Clear();
+        SimilarCache.Clear();
 
         if ((int)resp.StatusCode == 409)
         {
@@ -784,6 +786,8 @@ public static partial class StreamFlixSeerrService
 
         SearchCache.Clear();
         RecentRequestsCache.Clear();
+        DiscoverCache.Clear();
+        SimilarCache.Clear();
 
         if ((int)resp.StatusCode == 404)
         {

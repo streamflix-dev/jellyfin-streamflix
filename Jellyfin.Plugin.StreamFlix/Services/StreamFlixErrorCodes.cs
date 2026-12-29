@@ -184,6 +184,7 @@ public static class StreamFlixErrorCodes
         ["pin_locked"] = PinLockedOut,
 
         ["seerr_forbidden"] = SeerrForbidden,
+        ["seerr_discover_disabled"] = SeerrForbidden,
         ["seerr_permission_denied"] = SeerrForbidden,
         ["seerr_cancel_forbidden"] = SeerrForbidden,
         ["seerr_unreachable"] = SeerrUnreachable,

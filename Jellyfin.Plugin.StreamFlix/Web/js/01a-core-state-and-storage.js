@@ -155,6 +155,7 @@
         allowAutoSkipSegments: true,
         enablePlayerChapterStrip: true,
         enableSeerrReadyBadge: true,
+        enableSeerrDiscover: true,
         enableCustomClientApi: true,
         visualPreset: 'netflix',
         cardDensity: 'standard',

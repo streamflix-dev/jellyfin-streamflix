@@ -963,6 +963,9 @@
                     $('#AllowAutoSkipSegments').checked = cfg.allowAutoSkipSegments !== false;
                     $('#EnablePlayerChapterStrip').checked = cfg.enablePlayerChapterStrip !== false;
                     $('#EnableSeerrReadyBadge').checked = cfg.enableSeerrReadyBadge !== false;
+                    if ($('#EnableSeerrDiscover')) {
+                        $('#EnableSeerrDiscover').checked = cfg.enableSeerrDiscover !== false;
+                    }
                     $('#EnableCustomClientApi').checked = cfg.enableCustomClientApi !== false;
                     $('#ClientApiAllowAuth').checked = cfg.clientApiAllowAuth !== false;
                     $('#ClientApiAllowDiscovery').checked = cfg.clientApiAllowDiscovery !== false;

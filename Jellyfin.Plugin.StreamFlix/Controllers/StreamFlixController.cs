@@ -427,6 +427,11 @@ public partial class StreamFlixController : ControllerBase
                 config.EnableSeerrReadyBadge = request.EnableSeerrReadyBadge.Value;
             }
 
+            if (request.EnableSeerrDiscover.HasValue)
+            {
+                config.EnableSeerrDiscover = request.EnableSeerrDiscover.Value;
+            }
+
             if (request.DismissedWelcomeV1Banner.HasValue)
             {
                 config.DismissedWelcomeV1Banner = request.DismissedWelcomeV1Banner.Value;
@@ -1307,6 +1312,7 @@ public partial class StreamFlixController : ControllerBase
             allowAutoSkipSegments = config.AllowAutoSkipSegments,
             enablePlayerChapterStrip = config.EnablePlayerChapterStrip,
             enableSeerrReadyBadge = config.EnableSeerrReadyBadge,
+            enableSeerrDiscover = seerrEnabled && config.EnableSeerrDiscover,
             enableCustomClientApi = config.EnableCustomClientApi,
             visualPreset = NormalizeVisualPreset(config.VisualPreset),
             cardDensity = NormalizeCardDensity(config.CardDensity),
@@ -1326,7 +1332,7 @@ public partial class StreamFlixController : ControllerBase
             showLibrariesInNav = config.ShowLibrariesInNav,
             navHiddenBuiltIns = navHiddenBuiltInsSnapshot,
             navLibraryIds = hasAccess ? navLibraryIdsSnapshot : new List<string>(),
-            navOrder = FilterNavOrderForPublicScope(config.NavOrder, allowLibraries: hasAccess),
+            navOrder = FilterNavOrderForPublicScope(config.NavOrder, allowLibraries: hasAccess, allowDiscover: hasAccess && seerrEnabled && config.EnableSeerrDiscover),
             approvedGoogleAccounts = hasAccess && effectiveAdmin ? approvedSnapshot : new List<string>(),
             approvedOidcUsers = hasAccess && effectiveAdmin ? approvedOidcSnapshot : new List<string>(),
             serverUsers,
@@ -1463,6 +1469,7 @@ public partial class StreamFlixController : ControllerBase
             "books",
             "music",
             "photos",
+            "discover",
             "hot",
             "livetv",
             "collections",
@@ -1490,6 +1497,7 @@ public partial class StreamFlixController : ControllerBase
             "books",
             "music",
             "photos",
+            "discover",
             "hot",
             "livetv",
             "collections",
@@ -1539,15 +1547,17 @@ public partial class StreamFlixController : ControllerBase
         return result;
     }
 
-    internal static List<string> FilterNavOrderForPublicScope(IEnumerable<string?>? raw, bool allowLibraries)
+    internal static List<string> FilterNavOrderForPublicScope(IEnumerable<string?>? raw, bool allowLibraries, bool allowDiscover = true)
     {
         var normalized = NormalizeNavOrderIds(raw);
-        if (allowLibraries)
+        if (allowLibraries && allowDiscover)
         {
             return normalized;
         }
 
-        return normalized.Where(id => !id.StartsWith("lib:", StringComparison.OrdinalIgnoreCase)).ToList();
+        return normalized.Where(id =>
+            (allowLibraries || !id.StartsWith("lib:", StringComparison.OrdinalIgnoreCase))
+            && (allowDiscover || !string.Equals(id, "discover", StringComparison.OrdinalIgnoreCase))).ToList();
     }
 
     private static List<string> NormalizeTrimmedList(IEnumerable<string?> items)
@@ -1876,6 +1886,7 @@ public partial class StreamFlixController : ControllerBase
             allowAutoSkipSegments = config.AllowAutoSkipSegments,
             enablePlayerChapterStrip = config.EnablePlayerChapterStrip,
             enableSeerrReadyBadge = config.EnableSeerrReadyBadge,
+            enableSeerrDiscover = config.EnableSeerrDiscover,
             dismissedWelcomeV1Banner = config.DismissedWelcomeV1Banner,
             enableCustomClientApi = config.EnableCustomClientApi,
             clientApiAllowAuth = config.ClientApiAllowAuth,
