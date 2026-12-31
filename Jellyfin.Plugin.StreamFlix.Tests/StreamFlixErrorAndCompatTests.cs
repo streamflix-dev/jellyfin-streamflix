@@ -472,4 +472,73 @@ public partial class StreamFlixCoreTests
         Assert.True(Plugin.HasMeaningfulUserConfig(new PluginConfiguration { CardBadgeIncludeSurround = true }));
         Assert.True(Plugin.HasMeaningfulUserConfig(new PluginConfiguration { CardBadgeShowStatus = false }));
     }
+
+    [Fact]
+    public void IsKidsSafeOfficialRating_HandlesPrefixedCompoundAndInternationalRatings()
+    {
+        // Safe ratings (including prefixed/duplicated metadata formats)
+        Assert.True(JellyfinCompat.IsKidsSafeOfficialRating(null));
+        Assert.True(JellyfinCompat.IsKidsSafeOfficialRating(string.Empty));
+        Assert.True(JellyfinCompat.IsKidsSafeOfficialRating("G"));
+        Assert.True(JellyfinCompat.IsKidsSafeOfficialRating("US:G / US:Rated G"));
+        Assert.True(JellyfinCompat.IsKidsSafeOfficialRating("US:PG / US:Rated PG"));
+        Assert.True(JellyfinCompat.IsKidsSafeOfficialRating("TV-Y7-FV"));
+        Assert.True(JellyfinCompat.IsKidsSafeOfficialRating("US:TV-PG"));
+        Assert.True(JellyfinCompat.IsKidsSafeOfficialRating("GB:U / UK:U"));
+        Assert.True(JellyfinCompat.IsKidsSafeOfficialRating("DE:FSK 6"));
+        Assert.True(JellyfinCompat.IsKidsSafeOfficialRating("GB:12A"));
+        Assert.True(JellyfinCompat.IsKidsSafeOfficialRating("IN:U/A 13+"));
+        Assert.True(JellyfinCompat.IsKidsSafeOfficialRating("MX:A"));
+        Assert.True(JellyfinCompat.IsKidsSafeOfficialRating("US:Approved"));
+        Assert.True(JellyfinCompat.IsKidsSafeOfficialRating("NR"));
+
+        // Blocked ratings (including country-prefixed, board-prefixed, parenthesized, international, and compound mixed strings)
+        Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("R"));
+        Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("Rated R"));
+        Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("Rated:R"));
+        Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("MPAA-R"));
+        Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("US:MPAA-R"));
+        Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("US: (R)"));
+        Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("US: (Rated R)"));
+        Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("GB: (18)"));
+        Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("R (strong, violence)"));
+        Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("R: strong violence"));
+        Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("TV-MA (L,V)"));
+        Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("TV-MA-L"));
+        Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("TV-14-DLSV"));
+        Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("US:R / US:Rated R"));
+        Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("MPAA: R - Restricted"));
+        Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("US:PG-13 / US:Rated PG-13"));
+        Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("Rated PG-13 for intense sci-fi action"));
+        Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("US:TV-MA"));
+        Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("US:TV-14"));
+        Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("US:NC-17"));
+        Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("GB:15"));
+        Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("GB:18"));
+        Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("BBFC:18"));
+        Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("OFLC:R18"));
+        Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("DE-16"));
+        Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("DE:FSK 16+"));
+        Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("DE:FSK 18"));
+        Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("DE:FSK 18+"));
+        Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("AU:MA 15+"));
+        Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("AU:R18+"));
+        Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("R-18"));
+        Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("R-17"));
+        Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("X-18"));
+        Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("NC-16"));
+        Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("M-18"));
+        Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("FR:-16"));
+        Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("FR:-18"));
+        Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("BR:A16"));
+        Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("BR:A18"));
+        Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("FI:K-16"));
+        Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("FI:K-18"));
+        Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("IE:15A"));
+        Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("IN:U/A 16+"));
+        Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("IN:A"));
+        Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("CA:18A"));
+        Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("US:GB:DE:FR:R"));
+        Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("US:PG / GB:15"));
+    }
 }

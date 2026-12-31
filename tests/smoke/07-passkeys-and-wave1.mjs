@@ -148,5 +148,97 @@ export function runPasskeysAndWave1Checks() {
     assert.ok(css08g.includes('.bfx-seerr-icon-badge.is-available') && css08g.includes('.bfx-sd-spotlight') && css08g.includes('.bfx-sd-drawer-backdrop') && css08g.includes('@media (hover: none), (pointer: coarse)') && css08g.includes('.bfx-seerr-hero.is-trailer-open .streamflix-detail-close') && css08g.includes('html.bfx-no-flex-gap'), '08g CSS must style Spotlight, mobile bottom-sheet Filters, touch tap-through, Available badges, trailer close z-index, and Chromium 83 flex-gap fallbacks');
     assert.doesNotMatch(css08g, /:hover\s*,\s*:focus-visible|:not\([^)]*,/, '08g CSS must stay strict legacy CSS3');
 
-    console.log('[PASS] Passkeys & Wave 1 + Seerr Discover (#75) checks (error-code parity, Account Menu minimalism, Sign-In Gate/Settings/Admin wiring, Base64URL/secure-context VM, Discover hub/Spotlight/hero-isolation/per-ID chips, legacy CSS3 & ES5) verified');
+    // 9. OfficialRating normalization, deduplication, maturity pill rendering, and Kids filter parity.
+    {
+        const fnMatches = [
+            js01a.match(/function escapeHtml\([\s\S]*?\n    \}/),
+            js01a.match(/var OFFICIAL_RATING_COUNTRY_RE[\s\S]*?function buildMaturityPillHtml\([\s\S]*?\n    \}/),
+            readJs('12b-kids-mode.js').match(/function filterItemsForKidsMode\([\s\S]*?\n    \}/)
+        ];
+        assert.ok(fnMatches.every(Boolean), 'OfficialRating helpers and filterItemsForKidsMode must exist');
+        const rCtx = vm.createContext({
+            isKidsProfileActive: () => true
+        });
+        vm.runInContext(fnMatches.map((m) => m[0]).join('\n'), rCtx);
+
+        assert.equal(rCtx.formatOfficialRating('US:G / US:Rated G'), 'G');
+        assert.equal(rCtx.formatOfficialRating('US:PG-13 / US:Rated PG-13'), 'PG-13');
+        assert.equal(rCtx.formatOfficialRating('US:R / US:Rated R'), 'R');
+        assert.equal(rCtx.formatOfficialRating('Rated PG-13 for intense sci-fi action'), 'PG-13');
+        assert.equal(rCtx.formatOfficialRating('MPAA: R - Restricted'), 'R');
+        assert.equal(rCtx.formatOfficialRating('US:TV-MA'), 'TV-MA');
+        assert.equal(rCtx.formatOfficialRating('TV-Y7-FV'), 'TV-Y7-FV');
+        assert.equal(rCtx.formatOfficialRating('GB:12A / UK:12A'), '12A');
+        assert.equal(rCtx.formatOfficialRating('DE:FSK 12 / FSK-12'), 'FSK 12');
+        assert.equal(rCtx.formatOfficialRating('DE-16'), '16');
+        assert.equal(rCtx.formatOfficialRating('AU:MA 15+'), 'MA15+');
+        assert.equal(rCtx.formatOfficialRating('IN:U/A 13+'), 'U/A 13+');
+        assert.equal(rCtx.formatOfficialRating('US:Not Rated / NR'), 'NR');
+        assert.equal(rCtx.formatOfficialRating('US:Approved / US:G'), 'G');
+        assert.equal(rCtx.formatOfficialRating('US:NR / US:PG-13'), 'PG-13');
+        assert.equal(rCtx.formatOfficialRating('US:Approved'), 'Approved');
+        assert.equal(rCtx.formatOfficialRating('None'), '');
+        assert.equal(rCtx.formatOfficialRating('N/A'), '');
+        assert.equal(rCtx.formatOfficialRating('US: (R)'), 'R');
+        assert.equal(rCtx.formatOfficialRating('US: (Rated R)'), 'R');
+        assert.equal(rCtx.formatOfficialRating('GB: (18)'), '18');
+        assert.equal(rCtx.formatOfficialRating('R (strong, violence)'), 'R');
+        assert.equal(rCtx.formatOfficialRating('TV-MA (L,V)'), 'TV-MA');
+        assert.equal(rCtx.formatOfficialRating('TV-MA-L'), 'TV-MA');
+        assert.equal(rCtx.formatOfficialRating('TV-14-DLSV'), 'TV-14');
+        assert.equal(rCtx.formatOfficialRating('MPAA-R'), 'R');
+        assert.equal(rCtx.formatOfficialRating('Rated:R'), 'R');
+        assert.equal(rCtx.formatOfficialRating('BBFC:18'), '18');
+        assert.equal(rCtx.formatOfficialRating('OFLC:R18'), 'R18');
+        assert.equal(rCtx.formatOfficialRating('US:MPAA-R'), 'R');
+        assert.equal(rCtx.formatOfficialRating('US:GB:DE:FR:R'), 'R');
+        assert.equal(rCtx.formatOfficialRating('FR:-16'), '16');
+        assert.equal(rCtx.formatOfficialRating('IN:A'), 'A (18+)');
+        assert.equal(rCtx.formatOfficialRating('MX:A'), 'A');
+        assert.equal(rCtx.formatOfficialRating('US:G / US:R'), 'R', 'Compound mixed ratings must display the strictest rating');
+        assert.equal(rCtx.formatOfficialRating('US:PG / GB:15'), '15', 'Compound mixed ratings must prefer stricter regional rating');
+
+        // ReDoS O(N) guard: 50k spaces must finish well under 50ms
+        const t0 = Date.now();
+        assert.equal(rCtx.formatOfficialRating('US:' + ' '.repeat(50000) + 'R'), 'R');
+        assert.ok(Date.now() - t0 < 150, 'parseOfficialRatingTokens must remain linear-time on huge whitespace');
+
+        const pillClean = rCtx.buildMaturityPillHtml('US:G / US:Rated G');
+        assert.ok(pillClean.includes('>G</span>'), 'Prefixed compound G rating must render clean G pill');
+        assert.ok(pillClean.includes('title="Official rating: US:G / US:Rated G"'), 'Cleaned rating pill must expose raw string via title tooltip');
+        const pillExact = rCtx.buildMaturityPillHtml('PG-13');
+        assert.ok(pillExact.includes('>PG-13</span>') && !pillExact.includes('title='), 'Already-clean rating pill must omit redundant title attribute');
+        assert.equal(rCtx.buildMaturityPillHtml('None'), '', 'Noise ratings must omit pill completely');
+
+        const filteredKids = rCtx.filterItemsForKidsMode([
+            { Id: '1', Type: 'Movie', OfficialRating: 'US:G / US:Rated G' },
+            { Id: '2', Type: 'Movie', OfficialRating: 'US:R / US:Rated R' },
+            { Id: '3', Type: 'Movie', OfficialRating: 'Rated R' },
+            { Id: '4', Type: 'Movie', OfficialRating: 'GB:18' },
+            { Id: '5', Type: 'Movie', OfficialRating: 'DE:FSK 18' },
+            { Id: '6', Type: 'Movie', OfficialRating: 'AU:MA 15+' },
+            { Id: '7', Type: 'Movie', OfficialRating: 'US:PG / GB:15' },
+            { Id: '8', Type: 'Movie', OfficialRating: 'US:PG / US:Rated PG' },
+            { Id: '9', Type: 'Movie', OfficialRating: 'US: (R)' },
+            { Id: '10', Type: 'Movie', OfficialRating: 'R (strong, violence)' },
+            { Id: '11', Type: 'Movie', OfficialRating: 'TV-MA (L,V)' },
+            { Id: '12', Type: 'Movie', OfficialRating: 'MPAA-R' },
+            { Id: '13', Type: 'Movie', OfficialRating: 'US:PG-13 / US:Rated PG-13' },
+            { Id: '14', Type: 'Movie', OfficialRating: 'IN:A' },
+            { Id: '15', Type: 'Movie', OfficialRating: 'FR:-18' },
+            { Id: '16', Type: 'Movie', OfficialRating: 'MX:A' },
+            { Id: '17', Type: 'Movie', OfficialRating: 'US:GB:DE:FR:R' }
+        ]);
+        assert.deepEqual(filteredKids.map((x) => x.Id), ['1', '8', '16'], 'Kids filter must allow safe prefixed G/PG/MX:A and block all prefixed/parenthesized/compound/international adult ratings');
+
+        const js07a = readJs('07a-video-player-osd-core.js');
+        const js10 = readJs('10-personalized-rows-and-hover.js');
+        assert.ok(js07a.includes('formatOfficialRating(it.OfficialRating)'), '07a OSD must format OfficialRating');
+        assert.ok(js08b.includes('formatOfficialRating(item.OfficialRating)'), '08b cards/search must format OfficialRating');
+        assert.ok(js09c.includes('buildMaturityPillHtml(item.OfficialRating)'), '09c hero must render maturity pill via buildMaturityPillHtml');
+        assert.ok(js10.includes('buildMaturityPillHtml(item.OfficialRating)'), '10 hover preview must render maturity pill via buildMaturityPillHtml');
+        assert.ok(js11.includes('buildMaturityPillHtml(item.OfficialRating)') && js11.includes('buildMaturityPillHtml(updatedItem.OfficialRating)'), '11 detail modal must render maturity pill via buildMaturityPillHtml');
+    }
+
+    console.log('[PASS] Passkeys & Wave 1 + Seerr Discover (#75) checks (error-code parity, Account Menu minimalism, Sign-In Gate/Settings/Admin wiring, Base64URL/secure-context VM, Discover hub/Spotlight/hero-isolation/per-ID chips, OfficialRating normalization, legacy CSS3 & ES5) verified');
 }

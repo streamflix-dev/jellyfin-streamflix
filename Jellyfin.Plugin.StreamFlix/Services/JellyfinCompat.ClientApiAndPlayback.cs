@@ -597,6 +597,291 @@ public static partial class JellyfinCompat
         };
     }
 
+    private static readonly HashSet<string> OfficialRatingCountryPrefixes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "US", "USA", "GB", "UK", "CA", "CAN", "AU", "AUS", "NZ",
+        "DE", "DEU", "FR", "FRA", "ES", "ESP", "IT", "ITA", "NL", "NLD",
+        "BE", "BEL", "CH", "CHE", "AT", "AUT", "SE", "SWE", "NO", "NOR",
+        "DK", "DNK", "FI", "FIN", "IE", "IRL", "PT", "PRT", "PL", "POL",
+        "CZ", "CZE", "HU", "HUN", "RO", "ROU", "RU", "RUS", "JP", "JPN",
+        "KR", "KOR", "CN", "CHN", "TW", "TWN", "HK", "HKG", "SG", "SGP",
+        "IN", "IND", "BR", "BRA", "MX", "MEX", "AR", "ARG", "ZA", "ZAF",
+        "IL", "ISR", "TR", "TUR", "TH", "THA", "PH", "PHL", "MY", "MYS",
+        "ID", "IDN", "UA", "UKR", "GR", "GRC",
+    };
+
+    private static readonly string[] OfficialRatingBoardPrefixes =
+    {
+        "CERTIFICATION", "RATING", "RATED", "MPAA", "BBFC", "OFLC", "CBFC", "EIRIN", "KMRB", "CERT", "MPA", "ACB", "CHV",
+    };
+
+    private static readonly HashSet<string> KidsBlockedNormalizedRatings = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "TV-MA", "NC-17", "PG-13", "TV-14", "R", "X", "XXX", "ADULT",
+        "14", "14+", "14A", "15", "15+", "15A", "R15+", "MA15+",
+        "16", "16+", "A16", "K-16", "R16", "RP16", "NC16", "FSK 16", "U/A 16+",
+        "R17", "18", "18+", "18A", "A18", "K-18", "M18", "R18", "R18+", "X18", "X18+", "FSK 18", "A (18+)",
+        "19", "R21", "VM14", "VM18",
+    };
+
+    private static bool IsProtectedSlashToken(string str, int slashIdx)
+    {
+        var before1 = slashIdx >= 1 ? char.ToUpperInvariant(str[slashIdx - 1]) : '\0';
+        var before2 = slashIdx >= 2 ? str[slashIdx - 2] : '\0';
+        var after1 = slashIdx + 1 < str.Length ? char.ToUpperInvariant(str[slashIdx + 1]) : '\0';
+        var after2 = slashIdx + 2 < str.Length ? char.ToUpperInvariant(str[slashIdx + 2]) : '\0';
+        var after3 = slashIdx + 3 < str.Length ? str[slashIdx + 3] : '\0';
+        var wordBefore = before2 == '\0' || !char.IsLetterOrDigit(before2);
+        var wordAfter1 = after2 == '\0' || !char.IsLetterOrDigit(after2);
+        var wordAfter2 = after3 == '\0' || !char.IsLetterOrDigit(after3);
+        if (!wordBefore)
+        {
+            return false;
+        }
+
+        if ((before1 == 'U' && after1 == 'A' && wordAfter1)
+            || (before1 == 'N' && (after1 == 'R' || after1 == 'A') && wordAfter1))
+        {
+            return true;
+        }
+
+        return before1 == 'M' && after1 == 'P' && after2 == 'G' && wordAfter2;
+    }
+
+    private static List<string> SplitOfficialRatingParts(string str)
+    {
+        var parts = new List<string>();
+        var start = 0;
+        var parenDepth = 0;
+        for (var i = 0; i < str.Length; i++)
+        {
+            var ch = str[i];
+            if (ch == '(')
+            {
+                parenDepth++;
+            }
+            else if (ch == ')')
+            {
+                if (parenDepth > 0)
+                {
+                    parenDepth--;
+                }
+            }
+            else if (parenDepth == 0 && (ch is '/' or '|' or ';' or ','))
+            {
+                if (ch == '/' && IsProtectedSlashToken(str, i))
+                {
+                    continue;
+                }
+
+                parts.Add(str[start..i]);
+                start = i + 1;
+            }
+        }
+
+        parts.Add(str[start..]);
+        return parts;
+    }
+
+    private static bool IsIndiaAdultRating(string s)
+    {
+        var sepIdx = s.IndexOfAny(new[] { ':', '-' });
+        if (sepIdx is < 2 or > 3)
+        {
+            return false;
+        }
+
+        var prefix = s[..sepIdx].Trim();
+        var rest = s[(sepIdx + 1)..].Trim();
+        return (prefix.Equals("IN", StringComparison.OrdinalIgnoreCase)
+                || prefix.Equals("IND", StringComparison.OrdinalIgnoreCase))
+            && rest.Equals("A", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsTvDescriptorSuffix(string suffix)
+    {
+        if (suffix.Length == 0 || suffix.Length > 5)
+        {
+            return false;
+        }
+
+        foreach (var ch in suffix)
+        {
+            if (ch is not ('D' or 'L' or 'S' or 'V'))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static string NormalizeSingleOfficialRatingTokenForCheck(string rawPart)
+    {
+        var s = rawPart.Trim();
+        if (s.Length == 0)
+        {
+            return string.Empty;
+        }
+
+        for (var pass = 0; pass < 6 && s.Length > 0; pass++)
+        {
+            var prev = s;
+
+            if (s.Length >= 2 && s[0] == '(' && s[^1] == ')')
+            {
+                var unwrapped = s[1..^1].Trim();
+                if (unwrapped.Length > 0)
+                {
+                    s = unwrapped;
+                }
+            }
+
+            // Preserve India's Adults-only CBFC "IN:A" distinct from Mexico's all-ages "MX:A"
+            if (IsIndiaAdultRating(s))
+            {
+                return "A (18+)";
+            }
+
+            // Strip known country code prefix followed by ':' or '-' (never touches TV-*, PG-*, NC-*, MA-*)
+            var sepIdx = s.IndexOfAny(new[] { ':', '-' });
+            if (sepIdx is >= 2 and <= 3)
+            {
+                var maybeCountry = s[..sepIdx].Trim();
+                var remainder = s[(sepIdx + 1)..].Trim();
+                if (remainder.Length > 0 && OfficialRatingCountryPrefixes.Contains(maybeCountry))
+                {
+                    s = remainder;
+                }
+            }
+
+            // Strip known board/label prefix ("Rated ", "MPAA: ", "MPAA-", "BBFC:18", etc.)
+            foreach (var board in OfficialRatingBoardPrefixes)
+            {
+                if (s.Length > board.Length
+                    && s.StartsWith(board, StringComparison.OrdinalIgnoreCase))
+                {
+                    var after = s[board.Length..];
+                    var trimmedAfter = after.TrimStart();
+                    if (trimmedAfter.Length < after.Length && trimmedAfter.Length > 0)
+                    {
+                        if (trimmedAfter[0] is ':' or '-')
+                        {
+                            trimmedAfter = trimmedAfter[1..].TrimStart();
+                        }
+
+                        if (trimmedAfter.Length > 0)
+                        {
+                            s = trimmedAfter;
+                            break;
+                        }
+                    }
+                    else if (after.Length > 1 && (after[0] is ':' or '-'))
+                    {
+                        var afterSep = after[1..].TrimStart();
+                        if (afterSep.Length > 0)
+                        {
+                            s = afterSep;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            if (string.Equals(s, prev, StringComparison.Ordinal))
+            {
+                break;
+            }
+        }
+
+        // Only strip trailing parenthetical notes when preceded by real non-separator text
+        var openParen = s.LastIndexOf('(');
+        if (openParen > 0 && s.EndsWith(')'))
+        {
+            var beforeParen = s[..openParen].Trim();
+            if (beforeParen.Length > 0 && beforeParen[^1] is not (':' or '-'))
+            {
+                s = beforeParen;
+            }
+        }
+
+        // Collapse whitespace and trim trailing MPAA reason prose ("PG-13 for ...", "R - Restricted", "R: strong violence")
+        var upper = string.Join(" ", s.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).ToUpperInvariant();
+        if (upper.Length == 0)
+        {
+            return string.Empty;
+        }
+
+        var forIdx = upper.IndexOf(" FOR ", StringComparison.Ordinal);
+        if (forIdx > 0)
+        {
+            upper = upper[..forIdx].Trim();
+        }
+
+        var dashReasonIdx = upper.IndexOf(" - ", StringComparison.Ordinal);
+        if (dashReasonIdx > 0)
+        {
+            upper = upper[..dashReasonIdx].Trim();
+        }
+
+        var colonReasonIdx = upper.IndexOf(": ", StringComparison.Ordinal);
+        if (colonReasonIdx > 0)
+        {
+            upper = upper[..colonReasonIdx].Trim();
+        }
+
+        // Strip French negative-age prefix ("-16", "-18", "-12")
+        if (upper.Length >= 2 && upper[0] == '-' && char.IsDigit(upper[1]))
+        {
+            upper = upper[1..];
+        }
+
+        var compact = upper.Replace(" ", string.Empty, StringComparison.Ordinal).Replace("-", string.Empty, StringComparison.Ordinal);
+        if (compact.StartsWith("TVMA", StringComparison.Ordinal) && (compact.Length == 4 || IsTvDescriptorSuffix(compact[4..])))
+        {
+            return "TV-MA";
+        }
+
+        if (compact.StartsWith("TV14", StringComparison.Ordinal) && (compact.Length == 4 || IsTvDescriptorSuffix(compact[4..])))
+        {
+            return "TV-14";
+        }
+
+        if (compact.StartsWith("TVPG", StringComparison.Ordinal) && (compact.Length == 4 || IsTvDescriptorSuffix(compact[4..])))
+        {
+            return "TV-PG";
+        }
+
+        return compact switch
+        {
+            "PG13" => "PG-13",
+            "NC17" => "NC-17",
+            "TVG" => "TV-G",
+            "TVY" => "TV-Y",
+            "TVY7" => "TV-Y7",
+            "TVY7FV" => "TV-Y7-FV",
+            "MA15+" or "MA15" => "MA15+",
+            "R18+" => "R18+",
+            "R18" => "R18",
+            "R17" => "R17",
+            "R15+" => "R15+",
+            "X18+" => "X18+",
+            "X18" => "X18",
+            "NC16" => "NC16",
+            "M18" => "M18",
+            "K16" => "K-16",
+            "K18" => "K-18",
+            "FSK16" or "FSK16+" or "FSKAB16" or "FSKAB16+" => "FSK 16",
+            "FSK18" or "FSK18+" or "FSKAB18" or "FSKAB18+" => "FSK 18",
+            "FSK12" or "FSK12+" or "FSKAB12" or "FSKAB12+" => "FSK 12",
+            "FSK6" or "FSK6+" or "FSKAB6" or "FSKAB6+" => "FSK 6",
+            "FSK0" or "FSK0+" or "FSKAB0" or "FSKAB0+" => "FSK 0",
+            "U/A16+" => "U/A 16+",
+            "U/A13+" => "U/A 13+",
+            _ => upper,
+        };
+    }
+
     internal static bool IsKidsSafeOfficialRating(string? rawRating)
     {
         if (string.IsNullOrWhiteSpace(rawRating))
@@ -604,20 +889,34 @@ public static partial class JellyfinCompat
             return true;
         }
 
-        var upper = rawRating.Trim().ToUpperInvariant();
+        var normalizedInput = string.Join(" ", rawRating.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        var upper = normalizedInput.ToUpperInvariant();
         if (upper.Contains("TV-MA", StringComparison.Ordinal)
             || upper.Contains("NC-17", StringComparison.Ordinal)
-            || upper == "R"
-            || upper == "18"
-            || upper == "18+"
-            || upper == "X"
             || upper.Contains("ADULT", StringComparison.Ordinal)
             || upper.Contains("PG-13", StringComparison.Ordinal)
-            || upper.Contains("TV-14", StringComparison.Ordinal)
-            || upper == "15"
-            || upper == "16")
+            || upper.Contains("TV-14", StringComparison.Ordinal))
         {
             return false;
+        }
+
+        foreach (var rawPart in SplitOfficialRatingParts(normalizedInput))
+        {
+            var token = NormalizeSingleOfficialRatingTokenForCheck(rawPart);
+            if (token.Length == 0)
+            {
+                continue;
+            }
+
+            if (KidsBlockedNormalizedRatings.Contains(token)
+                || token.Contains("TV-MA", StringComparison.Ordinal)
+                || token.Contains("NC-17", StringComparison.Ordinal)
+                || token.Contains("PG-13", StringComparison.Ordinal)
+                || token.Contains("TV-14", StringComparison.Ordinal)
+                || token.Contains("ADULT", StringComparison.Ordinal))
+            {
+                return false;
+            }
         }
 
         return true;

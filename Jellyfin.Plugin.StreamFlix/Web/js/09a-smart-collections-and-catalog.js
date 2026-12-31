@@ -67,7 +67,16 @@
         });
 
         add('smart-family', 'Family Night', movies.concat(series).filter(function (it) {
-            return FAMILY_RATINGS[String(it.OfficialRating || '').toUpperCase()] === 1;
+            var rTokens = parseOfficialRatingTokens(it.OfficialRating);
+            if (!rTokens.length) {
+                return false;
+            }
+            for (var ri = 0; ri < rTokens.length; ri++) {
+                if (FAMILY_RATINGS[rTokens[ri].toUpperCase()] !== 1) {
+                    return false;
+                }
+            }
+            return true;
         }).sort(smartByRating), 'movies');
 
         var binge = series.filter(function (it) {
@@ -2379,6 +2388,28 @@
             });
 
             var ratings = Array.isArray(fData.OfficialRatings) ? fData.OfficialRatings.filter(Boolean) : [];
+            var ratingGroupsMap = {};
+            var ratingGroups = [];
+            ratings.forEach(function (rawR) {
+                var rawStr = String(rawR || '').trim();
+                if (!rawStr) { return; }
+                var lbl = formatOfficialRating(rawStr);
+                if (!lbl) { return; }
+                var key = lbl.toUpperCase();
+                if (!ratingGroupsMap[key]) {
+                    ratingGroupsMap[key] = { label: lbl, rawValues: [] };
+                    ratingGroups.push(ratingGroupsMap[key]);
+                }
+                if (ratingGroupsMap[key].rawValues.indexOf(rawStr) === -1) {
+                    ratingGroupsMap[key].rawValues.push(rawStr);
+                }
+            });
+            ratingGroups.sort(function (a, b) {
+                var oa = getOfficialRatingSortRank(a.label);
+                var ob = getOfficialRatingSortRank(b.label);
+                if (oa !== ob) { return oa - ob; }
+                return a.label.localeCompare(b.label);
+            });
             var studios = Array.isArray(sData.Items)
                 ? sData.Items.filter(function (st) { return st && st.Id && st.Name; }).map(function (st) {
                     return { id: String(st.Id), name: String(st.Name) };
@@ -2388,7 +2419,10 @@
             lb.genres = genres;
             lb.years = rawYears;
             lb.decades = decades;
-            lb.officialRatings = ratings;
+            lb.officialRatings = ratingGroups;
+            if (lb.officialRating && !ratingGroupsMap[lb.officialRating.toUpperCase()]) {
+                lb.officialRating = '';
+            }
             lb.studios = studios;
             lb.facetsLoaded = true;
             syncLibraryBrowserSelectOptionsInPlace();
@@ -2483,7 +2517,19 @@
             params.push('Filters=' + jfFilters.join(','));
         }
         if (lb.officialRating) {
-            params.push('OfficialRatings=' + encodeURIComponent(lb.officialRating));
+            var matchedGroup = null;
+            var rGroups = Array.isArray(lb.officialRatings) ? lb.officialRatings : [];
+            for (var rgIdx = 0; rgIdx < rGroups.length; rgIdx++) {
+                var grp = rGroups[rgIdx];
+                if (grp && typeof grp === 'object' && grp.label === lb.officialRating) {
+                    matchedGroup = grp;
+                    break;
+                }
+            }
+            var rawRatingParam = (matchedGroup && Array.isArray(matchedGroup.rawValues) && matchedGroup.rawValues.length)
+                ? matchedGroup.rawValues.join('|')
+                : lb.officialRating;
+            params.push('OfficialRatings=' + encodeURIComponent(rawRatingParam));
         }
         if (lb.studioId) {
             params.push('StudioIds=' + encodeURIComponent(lb.studioId));
@@ -2580,7 +2626,8 @@
         }
 
         var ratingOpts = '<option value="">Any Rating</option>' + (lb.officialRatings || []).map(function (r) {
-            return '<option value="' + escapeHtml(r) + '"' + (lb.officialRating === r ? ' selected' : '') + '>' + escapeHtml(r) + '</option>';
+            var lbl = (r && typeof r === 'object') ? r.label : (formatOfficialRating(r) || String(r || ''));
+            return '<option value="' + escapeHtml(lbl) + '"' + (lb.officialRating === lbl ? ' selected' : '') + '>' + escapeHtml(lbl) + '</option>';
         }).join('');
 
         var isBookBrowser = lb.itemTypes === 'Book';

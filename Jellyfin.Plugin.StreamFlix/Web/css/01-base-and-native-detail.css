@@ -1560,13 +1560,6 @@ body.bfx-active .navMenuOption-selected {
     font-size: 13.5px;
     font-weight: 700;
 }
-.streamflix-maturity-pill {
-    border: 1px solid rgba(255, 255, 255, 0.45);
-    padding: 1px 7px;
-    border-radius: 3px;
-    font-size: 11.5px;
-    color: #f0f0f0;
-}
 .streamflix-hero-overview {
     font-size: 1.02rem;
     line-height: 1.55;

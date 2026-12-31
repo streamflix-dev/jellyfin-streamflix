@@ -154,7 +154,7 @@
             || activeHeroLibCt === 'photos'
             || (activeHeroLibCt === 'homevideos' && /photo/i.test(activeHeroLibName) && item.Type !== 'Video');
         var year = item.ProductionYear ? String(item.ProductionYear) : '';
-        var rating = item.OfficialRating ? String(item.OfficialRating) : '';
+        var ratingPillHtml = buildMaturityPillHtml(item.OfficialRating);
         var runtime = (item.Type === 'Series' || isPhotoHero) ? '' : formatRuntimeTicks(item.RunTimeTicks);
         var genres = Array.isArray(item.Genres) ? item.Genres.slice(0, 3) : [];
         var community = item.CommunityRating ? Number(item.CommunityRating).toFixed(1) : '';
@@ -197,7 +197,7 @@
                 + '  <div class="streamflix-hero-meta-row">'
                 + (community ? '<span class="streamflix-hero-rating">' + icon('star') + escapeHtml(community) + '</span>' : '')
                 + (year ? '<span>' + escapeHtml(year) + '</span>' : '')
-                + (rating ? '<span class="streamflix-maturity-pill">' + escapeHtml(rating) + '</span>' : '')
+                + ratingPillHtml
                 + (runtime ? '<span>' + escapeHtml(runtime.trim()) + '</span>' : '')
                 + (genres.length ? '<span class="streamflix-hero-genres">' + genres.map(function (g) { return '<span>' + escapeHtml(g) + '</span>'; }).join('<i aria-hidden="true"></i>') + '</span>' : '')
                 + '  </div>'

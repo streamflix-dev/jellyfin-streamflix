@@ -114,15 +114,24 @@
         if (!Array.isArray(items) || !isKidsProfileActive()) {
             return items || [];
         }
-        var adultRatingRe = /^(R|NC-17|TV-MA|18\+|18|16\+|MA\s*15\+|R18\+|FSK[\s-]*18|BBFC[\s-]*18|X|XXX|ADULT)$/i;
+        var adultRatingRe = /^(PG-13|TV-14|R|NC-17|TV-MA|14|14\+|14A|15|15\+|15A|MA\s*15\+|R15\+|16|16\+|A16|K-16|R16|RP16|NC16|FSK[\s-]*16|U\/A\s*16\+|R17|18|18\+|18A|A18|K-18|M18|R18|R18\+|X18|X18\+|FSK[\s-]*18|BBFC[\s-]*15|BBFC[\s-]*18|A\s*\(18\+\)|19|R21|VM14|VM18|X|XXX|ADULT)$/i;
+        var adultSubstrRe = /(TV[\s-]*MA|NC[\s-]*17|PG[\s-]*13|TV[\s-]*14|ADULT)/i;
         return items.filter(function (it) {
             // Books are excluded from Kids profiles entirely (fail closed for cached/SWR arrays too).
             if (!it || it.Type === 'Book') {
                 return false;
             }
             var rating = String(it.OfficialRating || '').trim();
-            if (rating && adultRatingRe.test(rating)) {
-                return false;
+            if (rating) {
+                if (adultRatingRe.test(rating) || adultSubstrRe.test(rating)) {
+                    return false;
+                }
+                var parsedRatings = typeof parseOfficialRatingTokens === 'function' ? parseOfficialRatingTokens(rating) : [];
+                for (var ri = 0; ri < parsedRatings.length; ri++) {
+                    if (adultRatingRe.test(parsedRatings[ri]) || adultSubstrRe.test(parsedRatings[ri])) {
+                        return false;
+                    }
+                }
             }
             if (Array.isArray(it.Genres)) {
                 for (var i = 0; i < it.Genres.length; i++) {
