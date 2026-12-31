@@ -358,6 +358,10 @@ body.bfx-active[data-bfx-preset="midnight"] .bfx-sd-spotlight {
     height: 12px;
 }
 
+.bfx-sd-spot-sep {
+    display: none;
+}
+
 .bfx-sd-spot-title {
     margin: 0;
     font-size: 30px;
@@ -534,6 +538,10 @@ body.bfx-active[data-bfx-preset="midnight"] .bfx-sd-spotlight {
 }
 
 .bfx-sd-drawer-head {
+    display: none;
+}
+
+.bfx-sd-drawer-genres-sec {
     display: none;
 }
 
@@ -1359,6 +1367,10 @@ html.bfx-no-flex-gap .bfx-sd-loadmore-wrap > * + * {
     margin-top: 10px;
 }
 
+html.bfx-no-flex-gap .bfx-sd-drawer-genres-sec + .bfx-sd-pill-groups {
+    margin-top: 0;
+}
+
 html.bfx-no-flex-gap .bfx-sd-drawer-title > * + * {
     margin-left: 8px;
 }
@@ -1410,63 +1422,75 @@ html.bfx-no-flex-gap .bfx-seerr-sim-tile > * + * {
     }
 
     .bfx-sd-header-sec {
-        margin-bottom: 6px;
+        margin-bottom: 4px;
     }
 
     .bfx-sd-header {
-        gap: 8px;
+        gap: 10px;
     }
 
     .bfx-sd-cmdbar {
         flex-direction: column;
         align-items: stretch;
-        gap: 8px;
+        gap: 10px;
     }
 
     html.bfx-no-flex-gap .bfx-sd-cmdbar > * + * {
         margin-left: 0;
-        margin-top: 8px;
+        margin-top: 10px;
     }
 
-    /* Clean borderless full-bleed mobile feed tabs (no double-capsule nesting) */
+    /* Clean minimal underline tabs (zero nested pill clutter under top nav) */
     .bfx-sd-feed-pills.streamflix-FilterPills {
         background: transparent !important;
         border: none !important;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.09) !important;
         box-shadow: none !important;
         backdrop-filter: none !important;
         -webkit-backdrop-filter: none !important;
         border-radius: 0 !important;
         margin-left: calc(-1 * var(--bfx-gutter, 16px));
         margin-right: calc(-1 * var(--bfx-gutter, 16px));
-        padding: 2px var(--bfx-gutter, 16px) !important;
+        padding: 0 var(--bfx-gutter, 16px) !important;
         max-width: calc(100% + 2 * var(--bfx-gutter, 16px));
-        gap: 6px !important;
+        gap: 20px !important;
+    }
+
+    html.bfx-no-flex-gap .bfx-sd-feed-pills.streamflix-FilterPills > * + * {
+        margin-left: 20px;
     }
 
     .bfx-sd-feed-pills.streamflix-FilterPills .streamflix-pill {
-        height: 32px !important;
-        padding: 0 13px !important;
-        font-size: 12.5px !important;
-        font-weight: 700 !important;
-        border-radius: 999px !important;
-        border: 1px solid rgba(255, 255, 255, 0.12) !important;
-        background: rgba(255, 255, 255, 0.055) !important;
-        color: rgba(255, 255, 255, 0.78) !important;
+        height: 36px !important;
+        padding: 0 2px !important;
+        font-size: 13.5px !important;
+        font-weight: 600 !important;
+        border-radius: 0 !important;
+        border: none !important;
+        border-bottom: 2px solid transparent !important;
+        background: transparent !important;
+        color: rgba(255, 255, 255, 0.56) !important;
         flex-shrink: 0;
         backdrop-filter: none !important;
         -webkit-backdrop-filter: none !important;
+        box-shadow: none !important;
+    }
+
+    .bfx-sd-feed-pills.streamflix-FilterPills .streamflix-pill:focus-visible {
+        outline-offset: -2px !important;
     }
 
     .bfx-sd-feed-pills.streamflix-FilterPills .streamflix-pill.active {
-        background: rgba(var(--bfx-accent-rgb, 229, 9, 20), 0.24) !important;
-        border-color: rgba(var(--bfx-accent-rgb, 229, 9, 20), 0.72) !important;
+        background: transparent !important;
+        border-bottom-color: var(--bfx-accent, #e50914) !important;
         color: #ffffff !important;
+        font-weight: 700 !important;
         box-shadow: none !important;
     }
 
     .bfx-sd-toolbar-right {
         width: 100%;
-        gap: 7px;
+        gap: 8px;
     }
 
     .bfx-sd-search-wrap {
@@ -1476,9 +1500,12 @@ html.bfx-no-flex-gap .bfx-seerr-sim-tile > * + * {
 
     /* 16px input font-size prevents iOS Safari auto-zoom on tap */
     .bfx-sd-search-input {
-        height: 40px;
+        height: 38px;
+        border-radius: 10px;
         font-size: 16px;
-        padding: 0 34px 0 34px;
+        padding: 0 32px 0 34px;
+        background: rgba(255, 255, 255, 0.065);
+        border-color: rgba(255, 255, 255, 0.1);
     }
 
     .bfx-sd-search-clr {
@@ -1489,34 +1516,45 @@ html.bfx-no-flex-gap .bfx-seerr-sim-tile > * + * {
 
     .bfx-sd-filter-toggle,
     .bfx-sd-action-btn {
-        height: 40px;
-        padding: 0 12px;
-        font-size: 13px;
+        position: relative;
+        width: 38px;
+        height: 38px;
+        padding: 0;
+        border-radius: 10px;
+        justify-content: center;
+        border-color: rgba(255, 255, 255, 0.1);
+        background: rgba(255, 255, 255, 0.065);
     }
 
+    .bfx-sd-filter-lbl,
     .bfx-sd-action-btn span {
         display: none;
     }
 
-    .bfx-sd-action-btn {
-        width: 40px;
-        padding: 0;
-        justify-content: center;
+    .bfx-sd-filter-toggle .bfx-sd-filter-cnt {
+        position: absolute;
+        top: -5px;
+        right: -5px;
+        z-index: 2;
+        box-sizing: border-box;
+        min-width: 17px;
+        height: 17px;
+        padding: 0 4px;
+        font-size: 10px;
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
     }
 
-    /* Edge-to-edge scrolling quick genres & single-row active filter chips */
+    /* Move Genres into the 1-tap Mobile Filters Sheet so the main feed has zero pill soup */
     .bfx-sd-genre-strip {
-        margin-left: calc(-1 * var(--bfx-gutter, 16px));
-        margin-right: calc(-1 * var(--bfx-gutter, 16px));
-        padding: 2px var(--bfx-gutter, 16px);
-        max-width: calc(100% + 2 * var(--bfx-gutter, 16px));
-        gap: 6px;
+        display: none;
     }
 
-    .bfx-sd-gchip {
-        height: 31px;
-        padding: 0 12px;
-        font-size: 12px;
+    .bfx-sd-drawer-genres-sec {
+        display: flex;
+    }
+
+    html.bfx-no-flex-gap .bfx-sd-drawer-genres-sec + .bfx-sd-pill-groups {
+        margin-top: 10px;
     }
 
     .bfx-sd-active-chips {
@@ -1524,7 +1562,7 @@ html.bfx-no-flex-gap .bfx-seerr-sim-tile > * + * {
         overflow-x: auto;
         margin-left: calc(-1 * var(--bfx-gutter, 16px));
         margin-right: calc(-1 * var(--bfx-gutter, 16px));
-        padding: 2px var(--bfx-gutter, 16px);
+        padding: 3px var(--bfx-gutter, 16px);
         max-width: calc(100% + 2 * var(--bfx-gutter, 16px));
         scrollbar-width: none;
         -webkit-overflow-scrolling: touch;
@@ -1537,18 +1575,24 @@ html.bfx-no-flex-gap .bfx-seerr-sim-tile > * + * {
     .bfx-sd-active-chip,
     .bfx-sd-clear-all {
         flex-shrink: 0;
-        height: 30px;
+        height: 28px;
     }
 
-    /* Touch-first Cinema Spotlight on phone (swipeable, clean 1-row badges, 50/50 CTA buttons) */
+    /* Editorial Cinema Spotlight on phone (clean eyebrow, zero badge clutter, rich scrim, swipeable) */
+    .bfx-sd-spot-sec {
+        margin-bottom: 4px;
+    }
+
     .bfx-sd-spotlight {
-        min-height: 224px;
-        padding: 16px 16px 36px 16px;
+        min-height: 228px;
+        padding: 18px 16px 34px 16px;
         border-radius: 14px;
+        border: none;
+        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
     }
 
     .bfx-sd-spot-scrim {
-        background: linear-gradient(180deg, rgba(10, 11, 16, 0.22) 0%, rgba(10, 11, 16, 0.72) 52%, rgba(10, 11, 16, 0.96) 100%);
+        background: linear-gradient(180deg, rgba(10, 11, 16, 0.08) 0%, rgba(10, 11, 16, 0.58) 48%, rgba(10, 11, 16, 0.96) 100%);
     }
 
     .bfx-sd-spot-kicker-long {
@@ -1556,11 +1600,43 @@ html.bfx-no-flex-gap .bfx-seerr-sim-tile > * + * {
     }
 
     .bfx-sd-spot-badges {
-        gap: 5px;
+        gap: 6px;
+    }
+
+    .bfx-sd-spot-kicker {
+        padding: 0;
+        border: none;
+        background: transparent;
+        color: rgba(255, 255, 255, 0.78);
+        font-size: 10.5px;
+        letter-spacing: 0.09em;
+    }
+
+    .bfx-sd-spot-kicker svg {
+        width: 11px;
+        height: 11px;
+        color: var(--bfx-accent, #e50914);
+    }
+
+    .bfx-sd-spot-sep {
+        display: inline;
+        color: rgba(255, 255, 255, 0.42);
+        font-size: 11px;
+        font-weight: 700;
+    }
+
+    .bfx-sd-spotlight .bfx-seerr-type {
+        padding: 0;
+        border: none;
+        background: transparent;
+        color: rgba(255, 255, 255, 0.65);
+        font-size: 10.5px;
+        font-weight: 700;
+        letter-spacing: 0.08em;
     }
 
     .bfx-sd-spot-title {
-        font-size: 21px;
+        font-size: 22px;
     }
 
     .bfx-sd-spot-meta {
@@ -1570,20 +1646,22 @@ html.bfx-no-flex-gap .bfx-seerr-sim-tile > * + * {
     .bfx-sd-spot-overview {
         font-size: 12.5px;
         line-height: 1.42;
+        color: rgba(255, 255, 255, 0.78);
         -webkit-line-clamp: 2;
     }
 
     .bfx-sd-spot-actions {
         width: 100%;
         gap: 8px;
-        margin-top: 4px;
+        margin-top: 6px;
     }
 
     .bfx-sd-spot-cta,
     .bfx-sd-spot-info {
         flex: 1 1 0%;
-        height: 40px;
+        height: 38px;
         padding: 0 12px;
+        border-radius: 10px;
         font-size: 13px;
         justify-content: center;
         white-space: nowrap;
@@ -1786,7 +1864,8 @@ html.bfx-no-flex-gap .bfx-seerr-sim-tile > * + * {
         padding: 0 6px;
     }
 
-    .bfx-sd-prov-scroll {
+    .bfx-sd-prov-scroll,
+    .bfx-sd-drawer-genre-scroll {
         flex-wrap: nowrap;
         overflow-x: auto;
         margin-left: -16px;
@@ -1796,11 +1875,13 @@ html.bfx-no-flex-gap .bfx-seerr-sim-tile > * + * {
         -webkit-overflow-scrolling: touch;
     }
 
-    .bfx-sd-prov-scroll::-webkit-scrollbar {
+    .bfx-sd-prov-scroll::-webkit-scrollbar,
+    .bfx-sd-drawer-genre-scroll::-webkit-scrollbar {
         display: none;
     }
 
-    .bfx-sd-prov-scroll .bfx-sd-chip {
+    .bfx-sd-prov-scroll .bfx-sd-chip,
+    .bfx-sd-drawer-genre-scroll .bfx-sd-chip {
         flex-shrink: 0;
         height: 36px;
         padding: 0 12px;
@@ -1945,13 +2026,30 @@ html.bfx-no-flex-gap .bfx-seerr-sim-tile > * + * {
         height: 32px;
     }
 
+    .bfx-seerr-card .bfx-seerr-icon-badge {
+        width: 24px;
+        height: 24px;
+        top: 6px;
+        right: 6px;
+        border-radius: 7px;
+    }
+
+    .bfx-seerr-card .bfx-seerr-icon-badge svg {
+        width: 13px;
+        height: 13px;
+    }
+
     .bfx-seerr-sub-rat {
         display: none;
     }
 
     .bfx-seerr-sub-tag {
-        font-size: 9px;
-        padding: 1px 5px;
+        background: transparent !important;
+        border: none !important;
+        padding: 0 !important;
+        font-size: 10.5px;
+        font-weight: 700;
+        letter-spacing: 0;
     }
 }
 
@@ -1967,7 +2065,6 @@ html.bfx-no-flex-gap .bfx-seerr-sim-tile > * + * {
     }
 
     .bfx-seerr-sub-tag {
-        font-size: 8.5px;
-        padding: 1px 4px;
+        font-size: 10px;
     }
 }

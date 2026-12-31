@@ -88,7 +88,7 @@ body.bfx-kids-mode .streamflix-poster-img-wrap {
 body.bfx-kids-mode .streamflix-wide-img-wrap {
     border-radius: 14px !important;
 }
-body.bfx-kids-mode .streamflix-FilterPills .streamflix-pill.active {
+body.bfx-kids-mode .streamflix-FilterPills:not(.bfx-sd-feed-pills) .streamflix-pill.active {
     background: linear-gradient(135deg, #38bdf8 0%, #6366f1 100%) !important;
     border-color: rgba(255, 255, 255, 0.32) !important;
     color: #ffffff !important;

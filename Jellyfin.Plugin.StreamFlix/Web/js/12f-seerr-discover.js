@@ -222,6 +222,8 @@
         var prevFeedScrollLeft = prevFeedStrip ? prevFeedStrip.scrollLeft : 0;
         var prevGenreStrip = document.querySelector('.bfx-sd-genre-strip');
         var prevGenreScrollLeft = prevGenreStrip ? prevGenreStrip.scrollLeft : 0;
+        var prevDrawerGenreStrip = document.querySelector('.bfx-sd-drawer-genre-scroll');
+        var prevDrawerGenreScrollLeft = prevDrawerGenreStrip ? prevDrawerGenreStrip.scrollLeft : 0;
         var prevProvStrip = document.querySelector('.bfx-sd-prov-scroll');
         var prevProvScrollLeft = prevProvStrip ? prevProvStrip.scrollLeft : 0;
 
@@ -238,6 +240,10 @@
         var nextGenreStrip = document.querySelector('.bfx-sd-genre-strip');
         if (nextGenreStrip && prevGenreScrollLeft > 0) {
             nextGenreStrip.scrollLeft = prevGenreScrollLeft;
+        }
+        var nextDrawerGenreStrip = document.querySelector('.bfx-sd-drawer-genre-scroll');
+        if (nextDrawerGenreStrip && prevDrawerGenreScrollLeft > 0) {
+            nextDrawerGenreStrip.scrollLeft = prevDrawerGenreScrollLeft;
         }
         var nextProvStrip = document.querySelector('.bfx-sd-prov-scroll');
         if (nextProvStrip && prevProvScrollLeft > 0) {
@@ -961,6 +967,15 @@
             + '</div>';
     }
 
+    function buildSeerrGenreChipButtonsHtml(list, sd, allLabel, chipClass) {
+        var hasGenre = Array.isArray(sd.genres) && sd.genres.length > 0;
+        return '<button type="button" class="' + chipClass + (!hasGenre ? ' is-active' : '') + '" data-sd-qgenre="0">' + escapeHtml(allLabel) + '</button>'
+            + list.slice(0, 18).map(function (g) {
+                var active = hasGenre && sd.genres.indexOf(Number(g.id)) !== -1;
+                return '<button type="button" class="' + chipClass + (active ? ' is-active' : '') + '" data-sd-qgenre="' + escapeHtml(String(g.id)) + '" data-sd-genre-name="' + escapeHtml(g.name || '') + '">' + escapeHtml(g.name || '') + '</button>';
+            }).join('');
+    }
+
     function buildSeerrQuickGenreStripHtml(sd) {
         if (!sd || sd.query || sd.collectionId > 0 || sd.personId > 0 || sd.feed === 'watchlist') {
             return '';
@@ -971,14 +986,9 @@
         if (!list.length) {
             return '';
         }
-        var hasGenre = Array.isArray(sd.genres) && sd.genres.length > 0;
         return ''
             + '<div class="bfx-sd-genre-strip" role="navigation" aria-label="Quick genre filter">'
-            + '  <button type="button" class="bfx-sd-gchip' + (!hasGenre ? ' is-active' : '') + '" data-sd-qgenre="0">All Genres</button>'
-            + list.slice(0, 18).map(function (g) {
-                var active = hasGenre && sd.genres.indexOf(Number(g.id)) !== -1;
-                return '<button type="button" class="bfx-sd-gchip' + (active ? ' is-active' : '') + '" data-sd-qgenre="' + escapeHtml(String(g.id)) + '" data-sd-genre-name="' + escapeHtml(g.name || '') + '">' + escapeHtml(g.name || '') + '</button>';
-            }).join('')
+            + buildSeerrGenreChipButtonsHtml(list, sd, 'All Genres', 'bfx-sd-gchip')
             + '</div>';
     }
 
@@ -1011,8 +1021,9 @@
             : ((!isTv && status === 1 && !isPending) ? 'quick-request' : 'details');
         var primaryCls = isAvailable ? 'is-available' : (isPending ? 'is-pending' : '');
 
-        var statusBadgeCls = isAvailable ? 'is-available' : (isPending ? 'is-pending' : (isPartial ? 'is-partial' : 'is-requestable'));
-        var statusBadgeText = isAvailable ? 'Available' : (isPending ? 'Requested' : (isPartial ? 'Partially Available' : 'Requestable'));
+        var showSpotStatus = isAvailable || isPending || isPartial;
+        var statusBadgeCls = isAvailable ? 'is-available' : (isPending ? 'is-pending' : 'is-partial');
+        var statusBadgeText = isAvailable ? 'Available' : (isPending ? 'Requested' : 'Partially Available');
 
         return ''
             + (bgSafe ? '<div class="bfx-sd-spot-bg" style="background-image:url(\'' + escapeHtml(bgSafe) + '\');" aria-hidden="true"></div>' : '')
@@ -1020,8 +1031,9 @@
             + '<div class="bfx-sd-spot-content">'
             + '  <div class="bfx-sd-spot-badges">'
             + '    <span class="bfx-sd-spot-kicker">' + icon('seerrIcon') + '<span>' + (isKids ? 'FAMILY' : 'TRENDING') + '<span class="bfx-sd-spot-kicker-long">' + (isKids ? ' PICKS' : ' ON SEERR') + '</span></span></span>'
+            + '    <span class="bfx-sd-spot-sep" aria-hidden="true">·</span>'
             + '    <span class="bfx-seerr-type">' + (isTv ? 'SERIES' : 'MOVIE') + '</span>'
-            + '    <span class="bfx-seerr-badge ' + statusBadgeCls + '">' + escapeHtml(statusBadgeText) + '</span>'
+            + (showSpotStatus ? ('    <span class="bfx-seerr-badge ' + statusBadgeCls + '">' + escapeHtml(statusBadgeText) + '</span>') : '')
             + '  </div>'
             + '  <h2 class="bfx-sd-spot-title">' + escapeHtml(item.title || '') + '</h2>'
             + '  <div class="bfx-sd-spot-meta">'
@@ -1151,6 +1163,16 @@
         }).join('');
 
         var activeCnt = countActiveSeerrDiscoverFilters(sd);
+        var showDrawerGenres = !sd.query && !(sd.collectionId > 0) && !(sd.personId > 0) && sd.feed !== 'watchlist';
+        var drawerGenreList = showDrawerGenres ? ((isTv ? fd.tvGenres : fd.movieGenres) || []) : [];
+        var drawerGenresHtml = drawerGenreList.length
+            ? ('  <div class="bfx-sd-section bfx-sd-drawer-genres-sec">'
+                + '    <div class="bfx-sd-sec-head"><span class="bfx-sd-label">Genres</span></div>'
+                + '    <div class="bfx-sd-chips-wrap bfx-sd-drawer-genre-scroll">'
+                + buildSeerrGenreChipButtonsHtml(drawerGenreList, sd, 'All', 'bfx-sd-chip')
+                + '    </div>'
+                + '  </div>')
+            : '';
 
         return ''
             + '<div class="bfx-sd-drawer-backdrop" id="bfx-sd-drawer-backdrop">'
@@ -1163,6 +1185,7 @@
             + '    </div>'
             + '  </div>'
             + '  <div class="bfx-sd-drawer-body" id="bfx-sd-drawer-body">'
+            + drawerGenresHtml
             + '  <div class="bfx-sd-pill-groups">'
             + '    <div class="bfx-sd-field">'
             + '      <span class="bfx-sd-label">Type</span>'
@@ -1313,12 +1336,12 @@
             + '      <div class="bfx-sd-toolbar-right">'
             + '        <div class="bfx-sd-search-wrap">'
             + '          <span class="bfx-sd-search-ico">' + icon('search') + '</span>'
-            + '          <input type="search" id="bfx-sd-query-input" class="bfx-sd-search-input" placeholder="Search Seerr, tmdb:, imdb:…" value="' + escapeHtml(draftVal) + '" autocomplete="off" spellcheck="false" aria-label="Search Seerr or external ID" />'
+            + '          <input type="search" id="bfx-sd-query-input" class="bfx-sd-search-input" placeholder="Search titles or ID…" value="' + escapeHtml(draftVal) + '" autocomplete="off" spellcheck="false" aria-label="Search Seerr titles or tmdb:, imdb:, tvdb: ID" />'
             + (draftVal ? '<button type="button" class="bfx-sd-search-clr" id="bfx-sd-query-clear" aria-label="Clear search">' + icon('close') + '</button>' : '')
             + '        </div>'
-            + '        <button type="button" class="streamflix-ghost-btn bfx-sd-filter-toggle' + (sd.filtersOpen || activeCount > 0 ? ' is-active' : '') + '" id="bfx-sd-filter-toggle" aria-expanded="' + (sd.filtersOpen ? 'true' : 'false') + '">'
+            + '        <button type="button" class="streamflix-ghost-btn bfx-sd-filter-toggle' + (sd.filtersOpen || activeCount > 0 ? ' is-active' : '') + '" id="bfx-sd-filter-toggle" aria-label="' + (activeCount > 0 ? ('Filters (' + activeCount + ' active)') : 'Filters') + '" aria-expanded="' + (sd.filtersOpen ? 'true' : 'false') + '">'
             + icon('sliders')
-            + '<span>Filters</span>'
+            + '<span class="bfx-sd-filter-lbl">Filters</span>'
             + (activeCount > 0 ? '<span class="bfx-sd-filter-cnt">' + activeCount + '</span>' : '')
             + '</button>'
             + '        <button type="button" class="streamflix-ghost-btn bfx-sd-action-btn" data-open-seerr-requests="1" title="View Media Requests" aria-label="View Media Requests">' + icon('clock') + '<span>Requests</span></button>'
