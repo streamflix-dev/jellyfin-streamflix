@@ -1456,11 +1456,51 @@ html.bfx-no-flex-gap .bfx-gp-list > * + * {
         justify-content: center;
     }
     .bfx-seerr-hero {
-        padding: 18px 16px 14px 16px;
-        min-height: 190px;
+        padding: 16px 54px 12px 16px;
+        min-height: 174px;
+    }
+    .bfx-seerr-hero-body {
+        gap: 12px;
+    }
+    .bfx-seerr-title {
+        font-size: 19px;
+        margin-bottom: 4px;
+    }
+    .bfx-seerr-badges-row {
+        gap: 5px;
+        margin-bottom: 6px;
     }
     .bfx-seerr-body {
-        padding: 8px 16px calc(22px + env(safe-area-inset-bottom, 0px)) 16px;
+        padding: 10px 16px 16px 16px;
+        -webkit-overflow-scrolling: touch;
+    }
+    .bfx-seerr-foot {
+        padding: 10px 16px calc(14px + env(safe-area-inset-bottom, 0px)) 16px;
+    }
+    .bfx-seerr-seasons {
+        max-height: none;
+        overflow-y: visible;
+    }
+    .bfx-seerr-season-row {
+        min-height: 44px;
+        padding: 10px 12px;
+    }
+    .bfx-seerr-footer-actions {
+        justify-content: stretch;
+        gap: 8px;
+    }
+    .bfx-seerr-footer-actions > button {
+        height: 42px;
+        justify-content: center;
+    }
+    #bfx-seerr-view-all-reqs {
+        margin-right: 0 !important;
+        padding: 0 12px;
+        flex: 0 0 auto;
+    }
+    #bfx-seerr-submit-btn,
+    #bfx-seerr-open-jf {
+        flex: 1 1 auto;
     }
 }
 

@@ -980,7 +980,7 @@
                 + (canCancel
                     ? '    <button type="button" class="streamflix-ghost-btn bfx-seerr-cancel-btn" id="bfx-seerr-cancel-btn"' + (cancelling ? ' disabled' : '') + '>' + (cancelling ? 'Cancelling…' : 'Cancel Request') + '</button>'
                     : '')
-                + '    <button type="button" class="streamflix-ghost-btn" data-act="close">Close</button>'
+                + '    <button type="button" class="streamflix-ghost-btn bfx-seerr-foot-close-btn" data-act="close">Close</button>'
                 + (verifiedJfId
                     ? '    <button type="button" class="' + (showSubmitBtn ? 'streamflix-ghost-btn' : 'streamflix-btn-primary') + '" id="bfx-seerr-open-jf">' + iconLabel('play', 'Open in Library') + '</button>'
                     : '')

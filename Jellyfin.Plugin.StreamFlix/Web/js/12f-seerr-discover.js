@@ -10,6 +10,8 @@
     var seerrLookupTimer = null;
     var seerrQueryDebounceTimer = null;
     var seerrSpotlightTimer = null;
+    var seerrSheetEscHandler = null;
+    var seerrDiscoverInputFocused = false;
 
     var SEERR_WATCH_REGIONS = [
         { code: 'US', label: 'United States' },
@@ -125,9 +127,52 @@
         }
     }
 
+    function clearSeerrDiscoverMobileInputFocus() {
+        if (seerrDiscoverInputFocused) {
+            seerrDiscoverInputFocused = false;
+            if (document.body && !(typeof isSearchPageActive === 'function' && isSearchPageActive())) {
+                document.body.classList.remove('bfx-mobile-search-focused');
+            }
+        }
+    }
+
+    function syncSeerrDiscoverSheetBodyClass(isOpen) {
+        var active = Boolean(isOpen && state.activeCategory === 'discover');
+        var isPhoneWidth = (window.innerWidth || 1024) <= 640;
+        if (document.body) {
+            document.body.classList.toggle('bfx-sd-filters-sheet-open', active && isPhoneWidth);
+        }
+        if (active && !seerrSheetEscHandler) {
+            seerrSheetEscHandler = function (ev) {
+                if (ev.key !== 'Escape' || ev.defaultPrevented) {
+                    return;
+                }
+                if (!state.seerrDiscover || !state.seerrDiscover.filtersOpen || state.activeCategory !== 'discover') {
+                    return;
+                }
+                if ((typeof isOnHomeRoute === 'function' && !isOnHomeRoute())
+                    || (typeof isGateOpen === 'function' && isGateOpen())
+                    || (typeof isVideoPlayerActive === 'function' && isVideoPlayerActive())
+                    || document.querySelector('.streamflix-modal-backdrop, .dialogContainer .dialog:not(.hide), .actionSheet:not(.hide), #bfx-book-reader, #bfx-photo-lightbox')) {
+                    return;
+                }
+                ev.preventDefault();
+                state.seerrDiscover.filtersOpen = false;
+                syncSeerrDiscoverSheetBodyClass(false);
+                renderSeerrDiscoverPreservingFocus();
+            };
+            document.addEventListener('keydown', seerrSheetEscHandler);
+        } else if (!active && seerrSheetEscHandler) {
+            document.removeEventListener('keydown', seerrSheetEscHandler);
+            seerrSheetEscHandler = null;
+        }
+    }
+
     function cancelSeerrDiscoverPendingUi() {
         seerrLookupReqSeq++;
         stopSeerrSpotlightTimer();
+        clearSeerrDiscoverMobileInputFocus();
+        syncSeerrDiscoverSheetBodyClass(false);
         if (seerrLookupAbort) {
             try { seerrLookupAbort.abort(); } catch (eLa) {}
             seerrLookupAbort = null;
@@ -158,6 +203,7 @@
 
     function renderSeerrDiscoverPreservingFocus() {
         if (state.activeCategory !== 'discover' || typeof renderCinemaHubContents !== 'function') {
+            syncSeerrDiscoverSheetBodyClass(false);
             return;
         }
         var active = document.activeElement;
@@ -170,7 +216,33 @@
                 selEnd = active.selectionEnd;
             } catch (eSel) {}
         }
+        var prevDrawerBody = document.getElementById('bfx-sd-drawer-body');
+        var prevDrawerScrollTop = prevDrawerBody ? prevDrawerBody.scrollTop : 0;
+        var prevFeedStrip = document.querySelector('.bfx-sd-feed-pills');
+        var prevFeedScrollLeft = prevFeedStrip ? prevFeedStrip.scrollLeft : 0;
+        var prevGenreStrip = document.querySelector('.bfx-sd-genre-strip');
+        var prevGenreScrollLeft = prevGenreStrip ? prevGenreStrip.scrollLeft : 0;
+        var prevProvStrip = document.querySelector('.bfx-sd-prov-scroll');
+        var prevProvScrollLeft = prevProvStrip ? prevProvStrip.scrollLeft : 0;
+
         renderCinemaHubContents();
+
+        var nextDrawerBody = document.getElementById('bfx-sd-drawer-body');
+        if (nextDrawerBody && prevDrawerScrollTop > 0) {
+            nextDrawerBody.scrollTop = prevDrawerScrollTop;
+        }
+        var nextFeedStrip = document.querySelector('.bfx-sd-feed-pills');
+        if (nextFeedStrip && prevFeedScrollLeft > 0) {
+            nextFeedStrip.scrollLeft = prevFeedScrollLeft;
+        }
+        var nextGenreStrip = document.querySelector('.bfx-sd-genre-strip');
+        if (nextGenreStrip && prevGenreScrollLeft > 0) {
+            nextGenreStrip.scrollLeft = prevGenreScrollLeft;
+        }
+        var nextProvStrip = document.querySelector('.bfx-sd-prov-scroll');
+        if (nextProvStrip && prevProvScrollLeft > 0) {
+            nextProvStrip.scrollLeft = prevProvScrollLeft;
+        }
         if (focusId) {
             var restored = document.getElementById(focusId);
             if (restored && typeof restored.focus === 'function') {
@@ -947,7 +1019,7 @@
             + '<div class="bfx-sd-spot-scrim" aria-hidden="true"></div>'
             + '<div class="bfx-sd-spot-content">'
             + '  <div class="bfx-sd-spot-badges">'
-            + '    <span class="bfx-sd-spot-kicker">' + icon('seerrIcon') + '<span>' + (isKids ? 'FEATURED FAMILY' : 'TRENDING ON SEERR') + '</span></span>'
+            + '    <span class="bfx-sd-spot-kicker">' + icon('seerrIcon') + '<span>' + (isKids ? 'FAMILY' : 'TRENDING') + '<span class="bfx-sd-spot-kicker-long">' + (isKids ? ' PICKS' : ' ON SEERR') + '</span></span></span>'
             + '    <span class="bfx-seerr-type">' + (isTv ? 'SERIES' : 'MOVIE') + '</span>'
             + '    <span class="bfx-seerr-badge ' + statusBadgeCls + '">' + escapeHtml(statusBadgeText) + '</span>'
             + '  </div>'
@@ -1081,7 +1153,16 @@
         var activeCnt = countActiveSeerrDiscoverFilters(sd);
 
         return ''
-            + '<div class="bfx-sd-drawer" id="bfx-sd-drawer">'
+            + '<div class="bfx-sd-drawer-backdrop" id="bfx-sd-drawer-backdrop">'
+            + '<div class="bfx-sd-drawer" id="bfx-sd-drawer" role="dialog" aria-label="Discover filters">'
+            + '  <div class="bfx-sd-drawer-head">'
+            + '    <span class="bfx-sd-drawer-handle" aria-hidden="true"></span>'
+            + '    <div class="bfx-sd-drawer-head-row">'
+            + '      <div class="bfx-sd-drawer-title">' + icon('sliders') + '<span>Filters</span>' + (activeCnt > 0 ? ('<span class="bfx-sd-filter-cnt">' + activeCnt + '</span>') : '') + '</div>'
+            + '      <button type="button" class="bfx-sd-drawer-close" id="bfx-sd-drawer-close" aria-label="Close filters">' + icon('close') + '</button>'
+            + '    </div>'
+            + '  </div>'
+            + '  <div class="bfx-sd-drawer-body" id="bfx-sd-drawer-body">'
             + '  <div class="bfx-sd-pill-groups">'
             + '    <div class="bfx-sd-field">'
             + '      <span class="bfx-sd-label">Type</span>'
@@ -1173,13 +1254,15 @@
             + '    </div>'
             + '    <div class="bfx-sd-lookup-results" id="bfx-sd-lookup-results"></div>'
             + '  </div>'
+            + '  </div>'
             + '  <div class="bfx-sd-drawer-foot">'
-            + '    <span class="bfx-sd-muted">' + (activeCnt > 0 ? (activeCnt + ' active filter' + (activeCnt === 1 ? '' : 's')) : 'Showing all matching Seerr titles') + '</span>'
+            + '    <span class="bfx-sd-muted bfx-sd-drawer-status">' + (activeCnt > 0 ? (activeCnt + ' active filter' + (activeCnt === 1 ? '' : 's')) : 'Showing all matching Seerr titles') + '</span>'
             + '    <div class="bfx-sd-drawer-foot-btns">'
             + (activeCnt > 0 ? '<button type="button" class="streamflix-ghost-btn bfx-sd-foot-btn" id="bfx-sd-drawer-reset">Reset</button>' : '')
-            + '      <button type="button" class="streamflix-btn-primary bfx-sd-foot-btn" id="bfx-sd-drawer-done">Done</button>'
+            + '      <button type="button" class="streamflix-btn-primary bfx-sd-foot-btn bfx-sd-foot-done" id="bfx-sd-drawer-done">Done</button>'
             + '    </div>'
             + '  </div>'
+            + '</div>'
             + '</div>';
     }
 
@@ -1366,14 +1449,63 @@
     function bindSeerrDiscoverHubInteractive(rowsScope) {
         stopSeerrSpotlightTimer();
         if (!rowsScope || state.activeCategory !== 'discover') {
+            clearSeerrDiscoverMobileInputFocus();
+            syncSeerrDiscoverSheetBodyClass(false);
             return;
         }
         var sd = ensureSeerrDiscoverState();
+        syncSeerrDiscoverSheetBodyClass(Boolean(sd.filtersOpen));
+
+        if ((window.innerWidth || 1024) <= 640 && !sd.filtersOpen) {
+            var feedStripEl = rowsScope.querySelector('.bfx-sd-feed-pills');
+            var activeFeedBtn = feedStripEl ? feedStripEl.querySelector('.streamflix-pill.active') : null;
+            if (feedStripEl && activeFeedBtn && feedStripEl.scrollLeft === 0) {
+                var targetLeft = Math.max(0, activeFeedBtn.offsetLeft - Math.round((feedStripEl.clientWidth - activeFeedBtn.offsetWidth) / 2));
+                if (targetLeft > 0) {
+                    feedStripEl.scrollLeft = targetLeft;
+                }
+            }
+        }
 
         var spotEl = rowsScope.querySelector('#bfx-sd-spotlight');
         if (spotEl) {
             renderSeerrSpotlightInto(spotEl, sd);
             var spotItems = getSeerrSpotlightItems(sd);
+            if (spotItems.length > 1 && !spotEl.__bfxSwipeBound) {
+                spotEl.__bfxSwipeBound = true;
+                var spTouchX = 0;
+                var spTouchY = 0;
+                var spTracking = false;
+                spotEl.addEventListener('touchstart', function (ev) {
+                    if (!ev.touches || ev.touches.length !== 1) {
+                        spTracking = false;
+                        return;
+                    }
+                    if (ev.target && ev.target.closest && ev.target.closest('button, a, input')) {
+                        spTracking = false;
+                        return;
+                    }
+                    spTouchX = ev.touches[0].clientX;
+                    spTouchY = ev.touches[0].clientY;
+                    spTracking = true;
+                }, { passive: true });
+                spotEl.addEventListener('touchcancel', function () {
+                    spTracking = false;
+                }, { passive: true });
+                spotEl.addEventListener('touchend', function (ev) {
+                    if (!spTracking || !ev.changedTouches || !ev.changedTouches.length) {
+                        return;
+                    }
+                    spTracking = false;
+                    var dx = ev.changedTouches[0].clientX - spTouchX;
+                    var dy = ev.changedTouches[0].clientY - spTouchY;
+                    var curSpotList = getSeerrSpotlightItems(sd);
+                    if (curSpotList.length > 1 && Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+                        sd.spotlightIdx = ((sd.spotlightIdx || 0) + (dx < 0 ? 1 : -1) + curSpotList.length) % curSpotList.length;
+                        renderSeerrSpotlightInto(spotEl, sd);
+                    }
+                }, { passive: true });
+            }
             if (spotItems.length > 1 && !(typeof prefersReducedMotion === 'function' && prefersReducedMotion())) {
                 var spotHovered = false;
                 spotEl.addEventListener('mouseenter', function () { spotHovered = true; });
@@ -1497,6 +1629,15 @@
         var queryInput = rowsScope.querySelector('#bfx-sd-query-input');
         if (queryInput && !queryInput.__bfxBound) {
             queryInput.__bfxBound = true;
+            queryInput.addEventListener('focus', function () {
+                if ((window.innerWidth || 1024) <= 640 && document.body) {
+                    seerrDiscoverInputFocused = true;
+                    document.body.classList.add('bfx-mobile-search-focused');
+                }
+            });
+            queryInput.addEventListener('blur', function () {
+                clearSeerrDiscoverMobileInputFocus();
+            });
             var commitDiscoverQuery = function (rawVal) {
                 if (seerrQueryDebounceTimer) {
                     clearTimeout(seerrQueryDebounceTimer);
@@ -1550,6 +1691,7 @@
                     commitDiscoverQuery(queryInput.value);
                 } else if (ev.key === 'Escape' && (queryInput.value || sd.query)) {
                     ev.preventDefault();
+                    ev.stopPropagation();
                     queryInput.value = '';
                     commitDiscoverQuery('');
                 }
@@ -1646,8 +1788,26 @@
             });
         });
 
+        var drawerBackdropEl = rowsScope.querySelector('#bfx-sd-drawer-backdrop');
         var drawerEl = rowsScope.querySelector('#bfx-sd-drawer');
+        var closeDrawerSheet = function () {
+            sd.filtersOpen = false;
+            syncSeerrDiscoverSheetBodyClass(false);
+            renderSeerrDiscoverPreservingFocus();
+        };
+        if (drawerBackdropEl && !drawerBackdropEl.__bfxBound) {
+            drawerBackdropEl.__bfxBound = true;
+            drawerBackdropEl.addEventListener('click', function (ev) {
+                if (ev.target === drawerBackdropEl && sd.filtersOpen) {
+                    closeDrawerSheet();
+                }
+            });
+        }
         if (drawerEl) {
+            var headCloseBtn = drawerEl.querySelector('#bfx-sd-drawer-close');
+            if (headCloseBtn) {
+                headCloseBtn.addEventListener('click', closeDrawerSheet);
+            }
             var ensureFilterFeed = function () {
                 if (sd.feed === 'overview' || sd.feed === 'trending' || sd.feed === 'watchlist' || sd.feed === 'upcoming_movies' || sd.feed === 'upcoming_tv') {
                     var targetTvF = isDiscoverTvContext(sd);
@@ -1804,10 +1964,7 @@
 
             var doneBtn = drawerEl.querySelector('#bfx-sd-drawer-done');
             if (doneBtn) {
-                doneBtn.addEventListener('click', function () {
-                    sd.filtersOpen = false;
-                    renderSeerrDiscoverPreservingFocus();
-                });
+                doneBtn.addEventListener('click', closeDrawerSheet);
             }
             var resetBtn = drawerEl.querySelector('#bfx-sd-drawer-reset');
             if (resetBtn) {

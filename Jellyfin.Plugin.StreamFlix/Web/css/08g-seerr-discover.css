@@ -470,6 +470,7 @@ body.bfx-active[data-bfx-preset="midnight"] .bfx-sd-spotlight {
 }
 
 .bfx-sd-spot-dot {
+    position: relative;
     width: 16px;
     height: 4px;
     border-radius: 999px;
@@ -477,7 +478,17 @@ body.bfx-active[data-bfx-preset="midnight"] .bfx-sd-spotlight {
     background: rgba(255, 255, 255, 0.3);
     cursor: pointer;
     padding: 0;
+    overflow: visible;
     transition: width 0.2s ease, background 0.2s ease;
+}
+
+.bfx-sd-spot-dot::before {
+    content: "";
+    position: absolute;
+    top: -10px;
+    right: -3px;
+    bottom: -10px;
+    left: -3px;
 }
 
 .bfx-sd-spot-dot.is-active {
@@ -496,7 +507,22 @@ body.bfx-active[data-bfx-preset="midnight"] .bfx-sd-spotlight {
     padding: 8px 2px 0 2px;
 }
 
-/* Collapsible Filters Panel */
+/* Touch devices: 1-tap opens details directly without sticky hover overlay trap */
+@media (hover: none), (pointer: coarse) {
+    body:not(.bfx-tv-mode):not(.bfx-dpad-nav) .bfx-seerr-card .streamflix-card-hover-overlay {
+        display: none !important;
+    }
+
+    body:not(.bfx-tv-mode):not(.bfx-dpad-nav) .bfx-seerr-card .bfx-seerr-icon-badge {
+        opacity: 1 !important;
+    }
+}
+
+/* Collapsible Filters Panel (Desktop inline, Mobile Bottom Sheet) */
+.bfx-sd-drawer-backdrop {
+    display: block;
+}
+
 .bfx-sd-drawer {
     display: flex;
     flex-direction: column;
@@ -505,6 +531,16 @@ body.bfx-active[data-bfx-preset="midnight"] .bfx-sd-spotlight {
     border-radius: 14px;
     background: rgba(20, 21, 27, 0.88);
     border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.bfx-sd-drawer-head {
+    display: none;
+}
+
+.bfx-sd-drawer-body {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
 }
 
 body.bfx-active[data-bfx-preset="oled"] .bfx-sd-drawer {
@@ -1316,10 +1352,19 @@ html.bfx-no-flex-gap .bfx-seerr-cast-strip > * {
 
 html.bfx-no-flex-gap .bfx-sd-header > * + *,
 html.bfx-no-flex-gap .bfx-sd-drawer > * + *,
+html.bfx-no-flex-gap .bfx-sd-drawer-body > * + *,
 html.bfx-no-flex-gap .bfx-sd-section > * + *,
 html.bfx-no-flex-gap .bfx-sd-spot-content > * + *,
 html.bfx-no-flex-gap .bfx-sd-loadmore-wrap > * + * {
     margin-top: 10px;
+}
+
+html.bfx-no-flex-gap .bfx-sd-drawer-title > * + * {
+    margin-left: 8px;
+}
+
+html.bfx-no-flex-gap .bfx-sd-drawer-head-row > * + * {
+    margin-left: 10px;
 }
 
 html.bfx-no-flex-gap .bfx-sd-field > * + *,
@@ -1343,19 +1388,85 @@ html.bfx-no-flex-gap .bfx-seerr-sim-tile > * + * {
 }
 
 @media (max-width: 640px) {
+    body.bfx-sd-filters-sheet-open {
+        overflow: hidden !important;
+    }
+
+    body.bfx-sd-filters-sheet-open #streamflix-cinema-hub {
+        position: relative !important;
+        z-index: 10025 !important;
+    }
+
+    body.bfx-sd-filters-sheet-open #streamflix-cinema-hub > .streamflix-subnav {
+        z-index: 1 !important;
+    }
+
+    body.bfx-sd-filters-sheet-open #streamflix-cinema-hub.streamflix-hub-ready > .streamflix-rows,
+    body.bfx-sd-filters-sheet-open .streamflix-rows {
+        position: static !important;
+        z-index: auto !important;
+        animation: none !important;
+        opacity: 1 !important;
+    }
+
+    .bfx-sd-header-sec {
+        margin-bottom: 6px;
+    }
+
+    .bfx-sd-header {
+        gap: 8px;
+    }
+
     .bfx-sd-cmdbar {
         flex-direction: column;
         align-items: stretch;
-        gap: 9px;
+        gap: 8px;
     }
 
     html.bfx-no-flex-gap .bfx-sd-cmdbar > * + * {
         margin-left: 0;
-        margin-top: 9px;
+        margin-top: 8px;
+    }
+
+    /* Clean borderless full-bleed mobile feed tabs (no double-capsule nesting) */
+    .bfx-sd-feed-pills.streamflix-FilterPills {
+        background: transparent !important;
+        border: none !important;
+        box-shadow: none !important;
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+        border-radius: 0 !important;
+        margin-left: calc(-1 * var(--bfx-gutter, 16px));
+        margin-right: calc(-1 * var(--bfx-gutter, 16px));
+        padding: 2px var(--bfx-gutter, 16px) !important;
+        max-width: calc(100% + 2 * var(--bfx-gutter, 16px));
+        gap: 6px !important;
+    }
+
+    .bfx-sd-feed-pills.streamflix-FilterPills .streamflix-pill {
+        height: 32px !important;
+        padding: 0 13px !important;
+        font-size: 12.5px !important;
+        font-weight: 700 !important;
+        border-radius: 999px !important;
+        border: 1px solid rgba(255, 255, 255, 0.12) !important;
+        background: rgba(255, 255, 255, 0.055) !important;
+        color: rgba(255, 255, 255, 0.78) !important;
+        flex-shrink: 0;
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+    }
+
+    .bfx-sd-feed-pills.streamflix-FilterPills .streamflix-pill.active {
+        background: rgba(var(--bfx-accent-rgb, 229, 9, 20), 0.24) !important;
+        border-color: rgba(var(--bfx-accent-rgb, 229, 9, 20), 0.72) !important;
+        color: #ffffff !important;
+        box-shadow: none !important;
     }
 
     .bfx-sd-toolbar-right {
         width: 100%;
+        gap: 7px;
     }
 
     .bfx-sd-search-wrap {
@@ -1363,46 +1474,324 @@ html.bfx-no-flex-gap .bfx-seerr-sim-tile > * + * {
         width: auto;
     }
 
+    /* 16px input font-size prevents iOS Safari auto-zoom on tap */
+    .bfx-sd-search-input {
+        height: 40px;
+        font-size: 16px;
+        padding: 0 34px 0 34px;
+    }
+
+    .bfx-sd-search-clr {
+        width: 30px;
+        height: 30px;
+        right: 4px;
+    }
+
+    .bfx-sd-filter-toggle,
+    .bfx-sd-action-btn {
+        height: 40px;
+        padding: 0 12px;
+        font-size: 13px;
+    }
+
     .bfx-sd-action-btn span {
         display: none;
     }
 
     .bfx-sd-action-btn {
-        padding: 0 10px;
+        width: 40px;
+        padding: 0;
+        justify-content: center;
     }
 
+    /* Edge-to-edge scrolling quick genres & single-row active filter chips */
+    .bfx-sd-genre-strip {
+        margin-left: calc(-1 * var(--bfx-gutter, 16px));
+        margin-right: calc(-1 * var(--bfx-gutter, 16px));
+        padding: 2px var(--bfx-gutter, 16px);
+        max-width: calc(100% + 2 * var(--bfx-gutter, 16px));
+        gap: 6px;
+    }
+
+    .bfx-sd-gchip {
+        height: 31px;
+        padding: 0 12px;
+        font-size: 12px;
+    }
+
+    .bfx-sd-active-chips {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        margin-left: calc(-1 * var(--bfx-gutter, 16px));
+        margin-right: calc(-1 * var(--bfx-gutter, 16px));
+        padding: 2px var(--bfx-gutter, 16px);
+        max-width: calc(100% + 2 * var(--bfx-gutter, 16px));
+        scrollbar-width: none;
+        -webkit-overflow-scrolling: touch;
+    }
+
+    .bfx-sd-active-chips::-webkit-scrollbar {
+        display: none;
+    }
+
+    .bfx-sd-active-chip,
+    .bfx-sd-clear-all {
+        flex-shrink: 0;
+        height: 30px;
+    }
+
+    /* Touch-first Cinema Spotlight on phone (swipeable, clean 1-row badges, 50/50 CTA buttons) */
     .bfx-sd-spotlight {
-        min-height: 235px;
-        padding: 18px 18px 46px 18px;
-        border-radius: 13px;
+        min-height: 224px;
+        padding: 16px 16px 36px 16px;
+        border-radius: 14px;
+    }
+
+    .bfx-sd-spot-scrim {
+        background: linear-gradient(180deg, rgba(10, 11, 16, 0.22) 0%, rgba(10, 11, 16, 0.72) 52%, rgba(10, 11, 16, 0.96) 100%);
+    }
+
+    .bfx-sd-spot-kicker-long {
+        display: none;
+    }
+
+    .bfx-sd-spot-badges {
+        gap: 5px;
     }
 
     .bfx-sd-spot-title {
-        font-size: 20px;
+        font-size: 21px;
+    }
+
+    .bfx-sd-spot-meta {
+        font-size: 12.5px;
     }
 
     .bfx-sd-spot-overview {
         font-size: 12.5px;
+        line-height: 1.42;
         -webkit-line-clamp: 2;
     }
 
+    .bfx-sd-spot-actions {
+        width: 100%;
+        gap: 8px;
+        margin-top: 4px;
+    }
+
+    .bfx-sd-spot-cta,
+    .bfx-sd-spot-info {
+        flex: 1 1 0%;
+        height: 40px;
+        padding: 0 12px;
+        font-size: 13px;
+        justify-content: center;
+        white-space: nowrap;
+    }
+
     .bfx-sd-spot-nav {
-        right: 14px;
+        left: 0;
+        right: 0;
         bottom: 12px;
+        justify-content: center;
+    }
+
+    .bfx-sd-spot-arrow {
+        display: none;
+    }
+
+    /* Native Mobile Bottom-Sheet Filters Modal */
+    .bfx-sd-drawer-backdrop {
+        position: fixed;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        left: 0;
+        z-index: 10025;
+        display: flex;
+        align-items: flex-end;
+        background: rgba(0, 0, 0, 0.72);
+        backdrop-filter: blur(4px);
+        -webkit-backdrop-filter: blur(4px);
+    }
+
+    .bfx-sd-drawer {
+        width: 100%;
+        max-height: 86vh;
+        max-height: 86dvh;
+        padding: 0;
+        gap: 0;
+        border-radius: 22px 22px 0 0;
+        border-left: 0;
+        border-right: 0;
+        border-bottom: 0;
+        background: #15161c;
+        box-shadow: 0 -16px 48px rgba(0, 0, 0, 0.75);
+        overflow: hidden;
+    }
+
+    body.bfx-active[data-bfx-preset="oled"] .bfx-sd-drawer {
+        background: #08080a;
+    }
+
+    body.bfx-active[data-bfx-preset="glass"] .bfx-sd-drawer {
+        background: rgba(14, 22, 38, 0.94);
+    }
+
+    body.bfx-active[data-bfx-preset="midnight"] .bfx-sd-drawer {
+        background: #0f172a;
+    }
+
+    .bfx-sd-drawer-head {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        flex: none;
+        padding: 8px 16px 12px 16px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .bfx-sd-drawer-handle {
+        width: 38px;
+        height: 4px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.24);
+        margin-bottom: 10px;
+    }
+
+    .bfx-sd-drawer-head-row {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+    }
+
+    .bfx-sd-drawer-title {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 16px;
+        font-weight: 800;
+        color: #ffffff;
+    }
+
+    .bfx-sd-drawer-title svg {
+        width: 16px;
+        height: 16px;
+        color: var(--bfx-accent, #e50914);
+    }
+
+    .bfx-sd-drawer-close {
+        width: 36px;
+        height: 36px;
+        border-radius: 50%;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        background: rgba(255, 255, 255, 0.08);
+        color: #ffffff;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        padding: 0;
+    }
+
+    .bfx-sd-drawer-close svg {
+        width: 16px;
+        height: 16px;
+    }
+
+    .bfx-sd-drawer-body {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
+        overscroll-behavior: contain;
+        padding: 14px 16px 18px 16px;
+        gap: 14px;
+    }
+
+    .bfx-sd-pill-groups {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 12px;
+    }
+
+    html.bfx-no-flex-gap .bfx-sd-pill-groups > * {
+        margin-right: 0;
+        margin-bottom: 12px;
+    }
+
+    .bfx-sd-seg {
+        display: flex;
+        width: 100%;
+        box-sizing: border-box;
+        flex-wrap: nowrap;
+    }
+
+    .bfx-sd-seg-btn {
+        flex: 1 1 0%;
+        height: 38px;
+        padding: 0 6px;
+        font-size: 12.5px;
     }
 
     .bfx-sd-controls-grid {
         grid-template-columns: minmax(0, 1fr);
+        gap: 12px;
     }
 
-    .bfx-sd-drawer {
-        padding: 14px;
+    /* 16px prevents iOS Safari auto-zoom inside Filter Sheet selects and inputs */
+    .bfx-sd-select,
+    .bfx-sd-input,
+    .bfx-sd-region-sel,
+    .bfx-sd-lookup-kind {
+        height: 42px;
+        line-height: 40px;
+        font-size: 16px;
+    }
+
+    .bfx-sd-region-sel {
+        height: 36px;
+        line-height: 34px;
+        font-size: 14px;
+        min-width: 140px;
+    }
+
+    .bfx-sd-era-row {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 6px;
+    }
+
+    html.bfx-no-flex-gap .bfx-sd-era-row > * + * {
+        margin-left: 0;
+        margin-top: 6px;
+    }
+
+    .bfx-sd-era-row .bfx-sd-chips-wrap {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 6px;
+    }
+
+    html.bfx-no-flex-gap .bfx-sd-era-row .bfx-sd-chips-wrap > * {
+        margin-right: 0;
+        margin-bottom: 0;
+    }
+
+    .bfx-sd-era-row .bfx-sd-chip {
+        justify-content: center;
+        height: 36px;
+        padding: 0 6px;
     }
 
     .bfx-sd-prov-scroll {
         flex-wrap: nowrap;
         overflow-x: auto;
-        padding-bottom: 4px;
+        margin-left: -16px;
+        margin-right: -16px;
+        padding: 2px 16px 6px 16px;
         scrollbar-width: none;
         -webkit-overflow-scrolling: touch;
     }
@@ -1413,15 +1802,67 @@ html.bfx-no-flex-gap .bfx-seerr-sim-tile > * + * {
 
     .bfx-sd-prov-scroll .bfx-sd-chip {
         flex-shrink: 0;
+        height: 36px;
+        padding: 0 12px;
+        font-size: 13px;
     }
 
     .bfx-sd-lookup-row {
         flex-direction: column;
         align-items: stretch;
+        gap: 8px;
+    }
+
+    html.bfx-no-flex-gap .bfx-sd-lookup-row > * + * {
+        margin-left: 0;
+        margin-top: 8px;
     }
 
     .bfx-sd-lookup-kind {
         width: 100%;
+    }
+
+    .bfx-sd-lookup-chip {
+        height: 36px;
+        font-size: 13px;
+    }
+
+    .bfx-sd-drawer-foot {
+        flex: none;
+        padding: 10px 16px calc(14px + env(safe-area-inset-bottom, 0px)) 16px;
+        background: rgba(16, 17, 22, 0.98);
+        border-top: 1px solid rgba(255, 255, 255, 0.09);
+    }
+
+    body.bfx-active[data-bfx-preset="oled"] .bfx-sd-drawer-foot {
+        background: rgba(8, 8, 10, 0.98);
+    }
+
+    body.bfx-active[data-bfx-preset="glass"] .bfx-sd-drawer-foot {
+        background: rgba(14, 22, 38, 0.96);
+    }
+
+    body.bfx-active[data-bfx-preset="midnight"] .bfx-sd-drawer-foot {
+        background: rgba(15, 23, 42, 0.98);
+    }
+
+    .bfx-sd-drawer-status {
+        display: none;
+    }
+
+    .bfx-sd-drawer-foot-btns {
+        width: 100%;
+        gap: 8px;
+    }
+
+    .bfx-sd-foot-btn {
+        height: 42px;
+        font-size: 14px;
+        justify-content: center;
+    }
+
+    .bfx-sd-foot-done {
+        flex: 1 1 auto;
     }
 
     .bfx-sd-col-banner {
@@ -1432,6 +1873,78 @@ html.bfx-no-flex-gap .bfx-seerr-sim-tile > * + * {
         font-size: 18px;
     }
 
+    .bfx-sd-loadmore-btn {
+        width: 100%;
+        height: 44px;
+        font-size: 14px;
+    }
+
+    /* Mobile Seerr Detail Modal trailer, cast & similar polish */
+    .bfx-seerr-hero.is-trailer-open {
+        min-height: 215px;
+        padding: 0 !important;
+    }
+
+    .bfx-seerr-trailer-close {
+        height: 36px;
+        padding: 0 14px;
+        font-size: 13px;
+    }
+
+    .bfx-seerr-ext-pill {
+        height: 32px;
+        padding: 0 12px;
+        font-size: 12.5px;
+    }
+
+    .bfx-seerr-entity-chip {
+        padding: 5px 11px;
+        font-size: 12px;
+    }
+
+    .bfx-seerr-cast-strip {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        margin-left: -16px;
+        margin-right: -16px;
+        padding: 2px 16px 6px 16px;
+        scrollbar-width: none;
+        -webkit-overflow-scrolling: touch;
+    }
+
+    .bfx-seerr-cast-strip::-webkit-scrollbar {
+        display: none;
+    }
+
+    .bfx-seerr-cast-chip {
+        flex-shrink: 0;
+        height: 34px;
+        padding: 0 12px 0 5px;
+        font-size: 12.5px;
+    }
+
+    .bfx-seerr-sim-strip {
+        margin-left: -16px;
+        margin-right: -16px;
+        padding: 0 16px 6px 16px;
+        scrollbar-width: none;
+        -webkit-overflow-scrolling: touch;
+    }
+
+    .bfx-seerr-sim-strip::-webkit-scrollbar {
+        display: none;
+    }
+
+    .bfx-sd-detail-head {
+        margin: 20px 0 12px 0;
+        padding-top: 14px;
+        gap: 8px;
+    }
+
+    .bfx-sd-detail-tabs .bfx-sd-chip {
+        height: 32px;
+    }
+
     .bfx-seerr-sub-rat {
         display: none;
     }
@@ -1439,5 +1952,22 @@ html.bfx-no-flex-gap .bfx-seerr-sim-tile > * + * {
     .bfx-seerr-sub-tag {
         font-size: 9px;
         padding: 1px 5px;
+    }
+}
+
+@media (max-width: 520px) {
+    body.bfx-active .streamflix-modal-actions .bfx-seerr-foot-close-btn:not(.hide) {
+        display: none !important;
+    }
+}
+
+@media (max-width: 380px) {
+    .bfx-seerr-card .streamflix-poster-sub {
+        font-size: 10.5px;
+    }
+
+    .bfx-seerr-sub-tag {
+        font-size: 8.5px;
+        padding: 1px 4px;
     }
 }

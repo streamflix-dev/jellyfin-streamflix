@@ -21,7 +21,8 @@
         transition: opacity 0.2s ease;
     }
     html:not(.layout-tv) body.bfx-phone-mode.bfx-mobile-search-focused::after,
-    html:not(.layout-tv) body.bfx-phone-mode.streamflix-modal-open::after {
+    html:not(.layout-tv) body.bfx-phone-mode.streamflix-modal-open::after,
+    html:not(.layout-tv) body.bfx-phone-mode.bfx-sd-filters-sheet-open::after {
         opacity: 0 !important;
     }
     html:not(.layout-tv) body.bfx-phone-mode:has(.streamflix-modal-backdrop:not(.streamflix-modal-leave))::after {
@@ -55,7 +56,8 @@
 
     /* Smoothly tuck dock away while soft keyboard is active in search or a modal sheet is open */
     html:not(.layout-tv) body.bfx-phone-mode.bfx-mobile-search-focused #streamflix-mobile-dock,
-    html:not(.layout-tv) body.bfx-phone-mode.streamflix-modal-open #streamflix-mobile-dock {
+    html:not(.layout-tv) body.bfx-phone-mode.streamflix-modal-open #streamflix-mobile-dock,
+    html:not(.layout-tv) body.bfx-phone-mode.bfx-sd-filters-sheet-open #streamflix-mobile-dock {
         opacity: 0 !important;
         pointer-events: none !important;
         transform: translate(-50%, 22px) !important;
@@ -341,7 +343,7 @@
     html:not(.layout-tv) body.bfx-phone-mode.bfx-mobile-dock-ready:not(.bfx-tv-mode) .streamflix-FilterPills .streamflix-pill[data-cat-id="top10"] {
         display: none !important;
     }
-    html:not(.layout-tv) body.bfx-phone-mode.bfx-mobile-dock-ready:not(.bfx-tv-mode) .streamflix-FilterPills .streamflix-pill {
+    html:not(.layout-tv) body.bfx-phone-mode.bfx-mobile-dock-ready:not(.bfx-tv-mode) .streamflix-FilterPills:not(.bfx-sd-feed-pills) .streamflix-pill {
         padding: 7px 15px !important;
         border-radius: 999px !important;
         border: 1px solid rgba(255, 255, 255, 0.28) !important;
@@ -353,7 +355,7 @@
         font-weight: 600 !important;
         box-shadow: none !important;
     }
-    html:not(.layout-tv) body.bfx-phone-mode.bfx-mobile-dock-ready:not(.bfx-tv-mode) .streamflix-FilterPills .streamflix-pill.active {
+    html:not(.layout-tv) body.bfx-phone-mode.bfx-mobile-dock-ready:not(.bfx-tv-mode) .streamflix-FilterPills:not(.bfx-sd-feed-pills) .streamflix-pill.active {
         background: #ffffff !important;
         border-color: #ffffff !important;
         color: #0b0b0b !important;
@@ -707,10 +709,10 @@ body.bfx-active .streamflix-modal-actions .streamflix-btn-primary:not(.hide) {
 }
 
 /* Top bar rounded-rectangle geometry matching Hero buttons (#36) */
-body.bfx-active .streamflix-FilterPills {
+body.bfx-active .streamflix-FilterPills:not(.bfx-sd-feed-pills) {
     border-radius: 12px !important;
 }
-body.bfx-active .streamflix-FilterPills .streamflix-pill {
+body.bfx-active .streamflix-FilterPills:not(.bfx-sd-feed-pills) .streamflix-pill {
     border-radius: 8px !important;
     transition-property: background-color, color, box-shadow !important;
 }

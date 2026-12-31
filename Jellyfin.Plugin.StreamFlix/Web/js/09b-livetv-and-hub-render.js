@@ -969,6 +969,9 @@
                     } catch (eInitFoc) {}
                 }
             }
+            if (typeof cancelSeerrDiscoverPendingUi === 'function') {
+                cancelSeerrDiscoverPendingUi();
+            }
             bindSearchPageInteractive(mountedPage);
             syncMobileDockState();
             return;

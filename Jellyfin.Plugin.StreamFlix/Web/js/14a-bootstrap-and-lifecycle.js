@@ -993,6 +993,9 @@
             try {
                 fixBrokenJellyfinRoutes();
             } catch (e) {}
+            if (!isOnHomeRoute() && typeof cancelSeerrDiscoverPendingUi === 'function') {
+                cancelSeerrDiscoverPendingUi();
+            }
             scheduleLifecycleTick(0);
         });
         window.addEventListener('popstate', function () { scheduleLifecycleTick(0); });
@@ -1287,6 +1290,12 @@
                     }
                 }
                 syncHeroBleed();
+                if (typeof syncSeerrDiscoverSheetBodyClass === 'function') {
+                    syncSeerrDiscoverSheetBodyClass(Boolean(state.seerrDiscover && state.seerrDiscover.filtersOpen));
+                }
+                if ((window.innerWidth || 1024) > 640 && typeof clearSeerrDiscoverMobileInputFocus === 'function') {
+                    clearSeerrDiscoverMobileInputFocus();
+                }
                 Array.prototype.forEach.call(document.querySelectorAll('#streamflix-cinema-hub .streamflix-carousel-wrap'), updatePaddleState);
             }, 150);
         });
