@@ -352,6 +352,9 @@
     }
 
     function getActiveHeroItems() {
+        if (state.searchQuery || state.browseFilter || (state.libraryBrowser && state.libraryBrowser.active)) {
+            return [];
+        }
         var d = state.hubData;
         var limit = getHeroSlideLimit();
         var cat = state.activeCategory || 'all';
@@ -372,7 +375,7 @@
         if (cat === 'series') {
             return (d.recentSeries && d.recentSeries.length) ? d.recentSeries.slice(0, limit) : (d.heroItems || []).slice(0, limit);
         }
-        if (cat === 'books' || cat === 'collections' || cat === 'mylist' || cat === 'top10' || cat === 'hot' || cat === 'livetv' || cat === 'music' || cat === 'photos' || cat === 'playlists') {
+        if (cat === 'books' || cat === 'collections' || cat === 'mylist' || cat === 'top10' || cat === 'hot' || cat === 'livetv' || cat === 'discover' || cat === 'music' || cat === 'photos' || cat === 'playlists') {
             return [];
         }
         if (d.heroItems && d.heroItems.length) {

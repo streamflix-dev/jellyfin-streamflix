@@ -51,6 +51,16 @@ public static partial class StreamFlixSeerrService
         DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrLower,
     };
 
+    private static readonly Regex SafeImdbIdRegex = new(
+        @"^tt\d{5,12}$",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
+        TimeSpan.FromMilliseconds(100));
+
+    private static readonly Regex SafeYouTubeKeyRegex = new(
+        @"^[A-Za-z0-9_-]{11}$",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant,
+        TimeSpan.FromMilliseconds(100));
+
     private static readonly Regex SafeTmdbImagePathRegex = new(
         @"^/[a-zA-Z0-9._-]+$",
         RegexOptions.Compiled | RegexOptions.CultureInvariant,
@@ -150,7 +160,10 @@ public static partial class StreamFlixSeerrService
         int? TvdbId = null,
         List<SeerrNamedId>? GenreItems = null,
         List<SeerrNamedId>? Studios = null,
-        SeerrNamedId? Collection = null);
+        SeerrNamedId? Collection = null,
+        List<SeerrNamedId>? Cast = null,
+        string? TrailerKey = null,
+        string? ImdbId = null);
 
     public sealed record SeerrRequestEntry(
         int RequestId,
@@ -535,6 +548,7 @@ public static partial class StreamFlixSeerrService
         var backdropUrl = BuildSafeTmdbImageUrl(JsonStr(root, "backdropPath"), "w1280");
 
         int? tvdbId = null;
+        string? imdbId = null;
         if (root.TryGetProperty("externalIds", out var extIds) && extIds.ValueKind == JsonValueKind.Object)
         {
             var extTvdb = JsonInt(extIds, "tvdbId", 0);
@@ -542,7 +556,82 @@ public static partial class StreamFlixSeerrService
             {
                 tvdbId = extTvdb;
             }
+
+            var rawImdb = JsonStr(extIds, "imdbId").Trim();
+            if (SafeImdbIdRegex.IsMatch(rawImdb))
+            {
+                imdbId = rawImdb.ToLowerInvariant();
+            }
         }
+
+        var cast = new List<SeerrNamedId>();
+        if (root.TryGetProperty("credits", out var creditsEl)
+            && creditsEl.ValueKind == JsonValueKind.Object
+            && creditsEl.TryGetProperty("cast", out var castArr)
+            && castArr.ValueKind == JsonValueKind.Array)
+        {
+            var seenCast = new HashSet<int>();
+            foreach (var cEl in castArr.EnumerateArray())
+            {
+                if (JsonBool(cEl, "adult"))
+                {
+                    continue;
+                }
+
+                var cId = JsonInt(cEl, "id", 0);
+                var cName = JsonStr(cEl, "name").Trim();
+                if (cId <= 0 || string.IsNullOrEmpty(cName) || !seenCast.Add(cId))
+                {
+                    continue;
+                }
+
+                var cImg = BuildSafeTmdbImageUrl(JsonStr(cEl, "profilePath"), "w185");
+                cast.Add(new SeerrNamedId(cId, cName, string.IsNullOrEmpty(cImg) ? null : cImg));
+                if (cast.Count >= 8)
+                {
+                    break;
+                }
+            }
+        }
+
+        string? trailerKey = null;
+        string? teaserKey = null;
+        string? fallbackVideoKey = null;
+        if (root.TryGetProperty("relatedVideos", out var rvArr) && rvArr.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var vEl in rvArr.EnumerateArray())
+            {
+                var site = JsonStr(vEl, "site").Trim();
+                if (!string.Equals(site, "YouTube", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                var key = JsonStr(vEl, "key").Trim();
+                if (!SafeYouTubeKeyRegex.IsMatch(key))
+                {
+                    continue;
+                }
+
+                var vType = JsonStr(vEl, "type").Trim();
+                if (string.Equals(vType, "Trailer", StringComparison.OrdinalIgnoreCase))
+                {
+                    trailerKey = key;
+                    break;
+                }
+
+                if (teaserKey == null && string.Equals(vType, "Teaser", StringComparison.OrdinalIgnoreCase))
+                {
+                    teaserKey = key;
+                }
+                else if (fallbackVideoKey == null)
+                {
+                    fallbackVideoKey = key;
+                }
+            }
+        }
+
+        trailerKey ??= teaserKey ?? fallbackVideoKey;
 
         var mediaStatus = 1;
         var mediaStatus4k = 1;
@@ -676,6 +765,9 @@ public static partial class StreamFlixSeerrService
             TvdbId: tvdbId,
             GenreItems: genreItems,
             Studios: studios,
-            Collection: collection);
+            Collection: collection,
+            Cast: cast,
+            TrailerKey: trailerKey,
+            ImdbId: imdbId);
     }
 }

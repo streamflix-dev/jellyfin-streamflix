@@ -593,6 +593,56 @@
         return (typeof rawId === 'string' && /^[a-f0-9]{32}$/i.test(rawId.trim())) ? rawId.trim() : '';
     }
 
+    function resolveSeerrLocalJellyfinId(sItem) {
+        if (!sItem) {
+            return '';
+        }
+        var direct = normalizeVerifiedJfId(sItem.jellyfinMediaId);
+        if (direct) {
+            return direct;
+        }
+        var d = state.hubData;
+        if (!d) {
+            return '';
+        }
+        var isTv = String(sItem.mediaType || '').toLowerCase() === 'tv';
+        var tmdbStr = sItem.tmdbId ? String(Number(sItem.tmdbId)) : '';
+        var pools = isTv
+            ? [d.allSeries || [], d.recentSeries || []]
+            : [d.allMovies || [], d.recentMovies || []];
+        var lowTitle = String(sItem.title || '').trim().toLowerCase();
+        var itemYear = String(sItem.year || '').trim();
+        var allowTitleMatch = Number(sItem.mediaStatus) === 5 && Boolean(lowTitle);
+        var titleFallback = '';
+        for (var p = 0; p < pools.length; p++) {
+            var arr = pools[p];
+            for (var i = 0; i < arr.length; i++) {
+                var it = arr[i];
+                if (!it || !it.Id) {
+                    continue;
+                }
+                var pTmdb = it.ProviderIds
+                    ? String(it.ProviderIds.Tmdb || it.ProviderIds.tmdb || it.ProviderIds.TMDB || '').trim()
+                    : '';
+                if (tmdbStr && pTmdb) {
+                    if (pTmdb === tmdbStr) {
+                        var normHit = normalizeVerifiedJfId(normalizeGuid(it.Id));
+                        if (normHit) {
+                            return normHit;
+                        }
+                    }
+                    continue;
+                }
+                if (allowTitleMatch && !pTmdb && !titleFallback && itemYear && it.ProductionYear
+                    && String(it.Name || '').trim().toLowerCase() === lowTitle
+                    && String(it.ProductionYear) === itemYear) {
+                    titleFallback = normalizeVerifiedJfId(normalizeGuid(it.Id));
+                }
+            }
+        }
+        return titleFallback;
+    }
+
     function buildSeerrCardHtml(sItem) {
         var posterUrl = (typeof sItem.posterUrl === 'string' && /^https:\/\//i.test(sItem.posterUrl.trim())) ? sItem.posterUrl.trim() : '';
         var rawSt = Number(sItem.mediaStatus) || 1;
@@ -602,8 +652,8 @@
             : null;
         var customLbl = typeof sItem.statusLabel === 'string' ? sItem.statusLabel.trim() : '';
         var isDownloading = rawDl !== null || /^downloading/i.test(customLbl);
-        var isAvailable = status === 5;
-        var verifiedJfId = normalizeVerifiedJfId(sItem.jellyfinMediaId);
+        var verifiedJfId = resolveSeerrLocalJellyfinId(sItem);
+        var isAvailable = status === 5 || Boolean(verifiedJfId && status === 1);
         var isPending = !isAvailable && (status === 2 || status === 3 || isDownloading);
         var isPartial = !isAvailable && status === 4;
         var isTv = String(sItem.mediaType || '').toLowerCase() === 'tv';
@@ -654,7 +704,7 @@
                     : (isTv ? 'Choose seasons to request' : '1-click request via Seerr')));
 
         var subTagText = isAvailable
-            ? 'Available'
+            ? (verifiedJfId ? 'Watch' : 'Available')
             : (isDownloading
                 ? (rawDl !== null && rawDl > 0 ? ('DL ' + rawDl + '%') : 'Downloading')
                 : (isPending ? 'Requested' : (isPartial ? 'Partial' : 'Request')));
@@ -662,7 +712,16 @@
         var typeLabel = isTv ? 'Series' : 'Movie';
         var metaText = [sItem.year ? String(sItem.year) : '', typeLabel].filter(Boolean).join(' · ');
         var rating = sItem.rating ? Number(sItem.rating).toFixed(1) : '';
-        var subLeft = [sItem.year ? String(sItem.year) : '', isTv ? 'TV' : 'Movie'].filter(Boolean).join(' · ');
+        var subLeftHtml = '';
+        if (sItem.year && rating && Number(rating) > 0) {
+            subLeftHtml = escapeHtml(String(sItem.year)) + '<span class="bfx-seerr-sub-rat"> · ★ ' + escapeHtml(rating) + '</span>';
+        } else if (sItem.year) {
+            subLeftHtml = escapeHtml(String(sItem.year));
+        } else if (rating && Number(rating) > 0) {
+            subLeftHtml = '★ ' + escapeHtml(rating);
+        } else {
+            subLeftHtml = escapeHtml(typeLabel);
+        }
 
         return ''
             + '<div class="streamflix-poster-card bfx-seerr-card" data-seerr-key="' + escapeHtml(key) + '" tabindex="0" role="button" aria-label="' + escapeHtml(sItem.title + ' (' + cornerTitle + ')') + '">'
@@ -691,7 +750,7 @@
             + '  </div>'
             + '  <div class="streamflix-poster-footer">'
             + '    <div class="streamflix-poster-name">' + escapeHtml(sItem.title) + '</div>'
-            + '    <div class="streamflix-poster-sub"><span>' + escapeHtml(subLeft) + '</span><span class="bfx-seerr-sub-tag ' + statusCls + '">' + escapeHtml(subTagText) + '</span></div>'
+            + '    <div class="streamflix-poster-sub"><span>' + subLeftHtml + '</span><span class="bfx-seerr-sub-tag ' + statusCls + '">' + escapeHtml(subTagText) + '</span></div>'
             + '  </div>'
             + '</div>';
     }
@@ -705,8 +764,9 @@
             ev.stopPropagation();
             var actBtn = ev.target && ev.target.closest ? ev.target.closest('[data-seerr-act]') : null;
             var act = actBtn ? actBtn.getAttribute('data-seerr-act') : '';
-            var jfId = normalizeVerifiedJfId(sItem.jellyfinMediaId);
-            if (act === 'open-jf' || (!act && Number(sItem.mediaStatus) === 5 && jfId)) {
+            var jfId = resolveSeerrLocalJellyfinId(sItem);
+            var normSt = Number(sItem.mediaStatus) === 7 ? 1 : (Number(sItem.mediaStatus) || 1);
+            if (act === 'open-jf' || (!act && (normSt === 5 || Boolean(jfId && normSt === 1)) && jfId)) {
                 if (jfId && typeof openHeroDetailModalById === 'function') {
                     ev.preventDefault();
                     openHeroDetailModalById(jfId);
@@ -723,8 +783,9 @@
         card.addEventListener('keydown', function (ev) {
             if ((ev.key === 'Enter' || ev.key === ' ') && ev.target === card) {
                 ev.preventDefault();
-                var jfIdK = normalizeVerifiedJfId(sItem.jellyfinMediaId);
-                if (Number(sItem.mediaStatus) === 5 && jfIdK && typeof openHeroDetailModalById === 'function') {
+                var jfIdK = resolveSeerrLocalJellyfinId(sItem);
+                var normStK = Number(sItem.mediaStatus) === 7 ? 1 : (Number(sItem.mediaStatus) || 1);
+                if ((normStK === 5 || Boolean(jfIdK && normStK === 1)) && jfIdK && typeof openHeroDetailModalById === 'function') {
                     openHeroDetailModalById(jfIdK);
                     return;
                 }

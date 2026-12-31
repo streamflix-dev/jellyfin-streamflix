@@ -119,12 +119,13 @@ export function runPasskeysAndWave1Checks() {
     const js08b = readJs('08b-search-and-hub-cards.js');
     const js09a = readJs('09a-smart-collections-and-catalog.js');
     const js09b = readJs('09b-livetv-and-hub-render.js');
+    const js09c = readJs('09c-hero-billboard-and-trailers.js');
     const js11 = readJs('11-media-detail-modal.js');
     const js12 = readJs('12-guest-passes-seerr-and-devices.js');
     const js12f = readJs('12f-seerr-discover.js');
     const css08g = readCss('08g-seerr-discover.css');
     for (const [name, src] of [
-        ['01a', js01a], ['01b', js01b], ['02', js02], ['03', js03], ['04', js04], ['08b', js08b], ['09a', js09a], ['09b', js09b], ['11', js11], ['12', js12], ['12f', js12f], ['13', js13],
+        ['01a', js01a], ['01b', js01b], ['02', js02], ['03', js03], ['04', js04], ['08b', js08b], ['09a', js09a], ['09b', js09b], ['09c', js09c], ['11', js11], ['12', js12], ['12f', js12f], ['13', js13],
         ['cfg01', cfgJs01], ['cfg02', cfgJs02], ['cfg03', cfgJs03], ['cfg04', cfgJs04]
     ]) {
         const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/'(?:[^'\\\n]|\\.)*'/g, "''");
@@ -137,13 +138,15 @@ export function runPasskeysAndWave1Checks() {
     assert.ok(js01b.includes("nav_discover: 'Discover'"), '01b i18n missing nav_discover');
     assert.ok(js02.includes('resetSeerrDiscoverState()'), '02 sync must reset Seerr Discover state on session switch');
     assert.ok((js03.match(/resetSeerrDiscoverState\(\)/g) || []).length >= 2, '03 auth must reset Seerr Discover state on both sign-out and profile activation');
-    assert.ok(js08b.includes('var isAvailable = status === 5;') && js08b.includes("act === 'open-jf'"), '08b Seerr cards must distinguish status === 5 Available titles with Watch/Open-in-Library action');
+    assert.ok(js08b.includes('function resolveSeerrLocalJellyfinId(') && js08b.includes('status === 5') && js08b.includes("act === 'open-jf'"), '08b Seerr cards must resolve local Jellyfin IDs and distinguish Available titles with Watch/Open-in-Library action');
     assert.ok(js09a.includes("id: 'discover'") && js09b.includes("cat === 'discover'"), '09a/09b must conditionally wire Discover nav pill and hub view');
+    assert.ok(js09a.includes("cat === 'discover'") && js09a.includes('state.searchQuery || state.browseFilter'), '09a getActiveHeroItems must return empty on Discover, Search, and filter views so Home hero never overlaps Discover');
+    assert.ok(js09b.includes('stopHeroVideoPreview(false)') && js09c.includes("hero.style.setProperty('display', 'none', 'important')") && js09c.includes("hero.style.setProperty('display', 'flex', '')"), '09b/09c must halt hero timers, force-hide #streamflix-hero-billboard when showHero is false, and clear !important priority when restoring Home hero');
     assert.ok(js11.includes('id="streamflix-detail-seerr-similar-section"') && js11.includes('loadSeerrSimilarSectionForDetailModal('), '11 Detail Modal must render per-TMDB-ID Seerr similar shelf');
-    assert.ok(js12.includes('data-seerr-disc-col') && js12.includes('data-seerr-disc-genre') && js12.includes('applySeerrDiscoverStatusUpdate('), '12 Seerr modal must wire clickable per-ID chips and sync Discover card status');
-    assert.ok(js12f.includes('function isSeerrDiscoverAllowed()') && js12f.includes('function buildSeerrDiscoverHubHtml()') && js12f.includes('function loadSeerrSimilarSectionForDetailModal('), '12f must export Seerr Discover hub and detail similar helpers');
-    assert.ok(css08g.includes('.bfx-seerr-icon-badge.is-available') && css08g.includes('html.bfx-no-flex-gap'), '08g CSS must style Available badges and include Chromium 83 flex-gap fallbacks');
+    assert.ok(js12.includes('data-seerr-disc-col') && js12.includes('data-seerr-disc-genre') && js12.includes('data-seerr-disc-person') && js12.includes('bfx-seerr-trailer-btn') && js12.includes('data-seerr-sim-idx') && js12.includes('applySeerrDiscoverStatusUpdate(') && js12.includes('buildYouTubeRelaySrc'), '12 Seerr modal must wire clickable per-ID/cast chips, inline relay trailer stage, recommendations strip, and sync Discover card status');
+    assert.ok(js12f.includes('function isSeerrDiscoverAllowed()') && js12f.includes('function buildSeerrDiscoverHubHtml()') && js12f.includes('function loadSeerrSimilarSectionForDetailModal(') && js12f.includes('function isDiscoverTvContext(') && js12f.includes('bfx-sd-spotlight') && js12f.includes('data-sd-qgenre') && js12f.includes('data-sd-rating') && js12f.includes('data-sd-era-from') && js12f.includes('value="network"') && js12f.includes('sd.queryDraft'), '12f must export redesigned Discover hub (Spotlight, quick genres, segmented filters, TV networks, debounced queryDraft) and detail similar helpers');
+    assert.ok(css08g.includes('.bfx-seerr-icon-badge.is-available') && css08g.includes('.bfx-sd-spotlight') && css08g.includes('.bfx-seerr-hero.is-trailer-open .streamflix-detail-close') && css08g.includes('html.bfx-no-flex-gap'), '08g CSS must style Spotlight, Available badges, trailer close z-index, and Chromium 83 flex-gap fallbacks');
     assert.doesNotMatch(css08g, /:hover\s*,\s*:focus-visible|:not\([^)]*,/, '08g CSS must stay strict legacy CSS3');
 
-    console.log('[PASS] Passkeys & Wave 1 + Seerr Discover (#75) checks (error-code parity, Account Menu minimalism, Sign-In Gate/Settings/Admin wiring, Base64URL/secure-context VM, Discover hub/per-ID chips, legacy CSS3 & ES5) verified');
+    console.log('[PASS] Passkeys & Wave 1 + Seerr Discover (#75) checks (error-code parity, Account Menu minimalism, Sign-In Gate/Settings/Admin wiring, Base64URL/secure-context VM, Discover hub/Spotlight/hero-isolation/per-ID chips, legacy CSS3 & ES5) verified');
 }

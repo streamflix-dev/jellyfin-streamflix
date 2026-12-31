@@ -8,6 +8,8 @@
     var seerrFiltersAbort = null;
     var seerrLookupAbort = null;
     var seerrLookupTimer = null;
+    var seerrQueryDebounceTimer = null;
+    var seerrSpotlightTimer = null;
 
     var SEERR_WATCH_REGIONS = [
         { code: 'US', label: 'United States' },
@@ -25,12 +27,33 @@
         { code: 'KR', label: 'South Korea' }
     ];
 
+    var SEERR_ERA_PRESETS = [
+        { id: '2020s', label: '2020s', from: '2020', to: '2029' },
+        { id: '2010s', label: '2010s', from: '2010', to: '2019' },
+        { id: '2000s', label: '2000s', from: '2000', to: '2009' },
+        { id: 'classic', label: 'Classic', from: '1950', to: '1999' }
+    ];
+
     function isSeerrDiscoverAllowed() {
         return Boolean(
             isCurrentProfileSeerrAllowed()
             && state.config
             && state.config.enableSeerrDiscover !== false
         );
+    }
+
+    function formatDiscoverCount(n) {
+        var num = Number(n) || 0;
+        if (num <= 0) {
+            return '';
+        }
+        if (num >= 20000) {
+            return '20,000+';
+        }
+        if (num >= 10000) {
+            return '10,000+';
+        }
+        return String(num).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
     }
 
     function createDefaultSeerrDiscoverState() {
@@ -61,12 +84,14 @@
             keywords: [],
             keywordLabels: {},
             query: '',
+            queryDraft: '',
             page: 1,
             totalPages: 1,
             totalResults: 0,
             mappedToSeerrUser: false,
             results: [],
             shelves: [],
+            spotlightIdx: 0,
             collectionName: '',
             collectionOverview: '',
             collectionBackdropUrl: '',
@@ -93,8 +118,16 @@
         return state.seerrDiscover;
     }
 
+    function stopSeerrSpotlightTimer() {
+        if (seerrSpotlightTimer) {
+            clearInterval(seerrSpotlightTimer);
+            seerrSpotlightTimer = null;
+        }
+    }
+
     function cancelSeerrDiscoverPendingUi() {
         seerrLookupReqSeq++;
+        stopSeerrSpotlightTimer();
         if (seerrLookupAbort) {
             try { seerrLookupAbort.abort(); } catch (eLa) {}
             seerrLookupAbort = null;
@@ -102,6 +135,10 @@
         if (seerrLookupTimer) {
             clearTimeout(seerrLookupTimer);
             seerrLookupTimer = null;
+        }
+        if (seerrQueryDebounceTimer) {
+            clearTimeout(seerrQueryDebounceTimer);
+            seerrQueryDebounceTimer = null;
         }
     }
 
@@ -155,17 +192,29 @@
             if (nextType === 'tv') {
                 sd.studioId = 0;
                 sd.studioLabel = '';
-                if (sd.sortBy === 'title.asc' || sd.sortBy === 'title.desc') {
+                if (sd.lookupKind === 'studio') {
+                    sd.lookupKind = 'network';
+                }
+                if (sd.sortBy === 'original_title.asc' || sd.sortBy === 'title.asc') {
+                    sd.sortBy = 'original_name.asc';
+                } else if (sd.sortBy === 'original_title.desc' || sd.sortBy === 'title.desc' || sd.sortBy === 'revenue.desc') {
                     sd.sortBy = 'popularity.desc';
-                } else if (sd.sortBy === 'release_date.desc') {
+                } else if (sd.sortBy === 'release_date.desc' || sd.sortBy === 'primary_release_date.desc') {
                     sd.sortBy = 'first_air_date.desc';
-                } else if (sd.sortBy === 'release_date.asc') {
+                } else if (sd.sortBy === 'release_date.asc' || sd.sortBy === 'primary_release_date.asc') {
                     sd.sortBy = 'first_air_date.asc';
                 }
             } else {
                 sd.networkId = 0;
                 sd.networkLabel = '';
-                if (sd.sortBy === 'first_air_date.desc') {
+                if (sd.lookupKind === 'network') {
+                    sd.lookupKind = 'studio';
+                }
+                if (sd.sortBy === 'original_name.asc') {
+                    sd.sortBy = 'original_title.asc';
+                } else if (sd.sortBy === 'original_name.desc') {
+                    sd.sortBy = 'original_title.desc';
+                } else if (sd.sortBy === 'first_air_date.desc') {
                     sd.sortBy = 'release_date.desc';
                 } else if (sd.sortBy === 'first_air_date.asc') {
                     sd.sortBy = 'release_date.asc';
@@ -227,7 +276,15 @@
         );
     }
 
+    function isDiscoverTvContext(sd) {
+        if (!sd) {
+            return false;
+        }
+        return sd.feed === 'tv' || sd.feed === 'upcoming_tv' || (sd.feed !== 'movies' && sd.feed !== 'overview' && sd.mediaType === 'tv');
+    }
+
     function clearSeerrDiscoverFiltersOnly(sd) {
+        sd.mediaType = 'movie';
         sd.sortBy = 'popularity.desc';
         sd.genres = [];
         sd.genreLabels = {};
@@ -251,6 +308,7 @@
         sd.keywords = [];
         sd.keywordLabels = {};
         sd.query = '';
+        sd.queryDraft = '';
         sd.page = 1;
         sd.collectionName = '';
         sd.collectionOverview = '';
@@ -277,6 +335,35 @@
             out = out.concat(sd.detailSimilarPool);
         }
         return out;
+    }
+
+    function getSeerrSpotlightItems(sd) {
+        if (!sd || !Array.isArray(sd.shelves) || !sd.shelves.length) {
+            return [];
+        }
+        var pool = [];
+        var seen = {};
+        for (var i = 0; i < sd.shelves.length && pool.length < 6; i++) {
+            var sh = sd.shelves[i];
+            if (!sh || !Array.isArray(sh.items)) {
+                continue;
+            }
+            for (var j = 0; j < sh.items.length && pool.length < 6; j++) {
+                var it = sh.items[j];
+                if (!it || !it.tmdbId || !it.title) {
+                    continue;
+                }
+                if (typeof it.backdropUrl !== 'string' || !/^https:\/\//i.test(it.backdropUrl)) {
+                    continue;
+                }
+                var k = (it.mediaType || 'movie') + ':' + it.tmdbId;
+                if (!seen[k]) {
+                    seen[k] = true;
+                    pool.push(it);
+                }
+            }
+        }
+        return pool;
     }
 
     function applySeerrDiscoverStatusUpdate(tmdbId, isTv, nextStatus, nextLabel) {
@@ -306,6 +393,15 @@
                     syncList(sh.items);
                 }
             });
+        }
+        // Keep spotlight CTA in sync if currently displayed
+        var spotEl = document.getElementById('bfx-sd-spotlight');
+        if (spotEl && state.activeCategory === 'discover') {
+            var spotItems = getSeerrSpotlightItems(sd);
+            var activeSpot = spotItems.length ? spotItems[sd.spotlightIdx % spotItems.length] : null;
+            if (activeSpot && Number(activeSpot.tmdbId) === Number(tmdbId) && (String(activeSpot.mediaType || '').toLowerCase() === 'tv') === Boolean(isTv)) {
+                renderSeerrSpotlightInto(spotEl, sd);
+            }
         }
     }
 
@@ -342,7 +438,7 @@
                 if (res && typeof res === 'object') {
                     sd.filtersData = res;
                 }
-                if (state.activeCategory === 'discover' && sd.filtersOpen) {
+                if (state.activeCategory === 'discover') {
                     renderSeerrDiscoverPreservingFocus();
                 }
             })
@@ -472,6 +568,7 @@
             sd.results = [];
             sd.shelves = [];
             sd.totalResults = 0;
+            sd.spotlightIdx = 0;
         }
         renderSeerrDiscoverPreservingFocus();
 
@@ -549,13 +646,13 @@
             if (patch.sortBy) { sd.sortBy = patch.sortBy; }
             if (Array.isArray(patch.genres)) { sd.genres = patch.genres.slice(); }
             if (patch.genreLabels && typeof patch.genreLabels === 'object') { sd.genreLabels = patch.genreLabels; }
-            if (patch.studioId) { sd.studioId = Number(patch.studioId) || 0; sd.studioLabel = patch.studioLabel || ('Studio #' + sd.studioId); sd.feed = 'movies'; sd.mediaType = 'movie'; }
-            if (patch.networkId) { sd.networkId = Number(patch.networkId) || 0; sd.networkLabel = patch.networkLabel || ('Network #' + sd.networkId); sd.feed = 'tv'; sd.mediaType = 'tv'; }
+            if (patch.studioId) { sd.studioId = Number(patch.studioId) || 0; sd.studioLabel = patch.studioLabel || ('Studio #' + sd.studioId); sd.feed = 'movies'; sd.mediaType = 'movie'; sd.lookupKind = 'studio'; }
+            if (patch.networkId) { sd.networkId = Number(patch.networkId) || 0; sd.networkLabel = patch.networkLabel || ('Network #' + sd.networkId); sd.feed = 'tv'; sd.mediaType = 'tv'; sd.lookupKind = 'network'; }
             if (patch.personId) { sd.personId = Number(patch.personId) || 0; sd.personLabel = patch.personLabel || ('Person #' + sd.personId); sd.feed = 'movies'; }
             if (patch.collectionId) { sd.collectionId = Number(patch.collectionId) || 0; sd.collectionLabel = patch.collectionLabel || ('Collection #' + sd.collectionId); sd.feed = 'movies'; sd.mediaType = 'movie'; }
             if (Array.isArray(patch.keywords)) { sd.keywords = patch.keywords.slice(); }
             if (patch.keywordLabels && typeof patch.keywordLabels === 'object') { sd.keywordLabels = patch.keywordLabels; }
-            if (patch.query) { sd.query = String(patch.query).trim(); }
+            if (patch.query) { sd.query = String(patch.query).trim(); sd.queryDraft = sd.query; }
         }
         state.activeCategory = 'discover';
         state.searchQuery = '';
@@ -655,6 +752,7 @@
                     return;
                 }
                 if (k === 'studio') {
+                    resetTypeBoundDiscoverFilters(sd, 'movie');
                     sd.studioId = idNum;
                     sd.studioLabel = name || ('Studio #' + idNum);
                     sd.networkId = 0;
@@ -664,7 +762,17 @@
                     sd.collectionId = 0;
                     sd.collectionLabel = '';
                     sd.feed = 'movies';
-                    sd.mediaType = 'movie';
+                } else if (k === 'network') {
+                    resetTypeBoundDiscoverFilters(sd, 'tv');
+                    sd.networkId = idNum;
+                    sd.networkLabel = name || ('Network #' + idNum);
+                    sd.studioId = 0;
+                    sd.studioLabel = '';
+                    sd.personId = 0;
+                    sd.personLabel = '';
+                    sd.collectionId = 0;
+                    sd.collectionLabel = '';
+                    sd.feed = 'tv';
                 } else if (k === 'person') {
                     sd.personId = idNum;
                     sd.personLabel = name || ('Person #' + idNum);
@@ -683,12 +791,13 @@
                         sd.keywordLabels[idNum] = name || ('Keyword #' + idNum);
                     }
                     if (sd.feed === 'overview' || sd.feed === 'trending' || sd.feed === 'watchlist') {
-                        sd.feed = sd.mediaType === 'tv' ? 'tv' : 'movies';
+                        sd.feed = isDiscoverTvContext(sd) ? 'tv' : 'movies';
                     }
                 }
                 sd.lookupQuery = '';
                 sd.lookupResults = [];
                 sd.query = '';
+                sd.queryDraft = '';
                 loadSeerrDiscoverPage(false);
             });
         });
@@ -756,7 +865,7 @@
             addChip('runtime', sd.runtimePreset, rtMap[sd.runtimePreset] || sd.runtimePreset);
         }
         if (sd.availability === 'requestable') {
-            addChip('availability', 'requestable', 'Requestable Only');
+            addChip('availability', 'requestable', 'Not in Library');
         }
         if (sd.sortBy && sd.sortBy !== 'popularity.desc') {
             var sortLabels = {
@@ -765,7 +874,9 @@
                 'first_air_date.desc': 'Newest First',
                 'release_date.asc': 'Oldest First',
                 'first_air_date.asc': 'Oldest First',
-                'title.asc': 'Title A–Z'
+                'original_title.asc': 'Title A–Z',
+                'original_name.asc': 'Title A–Z',
+                'revenue.desc': 'Box Office'
             };
             addChip('sort', sd.sortBy, 'Sort: ' + (sortLabels[sd.sortBy] || sd.sortBy));
         }
@@ -778,11 +889,153 @@
             + '</div>';
     }
 
+    function buildSeerrQuickGenreStripHtml(sd) {
+        if (!sd || sd.query || sd.collectionId > 0 || sd.personId > 0 || sd.feed === 'watchlist') {
+            return '';
+        }
+        var fd = sd.filtersData;
+        var isTv = isDiscoverTvContext(sd);
+        var list = fd ? ((isTv ? fd.tvGenres : fd.movieGenres) || []) : [];
+        if (!list.length) {
+            return '';
+        }
+        var hasGenre = Array.isArray(sd.genres) && sd.genres.length > 0;
+        return ''
+            + '<div class="bfx-sd-genre-strip" role="navigation" aria-label="Quick genre filter">'
+            + '  <button type="button" class="bfx-sd-gchip' + (!hasGenre ? ' is-active' : '') + '" data-sd-qgenre="0">All Genres</button>'
+            + list.slice(0, 18).map(function (g) {
+                var active = hasGenre && sd.genres.indexOf(Number(g.id)) !== -1;
+                return '<button type="button" class="bfx-sd-gchip' + (active ? ' is-active' : '') + '" data-sd-qgenre="' + escapeHtml(String(g.id)) + '" data-sd-genre-name="' + escapeHtml(g.name || '') + '">' + escapeHtml(g.name || '') + '</button>';
+            }).join('')
+            + '</div>';
+    }
+
+    function buildSeerrSpotlightInnerHtml(sd) {
+        var items = getSeerrSpotlightItems(sd);
+        if (!items.length) {
+            return '';
+        }
+        var idx = ((sd.spotlightIdx || 0) % items.length + items.length) % items.length;
+        var item = items[idx];
+        var isTv = String(item.mediaType || '').toLowerCase() === 'tv';
+        var rawSt = Number(item.mediaStatus) || 1;
+        var status = rawSt === 7 ? 1 : rawSt;
+        var verifiedJfId = typeof resolveSeerrLocalJellyfinId === 'function' ? resolveSeerrLocalJellyfinId(item) : normalizeVerifiedJfId(item.jellyfinMediaId);
+        var isAvailable = status === 5 || Boolean(verifiedJfId && status === 1);
+        var isPending = !isAvailable && (status === 2 || status === 3);
+        var isPartial = !isAvailable && status === 4;
+        var rating = item.rating ? Number(item.rating).toFixed(1) : '';
+        var bgSafe = safeCssUrl(item.backdropUrl || '');
+        var isKids = typeof isKidsProfileActive === 'function' && isKidsProfileActive();
+
+        var primaryLabel = isAvailable
+            ? (verifiedJfId ? 'Watch in Library' : 'Available in Seerr')
+            : (isPending
+                ? 'Requested'
+                : (isTv ? (isPartial ? 'Request More Seasons' : 'Request Series') : 'Request Movie'));
+        var primaryIcon = isAvailable ? (verifiedJfId ? 'play' : 'check') : (isPending ? 'check' : 'plus');
+        var primaryAct = (isAvailable && verifiedJfId)
+            ? 'watch'
+            : ((!isTv && status === 1 && !isPending) ? 'quick-request' : 'details');
+        var primaryCls = isAvailable ? 'is-available' : (isPending ? 'is-pending' : '');
+
+        var statusBadgeCls = isAvailable ? 'is-available' : (isPending ? 'is-pending' : (isPartial ? 'is-partial' : 'is-requestable'));
+        var statusBadgeText = isAvailable ? 'Available' : (isPending ? 'Requested' : (isPartial ? 'Partially Available' : 'Requestable'));
+
+        return ''
+            + (bgSafe ? '<div class="bfx-sd-spot-bg" style="background-image:url(\'' + escapeHtml(bgSafe) + '\');" aria-hidden="true"></div>' : '')
+            + '<div class="bfx-sd-spot-scrim" aria-hidden="true"></div>'
+            + '<div class="bfx-sd-spot-content">'
+            + '  <div class="bfx-sd-spot-badges">'
+            + '    <span class="bfx-sd-spot-kicker">' + icon('seerrIcon') + '<span>' + (isKids ? 'FEATURED FAMILY' : 'TRENDING ON SEERR') + '</span></span>'
+            + '    <span class="bfx-seerr-type">' + (isTv ? 'SERIES' : 'MOVIE') + '</span>'
+            + '    <span class="bfx-seerr-badge ' + statusBadgeCls + '">' + escapeHtml(statusBadgeText) + '</span>'
+            + '  </div>'
+            + '  <h2 class="bfx-sd-spot-title">' + escapeHtml(item.title || '') + '</h2>'
+            + '  <div class="bfx-sd-spot-meta">'
+            + (rating ? '<span class="streamflix-hero-rating">' + icon('star') + escapeHtml(rating) + '</span>' : '')
+            + (item.year ? '<span>' + escapeHtml(String(item.year)) + '</span>' : '')
+            + '  </div>'
+            + (item.overview ? '<p class="bfx-sd-spot-overview">' + escapeHtml(item.overview) + '</p>' : '')
+            + '  <div class="bfx-sd-spot-actions">'
+            + '    <button type="button" class="streamflix-btn-primary bfx-sd-spot-cta ' + primaryCls + '" data-sd-spot-act="' + primaryAct + '">' + icon(primaryIcon) + '<span>' + escapeHtml(primaryLabel) + '</span></button>'
+            + '    <button type="button" class="streamflix-ghost-btn bfx-sd-spot-info" data-sd-spot-act="details">' + icon('info') + '<span>Details</span></button>'
+            + '  </div>'
+            + '</div>'
+            + (items.length > 1
+                ? ('<div class="bfx-sd-spot-nav">'
+                    + '  <button type="button" class="bfx-sd-spot-arrow" data-sd-spot-step="-1" aria-label="Previous featured title">' + icon('chevronLeft') + '</button>'
+                    + '  <div class="bfx-sd-spot-dots">'
+                    + items.map(function (_, dIdx) {
+                        return '<button type="button" class="bfx-sd-spot-dot' + (dIdx === idx ? ' is-active' : '') + '" data-sd-spot-dot="' + dIdx + '" aria-label="Slide ' + (dIdx + 1) + '"></button>';
+                    }).join('')
+                    + '  </div>'
+                    + '  <button type="button" class="bfx-sd-spot-arrow" data-sd-spot-step="1" aria-label="Next featured title">' + icon('chevronRight') + '</button>'
+                    + '</div>')
+                : '');
+    }
+
+    function renderSeerrSpotlightInto(spotEl, sd) {
+        if (!spotEl) {
+            return;
+        }
+        var items = getSeerrSpotlightItems(sd);
+        if (!items.length) {
+            spotEl.innerHTML = '';
+            return;
+        }
+        var activeEl = document.activeElement;
+        var focusStep = (activeEl && spotEl.contains(activeEl)) ? activeEl.getAttribute('data-sd-spot-step') : null;
+        var focusDot = (activeEl && spotEl.contains(activeEl)) ? activeEl.getAttribute('data-sd-spot-dot') : null;
+        spotEl.innerHTML = buildSeerrSpotlightInnerHtml(sd);
+        var idx = ((sd.spotlightIdx || 0) % items.length + items.length) % items.length;
+        var activeItem = items[idx];
+        var ctaBtn = spotEl.querySelector('[data-sd-spot-act]');
+        Array.prototype.forEach.call(spotEl.querySelectorAll('[data-sd-spot-act]'), function (btn) {
+            btn.addEventListener('click', function () {
+                var act = btn.getAttribute('data-sd-spot-act');
+                if (act === 'watch') {
+                    var jfId = typeof resolveSeerrLocalJellyfinId === 'function' ? resolveSeerrLocalJellyfinId(activeItem) : normalizeVerifiedJfId(activeItem.jellyfinMediaId);
+                    if (jfId && typeof openHeroDetailModalById === 'function') {
+                        openHeroDetailModalById(jfId);
+                        return;
+                    }
+                } else if (act === 'quick-request' && typeof quickRequestSeerrMovie === 'function') {
+                    quickRequestSeerrMovie(activeItem);
+                    return;
+                }
+                openSeerrRequestModal(activeItem);
+            });
+        });
+        Array.prototype.forEach.call(spotEl.querySelectorAll('[data-sd-spot-step]'), function (btn) {
+            btn.addEventListener('click', function () {
+                var delta = parseInt(btn.getAttribute('data-sd-spot-step'), 10) || 1;
+                sd.spotlightIdx = (idx + delta + items.length) % items.length;
+                renderSeerrSpotlightInto(spotEl, sd);
+            });
+        });
+        Array.prototype.forEach.call(spotEl.querySelectorAll('[data-sd-spot-dot]'), function (btn) {
+            btn.addEventListener('click', function () {
+                sd.spotlightIdx = parseInt(btn.getAttribute('data-sd-spot-dot'), 10) || 0;
+                renderSeerrSpotlightInto(spotEl, sd);
+            });
+        });
+        if (ctaBtn) {
+            spotEl.setAttribute('data-spot-idx', String(idx));
+        }
+        if (focusStep) {
+            var restoredStep = spotEl.querySelector('[data-sd-spot-step="' + focusStep + '"]');
+            if (restoredStep && restoredStep.focus) { try { restoredStep.focus({ preventScroll: true }); } catch (eFs) {} }
+        } else if (focusDot !== null && focusDot !== '') {
+            var restoredDot = spotEl.querySelector('[data-sd-spot-dot="' + String(idx) + '"]');
+            if (restoredDot && restoredDot.focus) { try { restoredDot.focus({ preventScroll: true }); } catch (eFd) {} }
+        }
+    }
+
     function buildSeerrDiscoverDrawerHtml(sd) {
-        var isTv = sd.feed === 'tv' || sd.feed === 'upcoming_tv' || (sd.feed !== 'movies' && sd.mediaType === 'tv');
+        var isTv = isDiscoverTvContext(sd);
         var isKids = typeof isKidsProfileActive === 'function' && isKidsProfileActive();
         var fd = sd.filtersData || {};
-        var genreList = (isTv ? fd.tvGenres : fd.movieGenres) || [];
         var provList = (isTv ? fd.tvWatchProviders : fd.movieWatchProviders) || [];
         var langList = Array.isArray(fd.languages) ? fd.languages : [];
 
@@ -791,28 +1044,23 @@
                 { v: 'popularity.desc', l: 'Most Popular' },
                 { v: 'vote_average.desc', l: 'Top Rated' },
                 { v: 'first_air_date.desc', l: 'Newest First' },
-                { v: 'first_air_date.asc', l: 'Oldest First' }
+                { v: 'first_air_date.asc', l: 'Oldest First' },
+                { v: 'original_name.asc', l: 'Title A–Z' }
             ]
             : [
                 { v: 'popularity.desc', l: 'Most Popular' },
                 { v: 'vote_average.desc', l: 'Top Rated' },
                 { v: 'release_date.desc', l: 'Newest First' },
                 { v: 'release_date.asc', l: 'Oldest First' },
-                { v: 'title.asc', l: 'Title A–Z' }
+                { v: 'revenue.desc', l: 'Box Office' },
+                { v: 'original_title.asc', l: 'Title A–Z' }
             ];
         var certOptions = isTv
             ? (isKids ? ['', 'TV-Y', 'TV-Y7', 'TV-G', 'TV-PG'] : ['', 'TV-Y', 'TV-Y7', 'TV-G', 'TV-PG', 'TV-14', 'TV-MA'])
             : (isKids ? ['', 'G', 'PG'] : ['', 'G', 'PG', 'PG-13', 'R', 'NC-17']);
 
-        var genresHtml = genreList.length
-            ? genreList.map(function (g) {
-                var active = sd.genres.indexOf(Number(g.id)) !== -1;
-                return '<button type="button" class="bfx-sd-chip' + (active ? ' is-active' : '') + '" data-sd-genre="' + escapeHtml(String(g.id)) + '" data-sd-genre-name="' + escapeHtml(g.name || '') + '">' + escapeHtml(g.name || '') + '</button>';
-            }).join('')
-            : '<span class="bfx-sd-muted">' + (sd.filtersLoading ? 'Loading genres…' : 'Genres unavailable') + '</span>';
-
         var provsHtml = provList.length
-            ? provList.slice(0, 16).map(function (p) {
+            ? provList.slice(0, 18).map(function (p) {
                 var active = sd.watchProviders.indexOf(Number(p.id)) !== -1;
                 var logo = (typeof p.imageUrl === 'string' && /^https:\/\//i.test(p.imageUrl)) ? p.imageUrl : '';
                 return '<button type="button" class="bfx-sd-chip bfx-sd-prov-chip' + (active ? ' is-active' : '') + '" data-sd-prov="' + escapeHtml(String(p.id)) + '" data-sd-prov-name="' + escapeHtml(p.name || '') + '">'
@@ -830,16 +1078,43 @@
             return '<option value="' + escapeHtml(lg.code) + '"' + (lg.code === sd.language ? ' selected' : '') + '>' + escapeHtml(lg.name) + '</option>';
         }).join('');
 
+        var activeCnt = countActiveSeerrDiscoverFilters(sd);
+
         return ''
             + '<div class="bfx-sd-drawer" id="bfx-sd-drawer">'
+            + '  <div class="bfx-sd-pill-groups">'
+            + '    <div class="bfx-sd-field">'
+            + '      <span class="bfx-sd-label">Type</span>'
+            + '      <div class="bfx-sd-seg">'
+            + '        <button type="button" class="bfx-sd-seg-btn' + (!isTv ? ' is-active' : '') + '" data-sd-type="movie">Movies</button>'
+            + '        <button type="button" class="bfx-sd-seg-btn' + (isTv ? ' is-active' : '') + '" data-sd-type="tv">TV Series</button>'
+            + '      </div>'
+            + '    </div>'
+            + '    <div class="bfx-sd-field">'
+            + '      <span class="bfx-sd-label">Availability</span>'
+            + '      <div class="bfx-sd-seg">'
+            + '        <button type="button" class="bfx-sd-seg-btn' + (sd.availability !== 'requestable' ? ' is-active' : '') + '" data-sd-avail="all">All Titles</button>'
+            + '        <button type="button" class="bfx-sd-seg-btn' + (sd.availability === 'requestable' ? ' is-active' : '') + '" data-sd-avail="requestable">Not in Library</button>'
+            + '      </div>'
+            + '    </div>'
+            + '    <div class="bfx-sd-field">'
+            + '      <span class="bfx-sd-label">Min Rating</span>'
+            + '      <div class="bfx-sd-seg">'
+            + [{ v: '', l: 'Any' }, { v: '6', l: '6+' }, { v: '7', l: '7+' }, { v: '7.5', l: '7.5+' }, { v: '8', l: '8+' }].map(function (r) {
+                return '<button type="button" class="bfx-sd-seg-btn' + (String(sd.minRating || '') === r.v ? ' is-active' : '') + '" data-sd-rating="' + r.v + '">' + r.l + '</button>';
+            }).join('')
+            + '      </div>'
+            + '    </div>'
+            + '    <div class="bfx-sd-field">'
+            + '      <span class="bfx-sd-label">Runtime</span>'
+            + '      <div class="bfx-sd-seg">'
+            + [{ v: '', l: 'Any' }, { v: 'short', l: '< 90m' }, { v: 'mid', l: '90–120m' }, { v: 'long', l: '2h+' }].map(function (rt) {
+                return '<button type="button" class="bfx-sd-seg-btn' + ((sd.runtimePreset || '') === rt.v ? ' is-active' : '') + '" data-sd-runtime="' + rt.v + '">' + rt.l + '</button>';
+            }).join('')
+            + '      </div>'
+            + '    </div>'
+            + '  </div>'
             + '  <div class="bfx-sd-controls-grid">'
-            + '    <label class="bfx-sd-field">'
-            + '      <span class="bfx-sd-label">Media Type</span>'
-            + '      <select class="streamflix-select bfx-sd-select" id="bfx-sd-type-sel">'
-            + '        <option value="movie"' + (!isTv ? ' selected' : '') + '>Movies</option>'
-            + '        <option value="tv"' + (isTv ? ' selected' : '') + '>TV Series</option>'
-            + '      </select>'
-            + '    </label>'
             + '    <label class="bfx-sd-field">'
             + '      <span class="bfx-sd-label">Sort By</span>'
             + '      <select class="streamflix-select bfx-sd-select" id="bfx-sd-sort-sel">'
@@ -848,30 +1123,6 @@
             }).join('')
             + '      </select>'
             + '    </label>'
-            + '    <label class="bfx-sd-field">'
-            + '      <span class="bfx-sd-label">Availability</span>'
-            + '      <select class="streamflix-select bfx-sd-select" id="bfx-sd-avail-sel">'
-            + '        <option value="all"' + (sd.availability !== 'requestable' ? ' selected' : '') + '>All Titles</option>'
-            + '        <option value="requestable"' + (sd.availability === 'requestable' ? ' selected' : '') + '>Requestable Only</option>'
-            + '      </select>'
-            + '    </label>'
-            + '    <label class="bfx-sd-field">'
-            + '      <span class="bfx-sd-label">Min Rating</span>'
-            + '      <select class="streamflix-select bfx-sd-select" id="bfx-sd-rating-sel">'
-            + '        <option value="">Any</option>'
-            + ['6', '7', '7.5', '8', '8.5'].map(function (r) {
-                return '<option value="' + r + '"' + (String(sd.minRating) === r ? ' selected' : '') + '>' + r + '+ ★</option>';
-            }).join('')
-            + '      </select>'
-            + '    </label>'
-            + '    <div class="bfx-sd-field">'
-            + '      <span class="bfx-sd-label">Release Year</span>'
-            + '      <div class="bfx-sd-year-row">'
-            + '        <input type="number" class="bfx-sd-input" id="bfx-sd-year-from" min="1900" max="2035" placeholder="From" value="' + escapeHtml(String(sd.yearFrom || '')) + '" aria-label="Release year from" />'
-            + '        <span class="bfx-sd-sep">–</span>'
-            + '        <input type="number" class="bfx-sd-input" id="bfx-sd-year-to" min="1900" max="2035" placeholder="To" value="' + escapeHtml(String(sd.yearTo || '')) + '" aria-label="Release year to" />'
-            + '      </div>'
-            + '    </div>'
             + '    <label class="bfx-sd-field">'
             + '      <span class="bfx-sd-label">Language</span>'
             + '      <select class="streamflix-select bfx-sd-select" id="bfx-sd-lang-sel">' + langOpts + '</select>'
@@ -884,38 +1135,50 @@
             }).join('')
             + '      </select>'
             + '    </label>'
-            + '    <label class="bfx-sd-field">'
-            + '      <span class="bfx-sd-label">Runtime</span>'
-            + '      <select class="streamflix-select bfx-sd-select" id="bfx-sd-runtime-sel">'
-            + '        <option value=""' + (!sd.runtimePreset ? ' selected' : '') + '>Any Length</option>'
-            + '        <option value="short"' + (sd.runtimePreset === 'short' ? ' selected' : '') + '>Under 90 min</option>'
-            + '        <option value="mid"' + (sd.runtimePreset === 'mid' ? ' selected' : '') + '>90 – 120 min</option>'
-            + '        <option value="long"' + (sd.runtimePreset === 'long' ? ' selected' : '') + '>Over 2 hours</option>'
-            + '      </select>'
-            + '    </label>'
+            + '    <div class="bfx-sd-field">'
+            + '      <span class="bfx-sd-label">Release Year</span>'
+            + '      <div class="bfx-sd-year-row">'
+            + '        <input type="number" class="bfx-sd-input" id="bfx-sd-year-from" min="1900" max="2035" placeholder="From" value="' + escapeHtml(String(sd.yearFrom || '')) + '" aria-label="Release year from" />'
+            + '        <span class="bfx-sd-sep">–</span>'
+            + '        <input type="number" class="bfx-sd-input" id="bfx-sd-year-to" min="1900" max="2035" placeholder="To" value="' + escapeHtml(String(sd.yearTo || '')) + '" aria-label="Release year to" />'
+            + '      </div>'
+            + '    </div>'
             + '  </div>'
-            + '  <div class="bfx-sd-section">'
-            + '    <div class="bfx-sd-sec-head"><span class="bfx-sd-label">Genres</span></div>'
-            + '    <div class="bfx-sd-chips-wrap">' + genresHtml + '</div>'
+            + '  <div class="bfx-sd-era-row">'
+            + '    <span class="bfx-sd-label">Quick Era</span>'
+            + '    <div class="bfx-sd-chips-wrap">'
+            + SEERR_ERA_PRESETS.map(function (er) {
+                var actEra = String(sd.yearFrom || '') === er.from && String(sd.yearTo || '') === er.to;
+                return '<button type="button" class="bfx-sd-chip' + (actEra ? ' is-active' : '') + '" data-sd-era-from="' + er.from + '" data-sd-era-to="' + er.to + '">' + er.label + '</button>';
+            }).join('')
+            + '    </div>'
             + '  </div>'
             + '  <div class="bfx-sd-section">'
             + '    <div class="bfx-sd-sec-head">'
             + '      <span class="bfx-sd-label">Streaming Services</span>'
             + '      <select class="streamflix-select bfx-sd-region-sel" id="bfx-sd-region-sel" aria-label="Watch region">' + regionOpts + '</select>'
             + '    </div>'
-            + '    <div class="bfx-sd-chips-wrap">' + provsHtml + '</div>'
+            + '    <div class="bfx-sd-chips-wrap bfx-sd-prov-scroll">' + provsHtml + '</div>'
             + '  </div>'
             + '  <div class="bfx-sd-section">'
-            + '    <div class="bfx-sd-sec-head"><span class="bfx-sd-label">Filter by Studio, Person or Keyword</span></div>'
+            + '    <div class="bfx-sd-sec-head"><span class="bfx-sd-label">Filter by Studio, TV Network, Person or Keyword</span></div>'
             + '    <div class="bfx-sd-lookup-row">'
             + '      <select class="streamflix-select bfx-sd-lookup-kind" id="bfx-sd-lookup-kind" aria-label="Entity type">'
             + '        <option value="studio"' + (sd.lookupKind === 'studio' ? ' selected' : '') + '>Studio</option>'
+            + '        <option value="network"' + (sd.lookupKind === 'network' ? ' selected' : '') + '>TV Network</option>'
             + '        <option value="person"' + (sd.lookupKind === 'person' ? ' selected' : '') + '>Person</option>'
             + '        <option value="keyword"' + (sd.lookupKind === 'keyword' ? ' selected' : '') + '>Keyword</option>'
             + '      </select>'
-            + '      <input type="search" class="bfx-sd-input bfx-sd-lookup-input" id="bfx-sd-lookup-input" placeholder="Search e.g. A24, Christopher Nolan, cyberpunk…" value="' + escapeHtml(sd.lookupQuery || '') + '" autocomplete="off" spellcheck="false" />'
+            + '      <input type="search" class="bfx-sd-input bfx-sd-lookup-input" id="bfx-sd-lookup-input" placeholder="Search e.g. A24, HBO, Christopher Nolan, cyberpunk…" value="' + escapeHtml(sd.lookupQuery || '') + '" autocomplete="off" spellcheck="false" />'
             + '    </div>'
             + '    <div class="bfx-sd-lookup-results" id="bfx-sd-lookup-results"></div>'
+            + '  </div>'
+            + '  <div class="bfx-sd-drawer-foot">'
+            + '    <span class="bfx-sd-muted">' + (activeCnt > 0 ? (activeCnt + ' active filter' + (activeCnt === 1 ? '' : 's')) : 'Showing all matching Seerr titles') + '</span>'
+            + '    <div class="bfx-sd-drawer-foot-btns">'
+            + (activeCnt > 0 ? '<button type="button" class="streamflix-ghost-btn bfx-sd-foot-btn" id="bfx-sd-drawer-reset">Reset</button>' : '')
+            + '      <button type="button" class="streamflix-btn-primary bfx-sd-foot-btn" id="bfx-sd-drawer-done">Done</button>'
+            + '    </div>'
             + '  </div>'
             + '</div>';
     }
@@ -953,19 +1216,11 @@
             curFeedTab = 'upcoming_movies';
         }
 
+        var draftVal = typeof sd.queryDraft === 'string' ? sd.queryDraft : (sd.query || '');
         var headerHtml = ''
             + '<section class="streamflix-row bfx-sd-header-sec" data-row-id="seerr-discover-header">'
             + '  <div class="bfx-sd-header">'
-            + '    <div class="bfx-sd-head-top">'
-            + '      <div class="bfx-sd-title-group">'
-            + '        <span class="bfx-sd-brand-pill">' + icon('seerrIcon') + '<span>DISCOVER</span></span>'
-            + '        <h2 class="streamflix-row-title">Discover &amp; Request</h2>'
-            + '      </div>'
-            + '      <div class="bfx-sd-head-actions">'
-            + '        <button type="button" class="streamflix-ghost-btn bfx-sd-action-btn" data-open-seerr-requests="1">' + icon('clock') + '<span>Requests</span></button>'
-            + '      </div>'
-            + '    </div>'
-            + '    <div class="bfx-sd-toolbar">'
+            + '    <div class="bfx-sd-cmdbar">'
             + '      <div class="streamflix-FilterPills bfx-sd-feed-pills" role="tablist" aria-label="Discover feeds">'
             + feedTabs.map(function (ft) {
                 var isAct = curFeedTab === ft.id && !sd.query && !sd.collectionId && !sd.personId;
@@ -975,14 +1230,15 @@
             + '      <div class="bfx-sd-toolbar-right">'
             + '        <div class="bfx-sd-search-wrap">'
             + '          <span class="bfx-sd-search-ico">' + icon('search') + '</span>'
-            + '          <input type="search" id="bfx-sd-query-input" class="bfx-sd-search-input" placeholder="Title, tmdb:, imdb:, tvdb:…" value="' + escapeHtml(sd.query || '') + '" autocomplete="off" spellcheck="false" aria-label="Search Seerr or external ID" />'
-            + (sd.query ? '<button type="button" class="bfx-sd-search-clr" id="bfx-sd-query-clear" aria-label="Clear search">' + icon('close') + '</button>' : '')
+            + '          <input type="search" id="bfx-sd-query-input" class="bfx-sd-search-input" placeholder="Search Seerr, tmdb:, imdb:…" value="' + escapeHtml(draftVal) + '" autocomplete="off" spellcheck="false" aria-label="Search Seerr or external ID" />'
+            + (draftVal ? '<button type="button" class="bfx-sd-search-clr" id="bfx-sd-query-clear" aria-label="Clear search">' + icon('close') + '</button>' : '')
             + '        </div>'
             + '        <button type="button" class="streamflix-ghost-btn bfx-sd-filter-toggle' + (sd.filtersOpen || activeCount > 0 ? ' is-active' : '') + '" id="bfx-sd-filter-toggle" aria-expanded="' + (sd.filtersOpen ? 'true' : 'false') + '">'
             + icon('sliders')
             + '<span>Filters</span>'
             + (activeCount > 0 ? '<span class="bfx-sd-filter-cnt">' + activeCount + '</span>' : '')
             + '</button>'
+            + '        <button type="button" class="streamflix-ghost-btn bfx-sd-action-btn" data-open-seerr-requests="1" title="View Media Requests" aria-label="View Media Requests">' + icon('clock') + '<span>Requests</span></button>'
             + '      </div>'
             + '    </div>'
             + (curFeedTab === 'upcoming_movies' && !sd.query && !sd.collectionId && !sd.personId
@@ -991,6 +1247,7 @@
                     + '<button type="button" class="bfx-sd-chip' + (sd.feed === 'upcoming_tv' ? ' is-active' : '') + '" data-sd-feed="upcoming_tv">Upcoming Series</button>'
                     + '</div>')
                 : '')
+            + buildSeerrQuickGenreStripHtml(sd)
             + buildSeerrActiveFilterChipsHtml(sd)
             + (sd.filtersOpen ? buildSeerrDiscoverDrawerHtml(sd) : '')
             + '  </div>'
@@ -1007,6 +1264,12 @@
                 + '</div>'
                 + '</section>';
         } else if (sd.feed === 'overview' && !hasActiveSeerrDiscoverCriteria(sd) && !sd.query) {
+            var spotItems = getSeerrSpotlightItems(sd);
+            if (spotItems.length > 0) {
+                bodyHtml += '<section class="streamflix-row bfx-sd-spot-sec" data-row-id="sd-spotlight">'
+                    + '<div class="bfx-sd-spotlight" id="bfx-sd-spotlight">' + buildSeerrSpotlightInnerHtml(sd) + '</div>'
+                    + '</section>';
+            }
             if (Array.isArray(sd.shelves) && sd.shelves.length > 0) {
                 sd.shelves.forEach(function (shelf) {
                     if (!shelf || !Array.isArray(shelf.items) || !shelf.items.length) {
@@ -1025,7 +1288,7 @@
                         'sd-shelf-' + shelf.key,
                         '<span class="streamflix-row-title-text">' + escapeHtml(shelf.title || 'Discover') + '</span>',
                         shelf.items.map(buildSeerrCardHtml).join(''),
-                        { actionHtml: exploreBtn }
+                        { actionHtml: exploreBtn, className: 'bfx-sd-shelf' }
                     );
                 });
             } else if (!sd.loading) {
@@ -1068,23 +1331,32 @@
                                         : (sd.feed === 'upcoming_tv'
                                             ? 'Upcoming Series'
                                             : (sd.feed === 'tv' ? 'Discover Series' : 'Discover Movies')))))));
-                var countBadge = sd.totalResults > 0 ? ('<span class="streamflix-row-count">' + sd.totalResults + '</span>') : '';
+                var fmtCount = formatDiscoverCount(sd.totalResults);
+                var countBadge = fmtCount ? ('<span class="streamflix-row-count">' + escapeHtml(fmtCount) + '</span>') : '';
                 var canLoadMore = (sd.page || 1) < (sd.totalPages || 1) && !sd.collectionId && !sd.personId;
-                bodyHtml += '<section class="streamflix-row streamflix-row-grid" data-row-id="seerr-discover-grid">'
+                var loadMoreMeta = fmtCount ? ('Showing ' + sd.results.length + ' of ' + fmtCount) : '';
+                bodyHtml += '<section class="streamflix-row streamflix-row-grid bfx-sd-grid-sec" data-row-id="seerr-discover-grid">'
                     + '  <div class="streamflix-row-header"><h2 class="streamflix-row-title"><span class="streamflix-row-title-text">' + escapeHtml(gridTitle) + '</span>' + countBadge + '</h2></div>'
                     + '  <div class="streamflix-grid">' + sd.results.map(buildSeerrCardHtml).join('') + '</div>'
                     + (canLoadMore
-                        ? ('  <div class="bfx-sd-loadmore-wrap"><button type="button" class="streamflix-ghost-btn bfx-sd-loadmore-btn" id="bfx-sd-loadmore-btn"' + (sd.loadingMore ? ' disabled' : '') + '>' + (sd.loadingMore ? 'Loading more…' : 'Load More') + '</button></div>')
+                        ? ('  <div class="bfx-sd-loadmore-wrap">'
+                            + (loadMoreMeta ? '<span class="bfx-sd-loadmore-meta">' + escapeHtml(loadMoreMeta) + '</span>' : '')
+                            + '    <button type="button" class="streamflix-ghost-btn bfx-sd-loadmore-btn" id="bfx-sd-loadmore-btn"' + (sd.loadingMore ? ' disabled' : '') + '>' + (sd.loadingMore ? 'Loading more…' : 'Load More') + '</button>'
+                            + '  </div>')
                         : '')
                     + '</section>';
             } else if (!sd.loading) {
+                var hasAnyResettable = activeCount > 0 || Boolean(sd.query);
                 bodyHtml += buildEmptyStateHtml(
                     'seerrIcon',
                     sd.feed === 'watchlist' ? 'Your Seerr Watchlist is empty' : 'No matching titles found',
                     sd.feed === 'watchlist'
                         ? 'Titles added to your Watchlist in Seerr will show up here.'
                         : 'Try relaxing one of your filters or searching by title or TMDB / IMDb ID.'
-                );
+                )
+                    + (hasAnyResettable
+                        ? '<div class="bfx-sd-empty-reset"><button type="button" class="streamflix-ghost-btn" id="bfx-sd-empty-reset-btn">' + icon('refresh') + '<span>Reset Filters</span></button></div>'
+                        : '');
             }
         }
 
@@ -1092,18 +1364,56 @@
     }
 
     function bindSeerrDiscoverHubInteractive(rowsScope) {
+        stopSeerrSpotlightTimer();
         if (!rowsScope || state.activeCategory !== 'discover') {
             return;
         }
         var sd = ensureSeerrDiscoverState();
 
+        var spotEl = rowsScope.querySelector('#bfx-sd-spotlight');
+        if (spotEl) {
+            renderSeerrSpotlightInto(spotEl, sd);
+            var spotItems = getSeerrSpotlightItems(sd);
+            if (spotItems.length > 1 && !(typeof prefersReducedMotion === 'function' && prefersReducedMotion())) {
+                var spotHovered = false;
+                spotEl.addEventListener('mouseenter', function () { spotHovered = true; });
+                spotEl.addEventListener('mouseleave', function () { spotHovered = false; });
+                spotEl.addEventListener('focusin', function () { spotHovered = true; });
+                spotEl.addEventListener('focusout', function () { spotHovered = false; });
+                seerrSpotlightTimer = setInterval(function () {
+                    if (state.activeCategory !== 'discover' || !document.body.contains(spotEl)) {
+                        stopSeerrSpotlightTimer();
+                        return;
+                    }
+                    if (spotHovered || document.hidden
+                        || (typeof isVideoPlayerActive === 'function' && isVideoPlayerActive())
+                        || (typeof isGateOpen === 'function' && isGateOpen())
+                        || state.activeDetailModal
+                        || document.querySelector('.streamflix-modal-backdrop')) {
+                        return;
+                    }
+                    if (typeof prefersReducedMotion === 'function' && prefersReducedMotion()) {
+                        stopSeerrSpotlightTimer();
+                        return;
+                    }
+                    var curList = getSeerrSpotlightItems(sd);
+                    if (curList.length > 1) {
+                        sd.spotlightIdx = ((sd.spotlightIdx || 0) + 1) % curList.length;
+                        renderSeerrSpotlightInto(spotEl, sd);
+                    }
+                }, 9000);
+            }
+        }
+
         Array.prototype.forEach.call(rowsScope.querySelectorAll('[data-sd-feed]'), function (btn) {
             if (btn.__bfxBound) { return; }
             btn.__bfxBound = true;
             btn.addEventListener('click', function () {
+                cancelSeerrDiscoverPendingUi();
                 var nextFeed = btn.getAttribute('data-sd-feed') || 'overview';
                 sd.feed = nextFeed;
                 sd.query = '';
+                sd.queryDraft = '';
                 sd.collectionId = 0;
                 sd.collectionLabel = '';
                 sd.personId = 0;
@@ -1116,6 +1426,40 @@
                     clearSeerrDiscoverFiltersOnly(sd);
                     sd.feed = nextFeed;
                 }
+                loadSeerrDiscoverPage(false);
+            });
+        });
+
+        Array.prototype.forEach.call(rowsScope.querySelectorAll('[data-sd-qgenre]'), function (gBtn) {
+            if (gBtn.__bfxBound) { return; }
+            gBtn.__bfxBound = true;
+            gBtn.addEventListener('click', function () {
+                var gid = parseInt(gBtn.getAttribute('data-sd-qgenre'), 10);
+                var gName = gBtn.getAttribute('data-sd-genre-name') || '';
+                if (!gid) {
+                    sd.genres = [];
+                    sd.genreLabels = {};
+                    loadSeerrDiscoverPage(false);
+                    return;
+                }
+                var idx = sd.genres.indexOf(gid);
+                if (idx !== -1) {
+                    sd.genres.splice(idx, 1);
+                } else if (sd.genres.length < 8) {
+                    sd.genres.push(gid);
+                    if (gName) { sd.genreLabels[gid] = gName; }
+                }
+                if (sd.feed === 'overview' || sd.feed === 'trending' || sd.feed === 'watchlist' || sd.feed === 'upcoming_movies' || sd.feed === 'upcoming_tv') {
+                    var targetTvG = isDiscoverTvContext(sd);
+                    sd.mediaType = targetTvG ? 'tv' : 'movie';
+                    sd.feed = targetTvG ? 'tv' : 'movies';
+                }
+                sd.query = '';
+                sd.queryDraft = '';
+                sd.collectionId = 0;
+                sd.collectionLabel = '';
+                sd.personId = 0;
+                sd.personLabel = '';
                 loadSeerrDiscoverPage(false);
             });
         });
@@ -1144,7 +1488,7 @@
                 if (sd.filtersOpen) {
                     ensureSeerrDiscoverFiltersLoaded();
                 } else {
-                    cancelSeerrDiscoverPendingUi();
+                    if (seerrLookupTimer) { clearTimeout(seerrLookupTimer); seerrLookupTimer = null; }
                 }
                 renderSeerrDiscoverPreservingFocus();
             });
@@ -1153,8 +1497,23 @@
         var queryInput = rowsScope.querySelector('#bfx-sd-query-input');
         if (queryInput && !queryInput.__bfxBound) {
             queryInput.__bfxBound = true;
-            var submitDiscoverQuery = function () {
-                var v = String(queryInput.value || '').trim();
+            var commitDiscoverQuery = function (rawVal) {
+                if (seerrQueryDebounceTimer) {
+                    clearTimeout(seerrQueryDebounceTimer);
+                    seerrQueryDebounceTimer = null;
+                }
+                var v = String(rawVal || '').trim();
+                sd.queryDraft = rawVal || '';
+                if (!v) {
+                    if (sd.query) {
+                        sd.query = '';
+                        loadSeerrDiscoverPage(false);
+                    }
+                    return;
+                }
+                if (v.length < 2) {
+                    return;
+                }
                 sd.query = v;
                 sd.collectionId = 0;
                 sd.collectionLabel = '';
@@ -1163,23 +1522,41 @@
                 loadSeerrDiscoverPage(false);
             };
             queryInput.addEventListener('input', function () {
-                sd.query = queryInput.value;
+                var val = queryInput.value;
+                sd.queryDraft = val;
+                if (seerrQueryDebounceTimer) {
+                    clearTimeout(seerrQueryDebounceTimer);
+                    seerrQueryDebounceTimer = null;
+                }
+                var trimmed = String(val || '').trim();
+                if (!trimmed) {
+                    if (sd.query) {
+                        sd.query = '';
+                        loadSeerrDiscoverPage(false);
+                    }
+                    return;
+                }
+                if (trimmed.length >= 2) {
+                    seerrQueryDebounceTimer = setTimeout(function () {
+                        if (state.activeCategory === 'discover' && sd.queryDraft === val) {
+                            commitDiscoverQuery(val);
+                        }
+                    }, 380);
+                }
             });
             queryInput.addEventListener('keydown', function (ev) {
                 if (ev.key === 'Enter') {
                     ev.preventDefault();
-                    submitDiscoverQuery();
-                } else if (ev.key === 'Escape' && queryInput.value) {
+                    commitDiscoverQuery(queryInput.value);
+                } else if (ev.key === 'Escape' && (queryInput.value || sd.query)) {
                     ev.preventDefault();
                     queryInput.value = '';
-                    sd.query = '';
-                    loadSeerrDiscoverPage(false);
+                    commitDiscoverQuery('');
                 }
             });
             queryInput.addEventListener('search', function () {
-                if (!queryInput.value && sd.query) {
-                    sd.query = '';
-                    loadSeerrDiscoverPage(false);
+                if (!queryInput.value && (sd.query || sd.queryDraft)) {
+                    commitDiscoverQuery('');
                 }
             });
         }
@@ -1188,7 +1565,9 @@
         if (queryClear && !queryClear.__bfxBound) {
             queryClear.__bfxBound = true;
             queryClear.addEventListener('click', function () {
+                if (seerrQueryDebounceTimer) { clearTimeout(seerrQueryDebounceTimer); seerrQueryDebounceTimer = null; }
                 sd.query = '';
+                sd.queryDraft = '';
                 loadSeerrDiscoverPage(false);
             });
         }
@@ -1209,15 +1588,23 @@
             });
         }
 
+        var resetAllFiltersNow = function () {
+            var prevFeed = sd.feed;
+            clearSeerrDiscoverFiltersOnly(sd);
+            sd.feed = prevFeed || 'overview';
+            loadSeerrDiscoverPage(false);
+        };
+
         var clearAllBtn = rowsScope.querySelector('#bfx-sd-clear-all-btn');
         if (clearAllBtn && !clearAllBtn.__bfxBound) {
             clearAllBtn.__bfxBound = true;
-            clearAllBtn.addEventListener('click', function () {
-                var prevFeed = sd.feed;
-                clearSeerrDiscoverFiltersOnly(sd);
-                sd.feed = prevFeed || 'overview';
-                loadSeerrDiscoverPage(false);
-            });
+            clearAllBtn.addEventListener('click', resetAllFiltersNow);
+        }
+
+        var emptyResetBtn = rowsScope.querySelector('#bfx-sd-empty-reset-btn');
+        if (emptyResetBtn && !emptyResetBtn.__bfxBound) {
+            emptyResetBtn.__bfxBound = true;
+            emptyResetBtn.addEventListener('click', resetAllFiltersNow);
         }
 
         Array.prototype.forEach.call(rowsScope.querySelectorAll('[data-sd-remove-kind]'), function (btn) {
@@ -1263,32 +1650,71 @@
         if (drawerEl) {
             var ensureFilterFeed = function () {
                 if (sd.feed === 'overview' || sd.feed === 'trending' || sd.feed === 'watchlist' || sd.feed === 'upcoming_movies' || sd.feed === 'upcoming_tv') {
-                    sd.feed = sd.mediaType === 'tv' ? 'tv' : 'movies';
+                    var targetTvF = isDiscoverTvContext(sd);
+                    sd.mediaType = targetTvF ? 'tv' : 'movie';
+                    sd.feed = targetTvF ? 'tv' : 'movies';
                 }
                 sd.query = '';
+                sd.queryDraft = '';
                 sd.collectionId = 0;
                 sd.collectionLabel = '';
                 sd.personId = 0;
                 sd.personLabel = '';
             };
 
-            var typeSel = drawerEl.querySelector('#bfx-sd-type-sel');
-            if (typeSel) {
-                typeSel.addEventListener('change', function () {
-                    var nextType = typeSel.value === 'tv' ? 'tv' : 'movie';
+            Array.prototype.forEach.call(drawerEl.querySelectorAll('[data-sd-type]'), function (btn) {
+                btn.addEventListener('click', function () {
+                    var nextType = btn.getAttribute('data-sd-type') === 'tv' ? 'tv' : 'movie';
                     resetTypeBoundDiscoverFilters(sd, nextType);
                     sd.feed = nextType === 'tv' ? 'tv' : 'movies';
                     sd.collectionId = 0; sd.collectionLabel = '';
                     loadSeerrDiscoverPage(false);
                 });
-            }
+            });
+
+            Array.prototype.forEach.call(drawerEl.querySelectorAll('[data-sd-avail]'), function (btn) {
+                btn.addEventListener('click', function () {
+                    sd.availability = btn.getAttribute('data-sd-avail') === 'requestable' ? 'requestable' : 'all';
+                    loadSeerrDiscoverPage(false);
+                });
+            });
+
+            Array.prototype.forEach.call(drawerEl.querySelectorAll('[data-sd-rating]'), function (btn) {
+                btn.addEventListener('click', function () {
+                    sd.minRating = btn.getAttribute('data-sd-rating') || '';
+                    ensureFilterFeed();
+                    loadSeerrDiscoverPage(false);
+                });
+            });
+
+            Array.prototype.forEach.call(drawerEl.querySelectorAll('[data-sd-runtime]'), function (btn) {
+                btn.addEventListener('click', function () {
+                    sd.runtimePreset = btn.getAttribute('data-sd-runtime') || '';
+                    ensureFilterFeed();
+                    loadSeerrDiscoverPage(false);
+                });
+            });
+
+            Array.prototype.forEach.call(drawerEl.querySelectorAll('[data-sd-era-from]'), function (btn) {
+                btn.addEventListener('click', function () {
+                    var f = btn.getAttribute('data-sd-era-from') || '';
+                    var t = btn.getAttribute('data-sd-era-to') || '';
+                    if (String(sd.yearFrom || '') === f && String(sd.yearTo || '') === t) {
+                        sd.yearFrom = '';
+                        sd.yearTo = '';
+                    } else {
+                        sd.yearFrom = f;
+                        sd.yearTo = t;
+                    }
+                    ensureFilterFeed();
+                    loadSeerrDiscoverPage(false);
+                });
+            });
+
             [
                 { sel: '#bfx-sd-sort-sel', prop: 'sortBy', def: 'popularity.desc', needFeed: true },
-                { sel: '#bfx-sd-avail-sel', prop: 'availability', def: 'all', needFeed: false },
-                { sel: '#bfx-sd-rating-sel', prop: 'minRating', def: '', needFeed: true },
                 { sel: '#bfx-sd-lang-sel', prop: 'language', def: '', needFeed: true },
-                { sel: '#bfx-sd-cert-sel', prop: 'certification', def: '', needFeed: true },
-                { sel: '#bfx-sd-runtime-sel', prop: 'runtimePreset', def: '', needFeed: true }
+                { sel: '#bfx-sd-cert-sel', prop: 'certification', def: '', needFeed: true }
             ].forEach(function (spec) {
                 var el = drawerEl.querySelector(spec.sel);
                 if (!el) { return; }
@@ -1298,6 +1724,7 @@
                     loadSeerrDiscoverPage(false);
                 });
             });
+
             var yrFromEl = drawerEl.querySelector('#bfx-sd-year-from');
             var yrToEl = drawerEl.querySelector('#bfx-sd-year-to');
             var applyYearChange = function () {
@@ -1327,23 +1754,6 @@
                     }
                 });
             }
-
-            Array.prototype.forEach.call(drawerEl.querySelectorAll('[data-sd-genre]'), function (gBtn) {
-                gBtn.addEventListener('click', function () {
-                    var gid = parseInt(gBtn.getAttribute('data-sd-genre'), 10);
-                    var gName = gBtn.getAttribute('data-sd-genre-name') || '';
-                    if (!gid) { return; }
-                    var idx = sd.genres.indexOf(gid);
-                    if (idx !== -1) {
-                        sd.genres.splice(idx, 1);
-                    } else if (sd.genres.length < 8) {
-                        sd.genres.push(gid);
-                        if (gName) { sd.genreLabels[gid] = gName; }
-                    }
-                    ensureFilterFeed();
-                    loadSeerrDiscoverPage(false);
-                });
-            });
 
             Array.prototype.forEach.call(drawerEl.querySelectorAll('[data-sd-prov]'), function (pBtn) {
                 pBtn.addEventListener('click', function () {
@@ -1390,6 +1800,18 @@
                 if (sd.lookupQuery && sd.lookupResults.length > 0) {
                     renderSeerrLookupResultsInline();
                 }
+            }
+
+            var doneBtn = drawerEl.querySelector('#bfx-sd-drawer-done');
+            if (doneBtn) {
+                doneBtn.addEventListener('click', function () {
+                    sd.filtersOpen = false;
+                    renderSeerrDiscoverPreservingFocus();
+                });
+            }
+            var resetBtn = drawerEl.querySelector('#bfx-sd-drawer-reset');
+            if (resetBtn) {
+                resetBtn.addEventListener('click', resetAllFiltersNow);
             }
         }
     }
@@ -1447,36 +1869,33 @@
                     container.innerHTML = ''
                         + '<div class="bfx-sd-detail-head">'
                         + '  <h3 class="streamflix-detail-h3">' + icon('seerrIcon') + '<span>Discover Similar via Seerr</span></h3>'
-                        + '  <div class="bfx-sd-detail-tabs" role="tablist" aria-label="Seerr similarity mode">'
+                        + '  <div class="bfx-sd-detail-tabs">'
                         + '    <button type="button" class="bfx-sd-chip' + (activeKind === 'recommendations' ? ' is-active' : '') + '" data-sd-sim-kind="recommendations">Recommended</button>'
                         + '    <button type="button" class="bfx-sd-chip' + (activeKind === 'similar' ? ' is-active' : '') + '" data-sd-sim-kind="similar">Similar</button>'
                         + '  </div>'
                         + '</div>'
-                        + '<div class="streamflix-grid streamflix-detail-grid">' + items.map(buildSeerrCardHtml).join('') + '</div>';
-
+                        + '<div class="streamflix-detail-grid bfx-sd-detail-grid">' + items.map(buildSeerrCardHtml).join('') + '</div>';
                     bindSeerrCardsInContainer(container);
-                    Array.prototype.forEach.call(container.querySelectorAll('[data-sd-sim-kind]'), function (tBtn) {
-                        tBtn.addEventListener('click', function () {
-                            var k = tBtn.getAttribute('data-sd-sim-kind') || 'recommendations';
-                            if (k !== activeKind) {
-                                fetchKind(k);
+                    Array.prototype.forEach.call(container.querySelectorAll('[data-sd-sim-kind]'), function (btn) {
+                        btn.addEventListener('click', function () {
+                            var nextKind = btn.getAttribute('data-sd-sim-kind') || 'recommendations';
+                            if (nextKind !== activeKind) {
+                                fetchKind(nextKind);
                             }
                         });
                     });
-                    if (typeof closeModalFn === 'function' && !container.__bfxSimCloseBound) {
-                        container.__bfxSimCloseBound = true;
-                        var maybeCloseForJf = function (target) {
-                            var card = target && target.closest ? target.closest('[data-seerr-key]') : null;
-                            if (!card) { return; }
-                            var actBtn = target.closest('[data-seerr-act]');
-                            var act = actBtn ? actBtn.getAttribute('data-seerr-act') : '';
-                            if (act === 'open-jf' || (!act && card.querySelector('[data-seerr-act="open-jf"]'))) {
-                                closeModalFn(true);
+                    if (!container.__bfxSimWatchCloseBound) {
+                        container.__bfxSimWatchCloseBound = true;
+                        container.addEventListener('click', function (ev) {
+                            var cardEl = ev.target && ev.target.closest ? ev.target.closest('[data-seerr-key]') : null;
+                            if (!cardEl) {
+                                return;
                             }
-                        };
-                        container.addEventListener('click', function (ev) { maybeCloseForJf(ev.target); }, true);
-                        container.addEventListener('keydown', function (ev) {
-                            if (ev.key === 'Enter' || ev.key === ' ') { maybeCloseForJf(ev.target); }
+                            var actEl = ev.target && ev.target.closest ? ev.target.closest('[data-seerr-act]') : null;
+                            var act = actEl ? actEl.getAttribute('data-seerr-act') : '';
+                            if (act === 'open-jf' && typeof closeModalFn === 'function') {
+                                closeModalFn();
+                            }
                         }, true);
                     }
                 })

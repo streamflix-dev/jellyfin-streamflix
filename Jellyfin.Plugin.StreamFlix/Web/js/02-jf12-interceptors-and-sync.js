@@ -1966,7 +1966,9 @@
                     recomputeHubDerivedLists();
                     if (document.getElementById('streamflix-cinema-hub')) {
                         renderCinemaHubContents();
-                        restartHeroTimer();
+                        if (typeof getActiveHeroItems === 'function' && getActiveHeroItems().length > 0) {
+                            restartHeroTimer();
+                        }
                     }
                 }
             } else if (document.getElementById('streamflix-cinema-hub') && typeof renderCinemaHubContents === 'function') {

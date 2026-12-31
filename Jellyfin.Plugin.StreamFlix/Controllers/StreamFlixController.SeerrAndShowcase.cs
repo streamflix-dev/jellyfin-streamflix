@@ -438,9 +438,9 @@ public partial class StreamFlixController
         }
 
         var cleanKind = (kind ?? string.Empty).Trim().ToLowerInvariant();
-        if (cleanKind is not ("keyword" or "studio" or "person"))
+        if (cleanKind is not ("keyword" or "studio" or "person" or "network"))
         {
-            return BadRequest(new { code = "invalid_media", message = "Specify kind as 'keyword', 'studio', or 'person'." });
+            return BadRequest(new { code = "invalid_media", message = "Specify kind as 'keyword', 'studio', 'network', or 'person'." });
         }
 
         var q = (query ?? string.Empty).Trim();
@@ -1654,6 +1654,9 @@ public partial class StreamFlixController
             genreItems = (d.GenreItems ?? new List<StreamFlixSeerrService.SeerrNamedId>()).Select(g => new { id = g.Id, name = g.Name }).ToList(),
             studios = (d.Studios ?? new List<StreamFlixSeerrService.SeerrNamedId>()).Select(st => new { id = st.Id, name = st.Name, imageUrl = st.ImageUrl }).ToList(),
             collection = d.Collection != null ? new { id = d.Collection.Id, name = d.Collection.Name } : null,
+            cast = (d.Cast ?? new List<StreamFlixSeerrService.SeerrNamedId>()).Select(c => new { id = c.Id, name = c.Name, imageUrl = c.ImageUrl }).ToList(),
+            trailerKey = d.TrailerKey,
+            imdbId = d.ImdbId,
             overview = d.Overview,
             posterUrl = d.PosterUrl,
             backdropUrl = d.BackdropUrl,

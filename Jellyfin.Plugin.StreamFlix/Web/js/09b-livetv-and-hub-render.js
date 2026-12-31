@@ -1893,7 +1893,11 @@
             }
             var curHeroEl = document.getElementById('streamflix-hero-billboard');
             if (curHeroEl) {
-                curHeroEl.style.display = showHero ? 'flex' : 'none';
+                if (showHero) {
+                    curHeroEl.style.setProperty('display', 'flex', '');
+                } else {
+                    curHeroEl.style.setProperty('display', 'none', 'important');
+                }
             } else if (showHero) {
                 existingRowsEl.insertAdjacentHTML('beforebegin', '<div id="streamflix-hero-billboard"></div>');
             }
@@ -1908,6 +1912,15 @@
                 renderHeroSlide();
                 if (!state.heroTimer) {
                     restartHeroTimer();
+                }
+            } else {
+                if (state.heroTimer) {
+                    clearInterval(state.heroTimer);
+                    state.heroTimer = null;
+                }
+                state.heroTrailerOnlyActive = false;
+                if (typeof stopHeroVideoPreview === 'function') {
+                    stopHeroVideoPreview(false);
                 }
             }
             existingRowsEl.innerHTML = rowsHtml;
@@ -1951,6 +1964,15 @@
             renderHeroSlide();
             if (!keepHero || !state.heroTimer) {
                 restartHeroTimer();
+            }
+        } else {
+            if (state.heroTimer) {
+                clearInterval(state.heroTimer);
+                state.heroTimer = null;
+            }
+            state.heroTrailerOnlyActive = false;
+            if (typeof stopHeroVideoPreview === 'function') {
+                stopHeroVideoPreview(false);
             }
         }
 

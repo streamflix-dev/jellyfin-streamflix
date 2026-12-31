@@ -15,11 +15,17 @@
         var heroItems = getActiveHeroItems();
         if (!hero || !heroItems.length) {
             if (hero) {
-                hero.style.display = 'none';
+                hero.style.setProperty('display', 'none', 'important');
             }
+            if (state.heroTimer) {
+                clearInterval(state.heroTimer);
+                state.heroTimer = null;
+            }
+            state.heroTrailerOnlyActive = false;
+            stopHeroVideoPreview(false);
             return;
         }
-        hero.style.display = 'flex';
+        hero.style.setProperty('display', 'flex', '');
         hero.style.backgroundImage = 'none';
 
         var prevFocusKey = '';
@@ -448,6 +454,10 @@
     }
 
     function onHeroTrailerStartedForSlide(targetId) {
+        if (!getActiveHeroItems().length) {
+            stopHeroVideoPreview(false);
+            return;
+        }
         var baseMs = getHeroIntervalMs();
         var previewMs = getHeroTrailerPreviewDurationMs();
         state.heroVideoActive = true;
@@ -545,14 +555,16 @@
             var reducedNow = typeof prefersReducedMotion === 'function' && prefersReducedMotion();
             var curInterval = getHeroIntervalMs();
             var trailerOnlyTick = !reducedNow && curInterval <= 0 && Boolean(state.heroTrailerOnlyActive);
-            if (!heroEl || (curInterval <= 0 && !trailerOnlyTick)) {
+            if (!heroEl || !curHero.length || (curInterval <= 0 && !trailerOnlyTick)) {
                 clearInterval(state.heroTimer);
                 state.heroTimer = null;
                 state.heroTrailerOnlyActive = false;
-                if (reducedNow) {
+                if (reducedNow || !curHero.length) {
                     stopHeroVideoPreview(false);
                 }
-                if (heroEl && curInterval <= 0) {
+                if (heroEl && !curHero.length) {
+                    heroEl.style.setProperty('display', 'none', 'important');
+                } else if (heroEl && curInterval <= 0) {
                     heroEl.classList.add('is-static-rotation');
                     paintHeroProgress();
                 }
@@ -705,7 +717,10 @@
 
     function heroHardPaused() {
         var hub = document.getElementById('streamflix-cinema-hub');
-        if (document.hidden || state.searchQuery || state.browseFilter || isGateOpen() || isVideoPlayerActive()
+        if (document.hidden || state.searchQuery || state.browseFilter
+            || (state.libraryBrowser && state.libraryBrowser.active)
+            || !getActiveHeroItems().length
+            || isGateOpen() || isVideoPlayerActive()
             || !hub || hub.style.display === 'none' || !isOnHomeRoute()
             || state.accountDropdownOpen || document.getElementById('streamflix-account-dropdown')
             || document.body.classList.contains('streamflix-modal-open') || document.querySelector('.streamflix-modal-backdrop')) {

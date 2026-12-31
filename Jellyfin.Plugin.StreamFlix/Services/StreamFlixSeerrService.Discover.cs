@@ -27,10 +27,16 @@ public static partial class StreamFlixSeerrService
         "popularity.asc",
         "release_date.desc",
         "release_date.asc",
+        "primary_release_date.desc",
+        "primary_release_date.asc",
+        "revenue.desc",
+        "revenue.asc",
         "vote_average.desc",
         "vote_average.asc",
-        "title.asc",
-        "title.desc",
+        "vote_count.desc",
+        "vote_count.asc",
+        "original_title.asc",
+        "original_title.desc",
     };
 
     private static readonly HashSet<string> AllowedTvSorts = new(StringComparer.Ordinal)
@@ -41,6 +47,46 @@ public static partial class StreamFlixSeerrService
         "first_air_date.asc",
         "vote_average.desc",
         "vote_average.asc",
+        "vote_count.desc",
+        "vote_count.asc",
+        "original_name.asc",
+        "original_name.desc",
+    };
+
+    private static readonly SeerrNamedId[] KnownTvNetworks =
+    {
+        new(49, "HBO"),
+        new(213, "Netflix"),
+        new(2552, "Apple TV+"),
+        new(2739, "Disney+"),
+        new(1024, "Prime Video"),
+        new(453, "Hulu"),
+        new(88, "FX"),
+        new(174, "AMC"),
+        new(4330, "Paramount+"),
+        new(3353, "Peacock"),
+        new(6783, "Max"),
+        new(67, "Showtime"),
+        new(318, "Starz"),
+        new(1112, "Crunchyroll"),
+        new(4, "BBC One"),
+        new(332, "BBC Two"),
+        new(9, "ITV1"),
+        new(26, "Channel 4"),
+        new(2, "ABC"),
+        new(6, "NBC"),
+        new(16, "CBS"),
+        new(19, "FOX"),
+        new(71, "The CW"),
+        new(30, "USA Network"),
+        new(77, "Syfy"),
+        new(41, "TNT"),
+        new(68, "TBS"),
+        new(80, "Adult Swim"),
+        new(56, "Cartoon Network"),
+        new(13, "Nickelodeon"),
+        new(47, "Comedy Central"),
+        new(43, "National Geographic"),
     };
 
     private static readonly HashSet<string> AllowedMovieCertifications = new(StringComparer.OrdinalIgnoreCase)
@@ -354,14 +400,25 @@ public static partial class StreamFlixSeerrService
         var rawSort = (sortBy ?? string.Empty).Trim().ToLowerInvariant();
         if (cleanType == "tv")
         {
-            if (rawSort == "release_date.desc")
+            rawSort = rawSort switch
             {
-                rawSort = "first_air_date.desc";
-            }
-            else if (rawSort == "release_date.asc")
+                "release_date.desc" or "primary_release_date.desc" => "first_air_date.desc",
+                "release_date.asc" or "primary_release_date.asc" => "first_air_date.asc",
+                "title.asc" or "original_title.asc" => "original_name.asc",
+                "title.desc" or "original_title.desc" => "original_name.desc",
+                _ => rawSort,
+            };
+        }
+        else
+        {
+            rawSort = rawSort switch
             {
-                rawSort = "first_air_date.asc";
-            }
+                "first_air_date.desc" => "release_date.desc",
+                "first_air_date.asc" => "release_date.asc",
+                "title.asc" or "original_name.asc" => "original_title.asc",
+                "title.desc" or "original_name.desc" => "original_title.desc",
+                _ => rawSort,
+            };
         }
 
         var allowedSorts = cleanType == "tv" ? AllowedTvSorts : AllowedMovieSorts;
@@ -712,7 +769,8 @@ public static partial class StreamFlixSeerrService
             else
             {
                 var wlUrl = $"{baseUrl}/api/v1/user/{matchedUserId.Value.ToString(CultureInfo.InvariantCulture)}/watchlist?page={criteria.Page.ToString(CultureInfo.InvariantCulture)}";
-                result = await FetchDiscoverListPageAsync(baseUrl, apiKey, effectiveUserHeader, wlUrl, "watchlist", criteria.MediaType, null, isKidsProfile, mapped, criteria.Availability, cancellationToken).ConfigureAwait(false);
+                var fallbackWlUrl = $"{baseUrl}/api/v1/discover/watchlist?page={criteria.Page.ToString(CultureInfo.InvariantCulture)}";
+                result = await FetchWatchlistPageAsync(baseUrl, apiKey, effectiveUserHeader, wlUrl, fallbackWlUrl, criteria.MediaType, isKidsProfile, mapped, criteria.Availability, cancellationToken).ConfigureAwait(false);
                 result = await EnrichSparseWatchlistItemsAsync(baseUrl, apiKey, effectiveUserHeader, result, isKidsProfile, criteria.Availability, cancellationToken).ConfigureAwait(false);
             }
         }
@@ -891,10 +949,10 @@ public static partial class StreamFlixSeerrService
         var apiCtx = await ResolveSeerrApiUserContextAsync(baseUrl, apiKey, cancellationToken).ConfigureAwait(false);
         var hdr = apiCtx?.ApiUserHeader;
 
-        var movieGenresTask = FetchNamedListSafeAsync(baseUrl, apiKey, hdr, $"{baseUrl}/api/v1/genres/movie", "id", "name", null, 40, cancellationToken);
-        var tvGenresTask = FetchNamedListSafeAsync(baseUrl, apiKey, hdr, $"{baseUrl}/api/v1/genres/tv", "id", "name", null, 40, cancellationToken);
-        var movieProvTask = FetchNamedListSafeAsync(baseUrl, apiKey, hdr, $"{baseUrl}/api/v1/discover/watchproviders/movies?watchRegion={EncodeSeerrQueryParam(cleanRegion)}", "id", "name", "logoPath", 24, cancellationToken);
-        var tvProvTask = FetchNamedListSafeAsync(baseUrl, apiKey, hdr, $"{baseUrl}/api/v1/discover/watchproviders/tv?watchRegion={EncodeSeerrQueryParam(cleanRegion)}", "id", "name", "logoPath", 24, cancellationToken);
+        var movieGenresTask = FetchNamedListSafeAsync(baseUrl, apiKey, hdr, $"{baseUrl}/api/v1/genres/movie", "id", "name", null, 40, sortByDisplayPriority: false, cancellationToken);
+        var tvGenresTask = FetchNamedListSafeAsync(baseUrl, apiKey, hdr, $"{baseUrl}/api/v1/genres/tv", "id", "name", null, 40, sortByDisplayPriority: false, cancellationToken);
+        var movieProvTask = FetchNamedListSafeAsync(baseUrl, apiKey, hdr, $"{baseUrl}/api/v1/watchproviders/movies?watchRegion={EncodeSeerrQueryParam(cleanRegion)}", "id", "name", "logoPath", 24, sortByDisplayPriority: true, cancellationToken);
+        var tvProvTask = FetchNamedListSafeAsync(baseUrl, apiKey, hdr, $"{baseUrl}/api/v1/watchproviders/tv?watchRegion={EncodeSeerrQueryParam(cleanRegion)}", "id", "name", "logoPath", 24, sortByDisplayPriority: true, cancellationToken);
         var langTask = FetchLanguagesSafeAsync(baseUrl, apiKey, hdr, cancellationToken);
 
         await Task.WhenAll(movieGenresTask, tvGenresTask, movieProvTask, tvProvTask, langTask).ConfigureAwait(false);
@@ -937,7 +995,7 @@ public static partial class StreamFlixSeerrService
         var items = new List<SeerrNamedId>();
         var cleanKind = (kind ?? string.Empty).Trim().ToLowerInvariant();
         var q = (query ?? string.Empty).Trim();
-        if (q.Length < 2 || !IsConfigured(config) || cleanKind is not ("keyword" or "studio" or "person"))
+        if (q.Length < 2 || !IsConfigured(config) || cleanKind is not ("keyword" or "studio" or "person" or "network"))
         {
             return items;
         }
@@ -945,6 +1003,23 @@ public static partial class StreamFlixSeerrService
         if (q.Length > 80)
         {
             q = q.Substring(0, 80).Trim();
+        }
+
+        if (cleanKind == "network")
+        {
+            foreach (var net in KnownTvNetworks)
+            {
+                if (net.Name.Contains(q, StringComparison.OrdinalIgnoreCase))
+                {
+                    items.Add(net);
+                    if (items.Count >= 12)
+                    {
+                        break;
+                    }
+                }
+            }
+
+            return items;
         }
 
         var baseUrl = NormalizeBaseUrl(config.SeerrUrl);
@@ -1170,7 +1245,7 @@ public static partial class StreamFlixSeerrService
         }
 
         using var sem = new SemaphoreSlim(4, 4);
-        var toEnrich = page.Results.Take(12).ToList();
+        var toEnrich = page.Results.Take(20).ToList();
         var tasks = toEnrich.Select(async it =>
         {
             if (!string.IsNullOrEmpty(it.PosterUrl))
@@ -1191,7 +1266,7 @@ public static partial class StreamFlixSeerrService
                     cancellationToken).ConfigureAwait(false);
                 if (!resp.IsSuccessStatusCode)
                 {
-                    return (Keep: true, Item: it);
+                    return (Keep: !isKidsProfile, Item: it);
                 }
 
                 var raw = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
@@ -1214,7 +1289,7 @@ public static partial class StreamFlixSeerrService
             }
             catch
             {
-                return (Keep: true, Item: it);
+                return (Keep: !isKidsProfile, Item: it);
             }
             finally
             {
@@ -1226,12 +1301,41 @@ public static partial class StreamFlixSeerrService
             .Where(x => x.Keep)
             .Select(x => x.Item)
             .ToList();
-        if (page.Results.Count > 12)
+        if (page.Results.Count > 20)
         {
-            resolved.AddRange(page.Results.Skip(12));
+            resolved.AddRange(page.Results.Skip(20));
         }
 
         return page with { Results = resolved };
+    }
+
+    private static async Task<SeerrDiscoverPage> FetchWatchlistPageAsync(
+        string baseUrl,
+        string apiKey,
+        string? apiUserHeader,
+        string primaryUrl,
+        string fallbackUrl,
+        string mediaType,
+        bool isKidsProfile,
+        bool mapped,
+        string availability,
+        CancellationToken cancellationToken)
+    {
+        using var resp = await SendSeerrWithCircuitBreakerAsync(HttpMethod.Get, primaryUrl, baseUrl, apiKey, apiUserHeader, null, cancellationToken).ConfigureAwait(false);
+        if (resp.IsSuccessStatusCode)
+        {
+            var raw = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            return ParseDiscoverListJson(raw, "watchlist", mediaType, null, isKidsProfile, mapped, availability);
+        }
+
+        // Only fall back to /api/v1/discover/watchlist when the server does not implement /api/v1/user/{id}/watchlist (404/405/501)
+        var code = (int)resp.StatusCode;
+        if ((code == 404 || code == 405 || code == 501) && !IsTemporarilyUnreachable(baseUrl))
+        {
+            return await FetchDiscoverListPageAsync(baseUrl, apiKey, apiUserHeader, fallbackUrl, "watchlist", mediaType, null, isKidsProfile, mapped, availability, cancellationToken).ConfigureAwait(false);
+        }
+
+        throw new InvalidOperationException($"Seerr watchlist returned HTTP {code}.");
     }
 
     private static async Task<SeerrDiscoverPage> FetchDiscoverListPageAsync(
@@ -1254,6 +1358,18 @@ public static partial class StreamFlixSeerrService
         }
 
         var raw = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        return ParseDiscoverListJson(raw, feed, mediaType, fallbackMediaType, isKidsProfile, mapped, availability);
+    }
+
+    private static SeerrDiscoverPage ParseDiscoverListJson(
+        string raw,
+        string feed,
+        string mediaType,
+        string? fallbackMediaType,
+        bool isKidsProfile,
+        bool mapped,
+        string availability)
+    {
         using var doc = JsonDocument.Parse(raw);
         var root = doc.RootElement;
         var pageNum = Math.Max(1, JsonInt(root, "page", 1));
@@ -1470,6 +1586,7 @@ public static partial class StreamFlixSeerrService
         string nameProp,
         string? logoProp,
         int maxItems,
+        bool sortByDisplayPriority,
         CancellationToken cancellationToken)
     {
         var list = new List<SeerrNamedId>();
@@ -1489,10 +1606,17 @@ public static partial class StreamFlixSeerrService
             }
 
             var seen = new HashSet<int>();
+            var ranked = new List<(int Priority, int Order, SeerrNamedId Item)>();
+            var order = 0;
             foreach (var el in doc.RootElement.EnumerateArray())
             {
                 var id = JsonInt(el, idProp, 0);
-                var name = JsonStr(el, nameProp).Trim();
+                if (id <= 0)
+                {
+                    id = JsonInt(el, "provider_id", 0);
+                }
+
+                var name = FirstNonEmpty(JsonStr(el, nameProp), JsonStr(el, "provider_name")).Trim();
                 if (id <= 0 || string.IsNullOrEmpty(name) || !seen.Add(id))
                 {
                     continue;
@@ -1501,18 +1625,32 @@ public static partial class StreamFlixSeerrService
                 string? img = null;
                 if (!string.IsNullOrEmpty(logoProp))
                 {
-                    var built = BuildSafeTmdbImageUrl(JsonStr(el, logoProp), "w92");
+                    var rawLogo = FirstNonEmpty(JsonStr(el, logoProp), JsonStr(el, "logo_path"));
+                    var built = BuildSafeTmdbImageUrl(rawLogo, "w92");
                     if (!string.IsNullOrEmpty(built))
                     {
                         img = built;
                     }
                 }
 
-                list.Add(new SeerrNamedId(id, name, img));
-                if (list.Count >= maxItems)
+                var prio = sortByDisplayPriority
+                    ? JsonInt(el, "displayPriority", JsonInt(el, "display_priority", 999))
+                    : 0;
+                ranked.Add((prio, order++, new SeerrNamedId(id, name, img)));
+            }
+
+            if (sortByDisplayPriority)
+            {
+                ranked.Sort((a, b) =>
                 {
-                    break;
-                }
+                    var cmp = a.Priority.CompareTo(b.Priority);
+                    return cmp != 0 ? cmp : a.Order.CompareTo(b.Order);
+                });
+            }
+
+            foreach (var entry in ranked.Take(maxItems))
+            {
+                list.Add(entry.Item);
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

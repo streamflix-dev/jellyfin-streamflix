@@ -513,9 +513,19 @@
         var collectionInfo = (seerrItem.collection && Number(seerrItem.collection.id) > 0 && seerrItem.collection.name)
             ? seerrItem.collection
             : null;
+        var castList = Array.isArray(seerrItem.cast) ? seerrItem.cast.slice(0, 8) : [];
+        var trailerKey = (typeof seerrItem.trailerKey === 'string' && /^[A-Za-z0-9_-]{11}$/.test(seerrItem.trailerKey.trim()))
+            ? seerrItem.trailerKey.trim()
+            : '';
+        var imdbId = (typeof seerrItem.imdbId === 'string' && /^tt\d{5,12}$/i.test(seerrItem.imdbId.trim()))
+            ? seerrItem.imdbId.trim().toLowerCase()
+            : '';
+        var modalTrailerOpen = false;
+        var similarItems = [];
+        var similarAbort = typeof AbortController === 'function' ? new AbortController() : null;
         var mediaStatus4k = Number(seerrItem.mediaStatus4k || 1);
         var activeRequestId = seerrItem.activeRequestId ? Number(seerrItem.activeRequestId) : 0;
-        var verifiedJfId = normalizeVerifiedJfId(seerrItem.jellyfinMediaId);
+        var verifiedJfId = resolveSeerrLocalJellyfinId(seerrItem);
         var partialRequestsEnabled = seerrItem.partialRequestsEnabled !== false;
         var servers = [];
         var selectedServerId = null;
@@ -531,9 +541,22 @@
         var m = openModal('<div id="bfx-seerr-modal-root"></div>', {
             className: 'streamflix-modal-md bfx-seerr-modal',
             onClose: function () {
+                modalTrailerOpen = false;
+                var modalRootClose = document.getElementById('bfx-seerr-modal-root');
+                if (modalRootClose) {
+                    var liveIframe = modalRootClose.querySelector('.bfx-seerr-trailer-iframe');
+                    if (liveIframe) {
+                        try { liveIframe.src = 'about:blank'; } catch (eIf) {}
+                        if (liveIframe.parentNode) { liveIframe.parentNode.removeChild(liveIframe); }
+                    }
+                }
                 if (detailAbort) {
                     try { detailAbort.abort(); } catch (eAb) {}
                     detailAbort = null;
+                }
+                if (similarAbort) {
+                    try { similarAbort.abort(); } catch (eAbS) {}
+                    similarAbort = null;
                 }
             }
         });
@@ -827,15 +850,100 @@
                     entityChipsHtml = '<div class="bfx-seerr-entity-row">' + eParts.join('') + '</div>';
                 }
             }
+
+            var castRowHtml = '';
+            if (castList.length) {
+                castRowHtml = ''
+                    + '<div class="bfx-seerr-cast-block">'
+                    + '  <div class="bfx-seerr-sub-label">Top Cast</div>'
+                    + '  <div class="bfx-seerr-cast-strip">'
+                    + castList.slice(0, 8).map(function (cp) {
+                        var imgUrl = (typeof cp.imageUrl === 'string' && /^https:\/\//i.test(cp.imageUrl)) ? cp.imageUrl : '';
+                        if (discoverOn && cp.id) {
+                            return '<button type="button" class="bfx-seerr-cast-chip is-clickable" data-seerr-disc-person="' + escapeHtml(String(cp.id)) + '" data-seerr-disc-name="' + escapeHtml(cp.name || '') + '">'
+                                + (imgUrl ? '<img class="bfx-seerr-cast-ava" src="' + escapeHtml(imgUrl) + '" alt="" referrerpolicy="no-referrer" />' : '<span class="bfx-seerr-cast-ava is-init">' + escapeHtml(String(cp.name || '?').charAt(0).toUpperCase()) + '</span>')
+                                + '<span>' + escapeHtml(cp.name || '') + '</span>'
+                                + '</button>';
+                        }
+                        return '<span class="bfx-seerr-cast-chip">'
+                            + (imgUrl ? '<img class="bfx-seerr-cast-ava" src="' + escapeHtml(imgUrl) + '" alt="" referrerpolicy="no-referrer" />' : '<span class="bfx-seerr-cast-ava is-init">' + escapeHtml(String(cp.name || '?').charAt(0).toUpperCase()) + '</span>')
+                            + '<span>' + escapeHtml(cp.name || '') + '</span>'
+                            + '</span>';
+                    }).join('')
+                    + '  </div>'
+                    + '</div>';
+            }
+
+            var extLinksHtml = ''
+                + '<div class="bfx-seerr-ext-links">'
+                + (trailerKey
+                    ? '<button type="button" class="bfx-seerr-ext-pill is-trailer" id="bfx-seerr-trailer-btn">' + icon('play') + '<span>' + (modalTrailerOpen ? 'Hide Trailer' : 'Watch Trailer') + '</span></button>'
+                    : '')
+                + (imdbId
+                    ? '<a class="bfx-seerr-ext-pill" href="https://www.imdb.com/title/' + encodeURIComponent(imdbId) + '/" target="_blank" rel="noopener noreferrer">IMDb ↗</a>'
+                    : '')
+                + '<a class="bfx-seerr-ext-pill" href="https://www.themoviedb.org/' + (isTv ? 'tv' : 'movie') + '/' + encodeURIComponent(String(tmdbId)) + '" target="_blank" rel="noopener noreferrer">TMDB ↗</a>'
+                + '</div>';
+
+            var similarStripHtml = '';
+            if (discoverOn && similarItems.length) {
+                similarStripHtml = ''
+                    + '<div class="bfx-seerr-sim-block">'
+                    + '  <div class="bfx-seerr-sub-label">More Like This</div>'
+                    + '  <div class="bfx-seerr-sim-strip">'
+                    + similarItems.slice(0, 8).map(function (sim, sIdx) {
+                        var spUrl = (typeof sim.posterUrl === 'string' && /^https:\/\//i.test(sim.posterUrl)) ? sim.posterUrl : '';
+                        var simRat = sim.rating ? Number(sim.rating).toFixed(1) : '';
+                        return '<button type="button" class="bfx-seerr-sim-tile" data-seerr-sim-idx="' + sIdx + '" title="' + escapeHtml(sim.title || '') + '">'
+                            + '  <span class="bfx-seerr-sim-poster">'
+                            + (spUrl ? '<img loading="lazy" src="' + escapeHtml(spUrl) + '" alt="" referrerpolicy="no-referrer" data-bfx-img="fade" />' : '<span class="bfx-seerr-sim-fb">' + escapeHtml(sim.title || '') + '</span>')
+                            + '  </span>'
+                            + '  <span class="bfx-seerr-sim-name">' + escapeHtml(sim.title || '') + '</span>'
+                            + '  <span class="bfx-seerr-sim-sub">' + escapeHtml([sim.year || '', simRat ? ('★ ' + simRat) : ''].filter(Boolean).join(' · ')) + '</span>'
+                            + '</button>';
+                    }).join('')
+                    + '  </div>'
+                    + '</div>';
+            }
+
+            var preservedTrailerStage = null;
+            if (modalTrailerOpen && trailerKey) {
+                var curStage = root.querySelector('.bfx-seerr-trailer-stage');
+                if (curStage && curStage.getAttribute('data-trailer-key') === trailerKey) {
+                    preservedTrailerStage = curStage;
+                    if (preservedTrailerStage.parentNode) {
+                        preservedTrailerStage.parentNode.removeChild(preservedTrailerStage);
+                    }
+                }
+            } else {
+                var staleIframe = root.querySelector('.bfx-seerr-trailer-iframe');
+                if (staleIframe) {
+                    try { staleIframe.src = 'about:blank'; } catch (eStIf) {}
+                }
+            }
+
+            var trailerStageHtml = '';
+            if (modalTrailerOpen && trailerKey && !preservedTrailerStage) {
+                var ytSrc = (typeof buildYouTubeRelaySrc === 'function')
+                    ? buildYouTubeRelaySrc(trailerKey, { autoplay: true, mute: false, controls: true })
+                    : (apiBase() + '/StreamFlix/Trailers/Embed/' + encodeURIComponent(trailerKey) + '?autoplay=1&mute=0&controls=1');
+                trailerStageHtml = ''
+                    + '<div class="bfx-seerr-trailer-stage" data-trailer-key="' + escapeHtml(trailerKey) + '">'
+                    + '  <iframe class="bfx-seerr-trailer-iframe" src="' + escapeHtml(ytSrc) + '" title="' + escapeHtml((seerrItem.title || 'Title') + ' Trailer') + '" referrerpolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen></iframe>'
+                    + '  <button type="button" class="bfx-seerr-trailer-close" id="bfx-seerr-trailer-close">' + icon('chevronLeft') + '<span>Back</span></button>'
+                    + '</div>';
+            }
+
             var canCancel = activeRequestId > 0
                 && (isAdminSeerr || seerrItem.canCancel === true)
                 && (tierStatus === 2 || /^pending/i.test(String(seerrItem.statusLabel || '')));
 
             root.innerHTML = ''
-                + '<div class="bfx-seerr-hero">'
+                + '<div class="bfx-seerr-hero' + (modalTrailerOpen ? ' is-trailer-open' : '') + '">'
                 + (artUrl ? '<img class="bfx-seerr-hero-img" src="' + escapeHtml(artUrl) + '" alt="" referrerpolicy="no-referrer" data-bfx-img="fade" />' : '')
                 + '  <div class="bfx-seerr-hero-scrim"></div>'
                 + '  <button type="button" class="streamflix-detail-close" data-act="close" aria-label="Close">' + icon('close') + '</button>'
+                + trailerStageHtml
                 + '  <div class="bfx-seerr-hero-body">'
                 + (posterThumbUrl ? '    <img class="bfx-seerr-hero-poster" src="' + escapeHtml(posterThumbUrl) + '" alt="" referrerpolicy="no-referrer" data-bfx-img="fade" />' : '')
                 + '    <div class="bfx-seerr-hero-copy">'
@@ -857,11 +965,14 @@
                 + '<div class="bfx-seerr-body">'
                 + (errorMsg ? '<div class="streamflix-auth-alert streamflix-auth-alert-error" style="margin-bottom:12px;">' + escapeHtml(errorMsg) + '</div>' : '')
                 + (tagline ? '  <div class="bfx-seerr-tagline">“' + escapeHtml(tagline) + '”</div>' : '')
+                + extLinksHtml
                 + entityChipsHtml
                 + '  <p class="bfx-seerr-modal-overview">' + escapeHtml(seerrItem.overview || 'No synopsis available on TMDB.') + '</p>'
                 + dlCardHtml
                 + serverPickerHtml
                 + seasonsSectionHtml
+                + castRowHtml
+                + similarStripHtml
                 + '</div>'
                 + '<div class="bfx-seerr-foot">'
                 + '  <div class="streamflix-modal-actions streamflix-modal-actions-end bfx-seerr-footer-actions">'
@@ -881,6 +992,12 @@
                 + '  </div>'
                 + '</div>';
 
+            if (preservedTrailerStage) {
+                var newHeroEl = root.querySelector('.bfx-seerr-hero');
+                if (newHeroEl) {
+                    newHeroEl.appendChild(preservedTrailerStage);
+                }
+            }
             hydrateCompleteImages(root);
             Array.prototype.forEach.call(root.querySelectorAll('[data-act="close"]'), function (b) {
                 b.addEventListener('click', function () { m.close(false); });
@@ -950,6 +1067,34 @@
                 submitBtn.addEventListener('click', submitSeerrRequest);
             }
 
+            var trailerBtn = root.querySelector('#bfx-seerr-trailer-btn');
+            if (trailerBtn) {
+                trailerBtn.addEventListener('click', function () {
+                    modalTrailerOpen = !modalTrailerOpen;
+                    render();
+                });
+            }
+
+            var trailerCloseBtn = root.querySelector('#bfx-seerr-trailer-close');
+            if (trailerCloseBtn && !trailerCloseBtn.__bfxBound) {
+                trailerCloseBtn.__bfxBound = true;
+                trailerCloseBtn.addEventListener('click', function () {
+                    modalTrailerOpen = false;
+                    render();
+                });
+            }
+
+            Array.prototype.forEach.call(root.querySelectorAll('[data-seerr-sim-idx]'), function (tile) {
+                tile.addEventListener('click', function () {
+                    var idx = parseInt(tile.getAttribute('data-seerr-sim-idx'), 10);
+                    var nextItem = similarItems[idx];
+                    if (nextItem && nextItem.tmdbId) {
+                        m.close(true);
+                        openSeerrRequestModal(nextItem);
+                    }
+                });
+            });
+
             if (discoverOn) {
                 var jumpDiscoverFromChip = function (patch) {
                     m.close(true);
@@ -964,7 +1109,7 @@
                     root.__bfxDiscChipBound = true;
                     root.addEventListener('click', function (ev) {
                         var btn = ev.target && ev.target.closest
-                            ? ev.target.closest('[data-seerr-disc-genre],[data-seerr-disc-col],[data-seerr-disc-studio],[data-seerr-disc-network]')
+                            ? ev.target.closest('[data-seerr-disc-genre],[data-seerr-disc-col],[data-seerr-disc-studio],[data-seerr-disc-network],[data-seerr-disc-person]')
                             : null;
                         if (!btn) {
                             return;
@@ -990,6 +1135,11 @@
                         var nid = parseInt(btn.getAttribute('data-seerr-disc-network'), 10);
                         if (nid > 0) {
                             jumpDiscoverFromChip({ networkId: nid, networkLabel: chipName });
+                            return;
+                        }
+                        var pid = parseInt(btn.getAttribute('data-seerr-disc-person'), 10);
+                        if (pid > 0) {
+                            jumpDiscoverFromChip({ personId: pid, personLabel: chipName });
                         }
                     });
                 }
@@ -998,6 +1148,25 @@
 
         render();
 
+        if (typeof isSeerrDiscoverAllowed === 'function' && isSeerrDiscoverAllowed()) {
+            apiFetch(
+                '/StreamFlix/Seerr/Similar/' + encodeURIComponent(mediaPath) + '/' + encodeURIComponent(String(tmdbId)) + '?kind=recommendations&profileId=' + encodeURIComponent(activeProfId),
+                similarAbort ? { signal: similarAbort.signal } : {}
+            ).then(function (simRes) {
+                similarAbort = null;
+                if (m.isClosed()) {
+                    return;
+                }
+                var list = (simRes && Array.isArray(simRes.results)) ? simRes.results : [];
+                similarItems = list.filter(function (x) { return x && Number(x.tmdbId) > 0 && Number(x.tmdbId) !== tmdbId; }).slice(0, 8);
+                if (similarItems.length) {
+                    render();
+                }
+            }).catch(function () {
+                similarAbort = null;
+            });
+        }
+
         apiFetch(
             '/StreamFlix/Seerr/Details/' + encodeURIComponent(mediaPath) + '/' + encodeURIComponent(String(tmdbId)) + '?profileId=' + encodeURIComponent(activeProfId),
             detailAbort ? { signal: detailAbort.signal } : {}
@@ -1005,6 +1174,9 @@
             .then(function (res) {
                 detailAbort = null;
                 loadingDetails = false;
+                if (m.isClosed()) {
+                    return;
+                }
                 if (res) {
                     if (res.title) { seerrItem.title = res.title; }
                     if (res.year) { seerrItem.year = res.year; }
@@ -1016,6 +1188,9 @@
                     if (Array.isArray(res.genreItems) && res.genreItems.length) { genreItems = res.genreItems.slice(0, 4); }
                     if (Array.isArray(res.studios) && res.studios.length) { studios = res.studios.slice(0, 3); }
                     if (res.collection && Number(res.collection.id) > 0 && res.collection.name) { collectionInfo = res.collection; }
+                    if (Array.isArray(res.cast) && res.cast.length) { castList = res.cast.slice(0, 8); }
+                    if (typeof res.trailerKey === 'string' && /^[A-Za-z0-9_-]{11}$/.test(res.trailerKey.trim())) { trailerKey = res.trailerKey.trim(); }
+                    if (typeof res.imdbId === 'string' && /^tt\d{5,12}$/i.test(res.imdbId.trim())) { imdbId = res.imdbId.trim().toLowerCase(); }
                     if (res.posterUrl && /^https?:\/\//i.test(res.posterUrl)) { posterThumbUrl = res.posterUrl; }
                     if (res.backdropUrl && /^https?:\/\//i.test(res.backdropUrl)) { artUrl = res.backdropUrl; }
                     if (res.mediaStatus) {
@@ -1027,7 +1202,8 @@
                     if (res.statusLabel) { seerrItem.statusLabel = res.statusLabel; }
                     if (typeof res.downloadProgress === 'number') { seerrItem.downloadProgress = res.downloadProgress; }
                     activeRequestId = res.activeRequestId ? Number(res.activeRequestId) : 0;
-                    verifiedJfId = normalizeVerifiedJfId(res.jellyfinMediaId);
+                    if (res.jellyfinMediaId) { seerrItem.jellyfinMediaId = res.jellyfinMediaId; }
+                    verifiedJfId = resolveSeerrLocalJellyfinId(seerrItem);
                     seerrItem.jellyfinMediaId = verifiedJfId || null;
                     partialRequestsEnabled = res.partialRequestsEnabled !== false;
 
