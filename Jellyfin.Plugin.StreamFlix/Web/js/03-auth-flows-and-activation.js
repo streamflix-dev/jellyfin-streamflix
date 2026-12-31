@@ -2040,6 +2040,9 @@
                 if (typeof resetDiscoverySocialState === 'function') {
                     resetDiscoverySocialState();
                 }
+                if (typeof resetSeerrDiscoverState === 'function') {
+                    resetSeerrDiscoverState();
+                }
                 state.hubData.userId = null;
                 state.hubData.loaded = false;
                 state.hubData.loading = false;
@@ -2350,6 +2353,9 @@
             }
             if (typeof resetDiscoverySocialState === 'function') {
                 resetDiscoverySocialState();
+            }
+            if (typeof resetSeerrDiscoverState === 'function') {
+                resetSeerrDiscoverState();
             }
             if (activated.isKids) {
                 clearNativeUiFallbackSession();

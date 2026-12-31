@@ -301,6 +301,7 @@
             + '      </div>'
             + '      <div id="streamflix-detail-episodes-section"></div>'
             + '      <div id="streamflix-detail-similar-section" style="margin-top:28px;"></div>'
+            + '      <div id="streamflix-detail-seerr-similar-section"></div>'
             + '    </div>'
             + '  </div>'
             + '</div>';
@@ -1446,6 +1447,9 @@
                         }
                     });
                 });
+            }
+            if (typeof loadSeerrSimilarSectionForDetailModal === 'function') {
+                loadSeerrSimilarSectionForDetailModal(fullItem, modalBackdrop, function () { return modalClosed; }, closeModal);
             }
         }
 

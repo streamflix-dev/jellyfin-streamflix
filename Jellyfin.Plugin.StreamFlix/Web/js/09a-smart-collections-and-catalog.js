@@ -1160,6 +1160,10 @@
             pills.push({ id: 'livetv', label: sfT('nav_livetv'), hide: ltvForbidden });
         }
 
+        if (typeof isSeerrDiscoverAllowed === 'function' && isSeerrDiscoverAllowed() && !hiddenBuiltInMap.discover) {
+            pills.push({ id: 'discover', label: sfT('nav_discover'), hide: false });
+        }
+
         eligibleViews.forEach(function (v) {
             var normId = normalizeGuid(v.Id);
             if (visibleLibMap[normId]) {
@@ -1393,6 +1397,9 @@
         builtIns.push({ id: 'hot', label: sfT('nav_hot') });
         if (typeof isLiveTvEnabledForCurrentProfile === 'function' && isLiveTvEnabledForCurrentProfile()) {
             builtIns.push({ id: 'livetv', label: sfT('nav_livetv') });
+        }
+        if (typeof isSeerrDiscoverAllowed === 'function' && isSeerrDiscoverAllowed()) {
+            builtIns.push({ id: 'discover', label: sfT('nav_discover') });
         }
         builtIns.push(
             { id: 'collections', label: sfT('nav_collections') },

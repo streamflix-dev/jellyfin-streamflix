@@ -263,6 +263,7 @@
         seerrSearchAbort: null,
         seerrLocalAbort: null,
         seerrSubmittingMap: {},
+        seerrDiscover: null,
         browseFilter: null,
         libraryBrowser: null,
         libraryBrowserSeq: 0,

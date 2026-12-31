@@ -1442,6 +1442,9 @@
         if (typeof resetDiscoverySocialState === 'function') {
             resetDiscoverySocialState();
         }
+        if (typeof resetSeerrDiscoverState === 'function') {
+            resetSeerrDiscoverState();
+        }
         state.ambientCache = {};
         state.personalRowsByUser = {};
         if (state.hubData) {

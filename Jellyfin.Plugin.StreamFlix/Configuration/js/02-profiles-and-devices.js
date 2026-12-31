@@ -49,6 +49,7 @@
                     { id: 'photos', label: 'Photos' },
                     { id: 'hot', label: 'New & Popular' },
                     { id: 'livetv', label: 'Live TV' },
+                    { id: 'discover', label: 'Discover' },
                     { id: 'collections', label: 'Collections' },
                     { id: 'top10', label: 'Top 10' },
                     { id: 'mylist', label: 'My List' }
@@ -73,7 +74,7 @@
                 }
 
                 function buildDefaultAdminNavOrder() {
-                    var pre = ['series', 'movies', 'books', 'music', 'photos', 'hot', 'livetv'];
+                    var pre = ['series', 'movies', 'books', 'music', 'photos', 'hot', 'livetv', 'discover'];
                     var libs = availableLibraries
                         .map(function (lib) {
                             var norm = normalizeIdKey(lib.id);
@@ -252,6 +253,11 @@
                     var liveTvOn = Boolean($('#EnableLiveTv') && $('#EnableLiveTv').checked);
                     if (id === 'livetv') {
                         return liveTvOn;
+                    }
+                    if (id === 'discover') {
+                        var seerrOn = Boolean($('#EnableSeerr') && $('#EnableSeerr').checked);
+                        var discOn = !$('#EnableSeerrDiscover') || Boolean($('#EnableSeerrDiscover').checked);
+                        return (seerrOn && discOn) || selectedNavHiddenBuiltIns.indexOf('discover') !== -1;
                     }
                     if (id === 'music') {
                         return hasMusicLibraries || selectedNavHiddenBuiltIns.indexOf('music') !== -1;

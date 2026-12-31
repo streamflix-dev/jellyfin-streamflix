@@ -428,6 +428,9 @@
                 }
             });
         }
+        if (typeof applySeerrDiscoverStatusUpdate === 'function') {
+            applySeerrDiscoverStatusUpdate(tmdbId, isTv, nextStatus, nextLabel);
+        }
         if (typeof refreshSingleSeerrCardDom === 'function' && refreshSingleSeerrCardDom(tmdbId, isTv)) {
             return;
         }
@@ -505,11 +508,14 @@
         var tagline = typeof seerrItem.tagline === 'string' ? seerrItem.tagline : '';
         var runtimeMinutes = Number(seerrItem.runtimeMinutes || 0);
         var genres = Array.isArray(seerrItem.genres) ? seerrItem.genres.slice(0, 3) : [];
+        var genreItems = Array.isArray(seerrItem.genreItems) ? seerrItem.genreItems.slice(0, 4) : [];
+        var studios = Array.isArray(seerrItem.studios) ? seerrItem.studios.slice(0, 3) : [];
+        var collectionInfo = (seerrItem.collection && Number(seerrItem.collection.id) > 0 && seerrItem.collection.name)
+            ? seerrItem.collection
+            : null;
         var mediaStatus4k = Number(seerrItem.mediaStatus4k || 1);
         var activeRequestId = seerrItem.activeRequestId ? Number(seerrItem.activeRequestId) : 0;
-        var verifiedJfId = (typeof seerrItem.jellyfinMediaId === 'string' && /^[a-f0-9]{32}$/i.test(seerrItem.jellyfinMediaId.trim()))
-            ? seerrItem.jellyfinMediaId.trim()
-            : '';
+        var verifiedJfId = normalizeVerifiedJfId(seerrItem.jellyfinMediaId);
         var partialRequestsEnabled = seerrItem.partialRequestsEnabled !== false;
         var servers = [];
         var selectedServerId = null;
@@ -796,9 +802,31 @@
             }
 
             var rtFormatted = formatSeerrMinutes(runtimeMinutes);
-            var genrePillsHtml = genres.length
-                ? genres.map(function (g) { return '<span class="bfx-seerr-genre-chip">' + escapeHtml(g) + '</span>'; }).join('')
-                : '';
+            var discoverOn = typeof isSeerrDiscoverAllowed === 'function' && isSeerrDiscoverAllowed() && typeof openSeerrDiscoverWithCriteria === 'function';
+            var genrePillsHtml = '';
+            if (discoverOn && genreItems.length) {
+                genrePillsHtml = genreItems.slice(0, 3).map(function (gi) {
+                    return '<button type="button" class="bfx-seerr-genre-chip is-clickable" data-seerr-disc-genre="' + escapeHtml(String(gi.id)) + '" data-seerr-disc-name="' + escapeHtml(gi.name || '') + '" title="Browse ' + escapeHtml(gi.name || '') + ' in Discover">' + escapeHtml(gi.name || '') + '</button>';
+                }).join('');
+            } else if (genres.length) {
+                genrePillsHtml = genres.map(function (g) { return '<span class="bfx-seerr-genre-chip">' + escapeHtml(g) + '</span>'; }).join('');
+            }
+            var entityChipsHtml = '';
+            if (discoverOn && (collectionInfo || studios.length)) {
+                var eParts = [];
+                if (collectionInfo && collectionInfo.id && collectionInfo.name) {
+                    eParts.push('<button type="button" class="bfx-seerr-entity-chip" data-seerr-disc-col="' + escapeHtml(String(collectionInfo.id)) + '" data-seerr-disc-name="' + escapeHtml(collectionInfo.name) + '">' + icon('collection') + '<span>' + escapeHtml(collectionInfo.name) + '</span></button>');
+                }
+                studios.slice(0, 2).forEach(function (st) {
+                    if (st && st.id && st.name) {
+                        var stAttr = isTv ? 'data-seerr-disc-network' : 'data-seerr-disc-studio';
+                        eParts.push('<button type="button" class="bfx-seerr-entity-chip" ' + stAttr + '="' + escapeHtml(String(st.id)) + '" data-seerr-disc-name="' + escapeHtml(st.name) + '">' + icon(isTv ? 'tv' : 'film') + '<span>' + escapeHtml(st.name) + '</span></button>');
+                    }
+                });
+                if (eParts.length) {
+                    entityChipsHtml = '<div class="bfx-seerr-entity-row">' + eParts.join('') + '</div>';
+                }
+            }
             var canCancel = activeRequestId > 0
                 && (isAdminSeerr || seerrItem.canCancel === true)
                 && (tierStatus === 2 || /^pending/i.test(String(seerrItem.statusLabel || '')));
@@ -829,6 +857,7 @@
                 + '<div class="bfx-seerr-body">'
                 + (errorMsg ? '<div class="streamflix-auth-alert streamflix-auth-alert-error" style="margin-bottom:12px;">' + escapeHtml(errorMsg) + '</div>' : '')
                 + (tagline ? '  <div class="bfx-seerr-tagline">“' + escapeHtml(tagline) + '”</div>' : '')
+                + entityChipsHtml
                 + '  <p class="bfx-seerr-modal-overview">' + escapeHtml(seerrItem.overview || 'No synopsis available on TMDB.') + '</p>'
                 + dlCardHtml
                 + serverPickerHtml
@@ -920,6 +949,51 @@
             if (submitBtn) {
                 submitBtn.addEventListener('click', submitSeerrRequest);
             }
+
+            if (discoverOn) {
+                var jumpDiscoverFromChip = function (patch) {
+                    m.close(true);
+                    if (state.activeDetailModal && typeof state.activeDetailModal.close === 'function') {
+                        var dm = state.activeDetailModal;
+                        state.activeDetailModal = null;
+                        dm.close(true);
+                    }
+                    openSeerrDiscoverWithCriteria(patch);
+                };
+                if (!root.__bfxDiscChipBound) {
+                    root.__bfxDiscChipBound = true;
+                    root.addEventListener('click', function (ev) {
+                        var btn = ev.target && ev.target.closest
+                            ? ev.target.closest('[data-seerr-disc-genre],[data-seerr-disc-col],[data-seerr-disc-studio],[data-seerr-disc-network]')
+                            : null;
+                        if (!btn) {
+                            return;
+                        }
+                        var chipName = btn.getAttribute('data-seerr-disc-name') || '';
+                        var gid = parseInt(btn.getAttribute('data-seerr-disc-genre'), 10);
+                        if (gid > 0) {
+                            var gMap = {};
+                            gMap[gid] = chipName;
+                            jumpDiscoverFromChip({ feed: isTv ? 'tv' : 'movies', mediaType: isTv ? 'tv' : 'movie', genres: [gid], genreLabels: gMap });
+                            return;
+                        }
+                        var cid = parseInt(btn.getAttribute('data-seerr-disc-col'), 10);
+                        if (cid > 0) {
+                            jumpDiscoverFromChip({ collectionId: cid, collectionLabel: chipName });
+                            return;
+                        }
+                        var sid = parseInt(btn.getAttribute('data-seerr-disc-studio'), 10);
+                        if (sid > 0) {
+                            jumpDiscoverFromChip({ studioId: sid, studioLabel: chipName });
+                            return;
+                        }
+                        var nid = parseInt(btn.getAttribute('data-seerr-disc-network'), 10);
+                        if (nid > 0) {
+                            jumpDiscoverFromChip({ networkId: nid, networkLabel: chipName });
+                        }
+                    });
+                }
+            }
         }
 
         render();
@@ -939,6 +1013,9 @@
                     if (res.runtimeMinutes) { runtimeMinutes = Number(res.runtimeMinutes); }
                     if (res.rating) { rating = Number(res.rating).toFixed(1); }
                     if (Array.isArray(res.genres) && res.genres.length) { genres = res.genres.slice(0, 3); }
+                    if (Array.isArray(res.genreItems) && res.genreItems.length) { genreItems = res.genreItems.slice(0, 4); }
+                    if (Array.isArray(res.studios) && res.studios.length) { studios = res.studios.slice(0, 3); }
+                    if (res.collection && Number(res.collection.id) > 0 && res.collection.name) { collectionInfo = res.collection; }
                     if (res.posterUrl && /^https?:\/\//i.test(res.posterUrl)) { posterThumbUrl = res.posterUrl; }
                     if (res.backdropUrl && /^https?:\/\//i.test(res.backdropUrl)) { artUrl = res.backdropUrl; }
                     if (res.mediaStatus) {
@@ -950,9 +1027,7 @@
                     if (res.statusLabel) { seerrItem.statusLabel = res.statusLabel; }
                     if (typeof res.downloadProgress === 'number') { seerrItem.downloadProgress = res.downloadProgress; }
                     activeRequestId = res.activeRequestId ? Number(res.activeRequestId) : 0;
-                    verifiedJfId = (typeof res.jellyfinMediaId === 'string' && /^[a-f0-9]{32}$/i.test(res.jellyfinMediaId.trim()))
-                        ? res.jellyfinMediaId.trim()
-                        : '';
+                    verifiedJfId = normalizeVerifiedJfId(res.jellyfinMediaId);
                     seerrItem.jellyfinMediaId = verifiedJfId || null;
                     partialRequestsEnabled = res.partialRequestsEnabled !== false;
 

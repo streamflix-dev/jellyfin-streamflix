@@ -1217,7 +1217,7 @@
     var SF_I18N = {
         en: {
             nav_home: 'Home', nav_shows: 'Shows', nav_movies: 'Movies', nav_books: 'Books', nav_music: 'Music', nav_photos: 'Photos', nav_hot: 'New & Popular',
-            nav_livetv: 'Live TV', nav_collections: 'Collections', nav_top10: 'Top 10', nav_mylist: 'My List',
+            nav_livetv: 'Live TV', nav_discover: 'Discover', nav_collections: 'Collections', nav_top10: 'Top 10', nav_mylist: 'My List',
             nav_search: 'Search', nav_new_hot: 'New & Hot',
             surprise_me: 'Surprise Me', play: 'Play', resume: 'Resume', more_info: 'More Info',
             trailer: 'Trailer', episodes: 'Episodes', more_like_this: 'More Like This', shuffle: 'Shuffle',
@@ -1248,7 +1248,7 @@
         },
         es: {
             nav_home: 'Inicio', nav_shows: 'Series', nav_movies: 'Películas', nav_books: 'Libros', nav_music: 'Música', nav_photos: 'Fotos', nav_hot: 'Novedades populares',
-            nav_livetv: 'TV en vivo', nav_collections: 'Colecciones', nav_top10: 'Top 10', nav_mylist: 'Mi lista',
+            nav_livetv: 'TV en vivo', nav_discover: 'Descubrir', nav_collections: 'Colecciones', nav_top10: 'Top 10', nav_mylist: 'Mi lista',
             nav_search: 'Buscar', nav_new_hot: 'Novedades',
             surprise_me: 'Sorpréndeme', play: 'Reproducir', resume: 'Reanudar', more_info: 'Más información',
             trailer: 'Tráiler', episodes: 'Episodios', more_like_this: 'Más títulos similares', shuffle: 'Aleatorio',
@@ -1279,7 +1279,7 @@
         },
         fr: {
             nav_home: 'Accueil', nav_shows: 'Séries', nav_movies: 'Films', nav_books: 'Livres', nav_music: 'Musique', nav_photos: 'Photos', nav_hot: 'Nouveautés',
-            nav_livetv: 'TV en direct', nav_collections: 'Collections', nav_top10: 'Top 10', nav_mylist: 'Ma liste',
+            nav_livetv: 'TV en direct', nav_discover: 'Découvrir', nav_collections: 'Collections', nav_top10: 'Top 10', nav_mylist: 'Ma liste',
             nav_search: 'Rechercher', nav_new_hot: 'Nouveautés',
             surprise_me: 'Surprenez-moi', play: 'Lecture', resume: 'Reprendre', more_info: 'Plus d\'infos',
             trailer: 'Bande-annonce', episodes: 'Épisodes', more_like_this: 'Titres similaires', shuffle: 'Aléatoire',
@@ -1310,7 +1310,7 @@
         },
         de: {
             nav_home: 'Startseite', nav_shows: 'Serien', nav_movies: 'Filme', nav_books: 'Bücher', nav_music: 'Musik', nav_photos: 'Fotos', nav_hot: 'Neu & beliebt',
-            nav_livetv: 'Live-TV', nav_collections: 'Sammlungen', nav_top10: 'Top 10', nav_mylist: 'Meine Liste',
+            nav_livetv: 'Live-TV', nav_discover: 'Entdecken', nav_collections: 'Sammlungen', nav_top10: 'Top 10', nav_mylist: 'Meine Liste',
             nav_search: 'Suche', nav_new_hot: 'Neu & beliebt',
             surprise_me: 'Überrasch mich', play: 'Abspielen', resume: 'Fortsetzen', more_info: 'Weitere Infos',
             trailer: 'Trailer', episodes: 'Folgen', more_like_this: 'Ähnliche Titel', shuffle: 'Zufall',
@@ -1341,7 +1341,7 @@
         },
         pt: {
             nav_home: 'Início', nav_shows: 'Séries', nav_movies: 'Filmes', nav_books: 'Livros', nav_music: 'Música', nav_photos: 'Fotos', nav_hot: 'Bombando',
-            nav_livetv: 'TV ao vivo', nav_collections: 'Coleções', nav_top10: 'Top 10', nav_mylist: 'Minha lista',
+            nav_livetv: 'TV ao vivo', nav_discover: 'Descobrir', nav_collections: 'Coleções', nav_top10: 'Top 10', nav_mylist: 'Minha lista',
             nav_search: 'Buscar', nav_new_hot: 'Novidades',
             surprise_me: 'Surpreenda-me', play: 'Assistir', resume: 'Continuar', more_info: 'Mais informações',
             trailer: 'Trailer', episodes: 'Episódios', more_like_this: 'Títulos semelhantes', shuffle: 'Aleatório',
@@ -1372,7 +1372,7 @@
         },
         it: {
             nav_home: 'Home', nav_shows: 'Serie TV', nav_movies: 'Film', nav_books: 'Libri', nav_music: 'Musica', nav_photos: 'Foto', nav_hot: 'Nuovi e popolari',
-            nav_livetv: 'TV dal vivo', nav_collections: 'Collezioni', nav_top10: 'Top 10', nav_mylist: 'La mia lista',
+            nav_livetv: 'TV dal vivo', nav_discover: 'Esplora', nav_collections: 'Collezioni', nav_top10: 'Top 10', nav_mylist: 'La mia lista',
             nav_search: 'Cerca', nav_new_hot: 'Novità',
             surprise_me: 'Sorprendimi', play: 'Riproduci', resume: 'Riprendi', more_info: 'Altre info',
             trailer: 'Trailer', episodes: 'Episodi', more_like_this: 'Altri simili', shuffle: 'Casuale',
@@ -1403,7 +1403,7 @@
         },
         nl: {
             nav_home: 'Home', nav_shows: 'Series', nav_movies: 'Films', nav_books: 'Boeken', nav_music: 'Muziek', nav_photos: 'Foto\'s', nav_hot: 'Nieuw & populair',
-            nav_livetv: 'Live-tv', nav_collections: 'Collecties', nav_top10: 'Top 10', nav_mylist: 'Mijn lijst',
+            nav_livetv: 'Live-tv', nav_discover: 'Ontdekken', nav_collections: 'Collecties', nav_top10: 'Top 10', nav_mylist: 'Mijn lijst',
             nav_search: 'Zoeken', nav_new_hot: 'Nieuw',
             surprise_me: 'Verras mij', play: 'Afspelen', resume: 'Hervatten', more_info: 'Meer info',
             trailer: 'Trailer', episodes: 'Afleveringen', more_like_this: 'Vergelijkbare titels', shuffle: 'Willekeurig',
@@ -1434,7 +1434,7 @@
         },
         pl: {
             nav_home: 'Strona główna', nav_shows: 'Seriale', nav_movies: 'Filmy', nav_books: 'Książki', nav_music: 'Muzyka', nav_photos: 'Zdjęcia', nav_hot: 'Nowe i popularne',
-            nav_livetv: 'TV na żywo', nav_collections: 'Kolekcje', nav_top10: 'Top 10', nav_mylist: 'Moja lista',
+            nav_livetv: 'TV na żywo', nav_discover: 'Odkrywaj', nav_collections: 'Kolekcje', nav_top10: 'Top 10', nav_mylist: 'Moja lista',
             nav_search: 'Szukaj', nav_new_hot: 'Nowości',
             surprise_me: 'Zaskocz mnie', play: 'Odtwórz', resume: 'Wznów', more_info: 'Więcej informacji',
             trailer: 'Zwiastun', episodes: 'Odcinki', more_like_this: 'Podobne tytuły', shuffle: 'Losowo',
@@ -1465,7 +1465,7 @@
         },
         ru: {
             nav_home: 'Главная', nav_shows: 'Сериалы', nav_movies: 'Фильмы', nav_books: 'Книги', nav_music: 'Музыка', nav_photos: 'Фото', nav_hot: 'Новинки и популярное',
-            nav_livetv: 'ТВ-эфир', nav_collections: 'Коллекции', nav_top10: 'Топ-10', nav_mylist: 'Мой список',
+            nav_livetv: 'ТВ-эфир', nav_discover: 'Обзор', nav_collections: 'Коллекции', nav_top10: 'Топ-10', nav_mylist: 'Мой список',
             nav_search: 'Поиск', nav_new_hot: 'Новинки',
             surprise_me: 'Удиви меня', play: 'Смотреть', resume: 'Продолжить', more_info: 'Подробнее',
             trailer: 'Трейлер', episodes: 'Серии', more_like_this: 'Похожие', shuffle: 'Случайно',
@@ -1496,7 +1496,7 @@
         },
         tr: {
             nav_home: 'Ana Sayfa', nav_shows: 'Diziler', nav_movies: 'Filmler', nav_books: 'Kitaplar', nav_music: 'Müzik', nav_photos: 'Fotoğraflar', nav_hot: 'Yeni ve Popüler',
-            nav_livetv: 'Canlı TV', nav_collections: 'Koleksiyonlar', nav_top10: 'Top 10', nav_mylist: 'Listem',
+            nav_livetv: 'Canlı TV', nav_discover: 'Keşfet', nav_collections: 'Koleksiyonlar', nav_top10: 'Top 10', nav_mylist: 'Listem',
             nav_search: 'Ara', nav_new_hot: 'Yeni',
             surprise_me: 'Şaşırt Beni', play: 'Oynat', resume: 'Devam Et', more_info: 'Daha Fazla Bilgi',
             trailer: 'Fragman', episodes: 'Bölümler', more_like_this: 'Benzer İçerikler', shuffle: 'Karıştır',
@@ -1527,7 +1527,7 @@
         },
         ja: {
             nav_home: 'ホーム', nav_shows: 'シリーズ', nav_movies: '映画', nav_books: '本', nav_music: '音楽', nav_photos: '写真', nav_hot: '新着＆人気',
-            nav_livetv: 'ライブTV', nav_collections: 'コレクション', nav_top10: 'トップ10', nav_mylist: 'マイリスト',
+            nav_livetv: 'ライブTV', nav_discover: 'ディスカバー', nav_collections: 'コレクション', nav_top10: 'トップ10', nav_mylist: 'マイリスト',
             nav_search: '検索', nav_new_hot: '新着',
             surprise_me: 'おまかせ再生', play: '再生', resume: '続きから再生', more_info: '詳細情報',
             trailer: '予告編', episodes: 'エピソード', more_like_this: '似ている作品', shuffle: 'シャッフル',
@@ -1558,7 +1558,7 @@
         },
         ko: {
             nav_home: '홈', nav_shows: '시리즈', nav_movies: '영화', nav_books: '도서', nav_music: '음악', nav_photos: '사진', nav_hot: 'NEW! 요즘 대세',
-            nav_livetv: '실시간 TV', nav_collections: '컬렉션', nav_top10: 'TOP 10', nav_mylist: '내가 찜한 리스트',
+            nav_livetv: '실시간 TV', nav_discover: '탐색', nav_collections: '컬렉션', nav_top10: 'TOP 10', nav_mylist: '내가 찜한 리스트',
             nav_search: '검색', nav_new_hot: '대세 콘텐츠',
             surprise_me: '랜덤 추천', play: '재생', resume: '이어보기', more_info: '상세 정보',
             trailer: '예고편', episodes: '회차 정보', more_like_this: '비슷한 콘텐츠', shuffle: '셔플',
@@ -1589,7 +1589,7 @@
         },
         zh: {
             nav_home: '首页', nav_shows: '剧集', nav_movies: '电影', nav_books: '图书', nav_music: '音乐', nav_photos: '照片', nav_hot: '最新热播',
-            nav_livetv: '直播电视', nav_collections: '合集', nav_top10: '热门前10', nav_mylist: '我的片单',
+            nav_livetv: '直播电视', nav_discover: '发现', nav_collections: '合集', nav_top10: '热门前10', nav_mylist: '我的片单',
             nav_search: '搜索', nav_new_hot: '热播',
             surprise_me: '随机推荐', play: '播放', resume: '继续播放', more_info: '更多信息',
             trailer: '预告片', episodes: '剧集列表', more_like_this: '相似推荐', shuffle: '随机播放',
@@ -1620,7 +1620,7 @@
         },
         ar: {
             nav_home: 'الرئيسية', nav_shows: 'مسلسلات', nav_movies: 'أفلام', nav_books: 'الكتب', nav_music: 'الموسيقى', nav_photos: 'الصور', nav_hot: 'جديد ورائج',
-            nav_livetv: 'بث مباشر', nav_collections: 'مجموعات', nav_top10: 'أفضل 10', nav_mylist: 'قائمتي',
+            nav_livetv: 'بث مباشر', nav_discover: 'اكتشف', nav_collections: 'مجموعات', nav_top10: 'أفضل 10', nav_mylist: 'قائمتي',
             nav_search: 'بحث', nav_new_hot: 'رائج',
             surprise_me: 'فاجئني', play: 'تشغيل', resume: 'استئناف', more_info: 'مزيد من المعلومات',
             trailer: 'إعلان', episodes: 'الحلقات', more_like_this: 'عناوين مشابهة', shuffle: 'عشوائي',

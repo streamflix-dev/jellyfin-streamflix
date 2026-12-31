@@ -556,6 +556,15 @@
                     renderNavBuiltIns();
                     renderNavOrderPreview();
                 });
+                ['#EnableSeerr', '#EnableSeerrDiscover'].forEach(function (sel) {
+                    var el = $(sel);
+                    if (el) {
+                        el.addEventListener('change', function () {
+                            renderNavBuiltIns();
+                            renderNavOrderPreview();
+                        });
+                    }
+                });
                 if ($('#StreamFlixResetNavOrderBtn')) {
                     $('#StreamFlixResetNavOrderBtn').addEventListener('click', function () {
                         navOrderCustomized = false;
@@ -1052,6 +1061,8 @@
                     $('#SeerrAllowKids').checked = Boolean(cfg.seerrAllowKids);
                     $('#SeerrAllowGuests').checked = Boolean(cfg.seerrAllowGuests);
                     $('#AllowSelfSignedSeerrCerts').checked = Boolean(cfg.allowSelfSignedSeerrCerts);
+                    renderNavBuiltIns();
+                    renderNavOrderPreview();
 
                     if ($('#EnableWebhookNotifications')) {
                         $('#EnableWebhookNotifications').checked = Boolean(cfg.enableWebhookNotifications);

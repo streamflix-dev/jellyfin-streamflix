@@ -589,6 +589,10 @@
         });
     }
 
+    function normalizeVerifiedJfId(rawId) {
+        return (typeof rawId === 'string' && /^[a-f0-9]{32}$/i.test(rawId.trim())) ? rawId.trim() : '';
+    }
+
     function buildSeerrCardHtml(sItem) {
         var posterUrl = (typeof sItem.posterUrl === 'string' && /^https:\/\//i.test(sItem.posterUrl.trim())) ? sItem.posterUrl.trim() : '';
         var rawSt = Number(sItem.mediaStatus) || 1;
@@ -598,46 +602,62 @@
             : null;
         var customLbl = typeof sItem.statusLabel === 'string' ? sItem.statusLabel.trim() : '';
         var isDownloading = rawDl !== null || /^downloading/i.test(customLbl);
-        var isPending = status === 2 || status === 3 || isDownloading;
-        var isPartial = status === 4;
+        var isAvailable = status === 5;
+        var verifiedJfId = normalizeVerifiedJfId(sItem.jellyfinMediaId);
+        var isPending = !isAvailable && (status === 2 || status === 3 || isDownloading);
+        var isPartial = !isAvailable && status === 4;
         var isTv = String(sItem.mediaType || '').toLowerCase() === 'tv';
         var key = (isTv ? 'tv' : 'movie') + ':' + sItem.tmdbId;
         var isSubmitting = Boolean(state.seerrSubmittingMap && state.seerrSubmittingMap[key]);
 
-        var statusCls = isDownloading
-            ? 'is-downloading'
-            : (status === 3 ? 'is-processing' : (status === 2 ? 'is-pending' : (isPartial ? 'is-partial' : 'is-requestable')));
+        var statusCls = isAvailable
+            ? 'is-available'
+            : (isDownloading
+                ? 'is-downloading'
+                : (status === 3 ? 'is-processing' : (status === 2 ? 'is-pending' : (isPartial ? 'is-partial' : 'is-requestable'))));
 
-        var cornerTitle = isDownloading
-            ? (customLbl || (rawDl !== null && rawDl > 0 ? ('Downloading · ' + rawDl + '%') : 'Downloading via Seerr'))
-            : (status === 3
-                ? 'Processing in Seerr'
-                : (status === 2
-                    ? 'Requested in Seerr'
-                    : (isPartial ? 'Partially Available · Request Seasons via Seerr' : 'Available to Request via Seerr')));
+        var cornerTitle = isAvailable
+            ? (verifiedJfId ? 'Available in Library' : 'Available in Seerr')
+            : (isDownloading
+                ? (customLbl || (rawDl !== null && rawDl > 0 ? ('Downloading · ' + rawDl + '%') : 'Downloading via Seerr'))
+                : (status === 3
+                    ? 'Processing in Seerr'
+                    : (status === 2
+                        ? 'Requested in Seerr'
+                        : (isPartial ? 'Partially Available · Request Seasons via Seerr' : 'Available to Request via Seerr'))));
 
-        var cornerIcon = isDownloading
-            ? icon('download')
-            : (isPending ? icon('clock') : icon('seerrIcon'));
+        var cornerIcon = isAvailable
+            ? icon('check')
+            : (isDownloading
+                ? icon('download')
+                : (isPending ? icon('clock') : icon('seerrIcon')));
 
-        var ctaAct = (!isTv && status === 1 && !isPending) ? 'quick-request' : 'open-modal';
+        var ctaAct = (isAvailable && verifiedJfId)
+            ? 'open-jf'
+            : ((!isTv && status === 1 && !isPending) ? 'quick-request' : 'open-modal');
         var ctaInner = isSubmitting
             ? '<span class="bfx-qbtn-mini-spin"></span><span>Sending…</span>'
-            : (isDownloading
-                ? (icon('download') + '<span>' + (rawDl !== null && rawDl > 0 ? (rawDl + '%') : 'Downloading') + '</span>')
-                : (isPending
-                    ? (icon('check') + '<span>Requested</span>')
-                    : (icon('plus') + '<span>' + (isTv && isPartial ? 'Seasons' : 'Request') + '</span>')));
+            : (isAvailable
+                ? (icon(verifiedJfId ? 'play' : 'check') + '<span>' + (verifiedJfId ? 'Watch' : 'Available') + '</span>')
+                : (isDownloading
+                    ? (icon('download') + '<span>' + (rawDl !== null && rawDl > 0 ? (rawDl + '%') : 'Downloading') + '</span>')
+                    : (isPending
+                        ? (icon('check') + '<span>Requested</span>')
+                        : (icon('plus') + '<span>' + (isTv && isPartial ? 'Seasons' : 'Request') + '</span>'))));
 
         var ctaTitle = isSubmitting
             ? 'Submitting request to Seerr…'
-            : (isPending
-                ? (cornerTitle + ' — click for details')
-                : (isTv ? 'Choose seasons to request' : '1-click request via Seerr'));
+            : (isAvailable
+                ? (verifiedJfId ? 'Open in Library' : 'Already available in Seerr')
+                : (isPending
+                    ? (cornerTitle + ' — click for details')
+                    : (isTv ? 'Choose seasons to request' : '1-click request via Seerr')));
 
-        var subTagText = isDownloading
-            ? (rawDl !== null && rawDl > 0 ? ('DL ' + rawDl + '%') : 'Downloading')
-            : (isPending ? 'Requested' : (isPartial ? 'Partial' : 'Request'));
+        var subTagText = isAvailable
+            ? 'Available'
+            : (isDownloading
+                ? (rawDl !== null && rawDl > 0 ? ('DL ' + rawDl + '%') : 'Downloading')
+                : (isPending ? 'Requested' : (isPartial ? 'Partial' : 'Request')));
 
         var typeLabel = isTv ? 'Series' : 'Movie';
         var metaText = [sItem.year ? String(sItem.year) : '', typeLabel].filter(Boolean).join(' · ');
@@ -684,7 +704,15 @@
         card.addEventListener('click', function (ev) {
             ev.stopPropagation();
             var actBtn = ev.target && ev.target.closest ? ev.target.closest('[data-seerr-act]') : null;
-            var act = actBtn ? actBtn.getAttribute('data-seerr-act') : 'open-modal';
+            var act = actBtn ? actBtn.getAttribute('data-seerr-act') : '';
+            var jfId = normalizeVerifiedJfId(sItem.jellyfinMediaId);
+            if (act === 'open-jf' || (!act && Number(sItem.mediaStatus) === 5 && jfId)) {
+                if (jfId && typeof openHeroDetailModalById === 'function') {
+                    ev.preventDefault();
+                    openHeroDetailModalById(jfId);
+                    return;
+                }
+            }
             if (act === 'quick-request' && typeof quickRequestSeerrMovie === 'function') {
                 ev.preventDefault();
                 quickRequestSeerrMovie(sItem);
@@ -695,6 +723,11 @@
         card.addEventListener('keydown', function (ev) {
             if ((ev.key === 'Enter' || ev.key === ' ') && ev.target === card) {
                 ev.preventDefault();
+                var jfIdK = normalizeVerifiedJfId(sItem.jellyfinMediaId);
+                if (Number(sItem.mediaStatus) === 5 && jfIdK && typeof openHeroDetailModalById === 'function') {
+                    openHeroDetailModalById(jfIdK);
+                    return;
+                }
                 openSeerrRequestModal(sItem);
             }
         });
@@ -703,7 +736,9 @@
     function refreshSingleSeerrCardDom(tmdbId, isTv) {
         var key = (isTv ? 'tv' : 'movie') + ':' + Number(tmdbId);
         var matchItem = null;
-        (state.seerrSearchResults || []).forEach(function (s) {
+        var allPool = (state.seerrSearchResults || [])
+            .concat(typeof collectSeerrDiscoverPoolItems === 'function' ? collectSeerrDiscoverPoolItems() : []);
+        allPool.forEach(function (s) {
             if (s && Number(s.tmdbId) === Number(tmdbId) && (String(s.mediaType || '').toLowerCase() === 'tv') === Boolean(isTv)) {
                 matchItem = s;
             }
@@ -1287,7 +1322,8 @@
         var map = {};
         var seerrPool = (state.seerrSearchResults || [])
             .concat((state.hotTabExtra && state.hotTabExtra.seerrComingSoon) || [])
-            .concat((state.browseFilter && state.browseFilter.seerrMissing) || []);
+            .concat((state.browseFilter && state.browseFilter.seerrMissing) || [])
+            .concat(typeof collectSeerrDiscoverPoolItems === 'function' ? collectSeerrDiscoverPoolItems() : []);
         seerrPool.forEach(function (s) {
             if (s && s.tmdbId) {
                 var k = (String(s.mediaType || '').toLowerCase() === 'tv' ? 'tv' : 'movie') + ':' + s.tmdbId;

@@ -980,6 +980,10 @@
             cat = 'all';
             state.activeCategory = 'all';
         }
+        if (cat === 'discover' && !(typeof isSeerrDiscoverAllowed === 'function' && isSeerrDiscoverAllowed())) {
+            cat = 'all';
+            state.activeCategory = 'all';
+        }
         var isKidsHub = typeof isKidsProfileActive === 'function' && isKidsProfileActive();
         if (cat === 'books' && isKidsHub) {
             cat = 'all';
@@ -1029,7 +1033,7 @@
         var libCatEntry = activeLibForCat ? ensureLibraryCategoryLoaded(activeLibForCat) : null;
 
         var activeHeroItems = getActiveHeroItems();
-        var showHero = !state.searchQuery && !bf && !lb && activeHeroItems.length > 0;
+        var showHero = !state.searchQuery && !bf && !lb && cat !== 'discover' && activeHeroItems.length > 0;
         var heroHtml = '<div id="streamflix-hero-billboard" style="' + (showHero ? '' : 'display:none !important;') + '"></div>';
         var top10Cards = function () {
             return d.top10Items.map(function (it, idx) { return buildTop10CardHtml(it, idx + 1); }).join('');
@@ -1213,6 +1217,8 @@
             }
         } else if (cat === 'livetv') {
             rowsHtml += buildLiveTvHubHtml();
+        } else if (cat === 'discover') {
+            rowsHtml += typeof buildSeerrDiscoverHubHtml === 'function' ? buildSeerrDiscoverHubHtml() : '';
         } else if (cat === 'music') {
             rowsHtml += typeof buildMusicHubHtml === 'function' ? buildMusicHubHtml() : '';
         } else if (cat === 'photos') {
@@ -1675,6 +1681,9 @@
                         state.mediaHub.musicLoadedFor = '';
                         state.mediaHub.musicTab = 'albums';
                     }
+                    if (pickedCat !== 'discover' && typeof cancelSeerrDiscoverPendingUi === 'function') {
+                        cancelSeerrDiscoverPendingUi();
+                    }
                     state.activeCategory = pickedCat;
                     state.kidsWorld = 'all';
                     state.heroIndex = 0;
@@ -1751,6 +1760,9 @@
                 bindLibraryBrowserInteractive(rowsScope);
             }
             bindLiveTvHubInteractive(rowsScope);
+            if (typeof bindSeerrDiscoverHubInteractive === 'function') {
+                bindSeerrDiscoverHubInteractive(rowsScope);
+            }
             if (typeof bindMusicHubInteractive === 'function') {
                 bindMusicHubInteractive(rowsScope);
             }
