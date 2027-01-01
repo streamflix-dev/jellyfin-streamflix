@@ -548,7 +548,17 @@ public static partial class JellyfinCompat
         {
             (JSortBy.SortName, JSortOrder.Ascending),
         };
-        var collectionItems = SafeGetItems(libraryManager, collectionsQuery);
+        var rawCollections = KidsFilter(SafeGetItems(libraryManager, collectionsQuery));
+        var collectionItems = !enforceKidsSafeRatings
+            ? rawCollections
+            : rawCollections.Where(box =>
+            {
+                var childrenQuery = CreateScopedQuery(user, new[] { BaseItemKind.Movie, BaseItemKind.Series }, ancestorScope);
+                childrenQuery.ParentId = box.Id;
+                childrenQuery.Limit = 10;
+                return SafeGetItems(libraryManager, childrenQuery)
+                    .Any(child => IsItemVisibleCompat(child, user) && IsKidsSafeItem(child));
+            }).ToList();
 
         var resumeQuery = CreateScopedQuery(user, new[] { BaseItemKind.Movie, BaseItemKind.Episode, BaseItemKind.Video }, ancestorScope);
         resumeQuery.IsResumable = true;
@@ -566,7 +576,7 @@ public static partial class JellyfinCompat
             audioQuery.IsResumable = true;
             audioQuery.Limit = 12;
             audioQuery.OrderBy = new[] { (JSortBy.DatePlayed, JSortOrder.Descending) };
-            resumeAudioItems = SafeGetItems(libraryManager, audioQuery).ToArray();
+            resumeAudioItems = KidsFilter(SafeGetItems(libraryManager, audioQuery)).ToArray();
         }
 
         var booksCountQuery = CreateScopedQuery(user, new[] { BaseItemKind.Book }, ancestorScope);

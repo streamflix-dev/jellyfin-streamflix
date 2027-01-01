@@ -487,7 +487,6 @@ public partial class StreamFlixCoreTests
         Assert.True(JellyfinCompat.IsKidsSafeOfficialRating("GB:U / UK:U"));
         Assert.True(JellyfinCompat.IsKidsSafeOfficialRating("DE:FSK 6"));
         Assert.True(JellyfinCompat.IsKidsSafeOfficialRating("GB:12A"));
-        Assert.True(JellyfinCompat.IsKidsSafeOfficialRating("IN:U/A 13+"));
         Assert.True(JellyfinCompat.IsKidsSafeOfficialRating("MX:A"));
         Assert.True(JellyfinCompat.IsKidsSafeOfficialRating("US:Approved"));
         Assert.True(JellyfinCompat.IsKidsSafeOfficialRating("NR"));
@@ -508,6 +507,7 @@ public partial class StreamFlixCoreTests
         Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("TV-14-DLSV"));
         Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("US:R / US:Rated R"));
         Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("MPAA: R - Restricted"));
+        Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("IN:U/A 13+"));
         Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("US:PG-13 / US:Rated PG-13"));
         Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("Rated PG-13 for intense sci-fi action"));
         Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("US:TV-MA"));

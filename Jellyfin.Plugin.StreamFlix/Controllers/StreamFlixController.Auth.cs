@@ -78,7 +78,7 @@ public partial class StreamFlixController
         var config = Config;
         var isUnconfiguredGate = IsGateUnconfigured(config);
         var isLocalLan = StreamFlixSessionService.IsLocalLanRequest(HttpContext, config.TreatTailscaleAsLocalLan);
-        if (config.AdminFallbackLanOnly && !isUnconfiguredGate && !isLocalLan)
+        if ((config.AdminFallbackLanOnly || !config.AllowAdminFallbackLogin) && !isUnconfiguredGate && !isLocalLan)
         {
             return StatusCode(403, new
             {
@@ -118,7 +118,7 @@ public partial class StreamFlixController
             });
         }
 
-        var targetLockKey = "adm_target|" + username.ToLowerInvariant();
+        var targetLockKey = "login_target|" + username.ToLowerInvariant();
         using var attempt = StreamFlixSessionService.TryReserveLoginAttempt(lockKey, targetLockKey, out var targetRetryAfter);
         if (!attempt.Allowed)
         {
@@ -548,7 +548,7 @@ public partial class StreamFlixController
                 var nobodyApproved = (config.ApprovedGoogleAccounts == null || config.ApprovedGoogleAccounts.Count == 0)
                     && !(config.Profiles ?? new()).Any(p => !string.IsNullOrWhiteSpace(p.GoogleAccountEmail))
                     && !config.FirstGoogleAccountClaimed
-                    && (callerIsLocalLan || !config.SetupWizardCompleted);
+                    && callerIsLocalLan;
                 if (nobodyApproved)
                 {
                     config.ApprovedGoogleAccounts = new List<string> { email };
@@ -573,7 +573,12 @@ public partial class StreamFlixController
                 var unapprovedMsg = $"{email} isn't approved for this StreamFlix server. Ask the owner to add it in Dashboard → Plugins → StreamFlix.";
                 if (!string.IsNullOrWhiteSpace(request.DesktopRelayStateId))
                 {
-                    StreamFlixOidcService.StoreCompletedFlow(request.DesktopRelayStateId, null, unapprovedMsg);
+                    StreamFlixOidcService.StoreCompletedFlow(
+                        request.DesktopRelayStateId,
+                        null,
+                        "This Google account isn't approved for this StreamFlix server.",
+                        expectedProvider: StreamFlixOidcService.ProviderGoogle,
+                        requireDesktopRelay: true);
                 }
 
                 return StatusCode(403, new
@@ -600,7 +605,12 @@ public partial class StreamFlixController
                     Picture: picture,
                     ExpiresAt: session.ExpiresAt.ToString("O"),
                     PendingProfileId: relayedPendingProfileId);
-                StreamFlixOidcService.StoreCompletedFlow(request.DesktopRelayStateId, relayHandoff, errorMessage: null);
+                StreamFlixOidcService.StoreCompletedFlow(
+                    request.DesktopRelayStateId,
+                    relayHandoff,
+                    errorMessage: null,
+                    expectedProvider: StreamFlixOidcService.ProviderGoogle,
+                    requireDesktopRelay: true);
             }
 
             StreamFlixWebhookService.DispatchEventBackground(
@@ -663,7 +673,7 @@ public partial class StreamFlixController
 
         var remoteIp = StreamFlixSessionService.GetTrustedClientIp(HttpContext, config.TreatTailscaleAsLocalLan);
         var lockKey = "std|" + StreamFlixSessionService.GetRateLimitClientKey(HttpContext);
-        var targetLockKey = "std_target|" + username.ToLowerInvariant();
+        var targetLockKey = "login_target|" + username.ToLowerInvariant();
         using var attempt = StreamFlixSessionService.TryReserveLoginAttempt(lockKey, targetLockKey, out var retryAfter);
         if (!attempt.Allowed)
         {
@@ -1019,7 +1029,7 @@ public partial class StreamFlixController
 
         var remoteIp = StreamFlixSessionService.GetTrustedClientIp(HttpContext, config.TreatTailscaleAsLocalLan);
         var lockKey = "adm|" + StreamFlixSessionService.GetRateLimitClientKey(HttpContext);
-        var targetLockKey = "adm_target|" + username.ToLowerInvariant();
+        var targetLockKey = "login_target|" + username.ToLowerInvariant();
         using var attempt = StreamFlixSessionService.TryReserveLoginAttempt(lockKey, targetLockKey, out var retryAfter);
         if (!attempt.Allowed)
         {
@@ -1112,8 +1122,12 @@ public partial class StreamFlixController
 
         await SyncProfilesAsync(config, force: true).ConfigureAwait(false);
 
-        var ownerProfile = (config.Profiles ?? new List<StreamFlixProfileConfig>())
-            .FirstOrDefault(p => StreamFlixStartupTask.IsOwnerProfile(p) || IsProfileLinkedToAdmin(p));
+        var adminProfiles = (config.Profiles ?? new List<StreamFlixProfileConfig>())
+            .Where(p => StreamFlixStartupTask.IsOwnerProfile(p) || IsProfileLinkedToAdmin(p))
+            .ToList();
+        var ownerProfile = adminProfiles.FirstOrDefault(p =>
+                !string.IsNullOrWhiteSpace(p.GoogleAccountEmail) && CheckGoogleLock(config, p, caller) == null)
+            ?? adminProfiles.FirstOrDefault();
 
         if (!caller.IsJellyfinAuthenticated && ownerProfile != null)
         {

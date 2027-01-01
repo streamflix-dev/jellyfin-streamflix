@@ -38,6 +38,14 @@ public partial class StreamFlixController
             return StatusCode(401, new { code = "jellyfin_auth_required", message = "Active Jellyfin user session is required." });
         }
 
+        var bootRateKey = "hub_bootstrap|" + StreamFlixSessionService.GetRateLimitClientKey(HttpContext, config.TreatTailscaleAsLocalLan) + "|" + caller.JellyfinUser.Id.ToString("N");
+        if (!StreamFlixSessionService.TryConsumeRateWindow(bootRateKey, 60, TimeSpan.FromMinutes(1), out var bootRetry))
+        {
+            var secs = Math.Max(1, (int)Math.Ceiling(bootRetry.TotalSeconds));
+            Response.Headers["Retry-After"] = secs.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            return StatusCode(429, new { code = "rate_limited", errorCode = StreamFlixErrorCodes.RateLimitedGeneric, retryAfterSeconds = secs, message = "Too many hub refresh requests. Please wait a moment." });
+        }
+
         StreamFlixProfileConfig? profile = null;
         if (IsGuestSession(caller))
         {
@@ -49,10 +57,7 @@ public partial class StreamFlixController
         }
         else
         {
-            var requested = FindProfile(config, profileId);
-            profile = IsProfileLinkedToUserId(requested, caller.JellyfinUser.Id)
-                ? requested
-                : FindProfileLinkedToUserId(config, caller.JellyfinUser.Id);
+            profile = ResolveSafeNonAdminProfileForCaller(config, caller, caller.JellyfinUser, profileId, out _);
         }
 
         var scores = GetPopularScoresCached(_libraryManager, _userManager, _userDataManager);
@@ -786,17 +791,32 @@ public partial class StreamFlixController
                         }
                     }
 
+                    var cleanEmoji = string.IsNullOrWhiteSpace(src.AvatarEmoji)
+                        ? "🎬"
+                        : new string(src.AvatarEmoji.Trim().Where(c => !char.IsControl(c)).Take(16).ToArray());
+                    if (string.IsNullOrWhiteSpace(cleanEmoji))
+                    {
+                        cleanEmoji = "🎬";
+                    }
+
+                    var cleanMaturity = string.IsNullOrWhiteSpace(src.MaturityRating)
+                        ? "TV-MA / R (All Maturity Levels)"
+                        : new string(src.MaturityRating.Trim().Where(c => !char.IsControl(c)).Take(64).ToArray());
+                    var cleanJfUsername = !string.IsNullOrWhiteSpace(src.JellyfinUsername)
+                        ? new string(src.JellyfinUsername.Trim().Where(c => !char.IsControl(c)).Take(64).ToArray())
+                        : prevProf?.JellyfinUsername;
+
                     nextProfiles.Add(new StreamFlixProfileConfig
                     {
                         Id = pid,
                         Name = cleanName,
                         AvatarColorIndex = Math.Clamp(src.AvatarColorIndex, 0, 64),
                         AvatarIconIndex = Math.Clamp(src.AvatarIconIndex, 0, 128),
-                        AvatarEmoji = string.IsNullOrWhiteSpace(src.AvatarEmoji) ? "🎬" : src.AvatarEmoji.Trim(),
+                        AvatarEmoji = cleanEmoji,
                         AvatarColorHex = SanitizeHexColor(src.AvatarColorHex),
                         IsKids = src.IsKids,
                         KidsExitPinRequired = src.KidsExitPinRequired,
-                        MaturityRating = string.IsNullOrWhiteSpace(src.MaturityRating) ? "TV-MA / R (All Maturity Levels)" : src.MaturityRating.Trim(),
+                        MaturityRating = cleanMaturity,
                         PinCode = cleanPin,
                         GoogleAccountEmail = cleanLockEmail,
                         AccountLockKind = cleanLockKind,
@@ -805,7 +825,9 @@ public partial class StreamFlixController
                         AllowedLibraryIds = (src.AllowedLibraryIds ?? new List<string>())
                             .Where(x => !string.IsNullOrWhiteSpace(x))
                             .Select(x => x.Trim())
+                            .Where(x => x.Length <= 64 && !x.Any(char.IsControl))
                             .Distinct(StringComparer.OrdinalIgnoreCase)
+                            .Take(100)
                             .ToList(),
                         SeerrRequestQuota = Math.Clamp(src.SeerrRequestQuota, -1, 500),
                         BedtimeStart = src.IsKids && !string.IsNullOrEmpty(NormalizeTimeString(src.BedtimeStart)) && !string.IsNullOrEmpty(NormalizeTimeString(src.BedtimeEnd))
@@ -815,7 +837,7 @@ public partial class StreamFlixController
                             ? NormalizeTimeString(src.BedtimeEnd)
                             : string.Empty,
                         JellyfinUserId = prevProf?.JellyfinUserId,
-                        JellyfinUsername = !string.IsNullOrWhiteSpace(src.JellyfinUsername) ? src.JellyfinUsername.Trim() : prevProf?.JellyfinUsername,
+                        JellyfinUsername = cleanJfUsername,
                         IsPluginCreatedJellyfinUser = prevProf?.IsPluginCreatedJellyfinUser ?? false,
                         PermissionsInitialized = prevProf?.PermissionsInitialized ?? false,
                         LiveTvPermissionInitialized = prevProf?.LiveTvPermissionInitialized ?? false,
@@ -840,7 +862,7 @@ public partial class StreamFlixController
                         CustomHomeRowOrder = src.UiPrefsCustomized ? NormalizeHomeRowIds(src.CustomHomeRowOrder) : (((request.BackupSchema ?? 1) < 2 && prevProf is { UiPrefsCustomized: true }) ? NormalizeHomeRowIds(prevProf.CustomHomeRowOrder) : NormalizeHomeRowIds(src.CustomHomeRowOrder)),
                         CustomHomeHiddenRows = src.UiPrefsCustomized ? NormalizeHomeRowIds(src.CustomHomeHiddenRows) : (((request.BackupSchema ?? 1) < 2 && prevProf is { UiPrefsCustomized: true }) ? NormalizeHomeRowIds(prevProf.CustomHomeHiddenRows) : NormalizeHomeRowIds(src.CustomHomeHiddenRows)),
                         CustomNavHiddenBuiltIns = src.UiPrefsCustomized ? NormalizeNavHiddenBuiltIns(src.CustomNavHiddenBuiltIns) : (((request.BackupSchema ?? 1) < 2 && prevProf is { UiPrefsCustomized: true }) ? NormalizeNavHiddenBuiltIns(prevProf.CustomNavHiddenBuiltIns) : NormalizeNavHiddenBuiltIns(src.CustomNavHiddenBuiltIns)),
-                        CustomNavLibraryIds = (src.UiPrefsCustomized ? src.CustomNavLibraryIds : (((request.BackupSchema ?? 1) < 2 && prevProf is { UiPrefsCustomized: true }) ? prevProf.CustomNavLibraryIds : src.CustomNavLibraryIds) ?? new List<string>()).Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+                        CustomNavLibraryIds = (src.UiPrefsCustomized ? src.CustomNavLibraryIds : (((request.BackupSchema ?? 1) < 2 && prevProf is { UiPrefsCustomized: true }) ? prevProf.CustomNavLibraryIds : src.CustomNavLibraryIds) ?? new List<string>()).Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).Where(x => x.Length <= 64 && !x.Any(char.IsControl)).Distinct(StringComparer.OrdinalIgnoreCase).Take(100).ToList(),
                         CustomNavOrder = src.UiPrefsCustomized ? NormalizeNavOrderIds(src.CustomNavOrder) : (((request.BackupSchema ?? 1) < 2 && prevProf is { UiPrefsCustomized: true }) ? NormalizeNavOrderIds(prevProf.CustomNavOrder) : NormalizeNavOrderIds(src.CustomNavOrder)),
                         CustomNavLibrariesConfigured = src.CustomNavLibrariesConfigured || ((request.BackupSchema ?? 1) < 2 && !src.UiPrefsCustomized && prevProf is { UiPrefsCustomized: true, CustomNavLibrariesConfigured: true }),
                     });

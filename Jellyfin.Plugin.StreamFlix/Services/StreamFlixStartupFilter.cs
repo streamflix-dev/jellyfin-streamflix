@@ -89,6 +89,12 @@ public class StreamFlixStartupFilter : IStartupFilter
             return;
         }
 
+        if (IsUserAccountMutationRequest(method, reqPath)
+            && await TryRejectGuestDeviceOnlyEndpointAsync(context, "modify user account credentials or settings").ConfigureAwait(false))
+        {
+            return;
+        }
+
         var guestRequestKind = ClassifyGuestRestrictedRequest(method, reqPath, out var mediaItemId);
         if (guestRequestKind != GuestRestrictedRequestKind.None
             && await TryRejectOutOfScopeGuestRequestAsync(context, guestRequestKind, mediaItemId).ConfigureAwait(false))
@@ -255,6 +261,8 @@ public class StreamFlixStartupFilter : IStartupFilter
             context.Response.Headers.Remove("Accept-Ranges");
             context.Response.Headers["Cache-Control"] = "no-cache";
             context.Response.Headers["ETag"] = computedEtag;
+            context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+            context.Response.Headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
 
             if (!string.IsNullOrEmpty(clientIfNoneMatch) && clientIfNoneMatch.Contains(computedEtag, StringComparison.Ordinal))
             {
@@ -273,10 +281,100 @@ public class StreamFlixStartupFilter : IStartupFilter
         }
     }
 
-    internal static bool IsQuickConnectAuthorizeRequest(string? method, string? path) =>
-        HttpMethods.IsPost(method ?? string.Empty)
-        && !string.IsNullOrEmpty(path)
-        && path.TrimEnd('/').EndsWith("/QuickConnect/Authorize", StringComparison.OrdinalIgnoreCase);
+    internal static bool IsQuickConnectAuthorizeRequest(string? method, string? path)
+    {
+        if (!HttpMethods.IsPost(method ?? string.Empty) || string.IsNullOrEmpty(path))
+        {
+            return false;
+        }
+
+        var segments = SplitPathSegments(path);
+        return segments.Length >= 2
+            && SegmentEquals(segments[^2], "QuickConnect")
+            && SegmentEquals(segments[^1], "Authorize");
+    }
+
+    /// <summary>
+    /// Returns true when the request mutates a Jellyfin user's password, account configuration, or avatar images
+    /// (<c>POST /Users/{id}/Password</c>, <c>POST /Users/{id}/Configuration</c>, <c>POST/PUT/DELETE /Users/{id}/Images*</c>),
+    /// blocking Guest Pass devices from altering the underlying Jellyfin user account.
+    /// </summary>
+    internal static bool IsUserAccountMutationRequest(string? method, string? requestPath)
+    {
+        if (string.IsNullOrEmpty(method)
+            || string.IsNullOrEmpty(requestPath)
+            || (!HttpMethods.IsPost(method) && !HttpMethods.IsPut(method) && !HttpMethods.IsDelete(method)))
+        {
+            return false;
+        }
+
+        var segments = SplitPathSegments(requestPath);
+        for (var i = 0; i + 2 < segments.Length; i++)
+        {
+            if (SegmentEquals(segments[i], "Users")
+                && (SegmentEquals(segments[i + 2], "Password")
+                    || SegmentEquals(segments[i + 2], "Configuration")
+                    || SegmentEquals(segments[i + 2], "Images")
+                    || SegmentEquals(segments[i + 2], "Policy")))
+            {
+                return true;
+            }
+        }
+
+        // Jellyfin also accepts /Users/Password and /Users/Configuration with userId in query/body
+        for (var i = 0; i + 1 < segments.Length; i++)
+        {
+            if (SegmentEquals(segments[i], "Users")
+                && (SegmentEquals(segments[i + 1], "Password")
+                    || SegmentEquals(segments[i + 1], "Configuration")))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private async Task<bool> TryRejectGuestDeviceOnlyEndpointAsync(HttpContext context, string actionDescription)
+    {
+        var authContext = context.RequestServices?.GetService<IAuthorizationContext>();
+        if (authContext == null)
+        {
+            return false;
+        }
+
+        AuthorizationInfo? info = null;
+        try
+        {
+            info = await authContext.GetAuthorizationInfo(context).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "StreamFlix: Guest device mutation check skipped.");
+            return false;
+        }
+
+        if (info == null || !info.IsAuthenticated || info.IsApiKey || !IsGuestPassDevice(info.DeviceId))
+        {
+            return false;
+        }
+
+        if (context.Response.HasStarted)
+        {
+            return true;
+        }
+
+        context.Response.StatusCode = StatusCodes.Status403Forbidden;
+        context.Response.ContentType = "application/json; charset=utf-8";
+        context.Response.Headers["Cache-Control"] = "no-store";
+        var payload = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            code = "guest_forbidden",
+            message = $"Guest Pass sessions are not permitted to {actionDescription}.",
+        });
+        await context.Response.WriteAsync(payload, Encoding.UTF8).ConfigureAwait(false);
+        return true;
+    }
 
     /// <summary>
     /// Returns true when the request targets Jellyfin's remote subtitle search/download/preview or external subtitle

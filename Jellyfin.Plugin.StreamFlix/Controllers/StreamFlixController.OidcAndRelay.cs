@@ -204,20 +204,34 @@ public partial class StreamFlixController
         var verifiedStateCookie = statePayload != null;
         if (verifiedStateCookie)
         {
-            StreamFlixOidcService.MarkPendingStateConsumed(statePayload!.StateId);
+            // Enforce single-use server-side consumption even on the cookie-verified path (blocks callback replay).
+            if (!StreamFlixOidcService.TryMarkPendingStateConsumed(statePayload!.StateId))
+            {
+                statePayload = null;
+                verifiedStateCookie = false;
+            }
         }
         else
         {
-            // Mobile WebView / external browser fallback: recover pending PKCE state keyed by cryptographic stateId,
-            // while requiring cryptographic pollSecret proof at /Oidc/Complete (never minting a browser handoff cookie without state cookie proof).
-            statePayload = StreamFlixOidcService.TryConsumePendingState(state);
+            // Cookie-less callbacks are strictly limited to explicit Desktop Relay flows (external system browser
+            // for JMP/native desktop); standard browser flows MUST present their browser-bound sf_oidc_state_* cookie.
+            statePayload = StreamFlixOidcService.TryConsumePendingState(state, requireDesktopRelay: true);
         }
 
         var safeWebBase = ResolveSafeRelativeWebPath(statePayload?.ReturnWebBase);
 
         if (!StreamFlixOidcService.IsConfigured(config))
         {
-            StreamFlixOidcService.StoreCompletedFlow(state, null, "OpenID Connect sign-in is disabled on this server.");
+            if (statePayload?.DesktopRelay == true)
+            {
+                StreamFlixOidcService.StoreCompletedFlow(
+                    statePayload.StateId,
+                    null,
+                    "OpenID Connect sign-in is disabled on this server.",
+                    expectedProvider: StreamFlixOidcService.ProviderOidc,
+                    requireDesktopRelay: true);
+            }
+
             return LocalRedirect(BuildOidcReturnUrl(safeWebBase, errorMessage: "OpenID Connect sign-in is disabled on this server."));
         }
 
@@ -240,9 +254,14 @@ public partial class StreamFlixController
                 friendly = friendly.Substring(0, 220);
             }
 
-            StreamFlixOidcService.StoreCompletedFlow(statePayload.StateId, null, friendly);
             if (statePayload.DesktopRelay)
             {
+                StreamFlixOidcService.StoreCompletedFlow(
+                    statePayload.StateId,
+                    null,
+                    friendly,
+                    expectedProvider: StreamFlixOidcService.ProviderOidc,
+                    requireDesktopRelay: true);
                 return Content(BuildDesktopRelayPopupCompleteHtml(config, string.Empty, statePayload.StateId, friendly), "text/html; charset=utf-8");
             }
 
@@ -269,9 +288,15 @@ public partial class StreamFlixController
                     : (!string.IsNullOrWhiteSpace(identity.Username) ? identity.Username : identity.Subject);
                 LogFail2BanAuthDenied(who, config);
                 var denyMsg = $"{who} isn't on the approved OIDC allowlist for this StreamFlix server. Ask the owner to add it in Dashboard → Plugins → StreamFlix.";
-                StreamFlixOidcService.StoreCompletedFlow(statePayload.StateId, null, denyMsg);
                 if (statePayload.DesktopRelay)
                 {
+                    const string genericRelayDeny = "This account isn't on the approved OIDC allowlist for this StreamFlix server.";
+                    StreamFlixOidcService.StoreCompletedFlow(
+                        statePayload.StateId,
+                        null,
+                        genericRelayDeny,
+                        expectedProvider: StreamFlixOidcService.ProviderOidc,
+                        requireDesktopRelay: true);
                     return Content(BuildDesktopRelayPopupCompleteHtml(config, string.Empty, statePayload.StateId, denyMsg), "text/html; charset=utf-8");
                 }
 
@@ -296,7 +321,6 @@ public partial class StreamFlixController
                 ExpiresAt: session.ExpiresAt.ToString("O"),
                 PendingProfileId: statePayload.PendingProfileId ?? string.Empty);
 
-            StreamFlixOidcService.StoreCompletedFlow(statePayload.StateId, handoffPayload, errorMessage: null);
             StreamFlixWebhookService.DispatchEventBackground(
                 config,
                 StreamFlixWebhookService.EventDeviceLogin,
@@ -306,6 +330,12 @@ public partial class StreamFlixController
 
             if (statePayload.DesktopRelay)
             {
+                StreamFlixOidcService.StoreCompletedFlow(
+                    statePayload.StateId,
+                    handoffPayload,
+                    errorMessage: null,
+                    expectedProvider: StreamFlixOidcService.ProviderOidc,
+                    requireDesktopRelay: true);
                 var whoSuccess = verifiedEmail ?? (!string.IsNullOrWhiteSpace(identity.Username) ? identity.Username : identity.Name);
                 return Content(BuildDesktopRelayPopupCompleteHtml(config, whoSuccess ?? string.Empty, statePayload.StateId, null), "text/html; charset=utf-8");
             }
@@ -331,9 +361,14 @@ public partial class StreamFlixController
         {
             _logger.LogWarning(ex, "StreamFlix: OIDC callback verification failed.");
             const string safeErr = "OpenID Connect sign-in could not be verified. Please try signing in again.";
-            StreamFlixOidcService.StoreCompletedFlow(statePayload.StateId, null, safeErr);
             if (statePayload.DesktopRelay)
             {
+                StreamFlixOidcService.StoreCompletedFlow(
+                    statePayload.StateId,
+                    null,
+                    safeErr,
+                    expectedProvider: StreamFlixOidcService.ProviderOidc,
+                    requireDesktopRelay: true);
                 return Content(BuildDesktopRelayPopupCompleteHtml(config, string.Empty, statePayload.StateId, safeErr), "text/html; charset=utf-8");
             }
 

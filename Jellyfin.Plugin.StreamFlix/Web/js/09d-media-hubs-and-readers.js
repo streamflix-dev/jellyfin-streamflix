@@ -108,7 +108,15 @@
             if (!resp || !resp.ok) {
                 throw new Error('HTTP ' + (resp ? resp.status : 0));
             }
-            return resp.blob();
+            var rawCt = String((resp.headers && resp.headers.get && resp.headers.get('content-type')) || '').split(';')[0].trim().toLowerCase();
+            var isSafeMedia = rawCt === 'application/pdf'
+                || (rawCt.indexOf('image/') === 0 && rawCt !== 'image/svg+xml');
+            if (!isSafeMedia) {
+                throw new Error('Unexpected media content type');
+            }
+            return resp.blob().then(function (rawBlob) {
+                return new Blob([rawBlob], { type: rawCt });
+            });
         }).then(function (blob) {
             var objUrl = URL.createObjectURL(blob);
             if (typeof o.isStale === 'function' && o.isStale()) {
@@ -136,6 +144,9 @@
        1. BUILT-IN EPUB, PDF & CBZ/CBR BOOK & COMIC READER (#bfx-book-reader)
        ====================================================================== */
     function getBookReaderPrefsKey() {
+        if (typeof getServerProfileStorageKey === 'function') {
+            return getServerProfileStorageKey(BOOK_READER_PREF_PREFIX);
+        }
         var pid = (state.activeProfile && state.activeProfile.id) || 'default';
         return BOOK_READER_PREF_PREFIX + String(pid);
     }
@@ -971,16 +982,24 @@
         }
 
         function detectChapterHasOwnHeadingOrCover(html) {
-            var tmp = document.createElement('div');
-            tmp.innerHTML = html || '';
-            var textLen = String(tmp.textContent || '').replace(/\s+/g, ' ').trim().length;
-            var imgCount = tmp.querySelectorAll('img').length;
+            var doc = null;
+            try {
+                if (typeof DOMParser === 'function') {
+                    doc = new DOMParser().parseFromString(String(html || ''), 'text/html');
+                }
+            } catch (eDp) { doc = null; }
+            var rootEl = doc && doc.body ? doc.body : null;
+            if (!rootEl) {
+                return { coverOnly: false, hasLeadHeading: false };
+            }
+            var textLen = String(rootEl.textContent || '').replace(/\s+/g, ' ').trim().length;
+            var imgCount = rootEl.querySelectorAll('img').length;
             var coverOnly = imgCount > 0 && textLen < 45;
-            var firstHeading = tmp.querySelector('h1, h2');
+            var firstHeading = rootEl.querySelector('h1, h2');
             var hasLeadHeading = false;
             if (firstHeading) {
                 var headTxt = String(firstHeading.textContent || '').trim();
-                var fullTxt = String(tmp.textContent || '').trim();
+                var fullTxt = String(rootEl.textContent || '').trim();
                 if (headTxt && fullTxt.indexOf(headTxt) < 40) {
                     hasLeadHeading = true;
                 }

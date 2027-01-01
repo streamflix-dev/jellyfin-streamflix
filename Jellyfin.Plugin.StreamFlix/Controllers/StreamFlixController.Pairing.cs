@@ -216,7 +216,8 @@ public partial class StreamFlixController
             return StatusCode(403, new { ok = false, code = "guest_pass_restricted", message = "Temporary Guest Passes cannot authorize new TV devices. Sign in with a household account instead." });
         }
 
-        if (caller.JellyfinUser != null && IsJellyfinUserKidsProfile(config, caller.JellyfinUser.Id))
+        var scopedUid = ResolveScopedJellyfinUserId(caller);
+        if (scopedUid != Guid.Empty && IsJellyfinUserKidsProfile(config, scopedUid))
         {
             return StatusCode(403, new { ok = false, code = "kids_forbidden", message = "Exit Kids mode on this phone first before signing in a TV." });
         }
@@ -689,12 +690,54 @@ public partial class StreamFlixController
             return false;
         }
 
-        foreach (var ch in raw)
+        string hostPart;
+        string? portPart = null;
+        if (raw.StartsWith('['))
         {
-            if (!(char.IsLetterOrDigit(ch) || ch is '.' or '-' or ':' or '[' or ']'))
+            var closeIdx = raw.IndexOf(']');
+            if (closeIdx <= 1)
             {
                 return false;
             }
+
+            hostPart = raw.Substring(1, closeIdx - 1);
+            if (closeIdx + 1 < raw.Length)
+            {
+                if (raw[closeIdx + 1] != ':')
+                {
+                    return false;
+                }
+
+                portPart = raw.Substring(closeIdx + 2);
+            }
+        }
+        else
+        {
+            var firstColon = raw.IndexOf(':');
+            if (firstColon >= 0)
+            {
+                if (raw.IndexOf(':', firstColon + 1) >= 0)
+                {
+                    return false;
+                }
+
+                hostPart = raw.Substring(0, firstColon);
+                portPart = raw.Substring(firstColon + 1);
+            }
+            else
+            {
+                hostPart = raw;
+            }
+        }
+
+        if (string.IsNullOrEmpty(hostPart) || Uri.CheckHostName(hostPart) == UriHostNameType.Unknown)
+        {
+            return false;
+        }
+
+        if (portPart != null && (!int.TryParse(portPart, NumberStyles.None, CultureInfo.InvariantCulture, out var port) || port < 1 || port > 65535))
+        {
+            return false;
         }
 
         return true;

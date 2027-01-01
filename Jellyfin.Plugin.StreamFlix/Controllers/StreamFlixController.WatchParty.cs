@@ -707,7 +707,7 @@ public partial class StreamFlixController
             return StatusCode(401, new { code = "jellyfin_auth_required", message = "Active Jellyfin user session is required." });
         }
 
-        var rateKey = "cowatch_sync|" + StreamFlixSessionService.GetRateLimitClientKey(HttpContext) + "|" + caller.JellyfinUser.Id.ToString("N");
+        var rateKey = "cowatch_sync|" + StreamFlixSessionService.GetRateLimitClientKey(HttpContext, config.TreatTailscaleAsLocalLan) + "|" + caller.JellyfinUser.Id.ToString("N");
         if (!StreamFlixSessionService.TryConsumeRateWindow(rateKey, 60, TimeSpan.FromMinutes(5), out var retryAfter))
         {
             var secs = Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds));
@@ -788,6 +788,20 @@ public partial class StreamFlixController
             if (targetUser == null || StreamFlixStartupTask.IsUserDisabledCompat(targetUser))
             {
                 continue;
+            }
+
+            // Prevent non-admin callers from overwriting watch history of Admin/Owner or PIN/account-locked profiles
+            // unless both users are currently joined in the same active Watch Party room.
+            if (!effectiveAdmin)
+            {
+                var targetIsProtected = StreamFlixStartupTask.IsOwnerProfile(targetProfile)
+                    || IsProfileLinkedToAdmin(targetProfile)
+                    || IsProfileUnlockGated(targetProfile)
+                    || CheckGoogleLock(config, targetProfile, caller) != null;
+                if (targetIsProtected && !StreamFlixWatchPartyService.AreUsersInSameActiveRoom(caller.JellyfinUser.Id, targetUserId))
+                {
+                    continue;
+                }
             }
 
             if (!JellyfinCompat.IsItemVisibleCompat(libItem, targetUser)
@@ -998,8 +1012,14 @@ public partial class StreamFlixController
             jfUid = parsedJfUid.ToString("N");
         }
 
+        var guestTokenSeed = isGuest
+            ? (Request?.Headers["X-StreamFlix-Session"].ToString() ?? Request?.Headers["X-Emby-Token"].ToString() ?? string.Empty)
+            : string.Empty;
+        var guestSessionSuffix = isGuest && !string.IsNullOrWhiteSpace(guestTokenSeed)
+            ? (":" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(guestTokenSeed)), 0, 6).ToLowerInvariant())
+            : string.Empty;
         var ownerScope = isGuest
-            ? ("guest:" + (caller.Session?.GuestPassId ?? "guest"))
+            ? ("guest:" + (caller.Session?.GuestPassId ?? "guest") + guestSessionSuffix)
             : (!string.IsNullOrEmpty(jfUid)
                 ? ("user:" + jfUid.ToLowerInvariant())
                 : ("admin:" + (caller.Session?.Email ?? caller.Session?.Username ?? "admin").ToLowerInvariant()));
@@ -1171,16 +1191,16 @@ public partial class StreamFlixController
                 return (NotFound(new { code = "item_not_found", message = "Media item was not found." }), null, null, null, null, null, null, null);
             }
 
-            var resolvedName = !string.IsNullOrWhiteSpace(itemName) ? itemName : libItem.Name;
-            var resolvedType = !string.IsNullOrWhiteSpace(itemType) ? itemType : libItem.GetType().Name;
-            var resolvedTicks = libItem.RunTimeTicks is > 0 ? libItem.RunTimeTicks : (runTimeTicks is > 0 ? runTimeTicks : null);
-            var resolvedSeason = seasonNumber ?? libItem.ParentIndexNumber;
-            var resolvedEp = episodeNumber ?? libItem.IndexNumber;
-            var resolvedSeries = seriesName;
-            if (string.IsNullOrWhiteSpace(resolvedSeries) && libItem is Episode ep)
-            {
-                resolvedSeries = ep.SeriesName;
-            }
+            // Always derive media metadata and authoritative runtime from Jellyfin's library item server-side
+            // so clients cannot spoof item names or tiny runTimeTicks to prematurely expire Watch Party Guest Passes.
+            var resolvedName = !string.IsNullOrWhiteSpace(libItem.Name) ? libItem.Name : itemName;
+            var resolvedType = libItem.GetType().Name;
+            var resolvedTicks = libItem.RunTimeTicks is > 0 ? libItem.RunTimeTicks : null;
+            var resolvedSeason = libItem.ParentIndexNumber ?? seasonNumber;
+            var resolvedEp = libItem.IndexNumber ?? episodeNumber;
+            var resolvedSeries = libItem is Episode ep && !string.IsNullOrWhiteSpace(ep.SeriesName)
+                ? ep.SeriesName
+                : seriesName;
 
             return (null, parsedId.ToString("N"), resolvedName, resolvedSeries, resolvedSeason, resolvedEp, resolvedType, resolvedTicks);
         }

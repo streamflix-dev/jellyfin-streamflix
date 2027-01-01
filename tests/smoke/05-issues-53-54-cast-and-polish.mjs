@@ -1346,7 +1346,7 @@ export async function runIssuesAndPolishChecks() {
         const js12dFull = fs.readFileSync(path.join(jsDir, '12d-watch-together-ui.js'), 'utf8');
         assert.match(wpCtrlCs, /else if \(StreamFlixWatchPartyService\.IsRoomMovieCompleted\(room\.RoomId\)\)\s*\{\s*await RevokeWatchPartyGuestPassesAsync/, 'Guest Pass revocation after a command must be gated on server-side movie completion, not a raw "ended" action');
         assert.doesNotMatch(wpCtrlCs, /request\.Action\.Trim\(\), "ended"/, 'A rejected guest "ended" command must never revoke Watch Party Guest Passes');
-        assert.match(wpCtrlCs, /var resolvedTicks = libItem\.RunTimeTicks is > 0 \? libItem\.RunTimeTicks : \(runTimeTicks is > 0 \? runTimeTicks : null\);/, 'Watch Party runtime must prefer server library metadata over client-supplied ticks');
+        assert.match(wpCtrlCs, /var resolvedTicks = libItem\.RunTimeTicks is > 0 \? libItem\.RunTimeTicks : null;/, 'Watch Party runtime must derive strictly from server library metadata');
         assert.match(gpCtrlCs, /movieCompleted\s*\? BadRequest\(new \{ message = "Start the next title before creating a Watch Party Guest Pass\." \}\)/, 'CreateGuestPass must reject movie-completed Watch Party rooms');
         assert.equal((gpCtrlCs.match(/ResolveGuestPassWatchPartyRoom\(cleanWpRoom, out wpItemId, out wpItemName\)/g) || []).length, 2, 'CreateGuestPass must validate the room both before and under SyncLock');
         assert.ok((gpCtrlCs.match(/config\.Profiles\?\.ToArray\(\) \?\? Array\.Empty<StreamFlixProfileConfig>\(\)/g) || []).length >= 3, 'Guest profile helpers must snapshot config.Profiles');
@@ -2362,7 +2362,7 @@ export async function runIssuesAndPolishChecks() {
             assert.match(hubCsP3, /webhookUrl = includeSecrets \? [^\n]* : null,[\s\S]{0,200}webhookSecondaryKey = includeSecrets \? [^\n]* : null,/, 'Sanitized backups must redact webhook URL and routing key');
             assert.match(hubCsP3, /else if \(whProviderChanged\)\s*\{\s*config\.WebhookUrl = string\.Empty;/, 'Sanitized imports that switch provider must drop the previous webhook URL');
             assert.match(ctrlMainP3, /webhookUrl = StreamFlixWebhookService\.MaskWebhookUrlForDisplay\(config\.WebhookUrl\)/, 'AdminConfig must mask Discord webhook tokens');
-            assert.match(ctrlMainP3, /clear \|\| \(providerChanged && !hasExplicitNewToken\)/, 'Provider changes must drop the stored webhook token unless a new one is supplied');
+            assert.match(ctrlMainP3, /clear \|\| \(\(providerChanged \|\| pathChanged\) && !hasExplicitNewToken\)/, 'Provider or Ntfy path changes must drop the stored webhook token unless a new one is supplied');
             assert.match(ctrlMainP3, /request\?\.WebhookAllowSelfSignedCerts \?\? config\.WebhookAllowSelfSignedCerts/, 'Webhook test must honor the unsaved self-signed checkbox');
             assert.match(webhookSvcCs, /StrictTlsHttpClient = CreateWebhookHttpClient\(allowSelfSignedCerts: false\)[\s\S]*?LanSelfSignedHttpClient = CreateWebhookHttpClient\(allowSelfSignedCerts: true\)/, 'Webhook TLS policies must use separate connection pools');
             assert.doesNotMatch(webhookSvcCs, /Plugin\.Instance\?\.Configuration\?\.WebhookAllowSelfSignedCerts/, 'Certificate validation must not read live config mid-request');
@@ -2418,7 +2418,7 @@ export async function runIssuesAndPolishChecks() {
             // 13a. Media hub hardening: SSO binary fetches, stale-response guards, Blob cleanup, playlist/queue sync
             const js08aP2 = fs.readFileSync(path.join(jsDir, '08a-playback-and-hub-data.js'), 'utf8');
             const js09aP2 = fs.readFileSync(path.join(jsDir, '09a-smart-collections-and-catalog.js'), 'utf8');
-            assert.match(js09dP2, /function fetchAuthenticatedBlobUrl\([\s\S]{0,400}'Accept': '\*\/\*'[\s\S]{0,300}X-StreamFlix-Session[\s\S]{0,200}init\.signal = o\.signal[\s\S]{0,600}o\.isStale\(\)[\s\S]{0,80}URL\.revokeObjectURL/, 'Book reader binary fetches must send the StreamFlix session, accept any type, abort, and revoke late Blob URLs');
+            assert.match(js09dP2, /function fetchAuthenticatedBlobUrl\([\s\S]{0,400}'Accept': '\*\/\*'[\s\S]{0,300}X-StreamFlix-Session[\s\S]{0,200}init\.signal = o\.signal[\s\S]{0,950}o\.isStale\(\)[\s\S]{0,80}URL\.revokeObjectURL/, 'Book reader binary fetches must send the StreamFlix session, accept any type, abort, and revoke late Blob URLs');
             assert.match(js09dP2, /function openStreamFlixBookReader\([\s\S]{0,800}state\.activeBookReaderClose\(\)/, 'Re-opening the reader must tear down the previous instance');
             assert.match(js09dP2, /function openPhotoLightbox\([\s\S]{0,800}state\.activeLightboxClose\(\)/, 'Re-opening the lightbox must tear down the previous instance');
             assert.match(js09dP2, /var seq = \+\+chapterReqSeq;[\s\S]{0,120}seq !== chapterReqSeq/, 'EPUB chapter loads must drop out-of-order responses');
