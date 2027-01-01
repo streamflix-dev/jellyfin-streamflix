@@ -1,7 +1,7 @@
 ---
 name: "StreamFlix"
 guid: "7cc1a505-91f6-4661-b4f9-7eee8be33b19"
-version: "1.0.4.2"
+version: "1.0.4.3"
 targetAbi: "12.0.0.0"
 framework: "net10.0"
 owner: "StreamFlix"
@@ -26,4 +26,4 @@ imageUrl: "https://raw.githubusercontent.com/streamflix-dev/jellyfin-streamflix/
 artifacts:
   - "Jellyfin.Plugin.StreamFlix.dll"
 changelog: >
-  - StreamFlix v1.1.0-dev.5 (1.0.4.2 — Dev Pre-Release): Redesigned the Seerr Discover hub with a unified single-row command bar, 1-click Quick Genre strip, Overview Cinema Spotlight, segmented-pill Filters panel (streaming service logos, eras, rating/runtime pills, TV Network/Studio/Person/Keyword lookup), formatted result counts (20,000+), debounced live search, local Jellyfin TMDB-ID Available/Watch matching, and compact mobile poster footers; upgraded Seerr detail modals with an inline YouTube relay trailer stage, IMDb/TMDB links, clickable Top Cast chips, and an inline More Like This strip; fixed Home hero billboard timers and trailer previews from reappearing over Discover, Search, Browse Filter, or Library Browser views; and aligned Seerr backend requests with official /api/v1/watchproviders/movies|tv (displayPriority sorted), original_title/original_name/revenue sort parameters, 404/405/501-only Watchlist fallback, and fail-closed Kids sparse watchlist enrichment (#75).
+  - StreamFlix v1.1.0-dev.6 (1.0.4.3 — Dev Pre-Release): Overhauled mobile Seerr Discover with underline feed tabs, a native mobile Filters Bottom Sheet containing Genres, compact icon toolbar actions, clean Spotlight eyebrow and poster footers, and 1-tap touch card opening (#75); normalized OfficialRating display, refined maturity badge styling, deduplicated Library Browser rating filters, and aligned server/client Kids rating checks across prefixed, parenthesized, and compound international ratings; and prevented vertical scroll trapping and desktop snap jitter on Top 10 and horizontal carousels.
