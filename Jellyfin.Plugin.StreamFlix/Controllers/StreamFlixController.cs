@@ -582,6 +582,10 @@ public partial class StreamFlixController : ControllerBase
                 config.ApprovedOidcUsers = NormalizeTrimmedList(request.ApprovedOidcUsers);
             }
 
+            config.OidcAutoCreateUser = request.OidcAutoCreateUser;
+            config.OidcAutoCreateProfile = request.OidcAutoCreateProfile && request.OidcAutoCreateUser;
+            config.OidcPerUserProfilePicker = request.OidcPerUserProfilePicker;
+
             var prevSeerrUrl = config.SeerrUrl ?? string.Empty;
             config.EnableSeerr = request.EnableSeerr;
             config.SeerrUrl = StreamFlixSeerrService.NormalizeBaseUrl(request.SeerrUrl);
@@ -1078,6 +1082,15 @@ public partial class StreamFlixController : ControllerBase
                     .Where(p => IsProfileLinkedToUserId(p, scopedUid) && !IsProfileLinkedToAdmin(p))
                     .ToList();
             }
+            else if (IsPerUserOidcPickerCaller(config, caller))
+            {
+                // Per-user "Who's watching?": an OIDC-signed-in non-admin only sees profiles locked to
+                // its own identity, so other household members' profiles are never exposed to it.
+                profilesSnapshot = profilesSnapshot
+                    .Where(p => !string.IsNullOrWhiteSpace(p.GoogleAccountEmail)
+                        && DoesCallerOwnExplicitLock(config, p.GoogleAccountEmail, p.AccountLockKind, caller))
+                    .ToList();
+            }
             else
             {
                 profilesSnapshot = profilesSnapshot
@@ -1148,6 +1161,7 @@ public partial class StreamFlixController : ControllerBase
             oidcConfigured,
             oidcProviderName,
             oidcRequireAllowlist = config.OidcRequireAllowlist,
+            oidcPerUserProfilePicker = config.OidcPerUserProfilePicker,
             hasOidcClientSecret = effectiveAdmin && !string.IsNullOrWhiteSpace(config.OidcClientSecret),
             allowStandardJellyfinLogin = config.AllowStandardJellyfinLogin,
             allowTvQuickConnect = config.AllowTvQuickConnect,
@@ -1752,6 +1766,9 @@ public partial class StreamFlixController : ControllerBase
             oidcClientId = config.OidcClientId ?? string.Empty,
             hasOidcClientSecret = !string.IsNullOrWhiteSpace(config.OidcClientSecret),
             oidcRequireAllowlist = config.OidcRequireAllowlist,
+            oidcAutoCreateUser = config.OidcAutoCreateUser,
+            oidcAutoCreateProfile = config.OidcAutoCreateProfile,
+            oidcPerUserProfilePicker = config.OidcPerUserProfilePicker,
             approvedOidcUsers = (config.ApprovedOidcUsers ?? new List<string>()).ToList(),
             enableGuestPasses = config.EnableGuestPasses,
             guestPassManagerProfileIds = (config.GuestPassManagerProfileIds ?? new List<string>()).ToList(),

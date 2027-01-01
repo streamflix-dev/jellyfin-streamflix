@@ -751,6 +751,11 @@
                     $('#OidcMethodCard').classList.toggle('is-on', enableOidc);
                     $('#OidcConfigBody').classList.toggle('hide', !enableOidc);
                     $('#OidcAllowlistBody').classList.toggle('hide', !oidcAllowlist);
+                    var oidcAutoCreate = $('#OidcAutoCreateUser').checked;
+                    $('#OidcAutoCreateProfileRow').classList.toggle('hide', !oidcAutoCreate);
+                    if (!oidcAutoCreate) {
+                        $('#OidcAutoCreateProfile').checked = false;
+                    }
 
                     $('#StandardMethodCard').classList.toggle('is-on', allowStandard);
                     $('#StandardConfigBody').classList.toggle('hide', !allowStandard);

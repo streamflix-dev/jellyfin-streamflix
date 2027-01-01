@@ -696,6 +696,30 @@
                                             <textarea id="ApprovedOidcUsers" name="ApprovedOidcUsers" rows="4" class="emby-input bfx-textarea" style="min-height:88px;" placeholder="user@example.com&#10;household_member"></textarea>
                                             <div class="fieldDescription">One email, username, or OIDC <code>sub</code> identifier per line.</div>
                                         </div>
+
+                                        <div class="checkboxContainer checkboxContainer-withDescription" style="margin-top:12px;">
+                                            <label class="emby-checkbox-label">
+                                                <input id="OidcAutoCreateUser" name="OidcAutoCreateUser" type="checkbox" is="emby-checkbox" />
+                                                <span>Automatically create a Jellyfin user on first OIDC sign-in</span>
+                                            </label>
+                                            <div class="fieldDescription checkboxFieldDescription">When an approved OIDC identity has no matching Jellyfin account, a dedicated non-administrator user with a randomized password is created automatically. If the allowlist is enabled, unknown identities are still rejected first.</div>
+                                        </div>
+
+                                        <div class="checkboxContainer checkboxContainer-withDescription hide" id="OidcAutoCreateProfileRow" style="margin-left:26px;">
+                                            <label class="emby-checkbox-label">
+                                                <input id="OidcAutoCreateProfile" name="OidcAutoCreateProfile" type="checkbox" is="emby-checkbox" />
+                                                <span>Also create a StreamFlix profile locked to this OIDC account</span>
+                                            </label>
+                                            <div class="fieldDescription checkboxFieldDescription">Creates a household profile linked to the new Jellyfin user and locked to the OIDC email/username, so the member lands directly on their own profile.</div>
+                                        </div>
+
+                                        <div class="checkboxContainer checkboxContainer-withDescription" style="margin-top:4px;">
+                                            <label class="emby-checkbox-label">
+                                                <input id="OidcPerUserProfilePicker" name="OidcPerUserProfilePicker" type="checkbox" is="emby-checkbox" />
+                                                <span>Per-user "Who's watching?" profile picker</span>
+                                            </label>
+                                            <div class="fieldDescription checkboxFieldDescription">Each signed-in OIDC account only sees the profiles locked to its own identity (never other household members'). The default administrator keeps the full picker.</div>
+                                        </div>
                                     </div>
                                 </div>
 

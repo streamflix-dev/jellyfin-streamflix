@@ -278,6 +278,23 @@ public partial class StreamFlixController
                 return LocalRedirect(BuildOidcReturnUrl(safeWebBase, errorMessage: denyMsg, stateId: statePayload.StateId));
             }
 
+            // Optional auto-provisioning on first OIDC sign-in: create a dedicated Jellyfin user
+            // (and optionally a locked StreamFlix profile) for identities with no existing match.
+            // When the allowlist is required, unknown identities were already rejected above.
+            var autoProfileId = string.Empty;
+            if (config.OidcAutoCreateUser)
+            {
+                try
+                {
+                    autoProfileId = await EnsureOidcProvisionedUserAndProfileAsync(config, identity, verifiedEmail).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    // Provisioning is best-effort: never block a verified sign-in because of it.
+                    _logger.LogWarning(ex, "StreamFlix: OIDC auto-provisioning skipped for a verified identity.");
+                }
+            }
+
             var session = StreamFlixSessionService.IssueOidcSession(
                 config,
                 verifiedEmail,
@@ -294,7 +311,8 @@ public partial class StreamFlixController
                 Name: identity.Name,
                 Picture: identity.Picture,
                 ExpiresAt: session.ExpiresAt.ToString("O"),
-                PendingProfileId: statePayload.PendingProfileId ?? string.Empty);
+                PendingProfileId: statePayload.PendingProfileId ?? string.Empty,
+                AutoProfileId: autoProfileId);
 
             StreamFlixOidcService.StoreCompletedFlow(statePayload.StateId, handoffPayload, errorMessage: null);
             StreamFlixWebhookService.DispatchEventBackground(
@@ -338,6 +356,141 @@ public partial class StreamFlixController
             }
 
             return LocalRedirect(BuildOidcReturnUrl(safeWebBase, errorMessage: safeErr, stateId: statePayload.StateId, desktopRelay: statePayload.DesktopRelay));
+        }
+    }
+
+    /// <summary>
+    /// Best-effort auto-provisioning for a verified OIDC identity: resolves the StreamFlix profile locked to
+    /// this identity (if any), otherwise links or creates a dedicated non-administrator Jellyfin user and,
+    /// when <see cref="PluginConfiguration.OidcAutoCreateProfile"/> is enabled, a matching locked profile.
+    /// Returns the resolved/created profile ID (empty when none applies).
+    /// </summary>
+    private async Task<string> EnsureOidcProvisionedUserAndProfileAsync(
+        PluginConfiguration config,
+        StreamFlixOidcService.VerifiedOidcIdentity identity,
+        string? verifiedEmail)
+    {
+        var candidates = new List<string>();
+        void AddCandidate(string? value)
+        {
+            if (!string.IsNullOrWhiteSpace(value))
+            {
+                var clean = value.Trim();
+                if (!candidates.Any(c => string.Equals(c, clean, StringComparison.OrdinalIgnoreCase)))
+                {
+                    candidates.Add(clean);
+                }
+            }
+        }
+
+        AddCandidate(verifiedEmail);
+        AddCandidate(identity.Username);
+        AddCandidate(identity.Subject);
+        if (candidates.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        await SyncLock.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            config.Profiles ??= new List<StreamFlixProfileConfig>();
+
+            // 1. An existing profile explicitly locked to this OIDC identity wins.
+            var lockedProfile = config.Profiles.FirstOrDefault(p =>
+                !string.IsNullOrWhiteSpace(p.GoogleAccountEmail)
+                && candidates.Any(c => string.Equals(p.GoogleAccountEmail!.Trim(), c, StringComparison.OrdinalIgnoreCase)));
+            if (lockedProfile != null)
+            {
+                return lockedProfile.Id ?? string.Empty;
+            }
+
+            // 2. Reuse an existing non-administrator Jellyfin user matching the identity, otherwise create one.
+            var users = StreamFlixStartupTask.GetAllUsersCompat(_userManager);
+            var matchUser = users.FirstOrDefault(u =>
+                !StreamFlixStartupTask.IsUserAdminCompat(u)
+                && !StreamFlixStartupTask.IsUserDisabledCompat(u)
+                && candidates.Any(c => string.Equals(u.Username, c, StringComparison.OrdinalIgnoreCase)));
+            var isNewUser = false;
+            if (matchUser == null)
+            {
+                var baseName = !string.IsNullOrWhiteSpace(identity.Username)
+                    ? identity.Username
+                    : (!string.IsNullOrWhiteSpace(verifiedEmail) ? verifiedEmail!.Split('@')[0] : "user");
+                var username = StreamFlixStartupTask.GetAvailableUsername(_userManager, baseName);
+                matchUser = await StreamFlixStartupTask.CreatePluginManagedUserAsync(_userManager, username, _logger).ConfigureAwait(false);
+                isNewUser = true;
+            }
+
+            // 3. An existing profile already linked to that Jellyfin user.
+            var linkedProfile = config.Profiles.FirstOrDefault(p =>
+                !string.IsNullOrWhiteSpace(p.JellyfinUserId)
+                && Guid.TryParse(p.JellyfinUserId, out var linkedUid)
+                && linkedUid == matchUser.Id);
+            if (linkedProfile != null)
+            {
+                return linkedProfile.Id ?? string.Empty;
+            }
+
+            if (!config.OidcAutoCreateProfile)
+            {
+                return string.Empty;
+            }
+
+            // 4. Create a new StreamFlix profile locked to the OIDC identity.
+            var lockTarget = verifiedEmail
+                ?? (!string.IsNullOrWhiteSpace(identity.Username) ? identity.Username : identity.Subject);
+            var baseDisplay = !string.IsNullOrWhiteSpace(identity.Name) ? identity.Name.Trim() : matchUser.Username;
+            if (baseDisplay.Length > 40)
+            {
+                baseDisplay = baseDisplay.Substring(0, 40).TrimEnd();
+            }
+
+            var displayName = baseDisplay;
+            if (config.Profiles.Any(p => string.Equals(p.Name?.Trim(), displayName, StringComparison.OrdinalIgnoreCase)))
+            {
+                var suffix = " (SSO)";
+                var trimmedBase = baseDisplay.Length > (40 - suffix.Length)
+                    ? baseDisplay.Substring(0, 40 - suffix.Length).TrimEnd()
+                    : baseDisplay;
+                displayName = trimmedBase + suffix;
+            }
+
+            var idx = config.Profiles.Count;
+            var created = new StreamFlixProfileConfig
+            {
+                Id = $"streamflix_{Guid.NewGuid():N}",
+                Name = displayName,
+                AvatarColorIndex = idx % AutoProfileColors.Length,
+                AvatarIconIndex = idx % AutoProfileEmojis.Length,
+                AvatarColorHex = AutoProfileColors[idx % AutoProfileColors.Length],
+                AvatarEmoji = AutoProfileEmojis[idx % AutoProfileEmojis.Length],
+                IsKids = false,
+                MaturityRating = "TV-MA / R (All Maturity Levels)",
+                AccountLockKind = "oidc",
+                GoogleAccountEmail = lockTarget,
+                AutoplayNextEpisode = true,
+                AutoplayPreviews = true,
+                JellyfinUserId = matchUser.Id.ToString("N"),
+                JellyfinUsername = matchUser.Username,
+                IsPluginCreatedJellyfinUser = isNewUser,
+                PermissionsInitialized = true,
+                AutoProvisionedFromJellyfinLogin = false,
+                HideFromHouseholdPicker = false,
+            };
+            config.Profiles = new List<StreamFlixProfileConfig>(config.Profiles) { created };
+            Plugin.Instance?.SaveConfiguration();
+            _logger.LogInformation(
+                "StreamFlix: auto-provisioned OIDC identity onto Jellyfin user '{Username}' ({UserId}) with profile '{ProfileName}' ({ProfileId}).",
+                matchUser.Username,
+                matchUser.Id.ToString("N"),
+                created.Name,
+                created.Id);
+            return created.Id;
+        }
+        finally
+        {
+            SyncLock.Release();
         }
     }
 
@@ -468,6 +621,7 @@ public partial class StreamFlixController
             sessionToken = handoff.SessionToken,
             expiresAt = handoff.ExpiresAt,
             pendingProfileId = handoff.PendingProfileId,
+            autoProfileId = handoff.AutoProfileId ?? string.Empty,
         });
     }
 

@@ -72,6 +72,47 @@ public partial class StreamFlixCoreTests
     }
 
     [Fact]
+    public void OidcAutoProvisionAndPerUserPicker_DefaultToDisabledAndCountAsConfigured()
+    {
+        var cfg = new PluginConfiguration();
+        Assert.False(cfg.OidcAutoCreateUser);
+        Assert.False(cfg.OidcAutoCreateProfile);
+        Assert.False(cfg.OidcPerUserProfilePicker);
+
+        cfg.OidcAutoCreateUser = true;
+        Assert.True(Plugin.HasMeaningfulUserConfig(cfg));
+
+        var cfg2 = new PluginConfiguration { OidcAutoCreateProfile = true };
+        Assert.True(Plugin.HasMeaningfulUserConfig(cfg2));
+
+        var cfg3 = new PluginConfiguration { OidcPerUserProfilePicker = true };
+        Assert.True(Plugin.HasMeaningfulUserConfig(cfg3));
+    }
+
+    [Fact]
+    public void IsPerUserOidcPickerCaller_OnlyMatchesNonAdminOidcSessionsWhenEnabled()
+    {
+        var cfg = new PluginConfiguration { OidcPerUserProfilePicker = true };
+        var oidcCaller = new StreamFlixController.CallerContext(
+            new StreamFlixSessionService.SessionInfo("member@example.com", DateTimeOffset.UtcNow.AddHours(1), StreamFlixSessionService.AuthKindOidc, JellyfinUserId: "sub-9", Username: "member"),
+            IsJellyfinAuthenticated: false,
+            IsAdmin: false);
+        Assert.True(StreamFlixController.IsPerUserOidcPickerCaller(cfg, oidcCaller));
+
+        var adminCaller = new StreamFlixController.CallerContext(oidcCaller.Session, IsJellyfinAuthenticated: false, IsAdmin: true);
+        Assert.False(StreamFlixController.IsPerUserOidcPickerCaller(cfg, adminCaller));
+
+        var googleCaller = new StreamFlixController.CallerContext(
+            new StreamFlixSessionService.SessionInfo("member@example.com", DateTimeOffset.UtcNow.AddHours(1), StreamFlixSessionService.AuthKindGoogle),
+            IsJellyfinAuthenticated: false,
+            IsAdmin: false);
+        Assert.False(StreamFlixController.IsPerUserOidcPickerCaller(cfg, googleCaller));
+
+        Assert.False(StreamFlixController.IsPerUserOidcPickerCaller(new PluginConfiguration(), oidcCaller));
+        Assert.False(StreamFlixController.IsPerUserOidcPickerCaller(cfg, new StreamFlixController.CallerContext(null, false, false)));
+    }
+
+    [Fact]
     public void RemoteStandardJellyfinLogin_AutoProvisionsScopedProfileAndEnforcesRemoteAccessFlag()
     {
         var cfg = new PluginConfiguration

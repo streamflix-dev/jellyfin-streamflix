@@ -522,6 +522,9 @@
                     '#EnableGoogleSignIn',
                     '#EnableCustomOidc',
                     '#OidcRequireAllowlist',
+                    '#OidcAutoCreateUser',
+                    '#OidcAutoCreateProfile',
+                    '#OidcPerUserProfilePicker',
                     '#AllowStandardJellyfinLogin',
                     '#AllowTvQuickConnect',
                     '#AllowAdminFallbackLogin',
@@ -1030,6 +1033,10 @@
                     secretState.oidcSaved = Boolean(cfg.hasOidcClientSecret);
                     secretState.oidcClear = false;
                     $('#OidcRequireAllowlist').checked = Boolean(cfg.oidcRequireAllowlist);
+                    $('#OidcAutoCreateUser').checked = Boolean(cfg.oidcAutoCreateUser);
+                    $('#OidcAutoCreateProfile').checked = Boolean(cfg.oidcAutoCreateProfile);
+                    $('#OidcPerUserProfilePicker').checked = Boolean(cfg.oidcPerUserProfilePicker);
+                    $('#OidcAutoCreateProfileRow').classList.toggle('hide', !$('#OidcAutoCreateUser').checked);
                     $('#ApprovedOidcUsers').value = (cfg.approvedOidcUsers || []).join('\n');
 
                     $('#EnableSeerr').checked = Boolean(cfg.enableSeerr);

@@ -1245,11 +1245,12 @@
         clearLocalJellyfinAuth();
 
         var pendingId = res.pendingProfileId || takePendingProfileId();
+        var autoId = res.autoProfileId || '';
         return Promise.resolve(completePendingTvPairApprovalIfAny()).then(function () {
             return fetchPublicConfig(true);
         }).then(function () {
             renderProfilePickerGate();
-            var pending = pendingId ? findProfileById(pendingId) : null;
+            var pending = pendingId ? findProfileById(pendingId) : (autoId ? findProfileById(autoId) : null);
             if (pending) {
                 handleSelectProfile(pending);
             } else {

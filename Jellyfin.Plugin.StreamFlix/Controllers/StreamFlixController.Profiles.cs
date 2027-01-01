@@ -1307,6 +1307,20 @@ public partial class StreamFlixController
         return false;
     }
 
+    /// <summary>
+    /// Returns true when the per-user OIDC "Who's watching?" scoping applies to this caller: the
+    /// "Who's watching?" picker is set to per-user mode and the caller holds an OIDC household session
+    /// (non-admin, non-guest).
+    /// </summary>
+    internal static bool IsPerUserOidcPickerCaller(PluginConfiguration config, CallerContext caller)
+    {
+        return config.OidcPerUserProfilePicker
+            && !caller.IsAdmin
+            && caller.Session != null
+            && !IsGuestSession(caller)
+            && string.Equals(caller.Session.AuthKind, StreamFlixSessionService.AuthKindOidc, StringComparison.Ordinal);
+    }
+
     private ObjectResult? CheckGoogleLock(PluginConfiguration config, StreamFlixProfileConfig profile, CallerContext caller)
     {
         if (string.IsNullOrWhiteSpace(profile.GoogleAccountEmail) || caller.IsAdmin)

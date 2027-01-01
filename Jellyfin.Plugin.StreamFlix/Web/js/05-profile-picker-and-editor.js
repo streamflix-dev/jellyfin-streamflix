@@ -221,6 +221,32 @@
         var householdProfiles = profiles.filter(function (p) { return !p.isExternalUser; });
         var visibleProfiles = (!manage && householdProfiles.length > 0) ? householdProfiles : profiles;
 
+        // Per-user "Who's watching?" (OIDC): when the server scopes the picker to this signed-in
+        // OIDC account and exactly one profile remains, open it directly instead of showing the picker.
+        var hasActiveProf = Boolean(state.activeProfile && state.activeProfile.id && state.activeProfile.accessToken);
+        var perUserOidc = Boolean(state.config && state.config.oidcPerUserProfilePicker)
+            && !isGuest
+            && !manage
+            && !state.activatingProfileId
+            && !state.explicitPickerOpen
+            && state.googleUser
+            && state.googleUser.authKind === 'oidc';
+        if (perUserOidc && !hasActiveProf && visibleProfiles.length === 1) {
+            var onlyProfile = visibleProfiles[0];
+            if (onlyProfile && (!state.activeProfile || state.activeProfile.id !== onlyProfile.id)) {
+                if (typeof handleSelectProfile === 'function') {
+                    handleSelectProfile(onlyProfile);
+                } else {
+                    activateServerProfile(onlyProfile, '').catch(function () {
+                        if (typeof handleHouseholdSessionLost === 'function') {
+                            handleHouseholdSessionLost();
+                        }
+                    });
+                }
+                return;
+            }
+        }
+
         var cardsHtml = visibleProfiles.map(function (p, idx) {
             var accountBlocked = p.canActivate === false;
             var lockedOut = (p.googleLocked && !p.googleLockSatisfied) || accountBlocked;

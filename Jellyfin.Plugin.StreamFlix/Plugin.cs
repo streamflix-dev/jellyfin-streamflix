@@ -522,6 +522,9 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
             || !string.IsNullOrWhiteSpace(cfg.GoogleClientSecret)
             || (cfg.ApprovedGoogleAccounts != null && cfg.ApprovedGoogleAccounts.Count > 0)
             || cfg.EnableCustomOidc
+            || cfg.OidcAutoCreateUser
+            || cfg.OidcAutoCreateProfile
+            || cfg.OidcPerUserProfilePicker
             || !string.IsNullOrWhiteSpace(cfg.OidcIssuerUrl)
             || !string.IsNullOrWhiteSpace(cfg.OidcClientId)
             || cfg.EnableSeerr
@@ -779,6 +782,9 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
                 OidcClientId = Val(root, nameof(PluginConfiguration.OidcClientId)) ?? string.Empty,
                 OidcClientSecret = Val(root, nameof(PluginConfiguration.OidcClientSecret)) ?? string.Empty,
                 OidcRequireAllowlist = BoolVal(root, nameof(PluginConfiguration.OidcRequireAllowlist), false),
+                OidcAutoCreateUser = BoolVal(root, nameof(PluginConfiguration.OidcAutoCreateUser), false),
+                OidcAutoCreateProfile = BoolVal(root, nameof(PluginConfiguration.OidcAutoCreateProfile), false),
+                OidcPerUserProfilePicker = BoolVal(root, nameof(PluginConfiguration.OidcPerUserProfilePicker), false),
                 EnableGuestPasses = BoolVal(root, nameof(PluginConfiguration.EnableGuestPasses), true),
                 EnableWatchTogether = BoolVal(root, nameof(PluginConfiguration.EnableWatchTogether), true),
                 EnableLiveTv = BoolVal(root, nameof(PluginConfiguration.EnableLiveTv), false),

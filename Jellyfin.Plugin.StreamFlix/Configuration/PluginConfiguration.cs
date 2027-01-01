@@ -259,6 +259,9 @@ public class PluginConfiguration : BasePluginConfiguration
         OidcClientSecret = string.Empty;
         OidcRequireAllowlist = false;
         ApprovedOidcUsers = new List<string>();
+        OidcAutoCreateUser = false;
+        OidcAutoCreateProfile = false;
+        OidcPerUserProfilePicker = false;
         EnableGuestPasses = true;
         GuestPassManagerProfileIds = new List<string>();
         EnableWatchTogether = true;
@@ -596,6 +599,27 @@ public class PluginConfiguration : BasePluginConfiguration
     /// Gets or sets optional approved OIDC emails, preferred_usernames, or subjects (one per line).
     /// </summary>
     public List<string> ApprovedOidcUsers { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether a dedicated non-administrator Jellyfin user is automatically
+    /// created on the first successful Custom OIDC sign-in of an identity that has no matching Jellyfin account.
+    /// When <see cref="OidcRequireAllowlist"/> is enabled, unknown identities are still rejected before provisioning.
+    /// </summary>
+    public bool OidcAutoCreateUser { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether a StreamFlix profile (locked to the OIDC identity) is also
+    /// automatically created alongside the auto-provisioned Jellyfin user. Only applies when
+    /// <see cref="OidcAutoCreateUser"/> is enabled.
+    /// </summary>
+    public bool OidcAutoCreateProfile { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the "Who's watching?" profile picker is scoped per OIDC user:
+    /// a signed-in OIDC account only sees profiles locked to its own identity, and the default administrator
+    /// account is not shown other users' profiles either.
+    /// </summary>
+    public bool OidcPerUserProfilePicker { get; set; }
 
     /// <summary>
     /// Gets or sets a value indicating whether Temporary Guest Passes (creation, invite links, QR codes, and guest sessions) are enabled.

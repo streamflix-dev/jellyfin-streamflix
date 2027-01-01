@@ -360,6 +360,12 @@ public partial class StreamFlixController
         {
             visible = allProfiles.Where(p => string.Equals(p.Id, caller.Session?.LockedProfileId, StringComparison.Ordinal) && !IsProfileLinkedToAdmin(p));
         }
+        else if (IsPerUserOidcPickerCaller(config, caller))
+        {
+            // Per-user "Who's watching?": an OIDC-signed-in non-admin only sees its own locked profiles.
+            visible = allProfiles.Where(p => !string.IsNullOrWhiteSpace(p.GoogleAccountEmail)
+                && DoesCallerOwnExplicitLock(config, p.GoogleAccountEmail, p.AccountLockKind, caller));
+        }
         else if (caller.IsAdmin || (hasHousehold && caller.Session != null && !StreamFlixSessionService.IsNonAdminJellyfinAuthKind(caller.Session.AuthKind))
             || (caller.Session == null && config.BypassLoginGateOnLan && caller.IsLocalLan))
         {

@@ -184,6 +184,9 @@ public partial class StreamFlixController
             oidcClientId = config.OidcClientId ?? string.Empty,
             oidcClientSecret = includeSecrets ? (config.OidcClientSecret ?? string.Empty) : null,
             oidcRequireAllowlist = config.OidcRequireAllowlist,
+            oidcAutoCreateUser = config.OidcAutoCreateUser,
+            oidcAutoCreateProfile = config.OidcAutoCreateProfile,
+            oidcPerUserProfilePicker = config.OidcPerUserProfilePicker,
             approvedOidcUsers = (config.ApprovedOidcUsers ?? new List<string>()).ToList(),
             enableGuestPasses = config.EnableGuestPasses,
             guestPassManagerProfileIds = (config.GuestPassManagerProfileIds ?? new List<string>()).ToList(),
@@ -594,6 +597,21 @@ public partial class StreamFlixController
             if (request.OidcRequireAllowlist.HasValue)
             {
                 config.OidcRequireAllowlist = request.OidcRequireAllowlist.Value;
+            }
+
+            if (request.OidcAutoCreateUser.HasValue)
+            {
+                config.OidcAutoCreateUser = request.OidcAutoCreateUser.Value;
+            }
+
+            if (request.OidcAutoCreateProfile.HasValue)
+            {
+                config.OidcAutoCreateProfile = request.OidcAutoCreateProfile.Value && config.OidcAutoCreateUser;
+            }
+
+            if (request.OidcPerUserProfilePicker.HasValue)
+            {
+                config.OidcPerUserProfilePicker = request.OidcPerUserProfilePicker.Value;
             }
 
             if (request.ApprovedOidcUsers != null)

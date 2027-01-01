@@ -72,7 +72,8 @@ public static class StreamFlixOidcService
         string Name,
         string Picture,
         string ExpiresAt,
-        string PendingProfileId);
+        string PendingProfileId,
+        string AutoProfileId = "");
 
     public sealed record VerifiedOidcIdentity(
         string Subject,

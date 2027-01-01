@@ -398,6 +398,12 @@ public class SaveAdminConfigRequest
 
     public List<string>? ApprovedOidcUsers { get; set; }
 
+    public bool OidcAutoCreateUser { get; set; }
+
+    public bool OidcAutoCreateProfile { get; set; }
+
+    public bool OidcPerUserProfilePicker { get; set; }
+
     public bool EnableGuestPasses { get; set; } = true;
 
     public List<string>? GuestPassManagerProfileIds { get; set; }
@@ -586,6 +592,12 @@ public class ImportConfigBackupRequest
     public bool? OidcRequireAllowlist { get; set; }
 
     public List<string>? ApprovedOidcUsers { get; set; }
+
+    public bool? OidcAutoCreateUser { get; set; }
+
+    public bool? OidcAutoCreateProfile { get; set; }
+
+    public bool? OidcPerUserProfilePicker { get; set; }
 
     public bool? EnableGuestPasses { get; set; }
 
