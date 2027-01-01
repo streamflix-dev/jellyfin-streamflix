@@ -934,7 +934,7 @@
             if (eligibleCoWatch.length > 0) {
                 var coWatchChipsHtml = eligibleCoWatch.map(function (cp) {
                     var selected = Boolean(activeCoWatchIds[cp.id]);
-                    var bg = String(cp.color || '#E50914');
+                    var bg = sanitizeHexColor(cp.color, '#E50914');
                     return '<button type="button" class="bfx-cowatch-chip' + (selected ? ' is-selected' : '') + '" data-cowatch-profile-id="' + escapeHtml(cp.id) + '" aria-pressed="' + (selected ? 'true' : 'false') + '">'
                         + '<span class="bfx-cowatch-av" style="background:' + escapeHtml(bg) + ';">' + getProfileAvatarInnerHtml(cp) + '</span>'
                         + '<span class="bfx-cowatch-name">' + escapeHtml(cp.name || 'Profile') + '</span>'
@@ -1037,7 +1037,7 @@
                 var partChipsHtml = participants.map(function (p) {
                     var pName = String(p.displayName || 'Viewer');
                     var emoji = String(p.avatarEmoji || '🎬');
-                    var bg = String(p.avatarColorHex || '#10b981');
+                    var bg = sanitizeHexColor(p.avatarColorHex, '#10b981');
                     return '<span class="bfx-wp-member-chip">'
                         + '<span class="bfx-wp-member-av has-emoji" style="background:' + escapeHtml(bg) + ';">' + escapeHtml(emoji) + '</span>'
                         + '<span class="bfx-wp-member-name">' + escapeHtml(pName) + '</span>'

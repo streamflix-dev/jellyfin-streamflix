@@ -322,7 +322,9 @@ public partial class StreamFlixController : ControllerBase
 
             config.AutoProvisionJellyfinUsers = request.AutoProvisionJellyfinUsers;
 
+            var prevGoogleClientId = (config.GoogleClientId ?? string.Empty).Trim();
             config.GoogleClientId = (request.GoogleClientId ?? string.Empty).Trim();
+            var googleClientChanged = !string.Equals(prevGoogleClientId, config.GoogleClientId, StringComparison.Ordinal);
             if (request.ClearGoogleClientSecret)
             {
                 config.GoogleClientSecret = string.Empty;
@@ -331,6 +333,10 @@ public partial class StreamFlixController : ControllerBase
                 && !string.Equals(request.GoogleClientSecret.Trim(), "__KEEP__", StringComparison.Ordinal))
             {
                 config.GoogleClientSecret = request.GoogleClientSecret.Trim();
+            }
+            else if (googleClientChanged)
+            {
+                config.GoogleClientSecret = string.Empty;
             }
 
             if (request.ApprovedGoogleAccounts != null)
@@ -1650,8 +1656,8 @@ public partial class StreamFlixController : ControllerBase
     }
 
     /// <summary>
-    /// SEC-04: resolves the stored webhook token, which is bound to both the provider and the target origin. An explicitly
-    /// supplied token wins; otherwise the stored token is dropped on <paramref name="clear"/>, a provider change, or an origin change.
+    /// SEC-04: resolves the stored webhook token, which is bound to the provider, origin, and normalized target path
+    /// (preventing stored tokens from following a path/topic switch on shared hosts such as discord.com or ntfy.sh).
     /// </summary>
     internal static string ResolveWebhookSecret(
         string? storedSecret,
@@ -1667,12 +1673,34 @@ public partial class StreamFlixController : ControllerBase
         var supplied = (suppliedSecret ?? string.Empty).Trim();
         var hasExplicitNewToken = supplied.Length > 0 && !string.Equals(supplied, "__KEEP__", StringComparison.Ordinal);
         var providerChanged = !string.Equals(prev, next, StringComparison.Ordinal);
+        var prevTarget = WebhookSecretOrigin(prev, previousUrl);
+        var nextTarget = WebhookSecretOrigin(next, nextUrl);
+        var pathChanged = next == StreamFlixWebhookService.ProviderNtfy
+            && !HasSameUrlOriginAndPath(prevTarget, nextTarget);
         return ResolveUrlBoundSecret(
             storedSecret,
             suppliedSecret,
-            clear || (providerChanged && !hasExplicitNewToken),
-            WebhookSecretOrigin(prev, previousUrl),
-            WebhookSecretOrigin(next, nextUrl));
+            clear || ((providerChanged || pathChanged) && !hasExplicitNewToken),
+            prevTarget,
+            nextTarget);
+    }
+
+    private static bool HasSameUrlOriginAndPath(string? urlA, string? urlB)
+    {
+        if (!HasSameUrlOrigin(urlA, urlB))
+        {
+            return false;
+        }
+
+        if (!Uri.TryCreate((urlA ?? string.Empty).Trim(), UriKind.Absolute, out var a)
+            || !Uri.TryCreate((urlB ?? string.Empty).Trim(), UriKind.Absolute, out var b))
+        {
+            return false;
+        }
+
+        var pathA = (a.AbsolutePath ?? string.Empty).TrimEnd('/');
+        var pathB = (b.AbsolutePath ?? string.Empty).TrimEnd('/');
+        return string.Equals(pathA, pathB, StringComparison.Ordinal);
     }
 
     private static string WebhookSecretOrigin(string provider, string? url) =>

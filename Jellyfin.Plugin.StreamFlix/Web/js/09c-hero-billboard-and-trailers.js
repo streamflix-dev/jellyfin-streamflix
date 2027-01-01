@@ -729,7 +729,7 @@
         var heroEl = document.getElementById('streamflix-hero-billboard');
         if (heroEl && heroEl.getBoundingClientRect) {
             var rect = heroEl.getBoundingClientRect();
-            if (rect && rect.height > 0 && rect.bottom < 160) {
+            if (rect && rect.height > 0 && rect.bottom < 320) {
                 return true;
             }
         }

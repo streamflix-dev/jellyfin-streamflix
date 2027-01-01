@@ -386,7 +386,14 @@ public static class StreamFlixSessionService
             trimmed = trimmed.Substring(0, qIdx);
         }
 
-        return Uri.UnescapeDataString(trimmed).Trim();
+        try
+        {
+            return Uri.UnescapeDataString(trimmed).Trim();
+        }
+        catch (UriFormatException)
+        {
+            return string.Empty;
+        }
     }
 
     /// <summary>
@@ -938,7 +945,7 @@ public static class StreamFlixSessionService
         }
 
         var normalizedRemote = remoteIp.IsIPv4MappedToIPv6 ? remoteIp.MapToIPv4() : remoteIp;
-        if (!IsPrivateOrLoopbackIp(normalizedRemote, allowTailscaleCgnat))
+        if (!IsTrustedReverseProxyConnection(normalizedRemote, allowTailscaleCgnat))
         {
             return NormalizeIpForRateLimitKey(normalizedRemote);
         }
@@ -991,18 +998,20 @@ public static class StreamFlixSessionService
     }
 
     /// <summary>
-    /// Returns true ONLY when the direct TCP peer is loopback, RFC 1918 LAN, RFC 4193 ULA, or CGNAT (when enabled),
-    /// ensuring public WAN connections cannot spoof <c>X-Forwarded-For</c>, <c>X-Real-IP</c>, <c>X-Forwarded-Host</c>, or <c>X-Forwarded-Prefix</c>.
+    /// Returns true ONLY when the direct TCP peer is loopback, RFC 1918 LAN, or RFC 4193 ULA — never CGNAT/Tailscale
+    /// client peers (100.64.0.0/10) or public WAN hosts — ensuring untrusted peers cannot spoof
+    /// <c>X-Forwarded-For</c>, <c>X-Real-IP</c>, <c>X-Forwarded-Host</c>, or <c>X-Forwarded-Prefix</c>.
     /// Null <paramref name="remoteIp"/> (in-process synthetic contexts without a TCP socket) is permitted for local test harnesses.
     /// </summary>
     public static bool IsTrustedReverseProxyConnection(IPAddress? remoteIp, bool allowTailscaleCgnat = true)
     {
+        _ = allowTailscaleCgnat;
         if (remoteIp == null)
         {
             return true;
         }
 
-        return IsPrivateOrLoopbackIp(remoteIp, allowTailscaleCgnat);
+        return IsPrivateOrLoopbackIp(remoteIp, allowTailscaleCgnat: false);
     }
 
     /// <summary>
@@ -1350,19 +1359,13 @@ public static class StreamFlixSessionService
                 || b[0] == 127
                 || (b[0] == 172 && b[1] >= 16 && b[1] <= 31)
                 || (b[0] == 192 && b[1] == 168)
-                || (b[0] == 169 && b[1] == 254)
                 || (allowTailscaleCgnat && b[0] == 100 && b[1] >= 64 && b[1] <= 127);
         }
 
         if (ip.AddressFamily == AddressFamily.InterNetworkV6)
         {
-            if (ip.IsIPv6LinkLocal || ip.IsIPv6SiteLocal)
-            {
-                return true;
-            }
-
             var b = ip.GetAddressBytes();
-            // RFC 4193 Unique Local Addresses: fc00::/7
+            // RFC 4193 Unique Local Addresses: fc00::/7 (never link-local fe80::/10 or deprecated site-local fec0::/10)
             return (b[0] & 0xFE) == 0xFC;
         }
 
@@ -1749,7 +1752,12 @@ public static class StreamFlixSessionService
 
             if (FlowRateWindows.Count >= MaxAttemptMapEntries)
             {
-                foreach (var oldKey in FlowRateWindows.OrderBy(k => k.Value.WindowReset).Take(512).Select(k => k.Key).ToList())
+                foreach (var oldKey in FlowRateWindows
+                    .OrderBy(k => k.Value.Count > 1 ? 1 : 0)
+                    .ThenBy(k => k.Value.WindowReset)
+                    .Take(512)
+                    .Select(k => k.Key)
+                    .ToList())
                 {
                     FlowRateWindows.TryRemove(oldKey, out _);
                 }

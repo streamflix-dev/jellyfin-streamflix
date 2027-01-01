@@ -901,6 +901,45 @@ public static class StreamFlixWatchPartyService
         }
     }
 
+    public static bool AreUsersInSameActiveRoom(Guid userA, Guid userB)
+    {
+        if (userA == Guid.Empty || userB == Guid.Empty || userA == userB)
+        {
+            return false;
+        }
+
+        var idA = userA.ToString("N");
+        var idB = userB.ToString("N");
+        var now = DateTimeOffset.UtcNow;
+        foreach (var room in Rooms.Values)
+        {
+            lock (room.SyncRoot)
+            {
+                PruneStaleParticipantsNoLock(room, now);
+                var hasA = false;
+                var hasB = false;
+                foreach (var p in room.Participants.Values)
+                {
+                    if (!hasA && string.Equals(p.JellyfinUserId, idA, StringComparison.OrdinalIgnoreCase))
+                    {
+                        hasA = true;
+                    }
+                    else if (!hasB && string.Equals(p.JellyfinUserId, idB, StringComparison.OrdinalIgnoreCase))
+                    {
+                        hasB = true;
+                    }
+
+                    if (hasA && hasB)
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
+    }
+
     public static (bool Deleted, int StatusCode, string? ErrorMessage) DeleteRoom(
         string? rawRoomId,
         ParticipantUpdateInput caller,
@@ -938,10 +977,6 @@ public static class StreamFlixWatchPartyService
                 if (!string.IsNullOrEmpty(cleanProfile) && (
                     string.Equals(room.HostProfileId, cleanProfile, StringComparison.OrdinalIgnoreCase)
                     || string.Equals(room.CreatorProfileId, cleanProfile, StringComparison.OrdinalIgnoreCase)))
-                {
-                    allowed = true;
-                }
-                else if (!room.HostControlOnly)
                 {
                     allowed = true;
                 }
@@ -1411,8 +1446,16 @@ public static class StreamFlixWatchPartyService
                 }
                 else if (room.Participants.Count < MaxParticipantsPerRoom)
                 {
-                    UpsertParticipantNoLock(room, callerParticipant, now);
-                    membershipChanged = true;
+                    // Cap passive poll auto-registration per OwnerScope to prevent one caller flooding all 24 slots
+                    // with random participantIds while allowing up to 3 companion devices on the same profile.
+                    var sameOwnerCount = string.IsNullOrEmpty(callerParticipant.OwnerScope)
+                        ? 0
+                        : room.Participants.Values.Count(p => MatchesOwnerScope(p.OwnerScope, callerParticipant.OwnerScope));
+                    if (sameOwnerCount < 3)
+                    {
+                        UpsertParticipantNoLock(room, callerParticipant, now);
+                        membershipChanged = true;
+                    }
                 }
 
                 room.EmptySinceUtc = null;

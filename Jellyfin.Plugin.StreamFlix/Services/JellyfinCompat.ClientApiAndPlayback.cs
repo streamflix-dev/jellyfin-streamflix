@@ -617,10 +617,11 @@ public static partial class JellyfinCompat
 
     private static readonly HashSet<string> KidsBlockedNormalizedRatings = new(StringComparer.OrdinalIgnoreCase)
     {
-        "TV-MA", "NC-17", "PG-13", "TV-14", "R", "X", "XXX", "ADULT",
-        "14", "14+", "14A", "15", "15+", "15A", "R15+", "MA15+",
+        "TV-MA", "NC-17", "PG-13", "TV-14", "R", "X", "XXX", "ADULT", "CAT III",
+        "13", "13+", "U/A 13+",
+        "14", "14+", "14A", "15", "15+", "15A", "B15", "K-15", "R15", "R15A", "R15+", "MA15+",
         "16", "16+", "A16", "K-16", "R16", "RP16", "NC16", "FSK 16", "U/A 16+",
-        "R17", "18", "18+", "18A", "A18", "K-18", "M18", "R18", "R18+", "X18", "X18+", "FSK 18", "A (18+)",
+        "R17", "18", "18+", "18A", "18S", "18L", "18PL", "18SX", "A18", "K-18", "M18", "R18", "R18+", "X18", "X18+", "FSK 18", "A (18+)",
         "19", "R21", "VM14", "VM18",
     };
 

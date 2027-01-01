@@ -93,11 +93,16 @@ public static class StreamFlixOidcService
 
     public sealed record OidcPollResult(string Status, OidcHandoffPayload? Handoff, string? ErrorMessage);
 
+    public const string ProviderOidc = "oidc";
+    public const string ProviderGoogle = "google";
+
     private sealed class PendingOidcFlow
     {
         public required OidcStatePayload State { get; init; }
 
         public required byte[] PollSecretHash { get; init; }
+
+        public string ProviderKind { get; init; } = ProviderOidc;
 
         public DateTimeOffset StateExpiresAt { get; set; }
 
@@ -232,7 +237,7 @@ public static class StreamFlixOidcService
             PendingProfileId: (pendingProfileId ?? string.Empty).Trim(),
             DesktopRelay: desktopRelay);
 
-        RegisterPendingFlow(statePayload, pollSecretHash);
+        RegisterPendingFlow(statePayload, pollSecretHash, loginHint: null, providerKind: ProviderOidc);
 
         var signedCookie = StreamFlixSessionService.SignShortLivedPayload(
             config,
@@ -287,7 +292,7 @@ public static class StreamFlixOidcService
             ReturnWebBase: string.Empty,
             PendingProfileId: (pendingProfileId ?? string.Empty).Trim(),
             DesktopRelay: true);
-        RegisterPendingFlow(statePayload, pollSecretHash, loginHint);
+        RegisterPendingFlow(statePayload, pollSecretHash, loginHint, providerKind: ProviderGoogle);
         RecordDesktopRelayStatus(stateId, new DesktopRelayStatusEntry("pending", string.Empty, null, DateTimeOffset.UtcNow.AddMinutes(10)));
         return (stateId, pollSecret);
     }
@@ -359,7 +364,7 @@ public static class StreamFlixOidcService
         return null;
     }
 
-    public static OidcStatePayload? TryConsumePendingState(string? rawStateId)
+    public static OidcStatePayload? TryConsumePendingState(string? rawStateId, bool requireDesktopRelay = false, string? expectedProvider = null)
     {
         var clean = (rawStateId ?? string.Empty).Trim().ToLowerInvariant();
         if (clean.Length < 16 || clean.Length > 64)
@@ -380,29 +385,56 @@ public static class StreamFlixOidcService
                 return null;
             }
 
+            if (requireDesktopRelay && !flow.State.DesktopRelay)
+            {
+                return null;
+            }
+
+            if (expectedProvider != null && !string.Equals(flow.ProviderKind, expectedProvider, StringComparison.Ordinal))
+            {
+                return null;
+            }
+
             flow.StateConsumed = true;
             return flow.State;
         }
     }
 
-    public static void MarkPendingStateConsumed(string? rawStateId)
+    public static bool TryMarkPendingStateConsumed(string? rawStateId)
     {
         var clean = (rawStateId ?? string.Empty).Trim().ToLowerInvariant();
         if (clean.Length < 16 || clean.Length > 64)
         {
-            return;
+            return false;
         }
 
+        PrunePendingFlows();
         lock (PendingFlowsLock)
         {
-            if (PendingOidcFlows.TryGetValue(clean, out var flow))
+            if (!PendingOidcFlows.TryGetValue(clean, out var flow))
             {
-                flow.StateConsumed = true;
+                return false;
             }
+
+            if (flow.StateConsumed || DateTimeOffset.UtcNow >= flow.StateExpiresAt)
+            {
+                return false;
+            }
+
+            flow.StateConsumed = true;
+            return true;
         }
     }
 
-    public static void StoreCompletedFlow(string? rawStateId, OidcHandoffPayload? handoff, string? errorMessage)
+    public static void MarkPendingStateConsumed(string? rawStateId) =>
+        _ = TryMarkPendingStateConsumed(rawStateId);
+
+    public static void StoreCompletedFlow(
+        string? rawStateId,
+        OidcHandoffPayload? handoff,
+        string? errorMessage,
+        string? expectedProvider = null,
+        bool requireDesktopRelay = false)
     {
         var clean = (rawStateId ?? string.Empty).Trim().ToLowerInvariant();
         if (clean.Length < 16 || clean.Length > 64)
@@ -414,6 +446,16 @@ public static class StreamFlixOidcService
         lock (PendingFlowsLock)
         {
             if (!PendingOidcFlows.TryGetValue(clean, out var flow))
+            {
+                return;
+            }
+
+            if (expectedProvider != null && !string.Equals(flow.ProviderKind, expectedProvider, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            if (requireDesktopRelay && !flow.State.DesktopRelay)
             {
                 return;
             }
@@ -516,7 +558,11 @@ public static class StreamFlixOidcService
         }
     }
 
-    private static void RegisterPendingFlow(OidcStatePayload statePayload, byte[] pollSecretHash, string? loginHint = null)
+    private static void RegisterPendingFlow(
+        OidcStatePayload statePayload,
+        byte[] pollSecretHash,
+        string? loginHint = null,
+        string providerKind = ProviderOidc)
     {
         PrunePendingFlows();
         lock (PendingFlowsLock)
@@ -539,6 +585,7 @@ public static class StreamFlixOidcService
             {
                 State = statePayload,
                 PollSecretHash = pollSecretHash,
+                ProviderKind = providerKind,
                 StateExpiresAt = now.AddMinutes(10),
                 HandoffExpiresAt = now.AddMinutes(10),
                 StateConsumed = false,
@@ -711,7 +758,7 @@ public static class StreamFlixOidcService
                     using var uiDoc = JsonDocument.Parse(await uiResp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
                     var ui = uiDoc.RootElement;
                     var uiSub = JsonStr(ui, "sub");
-                    if (string.IsNullOrEmpty(uiSub) || string.Equals(uiSub, sub, StringComparison.Ordinal))
+                    if (!string.IsNullOrEmpty(uiSub) && string.Equals(uiSub, sub, StringComparison.Ordinal))
                     {
                         if (string.IsNullOrEmpty(email))
                         {
@@ -1285,14 +1332,31 @@ public static class StreamFlixOidcService
 
         if (audProp.ValueKind == JsonValueKind.Array)
         {
+            var audCount = 0;
+            var matched = false;
             foreach (var el in audProp.EnumerateArray())
             {
+                audCount++;
                 if (el.ValueKind == JsonValueKind.String
                     && string.Equals(el.GetString()?.Trim(), expectedClientId, StringComparison.Ordinal))
                 {
-                    return true;
+                    matched = true;
                 }
             }
+
+            if (!matched)
+            {
+                return false;
+            }
+
+            // OIDC Core §3.1.3.7: when aud contains multiple audiences, azp must be present and match client_id.
+            if (audCount > 1)
+            {
+                var azp = JsonStr(payload, "azp").Trim();
+                return string.Equals(azp, expectedClientId, StringComparison.Ordinal);
+            }
+
+            return true;
         }
 
         return false;

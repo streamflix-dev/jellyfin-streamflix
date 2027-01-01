@@ -826,6 +826,139 @@ public class StreamFlixControllerHardeningTests
         Assert.False(StreamFlixSessionService.IsBlockedLinkLocalOrMetadataIp(System.Net.IPAddress.Parse("2002:0101:0101::1")));
     }
 
+    [Fact]
+    public void SecurityHardening_OidcProviderBindingProxyTrustAndGuestCodeSafety()
+    {
+        // 1. Google desktop relay flow rejects OIDC provider overwrite and honors Google completion
+        var (gState, gSecret) = StreamFlixOidcService.CreateDesktopRelayFlow("prof_1", "owner@example.com");
+        var handoff = new StreamFlixOidcService.OidcHandoffPayload(
+            SessionToken: "tok_google",
+            ProviderName: "Google",
+            Email: "owner@example.com",
+            Username: string.Empty,
+            Name: "Owner",
+            Picture: string.Empty,
+            ExpiresAt: DateTimeOffset.UtcNow.AddDays(1).ToString("O"),
+            PendingProfileId: "prof_1");
+        // Wrong provider must be ignored
+        StreamFlixOidcService.StoreCompletedFlow(gState, handoff, null, expectedProvider: StreamFlixOidcService.ProviderOidc, requireDesktopRelay: true);
+        Assert.Equal("pending", StreamFlixOidcService.PollOrClaimFlow(gState, gSecret).Status);
+        // Matching provider completes cleanly
+        StreamFlixOidcService.StoreCompletedFlow(gState, handoff, null, expectedProvider: StreamFlixOidcService.ProviderGoogle, requireDesktopRelay: true);
+        var claimed = StreamFlixOidcService.PollOrClaimFlow(gState, gSecret);
+        Assert.Equal("complete", claimed.Status);
+        Assert.Equal("tok_google", claimed.Handoff?.SessionToken);
+
+        // 2. Trusted reverse proxy excludes CGNAT (100.64/10) and link-local (169.254/16, fe80::) while keeping LAN/Docker proxies
+        Assert.False(StreamFlixSessionService.IsTrustedReverseProxyConnection(System.Net.IPAddress.Parse("100.64.0.10"), allowTailscaleCgnat: true));
+        Assert.False(StreamFlixSessionService.IsTrustedReverseProxyConnection(System.Net.IPAddress.Parse("169.254.169.254"), allowTailscaleCgnat: true));
+        Assert.False(StreamFlixSessionService.IsTrustedReverseProxyConnection(System.Net.IPAddress.Parse("fe80::1"), allowTailscaleCgnat: true));
+        Assert.False(StreamFlixSessionService.IsPrivateOrLoopbackIp(System.Net.IPAddress.Parse("169.254.169.254"), allowTailscaleCgnat: true));
+        Assert.False(StreamFlixSessionService.IsPrivateOrLoopbackIp(System.Net.IPAddress.Parse("fe80::1"), allowTailscaleCgnat: true));
+        Assert.True(StreamFlixSessionService.IsTrustedReverseProxyConnection(System.Net.IPAddress.Parse("127.0.0.1")));
+        Assert.True(StreamFlixSessionService.IsTrustedReverseProxyConnection(System.Net.IPAddress.Parse("172.18.0.2")));
+
+        // 3. ExtractGuestPassCode / TryVerifyGuestPassForRedemption handles malformed percent-encoding cleanly without throwing
+        var cfgGuest = new PluginConfiguration { EnableGuestPasses = true };
+        Assert.False(StreamFlixSessionService.TryVerifyGuestPassForRedemption(cfgGuest, "/StreamFlix/Guest/%ZZinvalid", out _, out _));
+    }
+
+    [Fact]
+    public void SecurityHardening_SiblingProfileRestrictionsWebhookPathAndMiddlewareGuards()
+    {
+        // 1. Webhook secret drops when topic/path changes on Ntfy shared host while preserving trailing slash normalization
+        Assert.Equal(
+            string.Empty,
+            StreamFlixController.ResolveWebhookSecret(
+                storedSecret: "tok_secret",
+                suppliedSecret: "__KEEP__",
+                clear: false,
+                previousProvider: StreamFlixWebhookService.ProviderNtfy,
+                previousUrl: "https://ntfy.sh/my-private-topic",
+                nextProvider: StreamFlixWebhookService.ProviderNtfy,
+                nextUrl: "https://ntfy.sh/attacker-topic"));
+        Assert.Equal(
+            "tok_secret",
+            StreamFlixController.ResolveWebhookSecret(
+                storedSecret: "tok_secret",
+                suppliedSecret: "__KEEP__",
+                clear: false,
+                previousProvider: StreamFlixWebhookService.ProviderNtfy,
+                previousUrl: "https://ntfy.sh/my-private-topic",
+                nextProvider: StreamFlixWebhookService.ProviderNtfy,
+                nextUrl: "https://ntfy.sh/my-private-topic/"));
+
+        // 3. Middleware blocks Guest Pass user-account mutations and uses strict QuickConnect segment matching
+        Assert.True(StreamFlixStartupFilter.IsUserAccountMutationRequest("POST", "/Users/abc/Password"));
+        Assert.True(StreamFlixStartupFilter.IsUserAccountMutationRequest("POST", "/jellyfin/Users/abc/Configuration"));
+        Assert.True(StreamFlixStartupFilter.IsUserAccountMutationRequest("DELETE", "/Users/abc/Images/Primary"));
+        Assert.True(StreamFlixStartupFilter.IsUserAccountMutationRequest("POST", "/Users/Password"));
+        Assert.False(StreamFlixStartupFilter.IsUserAccountMutationRequest("GET", "/Users/abc/Images/Primary"));
+        Assert.True(StreamFlixStartupFilter.IsUserAccountMutationRequest("POST", "/UserImage"));
+        Assert.True(StreamFlixStartupFilter.IsUserAccountMutationRequest("DELETE", "/jellyfin/UserImage"));
+        Assert.True(StreamFlixStartupFilter.IsUserAccountMutationRequest("POST", "/Users"));
+        Assert.True(StreamFlixStartupFilter.IsUserAccountMutationRequest("POST", "/Users/" + Guid.NewGuid().ToString("N")));
+        Assert.False(StreamFlixStartupFilter.IsUserAccountMutationRequest("POST", "/Users/AuthenticateByName"));
+        Assert.False(StreamFlixStartupFilter.IsUserAccountMutationRequest("POST", "/Users/" + Guid.NewGuid().ToString("N") + "/FavoriteItems/" + Guid.NewGuid().ToString("N")));
+        Assert.True(StreamFlixStartupFilter.IsQuickConnectAuthorizeRequest("POST", "/jellyfin/QuickConnect/Authorize"));
+        Assert.False(StreamFlixStartupFilter.IsQuickConnectAuthorizeRequest("POST", "/FakeQuickConnect/Authorize"));
+
+        // 4. International teen/adult ratings blocked in Kids mode
+        Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("IN:U/A 13+"));
+        Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("R15"));
+        Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("B15"));
+        Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("18SX"));
+        Assert.False(JellyfinCompat.IsKidsSafeOfficialRating("CAT III"));
+        Assert.True(JellyfinCompat.IsKidsSafeOfficialRating("US:G / US:Rated G"));
+    }
+
+    [Fact]
+    public void SecurityHardening_WatchPartyDeleteRoomRequiresHostEvenWhenOpenControl()
+    {
+        var hostUid = Guid.NewGuid();
+        var otherUid = Guid.NewGuid();
+        var host = new StreamFlixWatchPartyService.ParticipantUpdateInput
+        {
+            ParticipantId = "p_host_" + Guid.NewGuid().ToString("N")[..8],
+            OwnerScope = "user:" + hostUid.ToString("N"),
+            JellyfinUserId = hostUid.ToString("N"),
+            ProfileId = "prof_host",
+            DisplayName = "Host",
+        };
+        var other = new StreamFlixWatchPartyService.ParticipantUpdateInput
+        {
+            ParticipantId = "p_other_" + Guid.NewGuid().ToString("N")[..8],
+            OwnerScope = "user:" + otherUid.ToString("N"),
+            JellyfinUserId = otherUid.ToString("N"),
+            ProfileId = "prof_other",
+            DisplayName = "Other Member",
+        };
+
+        var (created, err) = StreamFlixWatchPartyService.CreateRoom(
+            new StreamFlixWatchPartyService.CreateRoomInput { Name = "Open Room", HostControlOnly = false },
+            host);
+        Assert.Null(err);
+        Assert.NotNull(created);
+        try
+        {
+            // Non-host, non-admin household member must NOT be allowed to delete even when HostControlOnly == false
+            var (deleted, status, _) = StreamFlixWatchPartyService.DeleteRoom(created!.RoomId, other, isHouseholdAdmin: false, isGuestSession: false);
+            Assert.False(deleted);
+            Assert.Equal(403, status);
+
+            // AreUsersInSameActiveRoom is false before joining and true once both are in the room
+            Assert.False(StreamFlixWatchPartyService.AreUsersInSameActiveRoom(hostUid, otherUid));
+            var (joined, joinErr) = StreamFlixWatchPartyService.JoinRoom(created.RoomId, other);
+            Assert.Null(joinErr);
+            Assert.NotNull(joined);
+            Assert.True(StreamFlixWatchPartyService.AreUsersInSameActiveRoom(hostUid, otherUid));
+        }
+        finally
+        {
+            StreamFlixWatchPartyService.DeleteRoom(created!.RoomId, host, isHouseholdAdmin: true, isGuestSession: false);
+        }
+    }
+
     private static void WriteZipText(System.IO.Compression.ZipArchive zip, string entryName, string content)
     {
         var e = zip.CreateEntry(entryName);

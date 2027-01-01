@@ -189,7 +189,7 @@ html.bfx-no-flex-gap .bfx-spec-pill > * + * {
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 5.5px;
+    gap: 4px;
     padding: 0 7px;
     box-sizing: border-box;
     border-top-left-radius: inherit;
@@ -199,9 +199,9 @@ html.bfx-no-flex-gap .bfx-spec-pill > * + * {
     -webkit-backdrop-filter: blur(12px) saturate(155%);
     border-bottom: 1px solid rgba(255, 255, 255, 0.09);
     color: rgba(250, 251, 253, 0.93);
-    font-size: 8px;
+    font-size: 7.4px;
     font-weight: 700;
-    letter-spacing: 0.055em;
+    letter-spacing: 0.035em;
     line-height: 1;
     white-space: nowrap;
     overflow: hidden;
@@ -210,21 +210,76 @@ html.bfx-no-flex-gap .bfx-spec-pill > * + * {
 .bfx-spec-strip.is-wide {
     justify-content: flex-start;
     padding: 0 9px;
+    gap: 5px;
+    font-size: 8px;
+    letter-spacing: 0.05em;
 }
 html.bfx-no-flex-gap .bfx-spec-strip > * + * {
-    margin-left: 5.5px;
+    margin-left: 4px;
 }
 .bfx-spec-strip .bfx-spec-item {
     display: inline-flex;
     align-items: center;
-    gap: 3px;
+    gap: 2.5px;
+    flex-shrink: 0;
 }
 html.bfx-no-flex-gap .bfx-spec-strip .bfx-spec-item > * + * {
+    margin-left: 2.5px;
+}
+.bfx-spec-strip .bfx-spec-word {
+    letter-spacing: 0.035em;
+}
+.bfx-spec-strip:not(.is-wide) .bfx-spec-glyph.is-mark-dolby { width: 9.8px; height: 6.8px; }
+.bfx-spec-strip:not(.is-wide) .bfx-spec-glyph.is-mark-dts { width: 16.5px; height: 6.8px; }
+.bfx-spec-strip:not(.is-wide) .bfx-spec-glyph.is-mark-hdr10 { width: 28px; height: 6.8px; }
+.bfx-spec-strip:not(.is-wide) .bfx-spec-glyph.is-mark-hdr10plus { width: 32.5px; height: 6.8px; }
+.bfx-spec-strip:not(.is-wide) .bfx-spec-glyph.is-mark-4k { width: 13px; height: 7.4px; }
+.bfx-spec-strip:not(.is-wide) .bfx-spec-glyph.is-mark-hd { width: 13px; height: 6.8px; }
+.bfx-spec-strip:not(.is-wide) .bfx-spec-glyph.is-mark-hdr { width: 11.5px; height: 6.4px; }
+.bfx-spec-strip:not(.is-wide) .bfx-spec-glyph.is-mark-surround { width: 10.5px; height: 7px; }
+.streamflix-top10-poster .bfx-spec-strip,
+.streamflix-detail-grid .bfx-spec-strip,
+body.bfx-active[data-bfx-density="compact"] .bfx-spec-strip:not(.is-wide) {
+    gap: 3px;
+    padding: 0 6px;
+    font-size: 6.9px;
+    letter-spacing: 0.025em;
+}
+.streamflix-top10-poster .bfx-spec-strip .bfx-spec-item,
+.streamflix-detail-grid .bfx-spec-strip .bfx-spec-item,
+body.bfx-active[data-bfx-density="compact"] .bfx-spec-strip:not(.is-wide) .bfx-spec-item {
+    gap: 2px;
+}
+.streamflix-top10-poster .bfx-spec-strip .bfx-spec-word,
+.streamflix-detail-grid .bfx-spec-strip .bfx-spec-word,
+body.bfx-active[data-bfx-density="compact"] .bfx-spec-strip:not(.is-wide) .bfx-spec-word {
+    letter-spacing: 0.02em;
+}
+.streamflix-top10-poster .bfx-spec-strip .bfx-spec-glyph.is-mark-dolby,
+.streamflix-detail-grid .bfx-spec-strip .bfx-spec-glyph.is-mark-dolby,
+body.bfx-active[data-bfx-density="compact"] .bfx-spec-strip:not(.is-wide) .bfx-spec-glyph.is-mark-dolby { width: 8.8px; height: 6.2px; }
+.streamflix-top10-poster .bfx-spec-strip .bfx-spec-glyph.is-mark-dts,
+.streamflix-detail-grid .bfx-spec-strip .bfx-spec-glyph.is-mark-dts,
+body.bfx-active[data-bfx-density="compact"] .bfx-spec-strip:not(.is-wide) .bfx-spec-glyph.is-mark-dts { width: 15px; height: 6.2px; }
+.streamflix-top10-poster .bfx-spec-strip .bfx-spec-glyph.is-mark-4k,
+.streamflix-detail-grid .bfx-spec-strip .bfx-spec-glyph.is-mark-4k,
+body.bfx-active[data-bfx-density="compact"] .bfx-spec-strip:not(.is-wide) .bfx-spec-glyph.is-mark-4k { width: 11.8px; height: 6.7px; }
+.streamflix-top10-poster .bfx-spec-strip .bfx-spec-glyph.is-mark-hd,
+.streamflix-detail-grid .bfx-spec-strip .bfx-spec-glyph.is-mark-hd,
+body.bfx-active[data-bfx-density="compact"] .bfx-spec-strip:not(.is-wide) .bfx-spec-glyph.is-mark-hd { width: 11.8px; height: 6.2px; }
+.streamflix-top10-poster .bfx-spec-strip .bfx-spec-glyph.is-mark-hdr10,
+.streamflix-detail-grid .bfx-spec-strip .bfx-spec-glyph.is-mark-hdr10,
+body.bfx-active[data-bfx-density="compact"] .bfx-spec-strip:not(.is-wide) .bfx-spec-glyph.is-mark-hdr10 { width: 25px; height: 6.2px; }
+.streamflix-top10-poster .bfx-spec-strip .bfx-spec-glyph.is-mark-hdr10plus,
+.streamflix-detail-grid .bfx-spec-strip .bfx-spec-glyph.is-mark-hdr10plus,
+body.bfx-active[data-bfx-density="compact"] .bfx-spec-strip:not(.is-wide) .bfx-spec-glyph.is-mark-hdr10plus { width: 29px; height: 6.2px; }
+html.bfx-no-flex-gap .streamflix-top10-poster .bfx-spec-strip > * + *,
+html.bfx-no-flex-gap .streamflix-detail-grid .bfx-spec-strip > * + * {
     margin-left: 3px;
 }
 .bfx-spec-strip-dot {
     width: 1px;
-    height: 8.5px;
+    height: 8px;
     background: rgba(255, 255, 255, 0.22);
     border-radius: 1px;
     flex: 0 0 auto;

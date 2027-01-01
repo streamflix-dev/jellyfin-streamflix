@@ -836,6 +836,75 @@ public static class StreamFlixBookReaderService
         return false;
     }
 
+    private static void PrecheckZipEntryCount(FileStream fs)
+    {
+        if (fs.Length < 22)
+        {
+            throw new InvalidOperationException("Archive is truncated or invalid.");
+        }
+
+        var tailLen = (int)Math.Min(fs.Length, 65_557L);
+        var buf = new byte[tailLen];
+        fs.Seek(fs.Length - tailLen, SeekOrigin.Begin);
+        var readTotal = 0;
+        while (readTotal < tailLen)
+        {
+            var n = fs.Read(buf, readTotal, tailLen - readTotal);
+            if (n <= 0)
+            {
+                break;
+            }
+
+            readTotal += n;
+        }
+
+        var eocdPos = -1;
+        for (var i = readTotal - 22; i >= 0; i--)
+        {
+            if (buf[i] == 0x50 && buf[i + 1] == 0x4B && buf[i + 2] == 0x05 && buf[i + 3] == 0x06)
+            {
+                var commentLen = buf[i + 20] | (buf[i + 21] << 8);
+                if (i + 22 + commentLen == readTotal)
+                {
+                    eocdPos = i;
+                    break;
+                }
+            }
+        }
+
+        if (eocdPos >= 0)
+        {
+            var totalEntries = buf[eocdPos + 10] | (buf[eocdPos + 11] << 8);
+            if (totalEntries != 0xFFFF && totalEntries > MaxArchiveEntries)
+            {
+                throw new InvalidOperationException("Archive contains too many entries.");
+            }
+
+            if (totalEntries == 0xFFFF && eocdPos >= 20
+                && buf[eocdPos - 20] == 0x50 && buf[eocdPos - 19] == 0x4B
+                && buf[eocdPos - 18] == 0x06 && buf[eocdPos - 17] == 0x07)
+            {
+                var zip64Offset = BitConverter.ToInt64(buf, eocdPos - 12);
+                if (zip64Offset >= 0 && zip64Offset + 56 <= fs.Length)
+                {
+                    var z64 = new byte[56];
+                    fs.Seek(zip64Offset, SeekOrigin.Begin);
+                    if (fs.Read(z64, 0, 56) == 56
+                        && z64[0] == 0x50 && z64[1] == 0x4B && z64[2] == 0x06 && z64[3] == 0x06)
+                    {
+                        var z64Entries = BitConverter.ToUInt64(z64, 32);
+                        if (z64Entries > (ulong)MaxArchiveEntries)
+                        {
+                            throw new InvalidOperationException("Archive contains too many entries.");
+                        }
+                    }
+                }
+            }
+        }
+
+        fs.Seek(0, SeekOrigin.Begin);
+    }
+
     private static ZipArchive OpenBoundedZip(string filePath)
     {
         var fi = new FileInfo(filePath);
@@ -848,6 +917,7 @@ public static class StreamFlixBookReaderService
         ZipArchive archive;
         try
         {
+            PrecheckZipEntryCount(fs);
             archive = new ZipArchive(fs, ZipArchiveMode.Read, leaveOpen: false);
         }
         catch
@@ -1036,8 +1106,6 @@ public static class StreamFlixBookReaderService
             }
 
             var pathComp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-            var insideDeclaredRoot = false;
-            var insideResolvedRoot = false;
             foreach (var rawRoot in allowedLibraryRoots)
             {
                 if (string.IsNullOrWhiteSpace(rawRoot))
@@ -1045,10 +1113,11 @@ public static class StreamFlixBookReaderService
                     continue;
                 }
 
+                string rootFull;
                 string canonicalRoot;
                 try
                 {
-                    var rootFull = Path.GetFullPath(rawRoot);
+                    rootFull = Path.GetFullPath(rawRoot);
                     var dirInfo = new DirectoryInfo(rootFull);
                     canonicalRoot = dirInfo.Exists
                         ? (ResolveCanonicalDirectoryPath(dirInfo) ?? rootFull)
@@ -1059,20 +1128,19 @@ public static class StreamFlixBookReaderService
                     continue;
                 }
 
-                if (IsPathInsideDirectory(fullPath, Path.GetFullPath(rawRoot), pathComp)
-                    || IsPathInsideDirectory(fullPath, canonicalRoot, pathComp))
+                // Require BOTH the declared path and its canonical symlink target to remain inside the SAME library root
+                // (prevents a symlink inside Allowed Library A from escaping into Restricted Library B).
+                var declaredInThisRoot = IsPathInsideDirectory(fullPath, rootFull, pathComp)
+                    || IsPathInsideDirectory(fullPath, canonicalRoot, pathComp);
+                var resolvedInThisRoot = IsPathInsideDirectory(resolvedPath, canonicalRoot, pathComp)
+                    || IsPathInsideDirectory(resolvedPath, rootFull, pathComp);
+                if (declaredInThisRoot && resolvedInThisRoot)
                 {
-                    insideDeclaredRoot = true;
-                }
-
-                if (IsPathInsideDirectory(resolvedPath, canonicalRoot, pathComp)
-                    || IsPathInsideDirectory(resolvedPath, Path.GetFullPath(rawRoot), pathComp))
-                {
-                    insideResolvedRoot = true;
+                    return true;
                 }
             }
 
-            return insideDeclaredRoot && insideResolvedRoot;
+            return false;
         }
         catch
         {
@@ -1177,7 +1245,8 @@ public static class StreamFlixBookReaderService
                 }
             }
 
-            return current;
+            // Fail closed if chained symlinks do not settle within 8 resolution passes.
+            return null;
         }
         catch
         {

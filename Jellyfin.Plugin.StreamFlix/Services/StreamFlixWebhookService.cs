@@ -405,6 +405,7 @@ public static class StreamFlixWebhookService
             var payload = new
             {
                 username = SanitizeText(cfg.SecondaryKey, 64, cfg.BrandName),
+                allowed_mentions = new { parse = Array.Empty<string>() },
                 embeds = new[]
                 {
                     new

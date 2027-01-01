@@ -192,7 +192,44 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
         Directory.CreateDirectory(AvatarsDirectoryPath);
         DeleteProfileAvatarBytes(cleanId);
         var dest = Path.Combine(AvatarsDirectoryPath, $"{cleanId}.{ext}");
-        File.WriteAllBytes(dest, imageBytes);
+        var tmpAvatar = $"{dest}.sf.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            using (var fs = new FileStream(tmpAvatar, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
+            {
+                fs.Write(imageBytes, 0, imageBytes.Length);
+                fs.Flush(flushToDisk: true);
+            }
+
+            if (!OperatingSystem.IsWindows())
+            {
+                try
+                {
+                    File.SetUnixFileMode(tmpAvatar, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+                }
+                catch
+                {
+                }
+            }
+
+            File.Move(tmpAvatar, dest, overwrite: true);
+        }
+        catch
+        {
+            try
+            {
+                if (File.Exists(tmpAvatar))
+                {
+                    File.Delete(tmpAvatar);
+                }
+            }
+            catch
+            {
+            }
+
+            throw;
+        }
+
         var hash = SHA256.HashData(imageBytes);
         return Convert.ToHexString(hash.AsSpan(0, 6)).ToLowerInvariant();
     }
@@ -347,11 +384,40 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
                     Directory.CreateDirectory(configDir);
                 }
 
-                // Write to a temporary sibling file first, then atomically replace the live XML file so a server
-                // restart during a plugin update can never leave a truncated XML file that Jellyfin wipes on boot.
-                var tmpXmlPath = configPath + ".tmp";
-                XmlSerializer.SerializeToFile(config, tmpXmlPath);
-                File.Move(tmpXmlPath, configPath, overwrite: true);
+                // Write to a unique temporary sibling file first with owner-only 0600 permissions on Unix, then atomically replace
+                // the live XML file so a crash can never leave a truncated or world-readable secrets file on disk.
+                var tmpXmlPath = $"{configPath}.sf.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
+                try
+                {
+                    XmlSerializer.SerializeToFile(config, tmpXmlPath);
+                    if (!OperatingSystem.IsWindows())
+                    {
+                        try
+                        {
+                            File.SetUnixFileMode(tmpXmlPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+                        }
+                        catch
+                        {
+                        }
+                    }
+
+                    File.Move(tmpXmlPath, configPath, overwrite: true);
+                }
+                catch
+                {
+                    try
+                    {
+                        if (File.Exists(tmpXmlPath))
+                        {
+                            File.Delete(tmpXmlPath);
+                        }
+                    }
+                    catch
+                    {
+                    }
+
+                    throw;
+                }
             }
             catch
             {
@@ -419,12 +485,16 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
                         incoming.SessionSigningKey = existing.SessionSigningKey;
                     }
 
-                    if (string.Equals(incoming.GoogleClientSecret, "__KEEP__", StringComparison.Ordinal))
+                    if (string.Equals((incoming.GoogleClientSecret ?? string.Empty).Trim(), "__KEEP__", StringComparison.Ordinal))
                     {
-                        incoming.GoogleClientSecret = existing.GoogleClientSecret;
+                        var sameGoogleClient = string.Equals(
+                            (existing.GoogleClientId ?? string.Empty).Trim(),
+                            (incoming.GoogleClientId ?? string.Empty).Trim(),
+                            StringComparison.Ordinal);
+                        incoming.GoogleClientSecret = sameGoogleClient ? existing.GoogleClientSecret : string.Empty;
                     }
 
-                    if (string.Equals(incoming.OidcClientSecret, "__KEEP__", StringComparison.Ordinal))
+                    if (string.Equals((incoming.OidcClientSecret ?? string.Empty).Trim(), "__KEEP__", StringComparison.Ordinal))
                     {
                         incoming.OidcClientSecret = Controllers.StreamFlixController.ResolveUrlBoundSecret(
                             existing.OidcClientSecret,
@@ -434,7 +504,7 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
                             incoming.OidcIssuerUrl);
                     }
 
-                    if (string.Equals(incoming.SeerrApiKey, "__KEEP__", StringComparison.Ordinal))
+                    if (string.Equals((incoming.SeerrApiKey ?? string.Empty).Trim(), "__KEEP__", StringComparison.Ordinal))
                     {
                         incoming.SeerrApiKey = Controllers.StreamFlixController.ResolveUrlBoundSecret(
                             existing.SeerrApiKey,
@@ -444,7 +514,7 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
                             incoming.SeerrUrl);
                     }
 
-                    if (string.Equals(incoming.WebhookSecretToken, "__KEEP__", StringComparison.Ordinal))
+                    if (string.Equals((incoming.WebhookSecretToken ?? string.Empty).Trim(), "__KEEP__", StringComparison.Ordinal))
                     {
                         incoming.WebhookSecretToken = Controllers.StreamFlixController.ResolveWebhookSecret(
                             existing.WebhookSecretToken,

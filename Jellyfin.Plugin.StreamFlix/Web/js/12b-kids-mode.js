@@ -114,7 +114,7 @@
         if (!Array.isArray(items) || !isKidsProfileActive()) {
             return items || [];
         }
-        var adultRatingRe = /^(PG-13|TV-14|R|NC-17|TV-MA|14|14\+|14A|15|15\+|15A|MA\s*15\+|R15\+|16|16\+|A16|K-16|R16|RP16|NC16|FSK[\s-]*16|U\/A\s*16\+|R17|18|18\+|18A|A18|K-18|M18|R18|R18\+|X18|X18\+|FSK[\s-]*18|BBFC[\s-]*15|BBFC[\s-]*18|A\s*\(18\+\)|19|R21|VM14|VM18|X|XXX|ADULT)$/i;
+        var adultRatingRe = /^(PG-13|TV-14|R|NC-17|TV-MA|13|13\+|U\/A\s*13\+|14|14\+|14A|15|15\+|15A|B15|K-15|R15|R15A|MA\s*15\+|R15\+|16|16\+|A16|K-16|R16|RP16|NC16|FSK[\s-]*16|U\/A\s*16\+|R17|18|18\+|18A|18S|18L|18PL|18SX|A18|K-18|M18|R18|R18\+|X18|X18\+|FSK[\s-]*18|BBFC[\s-]*15|BBFC[\s-]*18|A\s*\(18\+\)|19|R21|VM14|VM18|CAT\s*III|X|XXX|ADULT)$/i;
         var adultSubstrRe = /(TV[\s-]*MA|NC[\s-]*17|PG[\s-]*13|TV[\s-]*14|ADULT)/i;
         return items.filter(function (it) {
             // Books are excluded from Kids profiles entirely (fail closed for cached/SWR arrays too).

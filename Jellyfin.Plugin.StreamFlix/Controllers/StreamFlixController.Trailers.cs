@@ -60,8 +60,7 @@ public partial class StreamFlixController
         var handler = new SocketsHttpHandler
         {
             AutomaticDecompression = DecompressionMethods.All,
-            AllowAutoRedirect = true,
-            MaxAutomaticRedirections = 2,
+            AllowAutoRedirect = false,
             UseCookies = false,
             PooledConnectionLifetime = TimeSpan.FromMinutes(10),
             ConnectCallback = StreamFlixSessionService.ConnectSafeExternalSocketAsync,
@@ -172,6 +171,14 @@ public partial class StreamFlixController
             return StatusCode(401, new { ok = false, code = "jellyfin_auth_required", message = "Active Jellyfin user session is required." });
         }
 
+        var trRateKey = "trailers_resolve|" + StreamFlixSessionService.GetRateLimitClientKey(HttpContext, config.TreatTailscaleAsLocalLan) + "|" + (caller.JellyfinUser?.Id.ToString("N") ?? "anon");
+        if (!StreamFlixSessionService.TryConsumeRateWindow(trRateKey, 40, TimeSpan.FromMinutes(1), out var trRetry))
+        {
+            var secs = Math.Max(1, (int)Math.Ceiling(trRetry.TotalSeconds));
+            Response.Headers["Retry-After"] = secs.ToString(CultureInfo.InvariantCulture);
+            return StatusCode(429, new { ok = false, code = "rate_limited", errorCode = StreamFlixErrorCodes.RateLimitedGeneric, retryAfterSeconds = secs, message = "Too many trailer lookups. Please wait a moment." });
+        }
+
         if (string.IsNullOrWhiteSpace(itemId) || !Guid.TryParse(itemId.Trim(), out var parsedGuid) || parsedGuid == Guid.Empty)
         {
             return BadRequest(new { ok = false, code = "invalid_item_id", message = "A valid Jellyfin itemId is required." });
@@ -249,7 +256,7 @@ public partial class StreamFlixController
                     LocalTrailerId: null,
                     Title: ytTitle ?? targetItem.Name,
                     Source: "jellyfin_remote_trailer",
-                    ExpiresAtUtc: now.AddHours(12));
+                    ExpiresAtUtc: status == YouTubeEmbedStatus.Allowed ? now.AddHours(12) : now.AddMinutes(3));
                 break;
             }
         }
@@ -320,11 +327,19 @@ public partial class StreamFlixController
             return true;
         }
 
-        // Without an explicit linked profile, require every profile on this account to allow the item (never widen via Any).
-        var requested = FindProfile(config, requestedProfileId);
-        return requested != null && linkedProfiles.Contains(requested)
-            ? ProfileAllows(requested)
-            : linkedProfiles.All(ProfileAllows);
+        if (string.IsNullOrWhiteSpace(requestedProfileId))
+        {
+            // Without an explicit linked profile, require every profile on this account to allow the item (never widen via Any).
+            return linkedProfiles.All(ProfileAllows);
+        }
+
+        var safeProfile = ResolveSafeNonAdminProfileForCaller(config, caller, user, requestedProfileId, out var siblingDenied);
+        if (safeProfile == null || (siblingDenied && !safeProfile.IsKids))
+        {
+            return false;
+        }
+
+        return ProfileAllows(safeProfile);
     }
 
     [HttpGet("Trailers/Embed/{youtubeId}")]

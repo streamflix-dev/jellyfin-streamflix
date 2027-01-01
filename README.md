@@ -20,7 +20,7 @@ Runs entirely inside your existing Jellyfin server (root `/` or any `/jellyfin` 
 </div>
 
 > [!NOTE]
-> **StreamFlix `1.0` Stable (`v1.0.3` / `1.0.3.0`):** Available now on the `main` stable repository channel for Jellyfin `10.9.x`, `10.10.x`, `10.11.x`, and `12.x`. Release packages include `SHA256SUMS.txt` and GitHub Sigstore build provenance attestations.
+> **StreamFlix `1.0` Stable (`v1.0.4` / `1.0.4.0`):** Available now on the `main` stable repository channel for Jellyfin `10.9.x`, `10.10.x`, `10.11.x`, and `12.x`. Release packages include `SHA256SUMS.txt` and GitHub Sigstore build provenance attestations.
 
 ---
 
@@ -83,9 +83,9 @@ Open **Jellyfin Dashboard → Plugins → Repositories → `+`**, paste the Stab
       <sub><b>4. Restyled Jellyfin Admin Dashboard (<code>#/dashboard</code>)</b> — Toggleable dark cinema theme across Jellyfin <code>10.9</code>&ndash;<code>12.x</code> with Overview Quick Bar &amp; automatic third-party plugin isolation</sub>
     </td>
     <td width="50%" align="center" valign="top">
-      <img src="docs/screenshots/v09-admin-console.jpg" alt="StreamFlix Admin Console v1.0.3" />
+      <img src="docs/screenshots/v09-admin-console.jpg" alt="StreamFlix Admin Console" />
       <br />
-      <sub><b>5. Calm Admin Console (<code>v1.0.3</code>)</b> — Full-width 8-tab layout, 60-second Setup Wizard, live Poster Badge preview, 11-Point Health Doctor &amp; Custom Client API v1 controls</sub>
+      <sub><b>5. Calm Admin Console (<code>v1.0.4</code>)</b> — Full-width 8-tab layout, 60-second Setup Wizard, live Poster Badge preview, 11-Point Health Doctor &amp; Custom Client API v1 controls</sub>
     </td>
   </tr>
   <tr>

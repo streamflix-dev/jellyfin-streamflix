@@ -689,6 +689,7 @@ html { scrollbar-color: rgba(255, 255, 255, 0.18) transparent; }
     flex: none;
     display: inline-block;
     vertical-align: middle;
+    overflow: visible;
     pointer-events: none;
 }
 

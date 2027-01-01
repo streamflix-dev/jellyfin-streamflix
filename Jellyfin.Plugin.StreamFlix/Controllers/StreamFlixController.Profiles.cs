@@ -424,9 +424,9 @@ public partial class StreamFlixController
                 return saveAuthErr!;
             }
 
-            if (caller.JellyfinUser != null
-                && existingLinkedUser != null
-                && caller.JellyfinUser.Id != existingLinkedUser.Id)
+            if (caller.JellyfinUser == null
+                || existingLinkedUser == null
+                || caller.JellyfinUser.Id != existingLinkedUser.Id)
             {
                 return StatusCode(403, new { code = "profile_account_mismatch", message = "Switch into this profile first before editing its preferences." });
             }

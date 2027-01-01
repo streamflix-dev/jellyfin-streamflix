@@ -856,10 +856,10 @@ public partial class StreamFlixController
             return StatusCode(403, new { ok = false, code = "seerr_forbidden", message = denyReason });
         }
 
+        DateTimeOffset? reservedQuotaTs = null;
         if (!IsEffectiveActiveAdmin(caller) && resolvedProfile is { SeerrRequestQuota: > 0 })
         {
-            var used7d = CountRecentProfileSeerrRequests(resolvedProfile.Id);
-            if (used7d >= resolvedProfile.SeerrRequestQuota)
+            if (!TryReserveProfileSeerrRequest(resolvedProfile.Id, resolvedProfile.SeerrRequestQuota, out var used7d, out var ts))
             {
                 return StatusCode(429, new
                 {
@@ -868,11 +868,18 @@ public partial class StreamFlixController
                     message = $"\"{resolvedProfile.Name}\" has reached its 7-day request limit ({used7d}/{resolvedProfile.SeerrRequestQuota} requests).",
                 });
             }
+
+            reservedQuotaTs = ts;
         }
 
-        var rateKey = "seerr|" + StreamFlixSessionService.GetRateLimitClientKey(HttpContext);
+        var rateKey = "seerr|" + StreamFlixSessionService.GetRateLimitClientKey(HttpContext, config.TreatTailscaleAsLocalLan);
         if (!AllowSeerrSubmitRate(rateKey))
         {
+            if (reservedQuotaTs.HasValue && resolvedProfile != null)
+            {
+                ReleaseProfileSeerrRequest(resolvedProfile.Id, reservedQuotaTs.Value);
+            }
+
             return StatusCode(429, new { ok = false, code = "seerr_rate_limited", message = "Too many media requests submitted recently. Please wait a couple of minutes." });
         }
 
@@ -894,7 +901,11 @@ public partial class StreamFlixController
                 cts.Token,
                 isKids).ConfigureAwait(false);
 
-            if (res.Ok && resolvedProfile != null && !string.IsNullOrWhiteSpace(resolvedProfile.Id))
+            if (!res.Ok && reservedQuotaTs.HasValue && resolvedProfile != null)
+            {
+                ReleaseProfileSeerrRequest(resolvedProfile.Id, reservedQuotaTs.Value);
+            }
+            else if (res.Ok && !reservedQuotaTs.HasValue && resolvedProfile != null && !string.IsNullOrWhiteSpace(resolvedProfile.Id))
             {
                 RecordProfileSeerrRequest(resolvedProfile.Id);
             }
@@ -922,6 +933,11 @@ public partial class StreamFlixController
         }
         catch (UnauthorizedAccessException ex)
         {
+            if (reservedQuotaTs.HasValue && resolvedProfile != null)
+            {
+                ReleaseProfileSeerrRequest(resolvedProfile.Id, reservedQuotaTs.Value);
+            }
+
             return StatusCode(403, new { ok = false, code = "seerr_permission_denied", message = ex.Message });
         }
         catch (OperationCanceledException) when (!HttpContext.RequestAborted.IsCancellationRequested)
@@ -1459,9 +1475,79 @@ public partial class StreamFlixController
         return profiles?.FirstOrDefault(p => p != null && IsProfileLinkedToUserId(p, userId));
     }
 
-    // Guest Pass: only the locked profile. Otherwise the requested profile when it belongs to the user,
-    // else every profile linked to the user (combined via ComputeCombinedProfileShowcaseRestrictions).
-    private static IReadOnlyList<StreamFlixProfileConfig> ResolveNonAdminProfilesForCaller(
+    // Fail-closed non-admin profile resolver shared across HubBootstrap, PopularScores, Trailers, and Seerr.
+    // On shared Jellyfin accounts with 2+ profiles, refuses untrusted claims on PIN/account-locked sibling profiles
+    // and enforces Kids mode whenever a Kids sibling shares the Jellyfin user and an adult sibling claim is gated.
+    private StreamFlixProfileConfig? ResolveSafeNonAdminProfileForCaller(
+        PluginConfiguration config,
+        CallerContext caller,
+        JUser scopedUser,
+        string? requestedProfileId,
+        out bool siblingClaimDenied)
+    {
+        siblingClaimDenied = false;
+        if (IsGuestSession(caller))
+        {
+            return FindProfile(config, caller.Session?.LockedProfileId);
+        }
+
+        var linked = (config.Profiles ?? new List<StreamFlixProfileConfig>())
+            .Where(p => p != null && IsProfileLinkedToUserId(p, scopedUser.Id))
+            .ToList();
+        if (linked.Count == 0)
+        {
+            return null;
+        }
+
+        var kidsSibling = linked.FirstOrDefault(p => p.IsKids);
+        bool IsClaimable(StreamFlixProfileConfig p)
+        {
+            if (p.IsKids)
+            {
+                return true;
+            }
+
+            if (CheckGoogleLock(config, p, caller) != null)
+            {
+                return false;
+            }
+
+            if (linked.Count > 1 && IsProfileUnlockGated(p))
+            {
+                return false;
+            }
+
+            return true;
+        }
+
+        if (!string.IsNullOrWhiteSpace(requestedProfileId))
+        {
+            var requested = FindProfile(config, requestedProfileId);
+            if (requested == null || !linked.Contains(requested))
+            {
+                siblingClaimDenied = true;
+                return kidsSibling ?? linked.FirstOrDefault(IsClaimable) ?? linked[0];
+            }
+
+            if (!IsClaimable(requested))
+            {
+                siblingClaimDenied = true;
+                return kidsSibling ?? linked.FirstOrDefault(IsClaimable) ?? requested;
+            }
+
+            return requested;
+        }
+
+        if (kidsSibling != null && linked.Count > 1)
+        {
+            return kidsSibling;
+        }
+
+        return linked.FirstOrDefault(IsClaimable) ?? linked[0];
+    }
+
+    // Guest Pass: only the locked profile. Otherwise fail-closed via ResolveSafeNonAdminProfileForCaller.
+    private IReadOnlyList<StreamFlixProfileConfig> ResolveNonAdminProfilesForCaller(
         PluginConfiguration config,
         CallerContext caller,
         JUser scopedUser,
@@ -1473,15 +1559,26 @@ public partial class StreamFlixController
             return locked != null ? new[] { locked } : Array.Empty<StreamFlixProfileConfig>();
         }
 
-        var requested = FindProfile(config, requestedProfileId);
-        if (IsProfileLinkedToUserId(requested, scopedUser.Id))
+        var linked = (config.Profiles ?? new List<StreamFlixProfileConfig>())
+            .Where(p => p != null && IsProfileLinkedToUserId(p, scopedUser.Id))
+            .ToList();
+        if (linked.Count == 0)
         {
-            return new[] { requested! };
+            return Array.Empty<StreamFlixProfileConfig>();
         }
 
-        return (config.Profiles ?? new List<StreamFlixProfileConfig>())
-            .Where(p => IsProfileLinkedToUserId(p, scopedUser.Id))
-            .ToList();
+        var safe = ResolveSafeNonAdminProfileForCaller(config, caller, scopedUser, requestedProfileId, out var denied);
+        if (safe != null && !denied && !string.IsNullOrWhiteSpace(requestedProfileId))
+        {
+            return new[] { safe };
+        }
+
+        if (safe != null && safe.IsKids)
+        {
+            return new[] { safe };
+        }
+
+        return linked;
     }
 
     internal static (List<string>? AllowedLibraryIds, bool EnforceKidsSafeRatings) ComputeCombinedProfileShowcaseRestrictions(
@@ -1772,35 +1869,20 @@ public partial class StreamFlixController
                 return Task.FromResult<(bool, bool, StreamFlixProfileConfig?, string)>((false, false, null, "Activate a household profile before using Media Requests."));
             }
 
-            var callerId = caller.JellyfinUser.Id;
-            if (!string.IsNullOrWhiteSpace(requestedProfileId))
+            profile = ResolveSafeNonAdminProfileForCaller(config, caller, caller.JellyfinUser, requestedProfileId, out var siblingDenied);
+            if (profile == null)
             {
-                var requested = FindProfile(config, requestedProfileId);
-                if (requested == null || !IsProfileLinkedToUserId(requested, callerId))
-                {
-                    return Task.FromResult<(bool, bool, StreamFlixProfileConfig?, string)>((false, false, null, "You can only access Media Requests for your currently active profile."));
-                }
-
-                profile = requested;
-            }
-            else
-            {
-                profile = FindProfileLinkedToUserId(config, callerId);
-                if (profile == null)
-                {
-                    return Task.FromResult<(bool, bool, StreamFlixProfileConfig?, string)>((false, false, null, "Your Jellyfin account is not linked to an active StreamFlix profile."));
-                }
+                return Task.FromResult<(bool, bool, StreamFlixProfileConfig?, string)>((false, false, null, "Your Jellyfin account is not linked to an active StreamFlix profile."));
             }
 
-            // A PIN/account-gated sibling claim cannot be verified on a Jellyfin user shared with a Kids profile; apply the Kids profile.
-            if (profile is { IsKids: false } && IsProfileUnlockGated(profile))
+            if (siblingDenied && !profile.IsKids)
             {
-                var kidsSibling = (config.Profiles?.ToArray() ?? Array.Empty<StreamFlixProfileConfig>())
-                    .FirstOrDefault(p => p != null && p.IsKids && IsProfileLinkedToUserId(p, callerId));
-                if (kidsSibling != null)
-                {
-                    profile = kidsSibling;
-                }
+                return Task.FromResult<(bool, bool, StreamFlixProfileConfig?, string)>((false, false, null, "You can only access Media Requests for your currently active profile."));
+            }
+
+            if (CheckGoogleLock(config, profile, caller) != null)
+            {
+                return Task.FromResult<(bool, bool, StreamFlixProfileConfig?, string)>((false, profile.IsKids, profile, "This profile is locked to a different account."));
             }
         }
 
@@ -1819,6 +1901,45 @@ public partial class StreamFlixController
     }
 
     private static readonly ConcurrentDictionary<string, List<DateTimeOffset>> ProfileSeerrQuotaLog = new(StringComparer.OrdinalIgnoreCase);
+
+    private static bool TryReserveProfileSeerrRequest(string profileId, int maxQuota, out int usedCount, out DateTimeOffset reservedAt)
+    {
+        usedCount = 0;
+        reservedAt = DateTimeOffset.UtcNow;
+        if (string.IsNullOrWhiteSpace(profileId) || maxQuota <= 0)
+        {
+            return true;
+        }
+
+        var now = reservedAt;
+        var cutoff = now.AddDays(-7);
+        var list = ProfileSeerrQuotaLog.GetOrAdd(profileId.Trim(), _ => new List<DateTimeOffset>());
+        lock (list)
+        {
+            list.RemoveAll(ts => ts < cutoff);
+            usedCount = list.Count;
+            if (usedCount >= maxQuota)
+            {
+                return false;
+            }
+
+            list.Add(now);
+            return true;
+        }
+    }
+
+    private static void ReleaseProfileSeerrRequest(string profileId, DateTimeOffset reservedAt)
+    {
+        if (string.IsNullOrWhiteSpace(profileId) || !ProfileSeerrQuotaLog.TryGetValue(profileId.Trim(), out var list))
+        {
+            return;
+        }
+
+        lock (list)
+        {
+            list.Remove(reservedAt);
+        }
+    }
 
     private static int CountRecentProfileSeerrRequests(string profileId)
     {

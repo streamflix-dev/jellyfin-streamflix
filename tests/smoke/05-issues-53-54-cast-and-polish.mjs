@@ -1346,7 +1346,7 @@ export async function runIssuesAndPolishChecks() {
         const js12dFull = fs.readFileSync(path.join(jsDir, '12d-watch-together-ui.js'), 'utf8');
         assert.match(wpCtrlCs, /else if \(StreamFlixWatchPartyService\.IsRoomMovieCompleted\(room\.RoomId\)\)\s*\{\s*await RevokeWatchPartyGuestPassesAsync/, 'Guest Pass revocation after a command must be gated on server-side movie completion, not a raw "ended" action');
         assert.doesNotMatch(wpCtrlCs, /request\.Action\.Trim\(\), "ended"/, 'A rejected guest "ended" command must never revoke Watch Party Guest Passes');
-        assert.match(wpCtrlCs, /var resolvedTicks = libItem\.RunTimeTicks is > 0 \? libItem\.RunTimeTicks : \(runTimeTicks is > 0 \? runTimeTicks : null\);/, 'Watch Party runtime must prefer server library metadata over client-supplied ticks');
+        assert.match(wpCtrlCs, /var resolvedTicks = libItem\.RunTimeTicks is > 0 \? libItem\.RunTimeTicks : null;/, 'Watch Party runtime must derive strictly from server library metadata');
         assert.match(gpCtrlCs, /movieCompleted\s*\? BadRequest\(new \{ message = "Start the next title before creating a Watch Party Guest Pass\." \}\)/, 'CreateGuestPass must reject movie-completed Watch Party rooms');
         assert.equal((gpCtrlCs.match(/ResolveGuestPassWatchPartyRoom\(cleanWpRoom, out wpItemId, out wpItemName\)/g) || []).length, 2, 'CreateGuestPass must validate the room both before and under SyncLock');
         assert.ok((gpCtrlCs.match(/config\.Profiles\?\.ToArray\(\) \?\? Array\.Empty<StreamFlixProfileConfig>\(\)/g) || []).length >= 3, 'Guest profile helpers must snapshot config.Profiles');
@@ -2362,7 +2362,7 @@ export async function runIssuesAndPolishChecks() {
             assert.match(hubCsP3, /webhookUrl = includeSecrets \? [^\n]* : null,[\s\S]{0,200}webhookSecondaryKey = includeSecrets \? [^\n]* : null,/, 'Sanitized backups must redact webhook URL and routing key');
             assert.match(hubCsP3, /else if \(whProviderChanged\)\s*\{\s*config\.WebhookUrl = string\.Empty;/, 'Sanitized imports that switch provider must drop the previous webhook URL');
             assert.match(ctrlMainP3, /webhookUrl = StreamFlixWebhookService\.MaskWebhookUrlForDisplay\(config\.WebhookUrl\)/, 'AdminConfig must mask Discord webhook tokens');
-            assert.match(ctrlMainP3, /clear \|\| \(providerChanged && !hasExplicitNewToken\)/, 'Provider changes must drop the stored webhook token unless a new one is supplied');
+            assert.match(ctrlMainP3, /clear \|\| \(\(providerChanged \|\| pathChanged\) && !hasExplicitNewToken\)/, 'Provider or Ntfy path changes must drop the stored webhook token unless a new one is supplied');
             assert.match(ctrlMainP3, /request\?\.WebhookAllowSelfSignedCerts \?\? config\.WebhookAllowSelfSignedCerts/, 'Webhook test must honor the unsaved self-signed checkbox');
             assert.match(webhookSvcCs, /StrictTlsHttpClient = CreateWebhookHttpClient\(allowSelfSignedCerts: false\)[\s\S]*?LanSelfSignedHttpClient = CreateWebhookHttpClient\(allowSelfSignedCerts: true\)/, 'Webhook TLS policies must use separate connection pools');
             assert.doesNotMatch(webhookSvcCs, /Plugin\.Instance\?\.Configuration\?\.WebhookAllowSelfSignedCerts/, 'Certificate validation must not read live config mid-request');
@@ -2418,7 +2418,7 @@ export async function runIssuesAndPolishChecks() {
             // 13a. Media hub hardening: SSO binary fetches, stale-response guards, Blob cleanup, playlist/queue sync
             const js08aP2 = fs.readFileSync(path.join(jsDir, '08a-playback-and-hub-data.js'), 'utf8');
             const js09aP2 = fs.readFileSync(path.join(jsDir, '09a-smart-collections-and-catalog.js'), 'utf8');
-            assert.match(js09dP2, /function fetchAuthenticatedBlobUrl\([\s\S]{0,400}'Accept': '\*\/\*'[\s\S]{0,300}X-StreamFlix-Session[\s\S]{0,200}init\.signal = o\.signal[\s\S]{0,600}o\.isStale\(\)[\s\S]{0,80}URL\.revokeObjectURL/, 'Book reader binary fetches must send the StreamFlix session, accept any type, abort, and revoke late Blob URLs');
+            assert.match(js09dP2, /function fetchAuthenticatedBlobUrl\([\s\S]{0,400}'Accept': '\*\/\*'[\s\S]{0,300}X-StreamFlix-Session[\s\S]{0,200}init\.signal = o\.signal[\s\S]{0,950}o\.isStale\(\)[\s\S]{0,80}URL\.revokeObjectURL/, 'Book reader binary fetches must send the StreamFlix session, accept any type, abort, and revoke late Blob URLs');
             assert.match(js09dP2, /function openStreamFlixBookReader\([\s\S]{0,800}state\.activeBookReaderClose\(\)/, 'Re-opening the reader must tear down the previous instance');
             assert.match(js09dP2, /function openPhotoLightbox\([\s\S]{0,800}state\.activeLightboxClose\(\)/, 'Re-opening the lightbox must tear down the previous instance');
             assert.match(js09dP2, /var seq = \+\+chapterReqSeq;[\s\S]{0,120}seq !== chapterReqSeq/, 'EPUB chapter loads must drop out-of-order responses');
@@ -2640,6 +2640,111 @@ export async function runIssuesAndPolishChecks() {
             assert.match(js08bBadges, /PrimaryImageAspectRatio,Container,MediaStreams/, 'Search query must request MediaStreams for card badges');
             assert.match(js09aBadges, /OfficialRating,Container,MediaStreams[\s\S]*cardBadgeStyle:[\s\S]*ChildCount,Container,MediaStreams[\s\S]*CommunityRating,Container,MediaStreams/, 'Browse, Library, Library Browser, and local UI migration must support MediaStreams and cardBadgeStyle');
             assert.match(js11Badges, /PrimaryImageAspectRatio,DateCreated,MediaStreams[\s\S]*Overview,Genres,Container,MediaStreams/, 'Collection and Similar queries must request MediaStreams for card badges');
+        }
+
+        // OfficialRating normalization, deduplication, maturity pill rendering, Kids filter parity, Top 10 scroll & nav tab checks
+        {
+            const js01aRat = fs.readFileSync(path.join(jsDir, '01a-core-state-and-storage.js'), 'utf8').replace(/\r\n/g, '\n');
+            const js12bRat = fs.readFileSync(path.join(jsDir, '12b-kids-mode.js'), 'utf8').replace(/\r\n/g, '\n');
+            const fnMatches = [
+                js01aRat.match(/function escapeHtml\([\s\S]*?\n    \}/),
+                js01aRat.match(/var OFFICIAL_RATING_COUNTRY_RE[\s\S]*?function buildMaturityPillHtml\([\s\S]*?\n    \}/),
+                js12bRat.match(/function filterItemsForKidsMode\([\s\S]*?\n    \}/),
+            ];
+            assert.ok(fnMatches.every(Boolean), 'OfficialRating helpers and filterItemsForKidsMode must exist');
+            const rCtx = vm.createContext({ isKidsProfileActive: () => true });
+            vm.runInContext(fnMatches.map((m) => m[0]).join('\n'), rCtx);
+
+            assert.equal(rCtx.formatOfficialRating('US:G / US:Rated G'), 'G');
+            assert.equal(rCtx.formatOfficialRating('US:PG-13 / US:Rated PG-13'), 'PG-13');
+            assert.equal(rCtx.formatOfficialRating('US:R / US:Rated R'), 'R');
+            assert.equal(rCtx.formatOfficialRating('Rated PG-13 for intense sci-fi action'), 'PG-13');
+            assert.equal(rCtx.formatOfficialRating('MPAA: R - Restricted'), 'R');
+            assert.equal(rCtx.formatOfficialRating('US:TV-MA'), 'TV-MA');
+            assert.equal(rCtx.formatOfficialRating('TV-Y7-FV'), 'TV-Y7-FV');
+            assert.equal(rCtx.formatOfficialRating('GB:12A / UK:12A'), '12A');
+            assert.equal(rCtx.formatOfficialRating('DE:FSK 12 / FSK-12'), 'FSK 12');
+            assert.equal(rCtx.formatOfficialRating('DE-16'), '16');
+            assert.equal(rCtx.formatOfficialRating('AU:MA 15+'), 'MA15+');
+            assert.equal(rCtx.formatOfficialRating('IN:U/A 13+'), 'U/A 13+');
+            assert.equal(rCtx.formatOfficialRating('US:Not Rated / NR'), 'NR');
+            assert.equal(rCtx.formatOfficialRating('US:Approved / US:G'), 'G');
+            assert.equal(rCtx.formatOfficialRating('US:NR / US:PG-13'), 'PG-13');
+            assert.equal(rCtx.formatOfficialRating('US:Approved'), 'Approved');
+            assert.equal(rCtx.formatOfficialRating('None'), '');
+            assert.equal(rCtx.formatOfficialRating('N/A'), '');
+            assert.equal(rCtx.formatOfficialRating('US: (R)'), 'R');
+            assert.equal(rCtx.formatOfficialRating('US: (Rated R)'), 'R');
+            assert.equal(rCtx.formatOfficialRating('GB: (18)'), '18');
+            assert.equal(rCtx.formatOfficialRating('R (strong, violence)'), 'R');
+            assert.equal(rCtx.formatOfficialRating('TV-MA (L,V)'), 'TV-MA');
+            assert.equal(rCtx.formatOfficialRating('TV-MA-L'), 'TV-MA');
+            assert.equal(rCtx.formatOfficialRating('TV-14-DLSV'), 'TV-14');
+            assert.equal(rCtx.formatOfficialRating('MPAA-R'), 'R');
+            assert.equal(rCtx.formatOfficialRating('Rated:R'), 'R');
+            assert.equal(rCtx.formatOfficialRating('BBFC:18'), '18');
+            assert.equal(rCtx.formatOfficialRating('OFLC:R18'), 'R18');
+            assert.equal(rCtx.formatOfficialRating('US:MPAA-R'), 'R');
+            assert.equal(rCtx.formatOfficialRating('US:GB:DE:FR:R'), 'R');
+            assert.equal(rCtx.formatOfficialRating('FR:-16'), '16');
+            assert.equal(rCtx.formatOfficialRating('IN:A'), 'A (18+)');
+            assert.equal(rCtx.formatOfficialRating('MX:A'), 'A');
+            assert.equal(rCtx.formatOfficialRating('US:G / US:R'), 'R', 'Compound mixed ratings must display the strictest rating');
+            assert.equal(rCtx.formatOfficialRating('US:PG / GB:15'), '15', 'Compound mixed ratings must prefer stricter regional rating');
+
+            const t0 = Date.now();
+            assert.equal(rCtx.formatOfficialRating('US:' + ' '.repeat(50000) + 'R'), 'R');
+            assert.ok(Date.now() - t0 < 150, 'parseOfficialRatingTokens must remain linear-time on huge whitespace');
+
+            const pillClean = rCtx.buildMaturityPillHtml('US:G / US:Rated G');
+            assert.ok(pillClean.includes('>G</span>'), 'Prefixed compound G rating must render clean G pill');
+            assert.ok(pillClean.includes('title="Official rating: US:G / US:Rated G"'), 'Cleaned rating pill must expose raw string via title tooltip');
+            const pillExact = rCtx.buildMaturityPillHtml('PG-13');
+            assert.ok(pillExact.includes('>PG-13</span>') && !pillExact.includes('title='), 'Already-clean rating pill must omit redundant title attribute');
+            assert.equal(rCtx.buildMaturityPillHtml('None'), '', 'Noise ratings must omit pill completely');
+
+            const filteredKids = rCtx.filterItemsForKidsMode([
+                { Id: '1', Type: 'Movie', OfficialRating: 'US:G / US:Rated G' },
+                { Id: '2', Type: 'Movie', OfficialRating: 'US:R / US:Rated R' },
+                { Id: '3', Type: 'Movie', OfficialRating: 'Rated R' },
+                { Id: '4', Type: 'Movie', OfficialRating: 'GB:18' },
+                { Id: '5', Type: 'Movie', OfficialRating: 'DE:FSK 18' },
+                { Id: '6', Type: 'Movie', OfficialRating: 'AU:MA 15+' },
+                { Id: '7', Type: 'Movie', OfficialRating: 'US:PG / GB:15' },
+                { Id: '8', Type: 'Movie', OfficialRating: 'US:PG / US:Rated PG' },
+                { Id: '9', Type: 'Movie', OfficialRating: 'US: (R)' },
+                { Id: '10', Type: 'Movie', OfficialRating: 'R (strong, violence)' },
+                { Id: '11', Type: 'Movie', OfficialRating: 'TV-MA (L,V)' },
+                { Id: '12', Type: 'Movie', OfficialRating: 'MPAA-R' },
+                { Id: '13', Type: 'Movie', OfficialRating: 'US:PG-13 / US:Rated PG-13' },
+                { Id: '14', Type: 'Movie', OfficialRating: 'IN:A' },
+                { Id: '15', Type: 'Movie', OfficialRating: 'FR:-18' },
+                { Id: '16', Type: 'Movie', OfficialRating: 'MX:A' },
+                { Id: '17', Type: 'Movie', OfficialRating: 'US:GB:DE:FR:R' },
+            ]);
+            assert.deepEqual(filteredKids.map((x) => x.Id), ['1', '8', '16'], 'Kids filter must allow safe prefixed G/PG/MX:A and block all prefixed/parenthesized/compound/international adult ratings');
+
+            const js07aRat = fs.readFileSync(path.join(jsDir, '07a-video-player-osd-core.js'), 'utf8');
+            const js08bRat = fs.readFileSync(path.join(jsDir, '08b-search-and-hub-cards.js'), 'utf8');
+            const js09aRat = fs.readFileSync(path.join(jsDir, '09a-smart-collections-and-catalog.js'), 'utf8');
+            const js09cRat = fs.readFileSync(path.join(jsDir, '09c-hero-billboard-and-trailers.js'), 'utf8');
+            const js10Rat = fs.readFileSync(path.join(jsDir, '10-personalized-rows-and-hover.js'), 'utf8');
+            const js11Rat = fs.readFileSync(path.join(jsDir, '11-media-detail-modal.js'), 'utf8');
+            const css02aRat = fs.readFileSync(path.join(cssDir, '02a-signin-gate-and-modals.css'), 'utf8');
+            const css03aRat = fs.readFileSync(path.join(cssDir, '03a-header-and-account-menu.css'), 'utf8');
+            const cfgHtmlNav = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Configuration/configPage.html'), 'utf8');
+            const cfgJs02Nav = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix/Configuration/js/02-profiles-and-devices.js'), 'utf8');
+            assert.ok(js07aRat.includes('formatOfficialRating(it.OfficialRating)'), '07a OSD must format OfficialRating');
+            assert.ok(js08bRat.includes('formatOfficialRating(item.OfficialRating)'), '08b cards/search must format OfficialRating');
+            assert.ok(js09cRat.includes('buildMaturityPillHtml(item.OfficialRating)'), '09c hero must render maturity pill via buildMaturityPillHtml');
+            assert.ok(js10Rat.includes('buildMaturityPillHtml(item.OfficialRating)'), '10 hover preview must render maturity pill via buildMaturityPillHtml');
+            assert.ok(js11Rat.includes('buildMaturityPillHtml(item.OfficialRating)') && js11Rat.includes('buildMaturityPillHtml(updatedItem.OfficialRating)'), '11 detail modal must render maturity pill via buildMaturityPillHtml');
+            assert.match(css02aRat, /\.streamflix-carousel-track\s*\{[^}]*overflow-y:\s*hidden/, '02a carousel track must lock overflow-y: hidden to prevent vertical scroll trapping');
+            assert.match(css03aRat, /\.streamflix-carousel-track\s*\{[^}]*overflow-y:\s*hidden[^}]*scroll-snap-type:\s*none/, '03a desktop carousel track must disable erratic scroll-snap and vertical overflow');
+            assert.ok(js09aRat.includes('if (track.scrollTop !== 0)'), '09a carousel scroll listener must keep vertical scrollTop locked at 0');
+            assert.doesNotMatch(cfgHtmlNav, /data-nav-builtin="top10"/, 'Admin Console must not offer Top 10 as a standalone top-nav tab');
+            assert.doesNotMatch(cfgJs02Nav, /id:\s*'top10'/, 'Admin nav order builder must omit Top 10 as a top-nav tab');
+            assert.doesNotMatch(js09aRat, /pills\.push\(\{\s*id:\s*'top10'/, 'Client top-nav bar must not render a standalone Top 10 tab');
         }
     }
     console.log('[PASS] 1.0 hardening audit (palette, Kids caches, #46 hover order, Admin portals, Error-Codes 1:1, wiki drift, security headers, icons, Seerr cards, co-watching, empty-password remediation, video transparency, #53 avatar & detail card fixes, Add to Collection, Watch Party QR, #54 profile switcher library scoping, remote cast, webOS TV #59, desktop/mobile UI, Books hub, Remote Subtitles, CodeQL, nav reordering, UI polish, Admin Dashboard theming, Cinema Player completeness, Complete Media Hubs & Discovery/Social/Ecosystem) verified');
