@@ -433,6 +433,15 @@
     html:not(.layout-tv) body.bfx-phone-mode.bfx-mobile-dock-ready.bfx-remote-cast-bar-open:not(.bfx-tv-mode) #streamflix-toast-host {
         bottom: calc(148px + env(safe-area-inset-bottom, 0px)) !important;
     }
+    html:not(.layout-tv) body.bfx-phone-mode.bfx-mobile-dock-ready.bfx-remote-cast-bar-open:not(.bfx-tv-mode) .streamflix-rows,
+    html:not(.layout-tv) body.bfx-phone-mode.bfx-mobile-dock-ready.bfx-remote-cast-bar-open:not(.bfx-tv-mode) .bfx-search-page,
+    html:not(.layout-tv) body.bfx-phone-mode.bfx-mobile-dock-ready.bfx-remote-cast-bar-open:not(.bfx-tv-mode) #streamflix-library-page-fallback,
+    html:not(.layout-tv) body.bfx-phone-mode.bfx-mobile-dock-ready.bfx-remote-cast-bar-open.bfx-settings-route:not(.bfx-tv-mode) #myPreferencesMenuPage:not(.hide) {
+        padding-bottom: calc(152px + env(safe-area-inset-bottom, 0px)) !important;
+    }
+    html:not(.layout-tv) body.bfx-phone-mode.bfx-mobile-dock-ready.bfx-remote-cast-bar-open:not(.bfx-tv-mode):not(.streamflix-in-video-player) div#itemDetailPage:not(.hide) {
+        margin-bottom: calc(152px + env(safe-area-inset-bottom, 0px)) !important;
+    }
 }
 
 /* ---------- WebGPU Player Automatic Selection (Hide Manual Player Picker) ---------- */

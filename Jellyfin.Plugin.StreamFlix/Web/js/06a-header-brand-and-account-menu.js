@@ -1279,9 +1279,14 @@
         bind('streamflix-dd-surprise', function () {
             triggerSurpriseMe();
         });
-        // Cast opens StreamFlix's remote player picker (MPV Shim + Jellyfin sessions + Chromecast bridge)
+        // Cast opens the full Remote Controller when connected to a direct session, native Cast if connected natively, or Device Picker when idle
         bind('streamflix-dd-cast', function () {
-            if (canUseRemoteCastControl()) {
+            var activeCast = getActiveRemoteCastState();
+            if (activeCast && activeCast.isDirectSession && state.remoteCastTarget && canUseRemoteCastControl()) {
+                openRemoteCastControllerModal();
+            } else if (activeCast && activeCast.connected && !activeCast.isDirectSession) {
+                openNativeHeaderMenu('cast', { forceNative: true });
+            } else if (canUseRemoteCastControl()) {
                 openRemoteCastPickerModal({});
             } else {
                 openNativeHeaderMenu('cast');

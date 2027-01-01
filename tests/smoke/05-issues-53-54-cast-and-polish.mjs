@@ -789,8 +789,14 @@ export async function runIssuesAndPolishChecks() {
         let nextFetchStatus = 204;
         const toasts = [];
         let nativeCastState = { connected: false, deviceName: '' };
+        const sessionStore = {};
         const castCtx = vm.createContext({
             state: { activeProfile: { id: 'p1', isKids: false }, remoteCastTarget: null, remoteCastState: null, remoteCastPollTimer: null },
+            sessionStorage: {
+                getItem: (k) => (k in sessionStore ? sessionStore[k] : null),
+                setItem: (k, v) => { sessionStore[k] = String(v); },
+                removeItem: (k) => { delete sessionStore[k]; },
+            },
             window: { isSecureContext: true, ApiClient: { deviceId: () => 'own-browser-dev-1' } },
             document: {
                 hidden: false,
@@ -853,17 +859,21 @@ export async function runIssuesAndPolishChecks() {
         castCtx.autoSelectGoogleCastFromPlayOnSheet(() => { openSheets = [sheetB]; });
         assert.equal(gcNodeB.clicked, true, 'Must still auto-click Google Cast when it is the sole player choice');
 
-        // Session filtering & sorting: MPV Shim first, self deviceId and unsafe IDs excluded
+        // Session filtering & sorting: MPV Shim first, self deviceId, unsafe IDs, and stale idle ghost sessions excluded
+        const twoHoursAgoIso = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
+        const oneMinAgoIso = new Date(Date.now() - 60 * 1000).toISOString();
         const sortedSessions = castCtx.filterAndSortRemoteSessions([
             { Id: 'own-sess', DeviceId: 'own-browser-dev-1', DeviceName: 'This Browser', Client: 'Jellyfin Web', SupportsRemoteControl: true, PlayableMediaTypes: ['Video'] },
             { Id: '../evil', DeviceId: 'bad-dev', DeviceName: 'Bad', Client: 'Jellyfin MPV Shim', SupportsRemoteControl: true, PlayableMediaTypes: ['Video'] },
-            { Id: 'sess-tv-1', DeviceId: 'tv-dev', DeviceName: 'Bedroom TV', Client: 'Android TV', SupportsRemoteControl: true, PlayableMediaTypes: ['Video', 'Audio'] },
-            { Id: 'sess-mpv-9', DeviceId: 'mpv-dev', DeviceName: 'HTPC', Client: 'Jellyfin MPV Shim', ApplicationVersion: '3.3.0', SupportsRemoteControl: true, PlayableMediaTypes: ['Video', 'Audio', 'Photo'], SupportedCommands: ['ToggleFullscreen', 'SetVolume', 'Mute', 'Unmute'] },
+            { Id: 'sess-stale-ghost', DeviceId: 'ghost-dev', DeviceName: 'Closed Tab', Client: 'Jellyfin Web', SupportsRemoteControl: true, PlayableMediaTypes: ['Video'], LastActivityDate: twoHoursAgoIso },
+            { Id: 'sess-tv-1', DeviceId: 'tv-dev', DeviceName: 'Bedroom TV', Client: 'Android TV', SupportsRemoteControl: true, PlayableMediaTypes: ['Video', 'Audio'], LastActivityDate: oneMinAgoIso },
+            { Id: 'sess-mpv-9', DeviceId: 'mpv-dev', DeviceName: 'HTPC', Client: 'Jellyfin MPV Shim', ApplicationVersion: '3.3.0', SupportsRemoteControl: true, PlayableMediaTypes: ['Video', 'Audio', 'Photo'], SupportedCommands: ['ToggleFullscreen', 'SetVolume', 'Mute', 'Unmute'], LastActivityDate: oneMinAgoIso },
         ]);
-        assert.equal(sortedSessions.length, 2, 'Own browser session and unsafe session IDs must be filtered out');
+        assert.equal(sortedSessions.length, 2, 'Own browser session, unsafe IDs, and stale idle ghost sessions must be filtered out');
         assert.equal(sortedSessions[0].sessionId, 'sess-mpv-9', 'Jellyfin MPV Shim must sort first');
         assert.equal(sortedSessions[0].isMpvShim, true);
         assert.equal(sortedSessions[0].supportsPhoto, true);
+        assert.equal(sortedSessions[1].deviceIcon, 'tv', 'Android TV session should resolve tv icon');
 
         // Kids & Guest Pass blocking
         assert.equal(castCtx.canUseRemoteCastControl(), true);
@@ -1011,14 +1021,53 @@ export async function runIssuesAndPolishChecks() {
         rcQ('[data-rc-act="seekbar"]').fire('click', { clientX: 100 });
         assert.equal(fetchLog[fetchLog.length - 1].url, '/Sessions/sess-mpv-9/Playing/Seek?SeekPositionTicks=18000000000');
 
-        // Rapid mute and play/pause toggles flip cleanly
+        // Rapid mute and explicit Pause / Unpause commands flip cleanly without blind toggle drift
         rcQ('[data-rc-act="mute"]').fire('click');
         rcQ('[data-rc-act="mute"]').fire('click');
         assert.deepEqual(fetchLog.slice(-2).map((f) => JSON.parse(f.opts.body).Name), ['Mute', 'Unmute']);
         rcQ('[data-rc-act="playpause"]').fire('click');
-        assert.equal(fetchLog[fetchLog.length - 1].url, '/Sessions/sess-mpv-9/Playing/PlayPause');
+        assert.equal(fetchLog[fetchLog.length - 1].url, '/Sessions/sess-mpv-9/Playing/Pause');
         assert.equal(rcQ('[data-rc-act="playpause"]').getAttribute('aria-label'), 'Play');
         assert.equal(rcBar.innerHTMLWrites, rcWrites, 'Optimistic control updates must not rebuild bar innerHTML');
+
+        // Optimistic hold window prevents stale pre-command poll response from flickering Pause back to Play
+        const stalePollSnap = {
+            sessionId: 'sess-mpv-9',
+            nowPlayingItem: { Id: 'ep_1', Name: 'Pilot', RunTimeTicks: 36000000000 },
+            playState: { PositionTicks: 1200000000, IsPaused: false, IsMuted: true, VolumeLevel: 55, CanSeek: true },
+        };
+        castCtx.applyRemoteCastOptimisticOverlay(stalePollSnap);
+        assert.equal(stalePollSnap.playState.IsPaused, true, 'Optimistic hold must preserve newly paused state against stale poll echo');
+        assert.equal(stalePollSnap.playState.IsMuted, false, 'Optimistic hold must preserve newly unmuted state against stale poll echo');
+        assert.equal(stalePollSnap.playState.PositionTicks, 18000000000, 'Optimistic hold must preserve seek target against stale poll echo');
+
+        // Clicking playpause again sends explicit Unpause
+        rcQ('[data-rc-act="playpause"]').fire('click');
+        assert.equal(fetchLog[fetchLog.length - 1].url, '/Sessions/sess-mpv-9/Playing/Unpause');
+        assert.equal(rcQ('[data-rc-act="playpause"]').getAttribute('aria-label'), 'Pause');
+
+        // Live 1-second clock ticker advances playback position smoothly while playing and halts when paused
+        castCtx.state.remoteCastState.playState.PositionTicks = 1000000000; // 100s
+        castCtx.state.remoteCastState.playState.IsPaused = false;
+        castCtx.remoteCastLastTickMs = Date.now() - 2000;
+        castCtx.tickRemoteCastClock();
+        assert.ok(castCtx.state.remoteCastState.playState.PositionTicks >= 1019000000 && castCtx.state.remoteCastState.playState.PositionTicks <= 1025000000, 'Live clock ticker must advance PositionTicks smoothly by elapsed seconds');
+        const tickedPos = castCtx.state.remoteCastState.playState.PositionTicks;
+        castCtx.state.remoteCastState.playState.IsPaused = true;
+        castCtx.remoteCastLastTickMs = Date.now() - 2000;
+        castCtx.tickRemoteCastClock();
+        assert.equal(castCtx.state.remoteCastState.playState.PositionTicks, tickedPos, 'Live clock ticker must not advance while paused');
+
+        // VolumeUp / VolumeDown commands are allowlisted and tab-scoped sessionStorage persistence validates userId
+        await castCtx.sendRemoteCastCommand('VolumeUp', {});
+        assert.equal(JSON.parse(fetchLog[fetchLog.length - 1].opts.body).Name, 'VolumeUp');
+        await castCtx.sendRemoteCastCommand('VolumeDown', {});
+        assert.equal(JSON.parse(fetchLog[fetchLog.length - 1].opts.body).Name, 'VolumeDown');
+        castCtx.persistRemoteCastTarget(sortedSessions[0]);
+        assert.equal(castCtx.loadPersistedRemoteCastTarget('u1').sessionId, 'sess-mpv-9', 'Persisted remote cast target must reload for matching userId');
+        assert.equal(castCtx.loadPersistedRemoteCastTarget('u2'), null, 'Persisted remote cast target must reject mismatched userId');
+        castCtx.persistRemoteCastTarget(null);
+        assert.equal(castCtx.loadPersistedRemoteCastTarget('u1'), null, 'Clearing persisted remote cast target must empty sessionStorage entry');
 
         // Volume drag released outside the slider (pointercancel) must unlock live updates
         const rcVol = rcQ('[data-rc-act="volume"]');
@@ -1038,6 +1087,69 @@ export async function runIssuesAndPolishChecks() {
         castCtx.syncRemoteCastControlBar();
         assert.equal(rcBar.innerHTMLWrites, rcWrites + 1);
         assert.equal(rcQ('.bfx-rcast-title').textContent, 'Second');
+
+        // Item-level optimistic holds clear on Stop while preserving device-level volume hold
+        castCtx.sendRemoteCastVolume(62);
+        castCtx.remoteCastOptimistic.audioVal = 2;
+        castCtx.remoteCastOptimistic.audioUntil = Date.now() + 2200;
+        castCtx.remoteCastOptimistic.subVal = 4;
+        castCtx.remoteCastOptimistic.subUntil = Date.now() + 2200;
+        const trackPollSnap = {
+            sessionId: 'sess-mpv-9',
+            nowPlayingItem: { Id: 'ep_2', Name: 'Second', RunTimeTicks: 36000000000 },
+            playState: { AudioStreamIndex: 1, SubtitleStreamIndex: -1, VolumeLevel: 40 },
+        };
+        castCtx.applyRemoteCastOptimisticOverlay(trackPollSnap);
+        assert.equal(trackPollSnap.playState.AudioStreamIndex, 2, 'Optimistic hold must preserve newly chosen AudioStreamIndex');
+        assert.equal(trackPollSnap.playState.SubtitleStreamIndex, 4, 'Optimistic hold must preserve newly chosen SubtitleStreamIndex');
+        assert.equal(trackPollSnap.playState.VolumeLevel, 62, 'Optimistic hold must preserve newly chosen VolumeLevel');
+        await castCtx.sendRemoteCastPlaystate('Stop');
+        assert.equal(castCtx.remoteCastOptimistic.audioUntil, 0, 'Stop must reset item-level audio optimistic hold');
+        assert.equal(castCtx.remoteCastOptimistic.subUntil, 0, 'Stop must reset item-level subtitle optimistic hold');
+        assert.ok(castCtx.remoteCastOptimistic.volUntil > Date.now(), 'Stop must preserve device-level volume optimistic hold');
+
+        // Removing the control bar mid-drag must detach window pointer listeners and unlock drag flags without firing Seek
+        const rcSeekbar = mountedBar.querySelector('[data-rc-act="seekbar"]');
+        const fetchBeforeAbortDrag = fetchLog.length;
+        rcSeekbar.fire('pointerdown', { button: 0, clientX: 60 });
+        assert.equal(castCtx.remoteCastScrubDragging, true);
+        castCtx.removeRemoteCastControlBar();
+        assert.equal(castCtx.remoteCastScrubDragging, false, 'removeRemoteCastControlBar must reset remoteCastScrubDragging');
+        assert.equal((winListeners.pointermove || new Set()).size + (winListeners.pointerup || new Set()).size + (winListeners.pointercancel || new Set()).size, 0, 'removeRemoteCastControlBar must detach active window drag listeners');
+        assert.equal(fetchLog.length, fetchBeforeAbortDrag, 'Aborting drag via bar removal must not dispatch Seek');
+        castCtx.syncRemoteCastControlBar();
+
+        // Play Here (transferRemotePlaybackToLocalDevice) passes { forceReplay: true } and preserves metadata
+        const localPlayCalls = [];
+        castCtx.playItemImmediately = (...args) => { localPlayCalls.push(args); };
+        castCtx.state.remoteCastState = Object.assign({}, sortedSessions[0], {
+            nowPlayingItem: { Id: 'mov_77', Name: 'Interstellar', Type: 'Movie', ServerId: 'srv1', ImageTags: { Primary: 'tag1' }, RunTimeTicks: 101400000000 },
+            playState: { PositionTicks: 24500000000, IsPaused: false, AudioStreamIndex: 1, SubtitleStreamIndex: 3 },
+        });
+        castCtx.transferRemotePlaybackToLocalDevice();
+        assert.equal(localPlayCalls.length, 1, 'Play Here must invoke playItemImmediately');
+        assert.equal(localPlayCalls[0][0].Id, 'mov_77');
+        assert.equal(localPlayCalls[0][0].ServerId, 'srv1');
+        assert.equal(localPlayCalls[0][3], 24500000000, 'Play Here must resume at exact remote timestamp');
+        assert.equal(Boolean(localPlayCalls[0][4] && localPlayCalls[0][4].forceReplay), true, 'Play Here must pass forceReplay: true to bypass 2s dedup window');
+        assert.equal(castCtx.state.remoteCastTarget, null, 'Play Here must disconnect remote target');
+
+        // Re-attach target before native Chromecast handoff check
+        castCtx.setRemoteCastTarget(sortedSessions[0], { silent: true });
+        castCtx.state.remoteCastState = Object.assign({}, sortedSessions[0], {
+            nowPlayingItem: { Id: 'ep_2', Name: 'Second', RunTimeTicks: 36000000000 },
+            playState: { PositionTicks: 1200000000, IsPaused: false, IsMuted: false, VolumeLevel: 55, CanSeek: true },
+        });
+        castCtx.syncRemoteCastControlBar();
+
+        // Full Cinema Remote Controller & CSS preset/bottom-sheet invariants
+        assert.match(headerJs, /function openRemoteCastControllerModal\(/, '06b must expose Full Cinema Remote Controller modal');
+        assert.match(headerJs, /function transferRemotePlaybackToLocalDevice\(/, '06b must expose Play Here transfer helper');
+        assert.doesNotMatch(headerJs, /bfx-rcast-ctrl-stage-bg"\s+style="background-image/, '06b must render blurred backdrop via <img>, not inline CSS background-image url()');
+        assert.match(css03Full, /\[data-bfx-preset="glass"\] #streamflix-remote-cast-bar/, '03c must style Cinema Glass remote cast bar');
+        assert.match(css03Full, /\.bfx-rcast-controller-modal/, '03c must style Full Cinema Remote Controller sheet');
+        const transport01b = fs.readFileSync(path.join(jsDir, '01b-api-and-auth-transport.js'), 'utf8');
+        assert.match(transport01b, /if \(res\.status === 204 \|\| res\.status === 205\) \{\s*return null;\s*\}/, 'apiFetch must return null cleanly on 204/205 No Content even when Content-Type is application/json');
 
         // Native Chromecast / Play On connection takes over and clears the direct session target and caches
         castCtx.remoteCastItemStreamsCache.ep_2 = [];
