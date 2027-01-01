@@ -431,6 +431,11 @@ public partial class StreamFlixController
         }
         catch (UnauthorizedAccessException ex)
         {
+            if (reservedQuotaTs.HasValue && resolvedProfile != null)
+            {
+                ReleaseProfileSeerrRequest(resolvedProfile.Id, reservedQuotaTs.Value);
+            }
+
             return StatusCode(403, new { ok = false, code = "seerr_permission_denied", message = ex.Message });
         }
         catch (OperationCanceledException) when (!HttpContext.RequestAborted.IsCancellationRequested)

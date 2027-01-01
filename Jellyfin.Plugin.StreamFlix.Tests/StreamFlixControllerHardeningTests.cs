@@ -894,6 +894,12 @@ public class StreamFlixControllerHardeningTests
         Assert.True(StreamFlixStartupFilter.IsUserAccountMutationRequest("DELETE", "/Users/abc/Images/Primary"));
         Assert.True(StreamFlixStartupFilter.IsUserAccountMutationRequest("POST", "/Users/Password"));
         Assert.False(StreamFlixStartupFilter.IsUserAccountMutationRequest("GET", "/Users/abc/Images/Primary"));
+        Assert.True(StreamFlixStartupFilter.IsUserAccountMutationRequest("POST", "/UserImage"));
+        Assert.True(StreamFlixStartupFilter.IsUserAccountMutationRequest("DELETE", "/jellyfin/UserImage"));
+        Assert.True(StreamFlixStartupFilter.IsUserAccountMutationRequest("POST", "/Users"));
+        Assert.True(StreamFlixStartupFilter.IsUserAccountMutationRequest("POST", "/Users/" + Guid.NewGuid().ToString("N")));
+        Assert.False(StreamFlixStartupFilter.IsUserAccountMutationRequest("POST", "/Users/AuthenticateByName"));
+        Assert.False(StreamFlixStartupFilter.IsUserAccountMutationRequest("POST", "/Users/" + Guid.NewGuid().ToString("N") + "/FavoriteItems/" + Guid.NewGuid().ToString("N")));
         Assert.True(StreamFlixStartupFilter.IsQuickConnectAuthorizeRequest("POST", "/jellyfin/QuickConnect/Authorize"));
         Assert.False(StreamFlixStartupFilter.IsQuickConnectAuthorizeRequest("POST", "/FakeQuickConnect/Authorize"));
 

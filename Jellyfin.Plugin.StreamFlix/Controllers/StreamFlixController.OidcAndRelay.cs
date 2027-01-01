@@ -215,7 +215,10 @@ public partial class StreamFlixController
         {
             // Cookie-less callbacks are strictly limited to explicit Desktop Relay flows (external system browser
             // for JMP/native desktop); standard browser flows MUST present their browser-bound sf_oidc_state_* cookie.
-            statePayload = StreamFlixOidcService.TryConsumePendingState(state, requireDesktopRelay: true);
+            statePayload = StreamFlixOidcService.TryConsumePendingState(
+                state,
+                requireDesktopRelay: true,
+                expectedProvider: StreamFlixOidcService.ProviderOidc);
         }
 
         var safeWebBase = ResolveSafeRelativeWebPath(statePayload?.ReturnWebBase);

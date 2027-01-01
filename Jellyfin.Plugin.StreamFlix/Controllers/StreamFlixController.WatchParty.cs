@@ -1012,9 +1012,16 @@ public partial class StreamFlixController
             jfUid = parsedJfUid.ToString("N");
         }
 
-        var guestTokenSeed = isGuest
-            ? (Request?.Headers["X-StreamFlix-Session"].ToString() ?? Request?.Headers["X-Emby-Token"].ToString() ?? string.Empty)
-            : string.Empty;
+        var guestTokenSeed = string.Empty;
+        if (isGuest && Request != null)
+        {
+            guestTokenSeed = Request.Headers[StreamFlixSessionService.HeaderName].ToString();
+            if (string.IsNullOrWhiteSpace(guestTokenSeed))
+            {
+                guestTokenSeed = Request.Headers["X-Emby-Token"].ToString();
+            }
+        }
+
         var guestSessionSuffix = isGuest && !string.IsNullOrWhiteSpace(guestTokenSeed)
             ? (":" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(guestTokenSeed)), 0, 6).ToLowerInvariant())
             : string.Empty;

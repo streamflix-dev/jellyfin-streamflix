@@ -364,7 +364,7 @@ public static class StreamFlixOidcService
         return null;
     }
 
-    public static OidcStatePayload? TryConsumePendingState(string? rawStateId, bool requireDesktopRelay = false)
+    public static OidcStatePayload? TryConsumePendingState(string? rawStateId, bool requireDesktopRelay = false, string? expectedProvider = null)
     {
         var clean = (rawStateId ?? string.Empty).Trim().ToLowerInvariant();
         if (clean.Length < 16 || clean.Length > 64)
@@ -386,6 +386,11 @@ public static class StreamFlixOidcService
             }
 
             if (requireDesktopRelay && !flow.State.DesktopRelay)
+            {
+                return null;
+            }
+
+            if (expectedProvider != null && !string.Equals(flow.ProviderKind, expectedProvider, StringComparison.Ordinal))
             {
                 return null;
             }

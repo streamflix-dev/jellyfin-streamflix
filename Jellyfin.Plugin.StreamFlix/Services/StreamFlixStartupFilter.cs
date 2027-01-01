@@ -296,7 +296,8 @@ public class StreamFlixStartupFilter : IStartupFilter
 
     /// <summary>
     /// Returns true when the request mutates a Jellyfin user's password, account configuration, or avatar images
-    /// (<c>POST /Users/{id}/Password</c>, <c>POST /Users/{id}/Configuration</c>, <c>POST/PUT/DELETE /Users/{id}/Images*</c>),
+    /// (<c>POST /Users/{id}/Password</c>, <c>POST /Users/{id}/Configuration</c>, <c>POST/PUT/DELETE /Users/{id}/Images*</c>,
+    /// <c>POST/DELETE /UserImage</c>, <c>POST /Users/{id}</c>, <c>POST /Users</c>),
     /// blocking Guest Pass devices from altering the underlying Jellyfin user account.
     /// </summary>
     internal static bool IsUserAccountMutationRequest(string? method, string? requestPath)
@@ -327,6 +328,28 @@ public class StreamFlixStartupFilter : IStartupFilter
             if (SegmentEquals(segments[i], "Users")
                 && (SegmentEquals(segments[i + 1], "Password")
                     || SegmentEquals(segments[i + 1], "Configuration")))
+            {
+                return true;
+            }
+        }
+
+        // Query-based user image endpoints (POST/DELETE /UserImage?userId=) introduced in Jellyfin 10.9
+        if (Array.Exists(segments, s => SegmentEquals(s, "UserImage")))
+        {
+            return true;
+        }
+
+        // User profile update (POST /Users?userId= and POST /Users/{userId}) can rename the underlying account
+        if (HttpMethods.IsPost(method) && segments.Length >= 1)
+        {
+            if (SegmentEquals(segments[^1], "Users"))
+            {
+                return true;
+            }
+
+            if (segments.Length >= 2
+                && SegmentEquals(segments[^2], "Users")
+                && Guid.TryParse(segments[^1], out _))
             {
                 return true;
             }
