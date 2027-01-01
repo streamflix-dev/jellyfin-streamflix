@@ -36,8 +36,8 @@ html.bfx-no-flex-gap .streamflix-card-meta > * + *,
 html.bfx-no-flex-gap .streamflix-dd-active-name > * + *,
 html.bfx-no-flex-gap .streamflix-profile-meta > * + *,
 html.bfx-no-flex-gap .streamflix-profile-reorder-bar > * + *,
-html.bfx-no-flex-gap .streamflix-modal-track-pill > * + * {
-    margin-left: 6px;
+html.bfx-no-flex-gap .streamflix-modal-track-pill > :not(.track-native-select) + :not(.track-native-select) {
+    margin-left: 7px;
 }
 html.bfx-no-flex-gap .streamflix-hero-brand-row > * + * {
     margin-left: 9px;

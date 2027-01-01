@@ -1481,6 +1481,30 @@ body.bfx-settings-route button:focus-visible {
     .bfx-prefs-row-sub {
         font-size: 13px;
     }
+    .bfx-prefs-feature-card[data-bfx-uiscale-row="1"] {
+        flex-wrap: wrap;
+        align-items: center;
+    }
+    .bfx-prefs-feature-card[data-bfx-uiscale-row="1"] .bfx-prefs-feature-copy {
+        flex: 1 1 calc(100% - 60px);
+        min-width: 0;
+    }
+    .bfx-prefs-feature-card[data-bfx-uiscale-row="1"] .bfx-prefs-inline-pills {
+        width: 100%;
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        margin-top: 2px;
+        box-sizing: border-box;
+    }
+    .bfx-prefs-feature-card[data-bfx-uiscale-row="1"] .bfx-prefs-inline-pills .bfx-density-pill {
+        width: 100%;
+        min-height: 36px;
+        text-align: center;
+        justify-content: center;
+    }
+    html.bfx-no-flex-gap .bfx-prefs-feature-card[data-bfx-uiscale-row="1"] .bfx-prefs-inline-pills > * + * {
+        margin-left: 0;
+    }
     .bfx-prefs-tabs {
         flex-wrap: nowrap;
         overflow-x: auto;

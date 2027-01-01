@@ -1694,18 +1694,23 @@ body.bfx-phone-mode .bfx-modal-more-menu {
     align-items: start;
     padding-top: 6px;
 }
+.bfx-detail-main-col,
+.bfx-detail-side-col {
+    min-width: 0;
+}
 @media (max-width: 720px) {
     .bfx-detail-editorial-grid {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
         gap: 14px;
     }
 }
 .bfx-detail-meta-row {
     margin: 0 0 12px 0 !important;
-    gap: 10px;
+    gap: 7px 10px;
     font-size: 14px;
     color: #bcbcbc;
     text-shadow: none;
+    flex-wrap: wrap;
 }
 .bfx-detail-main-col .streamflix-detail-tagline {
     margin: 0 0 8px 0;

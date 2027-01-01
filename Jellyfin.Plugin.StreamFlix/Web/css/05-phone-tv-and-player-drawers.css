@@ -734,6 +734,11 @@ body.bfx-dpad-nav .streamflix-profile-tile:focus .streamflix-profile-name {
 
 body.bfx-tv-mode button:focus,
 body.bfx-dpad-nav button:focus,
+body.bfx-tv-mode .streamflix-modal-track-pill:focus-within,
+body.bfx-dpad-nav .streamflix-modal-track-pill:focus-within {
+    outline: 2px solid #ffffff !important;
+    outline-offset: 2px !important;
+}
 body.bfx-tv-mode select:focus,
 body.bfx-dpad-nav select:focus,
 body.bfx-tv-mode input:focus,
