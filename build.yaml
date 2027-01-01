@@ -1,7 +1,7 @@
 ---
 name: "StreamFlix"
 guid: "7cc1a505-91f6-4661-b4f9-7eee8be33b19"
-version: "1.0.3.0"
+version: "1.0.4.0"
 targetAbi: "12.0.0.0"
 framework: "net10.0"
 owner: "StreamFlix"
@@ -11,9 +11,9 @@ description: >
   customizable poster media badges (4K, Dolby Vision, Dolby Atmos, HDR10+, DTS:X),
   restyled Jellyfin Admin Dashboard, built-in page-by-page EPUB/PDF/CBZ-CBR Book & Comic reader,
   Music & Audiobooks hub, Photos gallery, Custom Playlists, Trickplay scrubbing,
-  live subtitle sync & remote subtitle search, Stats for Nerds, Night Mode,
+  remote subtitle search and smart language defaults, full Cinema Remote cast controls,
   guided 60-second setup wizard, server-synced per-profile themes, UI sizes & 14 languages,
-  full Jellyfin BaseUrl subpath support, Brotli/Gzip pre-compressed assets,
+  full Jellyfin BaseUrl subpath support, Brotli/Gzip pre-compressed minified ES5 assets,
   admin-only fail-open recovery, 11-point health & proxy doctor, 1-click JSON migration backup,
   structured SF-* error codes, flexible authentication (Google Sign-In, Custom OpenID Connect SSO,
   Jellyfin login, LAN/Tailscale bypass & QR Guest Passes), dedicated Kids Mode,
@@ -25,4 +25,4 @@ imageUrl: "https://raw.githubusercontent.com/streamflix-dev/jellyfin-streamflix/
 artifacts:
   - "Jellyfin.Plugin.StreamFlix.dll"
 changelog: >
-  - StreamFlix v1.0.3 (1.0.3.0): Added customizable Poster & Card Media Badges (Frosted Micro-Pills, Top Spec Strip, Corner Ribbon, or Off) with offline authentic monochrome SVG logos (4K, 8K, HD, Dolby Vision, Dolby Atmos, HDR10, HDR10+, HLG, DTS:X, TrueHD, surround), category toggles, per-profile overrides, and an Admin Console live preview; added the toggleable Restyled Jellyfin Admin Dashboard (#/dashboard) with automatic third-party plugin isolation and polished 1060px Admin Console layout; added Complete Media Hubs including a built-in page-by-page EPUB/PDF/CBZ-CBR Book & Comic reader, full Music & Audiobooks hub with synced LRC lyrics and crossfade, Photos & Home Videos lightbox, and Custom Playlists; added Cinema Player completeness (Trickplay thumbnail scrubbing, live subtitle sync & styling, Remote Subtitle Search, Stats for Nerds, bitrate picker, Night Mode dialogue boost, and per-profile/per-library smart language defaults); added Watch Together chat/reactions/Up Next queue, Upcoming Releases calendar, Notifications Center, Recommend to Profile, Rich Person Filmography, 7-day Live TV EPG & Series Recording Rules, Offline Downloads Queue UI, reorderable navigation bar tabs, Admin Now Playing/Activity monitor, Watch Stats, TMDB/Fanart Artwork Editor, and SSRF-guarded outbound webhooks; fixed video white letterbox bars across all 4 presets, decluttered the Account Menu, unblocked Jellyfin's first-run Setup Wizard, fixed LG webOS Origin: null auth (#59), and completed comprehensive backend security hardening.
+  - StreamFlix v1.0.4 (1.0.4.0): Added build-time ES5 Terser minification cutting client bundle size by 53% (#67); fixed native .docspinner overlap, stuck loading gates, classic header brand collisions, TV environment detection, dashboard sidebar logo width, and duplicate ApiClient.onAuthenticated replays (#61-#66); added Title Details dialog focus trapping, Back-button history dismissal, 24px hero dot click targets, and prefers-reduced-motion support (#68-#71); overhauled Cast / Remote Play On with a Full Cinema Remote controller sheet, live Audio/Subtitles selector, 1s clock ticker with optimistic command holds, and HTTP 204 empty-body transport handling; restored native Jellyfin Video Player OSD controls, fixed Detail Modal track injection and post-playback Home return, compacted the Account Menu, nav bar, and mobile dock, surfaced Music and Photos nav tabs, removed the standalone Top 10 nav tab and duplicate inline Find Subtitles button, normalized compound OfficialRating badges, locked Top 10 horizontal carousel vertical scrolling, and fixed Detail Modal track selector alignment, refresh icon clipping, narrow poster spec-strip fit, mobile Settings UI Size wrapping, and hero trailer layering; hardened per-user standalone library visibility, atomic login/PIN/Guest/TV-pair lockout reservations, OIDC/Google flow provider and desktop-relay binding, reverse-proxy CGNAT/link-local IP trust, sibling-profile and Kids isolation, Watch Party server-derived timelines and Guest Pass scoping, Book Reader ZIP/symlink bounds, and Guest Pass user-mutation middleware guards.
