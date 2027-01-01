@@ -250,6 +250,9 @@
             }
             var pending = false;
             track.addEventListener('scroll', function () {
+                if (track.scrollTop !== 0) {
+                    track.scrollTop = 0;
+                }
                 if (pending) {
                     return;
                 }

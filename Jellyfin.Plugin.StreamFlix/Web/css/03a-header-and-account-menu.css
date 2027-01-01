@@ -965,13 +965,27 @@ video.bfx-modal-trailer-video {
 
 .streamflix-carousel-track {
     gap: 10px;
+    overflow-x: auto;
+    overflow-y: hidden;
     padding: 14px var(--bfx-gutter) 26px var(--bfx-gutter);
     margin: -14px calc(-1 * var(--bfx-gutter)) -18px calc(-1 * var(--bfx-gutter));
-    scroll-snap-type: x proximity;
+    scroll-snap-type: none;
     scroll-padding-left: var(--bfx-gutter);
     overscroll-behavior-x: contain;
+    overscroll-behavior-y: auto;
+    touch-action: pan-x pan-y;
 }
-.streamflix-carousel-track > * { scroll-snap-align: start; }
+.streamflix-carousel-track > * { scroll-snap-align: none; }
+@media (hover: none), (pointer: coarse) {
+    .streamflix-carousel-track { scroll-snap-type: x proximity; }
+    .streamflix-carousel-track > * { scroll-snap-align: start; }
+}
+.streamflix-row-top10 .streamflix-carousel-track {
+    padding-top: 18px;
+    padding-bottom: 30px;
+    margin-top: -18px;
+    margin-bottom: -22px;
+}
 
 .streamflix-paddle {
     top: 0;
@@ -1486,7 +1500,8 @@ img.is-broken { visibility: hidden; }
     font-size: clamp(110px, 11vw, 168px);
     font-weight: 900;
     letter-spacing: -0.08em;
-    line-height: 0.78;
+    line-height: 0.84;
+    padding-bottom: 2px;
     color: transparent;
     -webkit-text-stroke: 2.5px rgba(255, 255, 255, 0.42);
     background: linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0) 80%);

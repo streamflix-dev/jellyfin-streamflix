@@ -238,6 +238,12 @@ export function runPasskeysAndWave1Checks() {
         assert.ok(js09c.includes('buildMaturityPillHtml(item.OfficialRating)'), '09c hero must render maturity pill via buildMaturityPillHtml');
         assert.ok(js10.includes('buildMaturityPillHtml(item.OfficialRating)'), '10 hover preview must render maturity pill via buildMaturityPillHtml');
         assert.ok(js11.includes('buildMaturityPillHtml(item.OfficialRating)') && js11.includes('buildMaturityPillHtml(updatedItem.OfficialRating)'), '11 detail modal must render maturity pill via buildMaturityPillHtml');
+
+        const css02a = readCss('02a-signin-gate-and-modals.css');
+        const css03a = readCss('03a-header-and-account-menu.css');
+        assert.match(css02a, /\.streamflix-carousel-track\s*\{[^}]*overflow-y:\s*hidden/, '02a carousel track must lock overflow-y: hidden to prevent vertical scroll trapping');
+        assert.match(css03a, /\.streamflix-carousel-track\s*\{[^}]*overflow-y:\s*hidden[^}]*scroll-snap-type:\s*none/, '03a desktop carousel track must disable erratic scroll-snap and vertical overflow');
+        assert.ok(js09a.includes('if (track.scrollTop !== 0)'), '09a carousel scroll listener must keep vertical scrollTop locked at 0');
     }
 
     console.log('[PASS] Passkeys & Wave 1 + Seerr Discover (#75) checks (error-code parity, Account Menu minimalism, Sign-In Gate/Settings/Admin wiring, Base64URL/secure-context VM, Discover hub/Spotlight/hero-isolation/per-ID chips, OfficialRating normalization, legacy CSS3 & ES5) verified');
