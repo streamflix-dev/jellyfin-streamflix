@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Jellyfin MPV Shim & Direct Remote Cast Picker / Mini-Remote Control Bar
+   Direct Remote Cast Picker, Floating Mini-Bar & Cinema Remote Controller
    ========================================================================== */
 body.streamflix-in-video-player #streamflix-remote-cast-bar,
 body.bfx-native-exo-playing #streamflix-remote-cast-bar,
@@ -13,7 +13,7 @@ body.bfx-admin-route #streamflix-remote-cast-bar {
     left: 24px;
     right: 24px;
     bottom: 18px;
-    max-width: 840px;
+    max-width: 860px;
     margin: 0 auto;
     z-index: 9984;
     border-radius: 16px;
@@ -22,23 +22,68 @@ body.bfx-admin-route #streamflix-remote-cast-bar {
     box-shadow: 0 18px 46px rgba(0, 0, 0, 0.68), 0 1px 0 rgba(255, 255, 255, 0.08) inset;
     backdrop-filter: blur(22px) saturate(160%);
     -webkit-backdrop-filter: blur(22px) saturate(160%);
-    overflow: hidden;
+    overflow: visible;
 }
 
+body.bfx-active[data-bfx-preset="oled"] #streamflix-remote-cast-bar.bfx-rcast-bar {
+    background: rgba(6, 6, 8, 0.96);
+    border-color: rgba(255, 255, 255, 0.1);
+}
+body.bfx-active[data-bfx-preset="glass"] #streamflix-remote-cast-bar.bfx-rcast-bar {
+    background: rgba(14, 24, 46, 0.78);
+    border-color: rgba(148, 184, 255, 0.24);
+}
+body.bfx-active[data-bfx-preset="midnight"] #streamflix-remote-cast-bar.bfx-rcast-bar {
+    background: rgba(15, 23, 42, 0.93);
+    border-color: rgba(148, 163, 184, 0.2);
+}
+
+/* Interactive scrub track with generous hit padding */
 .bfx-rcast-progress-wrap {
+    width: calc(100% - 24px);
+    margin: 0 auto -6px auto;
+    padding: 0 0 6px 0;
+    position: relative;
+    z-index: 2;
+}
+.bfx-rcast-progress-track {
     width: 100%;
     height: 4px;
-    background: rgba(255, 255, 255, 0.12);
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.13);
     position: relative;
+    transition: height 0.14s ease;
 }
 .bfx-rcast-progress-wrap.is-seekable {
-    height: 6px;
     cursor: pointer;
+    touch-action: none;
+}
+.bfx-rcast-progress-wrap.is-seekable:hover .bfx-rcast-progress-track,
+.bfx-rcast-progress-wrap.is-dragging .bfx-rcast-progress-track {
+    height: 6px;
 }
 .bfx-rcast-progress-fill {
     height: 100%;
+    border-radius: 999px;
     background: var(--bfx-accent, var(--streamflix-red, #E50914));
-    transition: width 0.35s linear;
+    transition: width 0.28s linear;
+    position: relative;
+}
+.bfx-rcast-progress-wrap.is-dragging .bfx-rcast-progress-fill {
+    transition: none;
+}
+.bfx-rcast-progress-wrap.is-seekable:hover .bfx-rcast-progress-fill::after,
+.bfx-rcast-progress-wrap.is-dragging .bfx-rcast-progress-fill::after {
+    content: "";
+    position: absolute;
+    right: -5px;
+    top: 50%;
+    width: 11px;
+    height: 11px;
+    margin-top: -5.5px;
+    border-radius: 50%;
+    background: #ffffff;
+    box-shadow: 0 1px 6px rgba(0, 0, 0, 0.7);
 }
 
 .bfx-rcast-inner {
@@ -49,11 +94,29 @@ body.bfx-admin-route #streamflix-remote-cast-bar {
     padding: 10px 14px;
 }
 .bfx-rcast-meta {
+    appearance: none;
+    -webkit-appearance: none;
+    border: none;
+    background: transparent;
+    padding: 2px 4px 2px 0;
+    margin: -2px 0;
+    border-radius: 10px;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
     display: flex;
     align-items: center;
     gap: 11px;
     min-width: 0;
     flex: 1 1 0%;
+    transition: opacity 0.15s ease;
+}
+.bfx-rcast-meta:hover {
+    opacity: 0.92;
+}
+.bfx-rcast-meta:focus-visible {
+    outline: 2px solid #ffffff;
+    outline-offset: 2px;
 }
 .bfx-rcast-art {
     width: 42px;
@@ -81,6 +144,8 @@ body.bfx-admin-route #streamflix-remote-cast-bar {
 .bfx-rcast-copy {
     min-width: 0;
     flex: 1 1 0%;
+    display: flex;
+    flex-direction: column;
 }
 .bfx-rcast-title-row {
     display: flex;
@@ -98,11 +163,12 @@ body.bfx-admin-route #streamflix-remote-cast-bar {
 }
 .bfx-rcast-sub {
     font-size: 11.5px;
-    color: rgba(255, 255, 255, 0.65);
+    color: rgba(255, 255, 255, 0.68);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
     margin-top: 2px;
+    font-variant-numeric: tabular-nums;
 }
 
 .bfx-rcast-live-pill {
@@ -116,6 +182,16 @@ body.bfx-admin-route #streamflix-remote-cast-bar {
     background: rgba(70, 211, 105, 0.16);
     border: 1px solid rgba(70, 211, 105, 0.4);
     flex-shrink: 0;
+}
+.bfx-rcast-live-pill.is-playing {
+    color: #93c5fd;
+    background: rgba(59, 130, 246, 0.16);
+    border-color: rgba(96, 165, 250, 0.4);
+}
+.bfx-rcast-live-pill.is-paused {
+    color: #fcd34d;
+    background: rgba(245, 158, 11, 0.16);
+    border-color: rgba(251, 191, 36, 0.42);
 }
 
 .bfx-rcast-controls {
@@ -177,7 +253,7 @@ body.bfx-admin-route #streamflix-remote-cast-bar {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    padding: 0 6px 0 0;
+    padding: 0 4px 0 0;
 }
 .bfx-rcast-vol {
     width: 72px;
@@ -186,9 +262,420 @@ body.bfx-admin-route #streamflix-remote-cast-bar {
     cursor: pointer;
 }
 
+/* Mobile Sheet Drag Handle (visible on <= 640px) */
+.bfx-rcast-sheet-handle {
+    display: none;
+    width: 38px;
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.24);
+    margin: 0 auto 12px auto;
+}
+
+/* Full Cinema Remote Controller Modal */
+.bfx-rcast-controller-modal {
+    max-width: 460px;
+}
+.bfx-rcast-ctrl-root {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+.bfx-rcast-ctrl-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+.bfx-rcast-ctrl-dev {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    min-width: 0;
+    flex: 1 1 0%;
+}
+.bfx-rcast-ctrl-dev-ico {
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    background: rgba(70, 211, 105, 0.14);
+    border: 1px solid rgba(70, 211, 105, 0.35);
+    color: #46d369;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+.bfx-rcast-ctrl-dev-ico .bfx-icon {
+    width: 19px;
+    height: 19px;
+}
+.bfx-rcast-ctrl-dev-copy {
+    min-width: 0;
+    flex: 1 1 0%;
+}
+.bfx-rcast-ctrl-dev-name {
+    font-size: 16px;
+    font-weight: 800;
+    color: #ffffff;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.bfx-rcast-ctrl-dev-sub {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin-top: 3px;
+    font-size: 12px;
+    color: rgba(255, 255, 255, 0.62);
+}
+.bfx-rcast-ctrl-close {
+    appearance: none;
+    -webkit-appearance: none;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.06);
+    color: rgba(255, 255, 255, 0.88);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+.bfx-rcast-ctrl-close .bfx-icon {
+    width: 16px;
+    height: 16px;
+}
+.bfx-rcast-ctrl-close:hover {
+    background: rgba(255, 255, 255, 0.16);
+    color: #ffffff;
+}
+.bfx-rcast-ctrl-close:focus-visible {
+    outline: 2px solid #ffffff;
+    outline-offset: 2px;
+}
+
+.bfx-rcast-ctrl-stage {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 14px;
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.045);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    overflow: hidden;
+}
+.bfx-rcast-ctrl-stage-bg {
+    position: absolute;
+    top: -12px;
+    left: -12px;
+    width: calc(100% + 24px);
+    height: calc(100% + 24px);
+    object-fit: cover;
+    opacity: 0.22;
+    filter: blur(22px) saturate(135%);
+    pointer-events: none;
+}
+.bfx-rcast-ctrl-poster {
+    position: relative;
+    z-index: 1;
+    width: 64px;
+    height: 96px;
+    border-radius: 9px;
+    overflow: hidden;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.55);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: rgba(255, 255, 255, 0.65);
+    flex-shrink: 0;
+}
+.bfx-rcast-ctrl-poster img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+.bfx-rcast-ctrl-poster .bfx-icon {
+    width: 24px;
+    height: 24px;
+}
+.bfx-rcast-ctrl-info {
+    position: relative;
+    z-index: 1;
+    min-width: 0;
+    flex: 1 1 0%;
+}
+.bfx-rcast-ctrl-title {
+    font-size: 16px;
+    font-weight: 800;
+    color: #ffffff;
+    line-height: 1.25;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+.bfx-rcast-ctrl-ep {
+    font-size: 13px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.8);
+    margin-top: 3px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.bfx-rcast-ctrl-meta {
+    font-size: 12px;
+    color: rgba(255, 255, 255, 0.62);
+    margin-top: 5px;
+}
+
+.bfx-rcast-ctrl-idle {
+    padding: 22px 16px;
+    text-align: center;
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.bfx-rcast-ctrl-idle-ico {
+    width: 48px;
+    height: 48px;
+    margin: 0 auto 10px auto;
+    border-radius: 14px;
+    background: rgba(70, 211, 105, 0.14);
+    border: 1px solid rgba(70, 211, 105, 0.32);
+    color: #46d369;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+.bfx-rcast-ctrl-idle-ico .bfx-icon {
+    width: 22px;
+    height: 22px;
+}
+.bfx-rcast-ctrl-idle-title {
+    font-size: 15px;
+    font-weight: 700;
+    color: #ffffff;
+    margin-bottom: 5px;
+}
+.bfx-rcast-ctrl-idle-desc {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.5;
+    color: rgba(255, 255, 255, 0.66);
+}
+
+/* Tactile Scrub & Volume Sliders */
+.bfx-rcast-ctrl-timeline {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.bfx-rcast-scrub,
+.bfx-rcast-ctrl-vol-range {
+    appearance: none;
+    -webkit-appearance: none;
+    width: 100%;
+    height: 6px;
+    border-radius: 999px;
+    outline: none;
+    cursor: pointer;
+    margin: 4px 0;
+}
+.bfx-rcast-scrub {
+    background: linear-gradient(90deg, var(--bfx-accent, var(--streamflix-red, #E50914)) var(--bfx-scrub-pct, 0%), rgba(255, 255, 255, 0.18) var(--bfx-scrub-pct, 0%));
+}
+.bfx-rcast-ctrl-vol-range {
+    background: linear-gradient(90deg, rgba(255, 255, 255, 0.9) var(--bfx-vol-pct, 100%), rgba(255, 255, 255, 0.18) var(--bfx-vol-pct, 100%));
+}
+.bfx-rcast-scrub::-webkit-slider-thumb,
+.bfx-rcast-ctrl-vol-range::-webkit-slider-thumb {
+    appearance: none;
+    -webkit-appearance: none;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: #ffffff;
+    border: none;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+    cursor: pointer;
+}
+.bfx-rcast-scrub::-moz-range-thumb,
+.bfx-rcast-ctrl-vol-range::-moz-range-thumb {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: #ffffff;
+    border: none;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+    cursor: pointer;
+}
+.bfx-rcast-scrub:focus-visible,
+.bfx-rcast-ctrl-vol-range:focus-visible {
+    outline: 2px solid #ffffff;
+    outline-offset: 4px;
+}
+.bfx-rcast-scrub:disabled {
+    opacity: 0.45;
+    cursor: default;
+}
+.bfx-rcast-ctrl-times {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.65);
+    font-variant-numeric: tabular-nums;
+}
+
+.bfx-rcast-ctrl-transport {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+}
+.bfx-rcast-tbtn {
+    appearance: none;
+    -webkit-appearance: none;
+    min-width: 42px;
+    height: 42px;
+    padding: 0 10px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.07);
+    color: #ffffff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background-color 0.16s ease, transform 0.14s ease;
+}
+.bfx-rcast-tbtn .bfx-icon {
+    width: 18px;
+    height: 18px;
+}
+.bfx-rcast-tbtn.is-step {
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+}
+.bfx-rcast-tbtn.is-primary {
+    width: 54px;
+    height: 54px;
+    background: #ffffff;
+    color: #0b0b0d;
+    border-color: transparent;
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+}
+.bfx-rcast-tbtn.is-primary .bfx-icon {
+    width: 22px;
+    height: 22px;
+}
+.bfx-rcast-tbtn:hover {
+    background: rgba(255, 255, 255, 0.16);
+}
+.bfx-rcast-tbtn.is-primary:hover {
+    background: rgba(255, 255, 255, 0.9);
+    transform: scale(1.04);
+}
+.bfx-rcast-tbtn:focus-visible {
+    outline: 2px solid #ffffff;
+    outline-offset: 2px;
+}
+
+.bfx-rcast-ctrl-vol {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 12px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.045);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.bfx-rcast-ctrl-vol-pct {
+    min-width: 38px;
+    text-align: right;
+    font-size: 12px;
+    font-weight: 700;
+    color: rgba(255, 255, 255, 0.72);
+    font-variant-numeric: tabular-nums;
+}
+.bfx-rcast-ctrl-step-btn {
+    flex: 1 1 0%;
+    justify-content: center;
+}
+
+.bfx-rcast-ctrl-chips {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+}
+.bfx-rcast-ctrl-chips > :only-child {
+    grid-column: 1 / -1;
+}
+.bfx-rcast-chip-btn {
+    appearance: none;
+    -webkit-appearance: none;
+    flex: 1 1 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    height: 38px;
+    padding: 0 12px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.11);
+    background: rgba(255, 255, 255, 0.06);
+    color: rgba(255, 255, 255, 0.9);
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+.bfx-rcast-chip-btn .bfx-icon {
+    width: 15px;
+    height: 15px;
+}
+.bfx-rcast-chip-btn:hover {
+    background: rgba(255, 255, 255, 0.14);
+    color: #ffffff;
+}
+.bfx-rcast-chip-btn:focus-visible {
+    outline: 2px solid #ffffff;
+    outline-offset: 2px;
+}
+
+.bfx-rcast-ctrl-foot {
+    margin-top: 0;
+    justify-content: space-between;
+}
+.bfx-rcast-ctrl-foot .streamflix-ghost-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+}
+.bfx-rcast-ctrl-foot .streamflix-ghost-btn .bfx-icon {
+    width: 15px;
+    height: 15px;
+}
+.bfx-rcast-ctrl-foot .streamflix-ghost-btn.is-danger {
+    color: #ff8a90;
+    border-color: rgba(229, 9, 20, 0.42);
+}
+
 /* Picker & Tracks Modals */
 .bfx-rcast-picker-modal {
-    max-width: 540px;
+    max-width: 520px;
 }
 .bfx-rcast-modal-head {
     align-items: center;
@@ -235,7 +722,7 @@ body.bfx-admin-route #streamflix-remote-cast-bar {
     flex-direction: column;
     gap: 8px;
     margin: 14px 0 6px;
-    max-height: 340px;
+    max-height: 360px;
     overflow-y: auto;
 }
 .bfx-rcast-loading {
@@ -319,8 +806,8 @@ body.bfx-admin-route #streamflix-remote-cast-bar {
     background: transparent;
 }
 .bfx-rcast-device-ico {
-    width: 38px;
-    height: 38px;
+    width: 40px;
+    height: 40px;
     border-radius: 10px;
     background: rgba(255, 255, 255, 0.08);
     color: rgba(255, 255, 255, 0.9);
@@ -328,6 +815,13 @@ body.bfx-admin-route #streamflix-remote-cast-bar {
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
+    overflow: hidden;
+}
+.bfx-rcast-device-ico.has-art img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
 }
 .bfx-rcast-device-ico .bfx-icon {
     width: 19px;
@@ -356,7 +850,7 @@ body.bfx-admin-route #streamflix-remote-cast-bar {
 }
 .bfx-rcast-device-sub {
     font-size: 12px;
-    color: rgba(255, 255, 255, 0.62);
+    color: rgba(255, 255, 255, 0.64);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -377,7 +871,7 @@ body.bfx-admin-route #streamflix-remote-cast-bar {
     border: none;
     border-left: 1px solid rgba(255, 255, 255, 0.1);
     background: rgba(255, 255, 255, 0.04);
-    color: rgba(255, 255, 255, 0.86);
+    color: rgba(255, 255, 255, 0.88);
     font-size: 11.5px;
     font-weight: 700;
     padding: 0 12px;
@@ -496,28 +990,54 @@ body.bfx-remote-cast-bar-open #streamflix-toast-host {
 
 /* Legacy WebKit / QtWebEngine flex-gap fallbacks */
 html.bfx-no-flex-gap .bfx-rcast-inner > * + *,
-html.bfx-no-flex-gap .bfx-rcast-device-main > * + * {
+html.bfx-no-flex-gap .bfx-rcast-device-main > * + *,
+html.bfx-no-flex-gap .bfx-rcast-ctrl-transport > * + * {
     margin-left: 12px;
 }
+html.bfx-no-flex-gap .bfx-rcast-ctrl-head > * + * {
+    margin-left: 10px;
+}
 html.bfx-no-flex-gap .bfx-rcast-title-row > * + *,
-html.bfx-no-flex-gap .bfx-rcast-device-title > * + * {
+html.bfx-no-flex-gap .bfx-rcast-device-title > * + *,
+html.bfx-no-flex-gap .bfx-rcast-ctrl-dev-sub > * + *,
+html.bfx-no-flex-gap .bfx-rcast-chip-btn > * + *,
+html.bfx-no-flex-gap .bfx-rcast-ctrl-foot .streamflix-ghost-btn > * + *,
+html.bfx-no-flex-gap .bfx-rcast-modal-actions .streamflix-ghost-btn > * + * {
     margin-left: 7px;
 }
 html.bfx-no-flex-gap .bfx-rcast-controls > * + *,
-html.bfx-no-flex-gap .bfx-rcast-vol-wrap > * + * {
+html.bfx-no-flex-gap .bfx-rcast-vol-wrap > * + *,
+html.bfx-no-flex-gap .bfx-rcast-device-row > * + * {
     margin-left: 6px;
 }
-html.bfx-no-flex-gap .streamflix-modal-actions.bfx-rcast-modal-actions > * + * {
+html.bfx-no-flex-gap .streamflix-modal-actions.bfx-rcast-modal-actions > * + *,
+html.bfx-no-flex-gap .bfx-rcast-qc-btn > * + *,
+html.bfx-no-flex-gap .bfx-rcast-track-btn > * + * {
     margin-left: 8px;
 }
-html.bfx-no-flex-gap .bfx-rcast-device-list > * + * {
-    margin-top: 8px;
+html.bfx-no-flex-gap .bfx-rcast-ctrl-chips > * {
+    margin: 0 4px 8px 0;
+}
+html.bfx-no-flex-gap .bfx-rcast-device-list > * + *,
+html.bfx-no-flex-gap .bfx-rcast-ctrl-root > * + * {
+    margin-top: 10px;
+}
+html.bfx-no-flex-gap .bfx-rcast-ctrl-timeline > * + * {
+    margin-top: 6px;
 }
 html.bfx-no-flex-gap .bfx-rcast-tracks-list > * + * {
     margin-top: 5px;
 }
-html.bfx-no-flex-gap .bfx-rcast-meta > * + * {
+html.bfx-no-flex-gap .bfx-rcast-device-copy > * + * {
+    margin-top: 3px;
+}
+html.bfx-no-flex-gap .bfx-rcast-meta > * + *,
+html.bfx-no-flex-gap .bfx-rcast-ctrl-dev > * + *,
+html.bfx-no-flex-gap .bfx-rcast-ctrl-vol > * + * {
     margin-left: 11px;
+}
+html.bfx-no-flex-gap .bfx-rcast-ctrl-stage > .bfx-rcast-ctrl-poster + .bfx-rcast-ctrl-info {
+    margin-left: 14px;
 }
 
 @media (max-width: 780px) {
@@ -526,6 +1046,42 @@ html.bfx-no-flex-gap .bfx-rcast-meta > * + * {
     }
     .bfx-rcast-tracks-grid {
         grid-template-columns: 1fr;
+    }
+}
+@media (max-width: 640px) {
+    .bfx-rcast-sheet-handle {
+        display: block;
+    }
+    .bfx-rcast-controller-modal,
+    .bfx-rcast-picker-modal {
+        max-width: none;
+        width: 100%;
+        margin: auto 0 0 0;
+    }
+    .bfx-rcast-ctrl-transport {
+        gap: 10px;
+    }
+    .bfx-rcast-tbtn {
+        min-width: 44px;
+        height: 44px;
+    }
+    .bfx-rcast-tbtn.is-primary {
+        width: 56px;
+        height: 56px;
+    }
+    .bfx-rcast-chip-btn {
+        height: 42px;
+    }
+    .bfx-rcast-ctrl-foot {
+        gap: 8px;
+    }
+    html.bfx-no-flex-gap .bfx-rcast-ctrl-foot > * + * {
+        margin-left: 8px;
+    }
+    .bfx-rcast-ctrl-foot .streamflix-ghost-btn {
+        flex: 1 1 0%;
+        justify-content: center;
+        height: 42px;
     }
 }
 @media (max-width: 520px) {
@@ -537,7 +1093,21 @@ html.bfx-no-flex-gap .bfx-rcast-meta > * + * {
         display: none !important;
     }
     .bfx-rcast-inner {
-        padding: 8px 10px;
-        gap: 8px;
+        padding: 8px 9px;
+        gap: 7px;
+    }
+    .bfx-rcast-meta {
+        gap: 9px;
+    }
+    .bfx-rcast-art {
+        width: 36px;
+        height: 36px;
+    }
+    .bfx-rcast-controls {
+        gap: 5px;
+    }
+    .bfx-rcast-btn {
+        min-width: 32px;
+        height: 32px;
     }
 }

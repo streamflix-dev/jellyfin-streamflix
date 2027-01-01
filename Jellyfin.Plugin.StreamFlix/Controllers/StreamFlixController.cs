@@ -1373,7 +1373,6 @@ public partial class StreamFlixController : ControllerBase
             "hot",
             "livetv",
             "collections",
-            "top10",
             "mylist",
         };
         return raw
@@ -1400,7 +1399,6 @@ public partial class StreamFlixController : ControllerBase
             "hot",
             "livetv",
             "collections",
-            "top10",
             "mylist",
         };
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

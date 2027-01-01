@@ -1392,6 +1392,9 @@
         if (!auth.userId || !auth.token) {
             return;
         }
+        if (typeof restoreSavedRemoteCastSessionIfAny === 'function') {
+            restoreSavedRemoteCastSessionIfAny();
+        }
 
         var homeSections = document.querySelector('#indexPage:not(.hide) .homeSectionsContainer')
             || document.querySelector('.tabContent.is-active .homeSectionsContainer')

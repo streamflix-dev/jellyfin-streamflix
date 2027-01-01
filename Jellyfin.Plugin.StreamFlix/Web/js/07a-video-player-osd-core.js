@@ -103,7 +103,7 @@
             title: isEp ? (it.SeriesName || it.Name) : it.Name,
             sub: isEp
                 ? [epTag, it.Name].filter(Boolean).join(' · ')
-                : [it.ProductionYear, it.OfficialRating, formatRuntimeTicks(it.RunTimeTicks).trim()].filter(Boolean).join(' · '),
+                : [it.ProductionYear, formatOfficialRating(it.OfficialRating), formatRuntimeTicks(it.RunTimeTicks).trim()].filter(Boolean).join(' · '),
             overview: it.Overview || '',
             logo: logo
         };

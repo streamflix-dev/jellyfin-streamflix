@@ -605,7 +605,7 @@
             + '  <div class="bfx-pv-meta">'
             + (rating ? '<span class="bfx-pv-rating">' + icon('star') + escapeHtml(rating) + '</span>' : '')
             + (year ? '<span>' + escapeHtml(year) + '</span>' : '')
-            + (item.OfficialRating ? '<span class="streamflix-maturity-pill">' + escapeHtml(item.OfficialRating) + '</span>' : '')
+            + buildMaturityPillHtml(item.OfficialRating)
             + (left ? '<span class="bfx-pv-left">' + escapeHtml(left) + '</span>' : (runtime ? '<span>' + escapeHtml(runtime) + '</span>' : ''))
             + (isBook && left && runtime ? '<span>' + escapeHtml(runtime) + '</span>' : '')
             + '  </div>'

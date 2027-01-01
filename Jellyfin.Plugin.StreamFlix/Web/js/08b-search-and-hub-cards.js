@@ -885,7 +885,8 @@
         var metaBits = [];
         if (item.ProductionYear) { metaBits.push(String(item.ProductionYear)); }
         if (item.Type === 'Series') { metaBits.push('Series'); } else if (item.Type === 'Movie') { metaBits.push('Movie'); }
-        if (item.OfficialRating) { metaBits.push(String(item.OfficialRating)); }
+        var cleanMobRating = formatOfficialRating(item.OfficialRating);
+        if (cleanMobRating) { metaBits.push(cleanMobRating); }
         var rating = item.CommunityRating ? Number(item.CommunityRating).toFixed(1) : '';
         return ''
             + '<div class="bfx-sp-mobile-row" data-sp-rec-id="' + escapeHtml(item.Id) + '" tabindex="0" role="button" aria-label="' + escapeHtml(item.Name || 'Title') + '">'
@@ -1362,8 +1363,9 @@
         if (item.ProductionYear) {
             parts.push(String(item.ProductionYear));
         }
-        if (item.OfficialRating) {
-            parts.push(String(item.OfficialRating));
+        var cleanCardRating = formatOfficialRating(item.OfficialRating);
+        if (cleanCardRating) {
+            parts.push(cleanCardRating);
         }
         var isPhotoItem = isPhotoMediaItem(item);
         var rt = isPhotoItem ? '' : formatRuntimeTicks(item.RunTimeTicks);

@@ -23,6 +23,7 @@
     align-items: flex-start;
     gap: 14px;
     overflow-x: auto;
+    overflow-y: hidden;
     scroll-behavior: smooth;
     padding: 8px 2px 16px 2px;
     scrollbar-width: none;

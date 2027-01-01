@@ -115,6 +115,7 @@
 .bfx-pv-play:focus-visible { background: rgba(255, 255, 255, 0.86); transform: scale(1.03); outline: 2px solid #ffffff; outline-offset: 2px; }
 .bfx-pv-more { margin-left: auto; }
 .bfx-pv-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12.5px; color: rgba(255, 255, 255, 0.7); }
+.bfx-pv-meta .streamflix-maturity-pill { height: 19px; line-height: 17px; padding: 0 6px; font-size: 10.5px; }
 .bfx-pv-left { color: #fff; font-weight: 600; }
 .bfx-pv-rating { display: inline-flex; align-items: center; gap: 4px; color: #fff; font-weight: 600; }
 .bfx-pv-rating .bfx-icon { width: 13px; height: 13px; color: #f5c518; }

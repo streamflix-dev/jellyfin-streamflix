@@ -36,7 +36,7 @@
         var useBookCoverHero = isBookItem && !bookHasWidescreenBackdrop && Boolean(bookCoverUrl);
         var backdropUrl = (isBookItem && !bookHasWidescreenBackdrop) ? '' : safeCssUrl(getItemBackdropUrl(item, 1600));
         var year = item.ProductionYear ? String(item.ProductionYear) : '';
-        var rating = item.OfficialRating ? String(item.OfficialRating) : '';
+        var ratingPillHtml = buildMaturityPillHtml(item.OfficialRating);
         var runtime = (isPhotoMediaItem(item) || isBookItem) ? '' : formatRuntimeTicks(item.RunTimeTicks);
         var genres = Array.isArray(item.Genres) && item.Genres.length ? item.Genres.slice(0, 4) : [];
         var community = item.CommunityRating ? Number(item.CommunityRating).toFixed(1) : '';
@@ -285,7 +285,7 @@
             + '          <div class="streamflix-hero-meta-row bfx-detail-meta-row" id="streamflix-modal-meta-row">'
             + (community ? '<span class="streamflix-hero-rating">' + icon('star') + escapeHtml(community) + '</span>' : '')
             + (year ? '<span>' + escapeHtml(year) + '</span>' : '')
-            + (rating ? '<span class="streamflix-maturity-pill">' + escapeHtml(rating) + '</span>' : '')
+            + ratingPillHtml
             + (runtime ? '<span>' + escapeHtml(runtime.trim()) + '</span>' : '')
             + '<span id="streamflix-modal-quality-badges" class="bfx-quality-badges-wrap"></span>'
             + '          </div>'
@@ -1110,12 +1110,12 @@
                         if (editedMetaRow) {
                             var updCommunity = updatedItem.CommunityRating ? Number(updatedItem.CommunityRating).toFixed(1) : '';
                             var updYear = updatedItem.ProductionYear ? String(updatedItem.ProductionYear) : '';
-                            var updRating = updatedItem.OfficialRating ? String(updatedItem.OfficialRating) : '';
+                            var updRatingPillHtml = buildMaturityPillHtml(updatedItem.OfficialRating);
                             var updRuntime = (isPhotoMediaItem(updatedItem) || updatedItem.Type === 'Book') ? '' : formatRuntimeTicks(updatedItem.RunTimeTicks);
                             editedMetaRow.innerHTML = ''
                                 + (updCommunity ? '<span class="streamflix-hero-rating">' + icon('star') + escapeHtml(updCommunity) + '</span>' : '')
                                 + (updYear ? '<span>' + escapeHtml(updYear) + '</span>' : '')
-                                + (updRating ? '<span class="streamflix-maturity-pill">' + escapeHtml(updRating) + '</span>' : '')
+                                + updRatingPillHtml
                                 + (updRuntime ? '<span>' + escapeHtml(updRuntime.trim()) + '</span>' : '')
                                 + '<span id="streamflix-modal-quality-badges" class="bfx-quality-badges-wrap"></span>';
                         }

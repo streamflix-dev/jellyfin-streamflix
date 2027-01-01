@@ -1227,6 +1227,221 @@
         return left ? left.trim() + ' left' : '';
     }
 
+    var OFFICIAL_RATING_COUNTRY_RE = /^(?:US|USA|GB|UK|CA|CAN|AU|AUS|NZ|DE|DEU|FR|FRA|ES|ESP|IT|ITA|NL|NLD|BE|BEL|CH|CHE|AT|AUT|SE|SWE|NO|NOR|DK|DNK|FI|FIN|IE|IRL|PT|PRT|PL|POL|CZ|CZE|HU|HUN|RO|ROU|RU|RUS|JP|JPN|KR|KOR|CN|CHN|TW|TWN|HK|HKG|SG|SGP|IN|IND|BR|BRA|MX|MEX|AR|ARG|ZA|ZAF|IL|ISR|TR|TUR|TH|THA|PH|PHL|MY|MYS|ID|IDN|UA|UKR|GR|GRC)\s*[:\-]\s*(?=\S)/i;
+    var OFFICIAL_RATING_BOARD_RE = /^(?:MPAA|MPA|BBFC|OFLC|CBFC|EIRIN|ACB|KMRB|CHV|RATED|RATING|CERTIFICATION|CERT)(?:\s*[:\-]\s*|\s+)(?=\S)/i;
+    var OFFICIAL_RATING_REASON_RE = /^(G|PG|PG[\s-]*13|R|NC[\s-]*17|TV[\s-]*Y7[\s-]*FV|TV[\s-]*Y7|TV[\s-]*Y|TV[\s-]*G|TV[\s-]*PG|TV[\s-]*14|TV[\s-]*MA)(?:\s+for\b.*|\s+[\-\u2013\u2014]\s+.*|\s*:\s+\S.*)$/i;
+    var OFFICIAL_RATING_NOISE = { 'NONE': 1, 'N/A': 1, 'NA': 1, 'UNKNOWN': 1, '-': 1, '\u2014': 1, '?': 1, 'NULL': 1, 'UNSPECIFIED': 1 };
+    var OFFICIAL_RATING_WEAK = { 'NR': 1, 'UNRATED': 1, 'APPROVED': 1, 'PASSED': 1 };
+    var OFFICIAL_RATING_SEVERITY = {
+        'TV-Y': 10, 'TV-Y7': 15, 'TV-Y7-FV': 18, 'G': 20, 'TV-G': 22, 'U': 24, 'ALL': 25, 'AL': 25, 'TP': 25, 'APTA': 25, 'L': 25, 'FSK 0': 26, '0': 26,
+        'FSK 6': 30, '6': 30, 'PG': 35, 'TV-PG': 37, 'M/PG': 38, 'GP': 38, 'PG-8': 38, 'U/A': 39,
+        '10': 40, '11': 41, '12': 44, '12+': 44, '12A': 45, 'PG12': 45, 'FSK 12': 46, 'U/A 13+': 48, 'M': 49,
+        'PG-13': 55, 'TV-14': 57, '14': 58, '14+': 58, '14A': 59, 'VM14': 59,
+        '15': 64, '15+': 64, '15A': 65, 'MA15+': 66, 'R15+': 67,
+        '16': 70, '16+': 70, 'A16': 71, 'K-16': 71, 'R16': 72, 'RP16': 72, 'NC16': 72, 'FSK 16': 73, 'U/A 16+': 73,
+        'R': 80, 'R17': 82, '18': 85, '18+': 85, '18A': 86, 'A18': 86, 'K-18': 86, 'M18': 86, 'VM18': 86, 'FSK 18': 87, 'R18': 88, 'R18+': 89, 'A (18+)': 89,
+        '19': 90, 'NC-17': 92, 'TV-MA': 93, 'R21': 95, 'X18': 96, 'X18+': 96, 'X': 97, 'XXX': 98, 'ADULT': 99,
+        'APPROVED': 500, 'PASSED': 501, 'NR': 502, 'UNRATED': 503
+    };
+
+    function getOfficialRatingSortRank(label) {
+        var key = String(label || '').trim().toUpperCase();
+        return OFFICIAL_RATING_SEVERITY[key] || 400;
+    }
+
+    function isProtectedSlashToken(str, slashIdx) {
+        var before1 = slashIdx >= 1 ? str.charAt(slashIdx - 1).toUpperCase() : '';
+        var before2 = slashIdx >= 2 ? str.charAt(slashIdx - 2) : '';
+        var after1 = slashIdx + 1 < str.length ? str.charAt(slashIdx + 1).toUpperCase() : '';
+        var after2 = slashIdx + 2 < str.length ? str.charAt(slashIdx + 2).toUpperCase() : '';
+        var after3 = slashIdx + 3 < str.length ? str.charAt(slashIdx + 3) : '';
+        var wordBefore = !before2 || !/[A-Z0-9]/i.test(before2);
+        var wordAfter1 = !after2 || !/[A-Z0-9]/i.test(after2);
+        var wordAfter2 = !after3 || !/[A-Z0-9]/i.test(after3);
+        if (!wordBefore) {
+            return false;
+        }
+        if ((before1 === 'U' && after1 === 'A' && wordAfter1)
+            || (before1 === 'N' && (after1 === 'R' || after1 === 'A') && wordAfter1)) {
+            return true;
+        }
+        if (before1 === 'M' && after1 === 'P' && after2 === 'G' && wordAfter2) {
+            return true;
+        }
+        return false;
+    }
+
+    function splitOfficialRatingParts(str) {
+        var parts = [];
+        var start = 0;
+        var parenDepth = 0;
+        for (var i = 0; i < str.length; i++) {
+            var ch = str.charAt(i);
+            if (ch === '(') {
+                parenDepth++;
+            } else if (ch === ')') {
+                if (parenDepth > 0) { parenDepth--; }
+            } else if (parenDepth === 0 && (ch === '/' || ch === '|' || ch === ';' || ch === ',')) {
+                if (ch === '/' && isProtectedSlashToken(str, i)) {
+                    continue;
+                }
+                parts.push(str.slice(start, i));
+                start = i + 1;
+            }
+        }
+        parts.push(str.slice(start));
+        return parts;
+    }
+
+    function normalizeSingleOfficialRatingToken(part) {
+        var s = String(part || '').replace(/\s+/g, ' ').trim();
+        if (!s) {
+            return '';
+        }
+        // Preserve India's Adults-only CBFC "IN:A" distinct from Mexico's all-ages "MX:A"
+        if (/^(?:IN|IND)\s*[:\-]\s*A$/i.test(s)) {
+            return 'A (18+)';
+        }
+        for (var pass = 0; pass < 6 && s; pass++) {
+            var prev = s;
+            if (s.charAt(0) === '(' && s.charAt(s.length - 1) === ')') {
+                var unwrapped = s.slice(1, -1).trim();
+                if (unwrapped) { s = unwrapped; }
+            }
+            if (/^(?:IN|IND)\s*[:\-]\s*A$/i.test(s)) {
+                return 'A (18+)';
+            }
+            s = s.replace(OFFICIAL_RATING_COUNTRY_RE, '').trim();
+            s = s.replace(OFFICIAL_RATING_BOARD_RE, '').trim();
+            if (s === prev) {
+                break;
+            }
+        }
+        // Only strip trailing parenthetical notes when preceded by real non-separator text
+        var openIdx = s.lastIndexOf('(');
+        if (openIdx > 0 && s.charAt(s.length - 1) === ')') {
+            var beforeParen = s.slice(0, openIdx).trim();
+            if (beforeParen && !/[:\-]$/.test(beforeParen)) {
+                s = beforeParen;
+            }
+        }
+        var reasonMatch = s.match(OFFICIAL_RATING_REASON_RE);
+        if (reasonMatch && reasonMatch[1]) {
+            s = reasonMatch[1].trim();
+        }
+        s = s.replace(/\s+/g, ' ').trim();
+        if (!s) {
+            return '';
+        }
+        // Strip leading French negative-age prefix like "-16", "-18", "-12"
+        var frNegMatch = s.match(/^-(\d{1,2}\+?)$/);
+        if (frNegMatch) {
+            s = frNegMatch[1];
+        }
+        var upper = s.toUpperCase();
+        if (OFFICIAL_RATING_NOISE[upper]) {
+            return '';
+        }
+        if (/^PG[\s-]*13$/.test(upper)) { return 'PG-13'; }
+        if (/^NC[\s-]*17$/.test(upper)) { return 'NC-17'; }
+        if (/^TV[\s-]*Y7[\s-]*FV$/.test(upper)) { return 'TV-Y7-FV'; }
+        if (/^TV[\s-]*Y7(?:[\s-]+[DLSV]+)?$/.test(upper)) { return 'TV-Y7'; }
+        if (/^TV[\s-]*Y$/.test(upper)) { return 'TV-Y'; }
+        if (/^TV[\s-]*G$/.test(upper)) { return 'TV-G'; }
+        if (/^TV[\s-]*PG(?:[\s-]+[DLSV]+)?$/.test(upper)) { return 'TV-PG'; }
+        if (/^TV[\s-]*14(?:[\s-]+[DLSV]+)?$/.test(upper)) { return 'TV-14'; }
+        if (/^TV[\s-]*MA(?:[\s-]+[DLSV]+)?$/.test(upper)) { return 'TV-MA'; }
+        if (/^MA[\s-]*15\+?$/.test(upper)) { return 'MA15+'; }
+        if (/^R[\s-]*18\+$/.test(upper)) { return 'R18+'; }
+        if (/^R[\s-]*18$/.test(upper)) { return 'R18'; }
+        if (/^R[\s-]*17$/.test(upper)) { return 'R17'; }
+        if (/^R[\s-]*15\+$/.test(upper)) { return 'R15+'; }
+        if (/^X[\s-]*18\+$/.test(upper)) { return 'X18+'; }
+        if (/^X[\s-]*18$/.test(upper)) { return 'X18'; }
+        if (/^NC[\s-]*16$/.test(upper)) { return 'NC16'; }
+        if (/^M[\s-]*18$/.test(upper)) { return 'M18'; }
+        var kMatch = upper.match(/^K[\s-]*(16|18)$/);
+        if (kMatch) { return 'K-' + kMatch[1]; }
+        var fskMatch = upper.match(/^FSK[\s-]*(?:AB\s*)?(\d{1,2})\+?$/);
+        if (fskMatch) { return 'FSK ' + fskMatch[1]; }
+        var abMatch = upper.match(/^AB\s*(\d{1,2})$/);
+        if (abMatch) { return abMatch[1] + '+'; }
+        if (/^(?:NOT[\s-]*RATED|N\/R|NR)$/.test(upper)) { return 'NR'; }
+        if (/^(?:UNRATED|UR)$/.test(upper)) { return 'Unrated'; }
+        if (upper === 'APPROVED') { return 'Approved'; }
+        if (upper === 'PASSED') { return 'Passed'; }
+        var uaMatch = upper.match(/^U\/A(?:\s*(\d{1,2}\+?))?$/);
+        if (uaMatch) { return uaMatch[1] ? ('U/A ' + uaMatch[1]) : 'U/A'; }
+        if (upper === 'M/PG') { return 'M/PG'; }
+        if (s.length <= 7 && /^[A-Z0-9][A-Z0-9.+\-\s/]*$/.test(upper)) {
+            return upper;
+        }
+        return s;
+    }
+
+    function parseOfficialRatingTokens(raw) {
+        if (raw == null) {
+            return [];
+        }
+        var str = String(raw).replace(/\s+/g, ' ').trim();
+        if (!str) {
+            return [];
+        }
+        var parts = splitOfficialRatingParts(str);
+        var out = [];
+        var seen = {};
+        for (var i = 0; i < parts.length; i++) {
+            var clean = normalizeSingleOfficialRatingToken(parts[i]);
+            if (!clean) {
+                continue;
+            }
+            var key = clean.toUpperCase();
+            if (!seen[key]) {
+                seen[key] = true;
+                out.push(clean);
+            }
+        }
+        return out;
+    }
+
+    function formatOfficialRating(raw) {
+        var tokens = parseOfficialRatingTokens(raw);
+        if (!tokens.length) {
+            return '';
+        }
+        if (tokens.length === 1) {
+            return tokens[0];
+        }
+        // Prefer concrete ratings over weak fallbacks (NR/Unrated/Approved/Passed),
+        // and when multiple distinct ratings exist, display the strictest one.
+        var best = '';
+        var bestSev = -1;
+        for (var i = 0; i < tokens.length; i++) {
+            var key = tokens[i].toUpperCase();
+            if (OFFICIAL_RATING_WEAK[key]) {
+                continue;
+            }
+            var sev = OFFICIAL_RATING_SEVERITY[key] || 0;
+            if (!best || sev > bestSev) {
+                best = tokens[i];
+                bestSev = sev;
+            }
+        }
+        return best || tokens[0];
+    }
+
+    function buildMaturityPillHtml(rawRating) {
+        var clean = formatOfficialRating(rawRating);
+        if (!clean) {
+            return '';
+        }
+        var rawStr = String(rawRating || '').replace(/\s+/g, ' ').trim();
+        var titleAttr = (rawStr && rawStr.toUpperCase() !== clean.toUpperCase())
+            ? (' title="' + escapeHtml('Official rating: ' + rawStr) + '"')
+            : '';
+        return '<span class="streamflix-maturity-pill"' + titleAttr + ' aria-label="' + escapeHtml('Rated ' + clean) + '">' + escapeHtml(clean) + '</span>';
+    }
+
     function getItemLogoUrl(item, maxWidth) {
         if (!item || !item.ImageTags || !item.ImageTags.Logo) {
             return '';

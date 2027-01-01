@@ -1601,7 +1601,7 @@
                 },
                 top10: function () {
                     return d.top10Items.length > 0
-                        ? buildRowHtml('top10', rowTitle(getTop10RowTitle()), top10Cards(), { className: 'streamflix-row-top10', link: 'top10' })
+                        ? buildRowHtml('top10', rowTitle(getTop10RowTitle()), top10Cards(), { className: 'streamflix-row-top10' })
                         : '';
                 },
                 mylist: function () {

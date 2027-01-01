@@ -1035,9 +1035,17 @@
                     throw err;
                 });
             }
+            if (res.status === 204 || res.status === 205) {
+                return null;
+            }
             var ct = res.headers.get('content-type') || '';
             if (ct.indexOf('application/json') !== -1) {
-                return res.json().then(stampServerIdOnItems);
+                return res.text().then(function (txt) {
+                    if (!txt || !txt.trim()) {
+                        return null;
+                    }
+                    return stampServerIdOnItems(JSON.parse(txt));
+                });
             }
             return res.text();
         }, function (fetchErr) {
