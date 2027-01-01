@@ -1200,11 +1200,6 @@
                 hide: !d.collectionsItems.length && !(hasExplicitPillPrefs || hasServerHiddenBuiltIns)
             });
         }
-        // Top 10 already lives on Home and inside New & Popular -> Trending; keep top nav uncluttered unless New & Popular is hidden or user opted in
-        var showTop10Tab = !hiddenBuiltInMap.top10 && (Boolean(hiddenBuiltInMap.hot) || hasExplicitPillPrefs);
-        if (showTop10Tab) {
-            pills.push({ id: 'top10', label: sfT('nav_top10'), hide: !d.top10Items.length });
-        }
         if (!hiddenBuiltInMap.mylist) {
             pills.push({ id: 'mylist', label: sfT('nav_mylist'), hide: false });
         }
@@ -1418,7 +1413,6 @@
         }
         builtIns.push(
             { id: 'collections', label: sfT('nav_collections') },
-            { id: 'top10', label: sfT('nav_top10') },
             { id: 'mylist', label: sfT('nav_mylist') }
         );
 
@@ -1451,7 +1445,7 @@
             var pre = [];
             var post = [];
             builtIns.forEach(function (b) {
-                if (b.id === 'collections' || b.id === 'top10' || b.id === 'mylist') {
+                if (b.id === 'collections' || b.id === 'mylist') {
                     post.push(b.id);
                 } else {
                     pre.push(b.id);

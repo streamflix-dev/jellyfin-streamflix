@@ -51,7 +51,6 @@
                     { id: 'livetv', label: 'Live TV' },
                     { id: 'discover', label: 'Discover' },
                     { id: 'collections', label: 'Collections' },
-                    { id: 'top10', label: 'Top 10' },
                     { id: 'mylist', label: 'My List' }
                 ];
 
@@ -81,7 +80,7 @@
                             return /^[0-9a-f]{32}$/.test(norm) ? ('lib:' + norm) : '';
                         })
                         .filter(Boolean);
-                    var post = ['collections', 'top10', 'mylist'];
+                    var post = ['collections', 'mylist'];
                     return pre.concat(libs, post);
                 }
 

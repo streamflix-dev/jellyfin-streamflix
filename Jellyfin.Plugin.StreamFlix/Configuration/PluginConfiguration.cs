@@ -610,7 +610,7 @@ public class PluginConfiguration : BasePluginConfiguration
     public bool ShowLibrariesInNav { get; set; }
 
     /// <summary>
-    /// Gets or sets built-in navigation pill IDs hidden from the top navigation bar (<c>series</c>, <c>movies</c>, <c>collections</c>, <c>top10</c>, <c>mylist</c>).
+    /// Gets or sets built-in navigation pill IDs hidden from the top navigation bar (<c>series</c>, <c>movies</c>, <c>books</c>, <c>music</c>, <c>photos</c>, <c>hot</c>, <c>livetv</c>, <c>discover</c>, <c>collections</c>, <c>mylist</c>).
     /// </summary>
     public List<string> NavHiddenBuiltIns { get; set; }
 

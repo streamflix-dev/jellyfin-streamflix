@@ -244,6 +244,9 @@ export function runPasskeysAndWave1Checks() {
         assert.match(css02a, /\.streamflix-carousel-track\s*\{[^}]*overflow-y:\s*hidden/, '02a carousel track must lock overflow-y: hidden to prevent vertical scroll trapping');
         assert.match(css03a, /\.streamflix-carousel-track\s*\{[^}]*overflow-y:\s*hidden[^}]*scroll-snap-type:\s*none/, '03a desktop carousel track must disable erratic scroll-snap and vertical overflow');
         assert.ok(js09a.includes('if (track.scrollTop !== 0)'), '09a carousel scroll listener must keep vertical scrollTop locked at 0');
+        assert.doesNotMatch(cfgHtml, /data-nav-builtin="top10"/, 'Admin Console must not offer Top 10 as a standalone top-nav tab');
+        assert.doesNotMatch(cfgJs02, /id:\s*'top10'/, 'Admin nav order builder must omit Top 10 as a top-nav tab');
+        assert.doesNotMatch(js09a, /pills\.push\(\{\s*id:\s*'top10'/, 'Client top-nav bar must not render a standalone Top 10 tab');
     }
 
     console.log('[PASS] Passkeys & Wave 1 + Seerr Discover (#75) checks (error-code parity, Account Menu minimalism, Sign-In Gate/Settings/Admin wiring, Base64URL/secure-context VM, Discover hub/Spotlight/hero-isolation/per-ID chips, OfficialRating normalization, legacy CSS3 & ES5) verified');
