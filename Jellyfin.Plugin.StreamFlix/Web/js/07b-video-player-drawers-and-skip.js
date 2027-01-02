@@ -336,17 +336,34 @@
         var hasSeries = Boolean(it.Type === 'Episode' || it.SeriesId || isCurrentOsdEpisode());
         var chapters = getOsdItemChapters();
         var hasChapters = chapters.length >= 2;
-        osdState.drawerMode = hasSeries ? 'episodes' : 'chapters';
-        var seriesTitle = it.SeriesName || osdDisplayInfo().title || (hasSeries ? sfT('episodes') : sfT('chapters'));
+        var versions = (it && typeof getItemPlayableMediaSources === 'function') ? getItemPlayableMediaSources(it) : [];
+        var hasVersions = versions.length >= 2;
+        var drawerModes = [];
+        if (hasSeries) { drawerModes.push({ id: 'episodes', label: sfT('episodes') }); }
+        if (hasChapters) { drawerModes.push({ id: 'chapters', label: sfT('chapters') + ' (' + chapters.length + ')' }); }
+        if (hasVersions) { drawerModes.push({ id: 'versions', label: 'Versions (' + versions.length + ')' }); }
+        osdState.drawerMode = drawerModes.length ? drawerModes[0].id : (hasSeries ? 'episodes' : 'chapters');
+        var seriesTitle = it.SeriesName || osdDisplayInfo().title || (hasSeries ? sfT('episodes') : (hasChapters ? sfT('chapters') : 'Versions'));
         var curEpId = it.Id || '';
         var seriesId = it.SeriesId || '';
-        var kickerLabel = hasSeries && hasChapters
-            ? (sfT('episodes') + ' & ' + sfT('chapters'))
-            : (hasSeries ? 'Episodes & Seasons' : sfT('chapters'));
+        var kickerParts = [];
+        if (hasSeries) { kickerParts.push(drawerModes.length === 1 ? 'Episodes & Seasons' : sfT('episodes')); }
+        if (hasChapters) { kickerParts.push(sfT('chapters')); }
+        if (hasVersions) { kickerParts.push('Versions'); }
+        var kickerLabel = kickerParts.join(' · ') || sfT('chapters');
 
         var existing = document.getElementById('streamflix-osd-episodes');
         if (existing && existing.parentNode) {
             existing.parentNode.removeChild(existing);
+        }
+
+        var modeBarHtml = '';
+        if (drawerModes.length >= 2) {
+            modeBarHtml = '<div class="bfx-osd-drawer-mode-bar" id="streamflix-osd-drawer-mode">'
+                + drawerModes.map(function (dm) {
+                    return '<button type="button" class="bfx-osd-mode-pill' + (dm.id === osdState.drawerMode ? ' is-on' : '') + '" data-drawer-mode="' + escapeHtml(dm.id) + '">' + escapeHtml(dm.label) + '</button>';
+                }).join('')
+                + '</div>';
         }
 
         var wrap = document.createElement('div');
@@ -363,12 +380,7 @@
             + '    </div>'
             + '    <button type="button" class="bfx-osd-drawer-close" id="streamflix-osd-ep-close" title="Close" aria-label="Close">' + icon('close') + '</button>'
             + '  </div>'
-            + (hasSeries && hasChapters
-                ? ('<div class="bfx-osd-drawer-mode-bar" id="streamflix-osd-drawer-mode">'
-                    + '<button type="button" class="bfx-osd-mode-pill is-on" data-drawer-mode="episodes">' + escapeHtml(sfT('episodes')) + '</button>'
-                    + '<button type="button" class="bfx-osd-mode-pill" data-drawer-mode="chapters">' + escapeHtml(sfT('chapters')) + ' (' + chapters.length + ')</button>'
-                    + '</div>')
-                : '')
+            + modeBarHtml
             + '  <div class="bfx-osd-season-tabs" id="streamflix-osd-season-tabs"></div>'
             + '  <div class="bfx-osd-ep-list" id="streamflix-osd-ep-list">'
             + '    <div class="bfx-osd-ep-loading"><span class="streamflix-inline-spinner"></span><span>Loading…</span></div>'
@@ -382,6 +394,71 @@
         var listEl = wrap.querySelector('#streamflix-osd-ep-list');
         var tabsEl = wrap.querySelector('#streamflix-osd-season-tabs');
         var loadedEps = null;
+
+        function renderVersionsView() {
+            tabsEl.style.display = 'none';
+            if (!hasVersions) {
+                listEl.innerHTML = '<div class="bfx-osd-ep-empty">Only one version is available for this title.</div>';
+                return;
+            }
+            var activeMs = typeof getOsdActiveMediaSource === 'function' ? getOsdActiveMediaSource(it) : null;
+            var activeMsNorm = (activeMs && activeMs.Id) ? normalizeGuid(activeMs.Id) : '';
+            var entries = typeof buildMediaSourceDisplayList === 'function'
+                ? buildMediaSourceDisplayList(it, versions)
+                : versions.map(function (ms, idx) {
+                    return { id: String(ms.Id), source: ms, label: 'Version ' + (idx + 1), detailMeta: '', specs: null };
+                });
+            var entryById = Object.create(null);
+            listEl.innerHTML = entries.map(function (entry, idx) {
+                entryById[entry.id] = entry;
+                var isNow = activeMsNorm ? (normalizeGuid(entry.id) === activeMsNorm) : (idx === 0);
+                var rtText = (entry.specs && entry.specs.runTimeTicks > 0) ? formatRuntimeTicks(entry.specs.runTimeTicks).trim().replace(/ /g, '\u00a0') : '';
+                var metaLine = entry.detailMeta || '';
+                if (metaLine && metaLine.toLowerCase() === String(entry.label || '').toLowerCase()) {
+                    metaLine = '';
+                }
+                return ''
+                    + '<button type="button" class="bfx-osd-ep-card bfx-osd-ver-card' + (isNow ? ' is-current' : '') + '" data-ver-id="' + escapeHtml(entry.id) + '">'
+                    + '  <div class="bfx-osd-ch-badge bfx-osd-ver-ico" aria-hidden="true">' + icon('layers') + '</div>'
+                    + '  <div class="bfx-osd-ep-body">'
+                    + '    <div class="bfx-osd-ep-top bfx-osd-ver-top">'
+                    + '      <span class="bfx-osd-ep-name">' + escapeHtml(entry.label) + '</span>'
+                    + (isNow
+                        ? '<span class="bfx-osd-ver-badge">Playing</span>'
+                        : (rtText ? '<span class="bfx-osd-ep-dur">' + escapeHtml(rtText) + '</span>' : ''))
+                    + '    </div>'
+                    + (metaLine || (isNow && rtText)
+                        ? ('<div class="bfx-osd-ep-desc bfx-osd-ver-meta">' + escapeHtml([metaLine, isNow ? rtText : ''].filter(Boolean).join(' · ')) + '</div>')
+                        : '')
+                    + '  </div>'
+                    + '</button>';
+            }).join('');
+
+            Array.prototype.forEach.call(listEl.querySelectorAll('[data-ver-id]'), function (btn) {
+                btn.addEventListener('click', function () {
+                    var vid = btn.getAttribute('data-ver-id');
+                    var entry = entryById[vid];
+                    if (!entry || !entry.source) {
+                        return;
+                    }
+                    if (activeMsNorm && normalizeGuid(entry.id) === activeMsNorm) {
+                        closeOsdEpisodesDrawer();
+                        if (osdState.video && osdState.video.paused) {
+                            try { osdState.video.play(); } catch (eVp) {}
+                        }
+                        return;
+                    }
+                    switchOsdMediaSource(it, entry.source);
+                });
+            });
+            var curVerCard = listEl.querySelector('.bfx-osd-ver-card.is-current');
+            if (isTvOrDpadActive()) {
+                var focusVer = curVerCard || listEl.querySelector('.bfx-osd-ver-card');
+                if (focusVer) {
+                    try { focusVer.focus({ preventScroll: true }); } catch (eVf) {}
+                }
+            }
+        }
 
         function renderChaptersView() {
             tabsEl.style.display = 'none';
@@ -438,15 +515,21 @@
         }
 
         var modeBar = wrap.querySelector('#streamflix-osd-drawer-mode');
+        var syncModeBarActivePill = function () {
+            if (!modeBar) { return; }
+            Array.prototype.forEach.call(modeBar.querySelectorAll('[data-drawer-mode]'), function (b) {
+                b.classList.toggle('is-on', b.getAttribute('data-drawer-mode') === osdState.drawerMode);
+            });
+        };
         if (modeBar) {
             Array.prototype.forEach.call(modeBar.querySelectorAll('[data-drawer-mode]'), function (mb) {
                 mb.addEventListener('click', function () {
                     osdState.drawerMode = mb.getAttribute('data-drawer-mode') || 'episodes';
-                    Array.prototype.forEach.call(modeBar.querySelectorAll('[data-drawer-mode]'), function (b) {
-                        b.classList.toggle('is-on', b.getAttribute('data-drawer-mode') === osdState.drawerMode);
-                    });
+                    syncModeBarActivePill();
                     if (osdState.drawerMode === 'chapters') {
                         safeRenderBoundary('osd:chapters-drawer', renderChaptersView);
+                    } else if (osdState.drawerMode === 'versions') {
+                        safeRenderBoundary('osd:versions-drawer', renderVersionsView);
                     } else if (loadedEps && typeof loadedEps.__renderEpisodes === 'function') {
                         safeRenderBoundary('osd:episodes-drawer', loadedEps.__renderEpisodes);
                     }
@@ -455,7 +538,11 @@
         }
 
         if (!hasSeries) {
-            safeRenderBoundary('osd:chapters-drawer', renderChaptersView);
+            if (osdState.drawerMode === 'versions') {
+                safeRenderBoundary('osd:versions-drawer', renderVersionsView);
+            } else {
+                safeRenderBoundary('osd:chapters-drawer', renderChaptersView);
+            }
             return;
         }
 
@@ -464,9 +551,26 @@
                 return;
             }
             if (!eps.length) {
+                if (osdState.drawerMode === 'versions' && hasVersions) {
+                    syncModeBarActivePill();
+                    safeRenderBoundary('osd:versions-drawer', renderVersionsView);
+                    return;
+                }
+                if (osdState.drawerMode === 'chapters' && hasChapters) {
+                    syncModeBarActivePill();
+                    safeRenderBoundary('osd:chapters-drawer', renderChaptersView);
+                    return;
+                }
                 if (hasChapters) {
                     osdState.drawerMode = 'chapters';
+                    syncModeBarActivePill();
                     safeRenderBoundary('osd:chapters-drawer', renderChaptersView);
+                    return;
+                }
+                if (hasVersions) {
+                    osdState.drawerMode = 'versions';
+                    syncModeBarActivePill();
+                    safeRenderBoundary('osd:versions-drawer', renderVersionsView);
                     return;
                 }
                 listEl.innerHTML = '<div class="bfx-osd-ep-empty">No other episodes found for this series.</div>';
@@ -563,6 +667,8 @@
             loadedEps = { __renderEpisodes: renderDrawerSeason };
             if (osdState.drawerMode === 'chapters') {
                 safeRenderBoundary('osd:chapters-drawer', renderChaptersView);
+            } else if (osdState.drawerMode === 'versions') {
+                safeRenderBoundary('osd:versions-drawer', renderVersionsView);
             } else {
                 safeRenderBoundary('osd:episodes-drawer', renderDrawerSeason);
             }
@@ -1310,6 +1416,12 @@
             }
         }
         osdState.lastSwitchedEpisodeId = '';
+        osdState.lastSwitchedMediaSourceId = '';
+        osdState.switchingMediaSourceAt = 0;
+        osdState.switchingMediaSourceId = '';
+        osdState.versionSwitchSeq = 0;
+        osdState.lastVideoLoadStartAt = 0;
+        osdState.pendingVersionSeek = null;
         osdState.episodesCache = {};
         osdState.nextEpisode = null;
         osdState.nextMovieRec = null;

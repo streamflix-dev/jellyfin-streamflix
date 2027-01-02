@@ -106,21 +106,26 @@
         if (!pending || !pending.itemId || (pending.expiresAt && Date.now() > pending.expiresAt)) {
             return result;
         }
-        if (pending.audioIndex === null && pending.subtitleIndex === null) {
+        var hasMs = typeof pending.mediaSourceId === 'string' && pending.mediaSourceId.length > 0;
+        var hasA = typeof pending.audioIndex === 'number' && isFinite(pending.audioIndex);
+        var hasS = typeof pending.subtitleIndex === 'number' && isFinite(pending.subtitleIndex);
+        if (!hasMs && !hasA && !hasS) {
             return result;
         }
         try {
             var u = resolveHttpUrl(urlStr);
             var m = (u.pathname || '').match(/\/items\/([a-f0-9-]+)\/playbackinfo$/i);
-            if (!m || normalizeGuid(m[1]) !== pending.itemId) {
-                return result;
-            }
-            var hasA = typeof pending.audioIndex === 'number' && isFinite(pending.audioIndex);
-            var hasS = typeof pending.subtitleIndex === 'number' && isFinite(pending.subtitleIndex);
-            if (!hasA && !hasS) {
+            var reqItemNorm = (m && m[1]) ? normalizeGuid(m[1]) : '';
+            var pendingMsNorm = hasMs ? normalizeGuid(pending.mediaSourceId) : '';
+            if (!reqItemNorm || (reqItemNorm !== pending.itemId && (!pendingMsNorm || reqItemNorm !== pendingMsNorm))) {
                 return result;
             }
             var changedUrl = false;
+            if (hasMs) {
+                deleteSearchParamCI(u.searchParams, 'mediasourceid');
+                u.searchParams.set('MediaSourceId', pending.mediaSourceId);
+                changedUrl = true;
+            }
             if (hasA) {
                 deleteSearchParamCI(u.searchParams, 'audiostreamindex');
                 u.searchParams.set('AudioStreamIndex', String(pending.audioIndex));
@@ -140,10 +145,22 @@
             if (trimmedBody && trimmedBody.charAt(0) === '{') {
                 var parsed = JSON.parse(trimmedBody);
                 if (parsed && typeof parsed === 'object') {
+                    if (hasMs) {
+                        if (Object.prototype.hasOwnProperty.call(parsed, 'mediaSourceId')) {
+                            delete parsed.mediaSourceId;
+                        }
+                        parsed.MediaSourceId = pending.mediaSourceId;
+                    }
                     if (hasA) {
+                        if (Object.prototype.hasOwnProperty.call(parsed, 'audioStreamIndex')) {
+                            delete parsed.audioStreamIndex;
+                        }
                         parsed.AudioStreamIndex = pending.audioIndex;
                     }
                     if (hasS) {
+                        if (Object.prototype.hasOwnProperty.call(parsed, 'subtitleStreamIndex')) {
+                            delete parsed.subtitleStreamIndex;
+                        }
                         parsed.SubtitleStreamIndex = pending.subtitleIndex;
                     }
                     result.body = JSON.stringify(parsed);

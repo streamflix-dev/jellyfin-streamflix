@@ -256,7 +256,7 @@
 
     function mergeUniqueMediaItems(primaryList, secondaryList) {
         var out = [];
-        var seen = {};
+        var seen = Object.create(null);
         var pushList = function (arr) {
             if (!Array.isArray(arr)) {
                 return;
@@ -1522,38 +1522,40 @@
         return c === 'mjpeg' || c === 'png' || c === 'webp' || c === 'bmp' || c === 'gif';
     }
 
-    function extractItemMediaSpecs(item, skipCache) {
-        var empty = { res: '', hdr: '', audio: '', videoCodec: '', channels: 0, hasSubtitles: false };
-        if (!item) {
-            return empty;
-        }
-        var streams = (Array.isArray(item.MediaStreams) && item.MediaStreams.length)
-            ? item.MediaStreams
-            : ((Array.isArray(item.MediaSources) && item.MediaSources[0] && Array.isArray(item.MediaSources[0].MediaStreams))
-                ? item.MediaSources[0].MediaStreams
-                : null);
+    function formatShortVideoCodec(rawCodec) {
+        var up = String(rawCodec || '').trim().toUpperCase();
+        if (!up) { return ''; }
+        if (up === 'HEVC' || up === 'H265' || up === 'H.265' || up === 'X265') { return 'HEVC'; }
+        if (up === 'H264' || up === 'H.264' || up === 'AVC' || up === 'X264') { return 'H.264'; }
+        if (up === 'AV1') { return 'AV1'; }
+        if (up === 'VP9') { return 'VP9'; }
+        if (up === 'VP8') { return 'VP8'; }
+        if (up === 'VC1' || up === 'VC-1') { return 'VC-1'; }
+        if (up === 'MPEG2VIDEO' || up === 'MPEG2' || up === 'MPEG-2') { return 'MPEG-2'; }
+        if (up === 'MPEG4') { return 'MPEG-4'; }
+        return up.length <= 10 ? up : '';
+    }
 
-        if (!streams || !streams.length) {
-            var pre = item.MediaSpecs || item.mediaSpecs;
-            if (!pre && !skipCache && item.Id && state.itemCache) {
-                var normId = typeof normalizeGuid === 'function' ? normalizeGuid(item.Id) : '';
-                var cDirect = state.itemCache[item.Id];
-                var cNorm = normId ? state.itemCache[normId] : null;
-                var cachedIt = (cDirect && cDirect !== item) ? cDirect : ((cNorm && cNorm !== item) ? cNorm : null);
-                if (cachedIt) {
-                    return extractItemMediaSpecs(cachedIt, true);
-                }
-            }
-            if (pre && typeof pre === 'object') {
-                return {
-                    res: String(pre.res || pre.Res || ''),
-                    hdr: String(pre.hdr || pre.Hdr || ''),
-                    audio: String(pre.audio || pre.Audio || ''),
-                    videoCodec: '',
-                    channels: 0,
-                    hasSubtitles: false
-                };
-            }
+    function formatFriendlyAudioBadge(audioCode) {
+        if (audioCode === 'ATMOS') { return 'Atmos'; }
+        if (audioCode === 'TRUEHD') { return 'TrueHD'; }
+        return audioCode || '';
+    }
+
+    function extractMediaStreamsSpecs(streams, fallbackWidth, fallbackHeight) {
+        var empty = {
+            res: '',
+            resShort: '',
+            hdr: '',
+            audio: '',
+            audioShort: '',
+            videoCodec: '',
+            codecShort: '',
+            channels: 0,
+            hasSubtitles: false,
+            videoBitrate: 0
+        };
+        if (!Array.isArray(streams) || !streams.length) {
             return empty;
         }
 
@@ -1609,20 +1611,32 @@
         }
 
         var resLabel = '';
+        var resShort = '';
         var hdrLabel = '';
         var videoCodec = '';
+        var videoBitrate = 0;
         if (primaryVideo) {
-            var vw = Number(primaryVideo.Width) || Number(item.Width) || 0;
-            var vh = Number(primaryVideo.Height) || Number(item.Height) || 0;
+            var vw = Number(primaryVideo.Width) || Number(fallbackWidth) || 0;
+            var vh = Number(primaryVideo.Height) || Number(fallbackHeight) || 0;
             var vTitleUp = (String(primaryVideo.DisplayTitle || '') + ' ' + String(primaryVideo.Title || '')).toUpperCase();
             if (vw >= 7200 || vh >= 4200 || vTitleUp.indexOf('8K') !== -1 || vTitleUp.indexOf('4320P') !== -1) {
                 resLabel = '8K';
+                resShort = '8K';
             } else if (vw >= 3800 || vh >= 2100 || vTitleUp.indexOf('4K') !== -1 || vTitleUp.indexOf('2160P') !== -1) {
                 resLabel = '4K';
+                resShort = '4K';
             } else if (vw >= 2500 || vh >= 1400 || vTitleUp.indexOf('1440P') !== -1) {
                 resLabel = '1440p';
-            } else if (vw >= 1900 || vh >= 1040 || vTitleUp.indexOf('1080P') !== -1) {
+                resShort = '1440p';
+            } else if (vw >= 1900 || vh >= 1040 || vTitleUp.indexOf('1080P') !== -1 || vTitleUp.indexOf('1080I') !== -1) {
                 resLabel = 'HD';
+                resShort = '1080p';
+            } else if (vw >= 1200 || vh >= 700 || vTitleUp.indexOf('720P') !== -1) {
+                resShort = '720p';
+            } else if (vw >= 600 || vh >= 440 || vTitleUp.indexOf('576P') !== -1 || vTitleUp.indexOf('480P') !== -1) {
+                resShort = (vh >= 540 || vTitleUp.indexOf('576P') !== -1) ? '576p' : '480p';
+            } else if (vw > 0 || vh > 0) {
+                resShort = 'SD';
             }
             var rangeUp = (String(primaryVideo.VideoRangeType || '') + ' ' + String(primaryVideo.VideoRange || '') + ' ' + String(primaryVideo.VideoDoViTitle || '') + ' ' + vTitleUp).toUpperCase();
             if ((Number(primaryVideo.DvProfile) || 0) > 0 || Boolean(primaryVideo.VideoDoViTitle) || rangeUp.indexOf('DOVI') !== -1 || rangeUp.indexOf('DOLBY VISION') !== -1) {
@@ -1637,16 +1651,922 @@
                 hdrLabel = 'HDR';
             }
             videoCodec = String(primaryVideo.Codec || '').toUpperCase();
+            videoBitrate = Number(primaryVideo.BitRate) || 0;
         }
 
         return {
             res: resLabel,
+            resShort: resShort,
             hdr: hdrLabel,
             audio: audioLabel,
+            audioShort: formatFriendlyAudioBadge(audioLabel),
             videoCodec: videoCodec,
+            codecShort: formatShortVideoCodec(videoCodec),
             channels: maxChannels,
-            hasSubtitles: hasSubtitles
+            hasSubtitles: hasSubtitles,
+            videoBitrate: videoBitrate
         };
+    }
+
+    function extractItemMediaSpecs(item, skipCache) {
+        var empty = { res: '', hdr: '', audio: '', videoCodec: '', channels: 0, hasSubtitles: false };
+        if (!item) {
+            return empty;
+        }
+        var streams = (Array.isArray(item.MediaStreams) && item.MediaStreams.length)
+            ? item.MediaStreams
+            : ((Array.isArray(item.MediaSources) && item.MediaSources[0] && Array.isArray(item.MediaSources[0].MediaStreams))
+                ? item.MediaSources[0].MediaStreams
+                : null);
+
+        if (!streams || !streams.length) {
+            var pre = item.MediaSpecs || item.mediaSpecs;
+            if (!pre && !skipCache && item.Id && state.itemCache) {
+                var normId = typeof normalizeGuid === 'function' ? normalizeGuid(item.Id) : '';
+                var cDirect = state.itemCache[item.Id];
+                var cNorm = normId ? state.itemCache[normId] : null;
+                var cachedIt = (cDirect && cDirect !== item) ? cDirect : ((cNorm && cNorm !== item) ? cNorm : null);
+                if (cachedIt) {
+                    return extractItemMediaSpecs(cachedIt, true);
+                }
+            }
+            if (pre && typeof pre === 'object') {
+                return {
+                    res: String(pre.res || pre.Res || ''),
+                    hdr: String(pre.hdr || pre.Hdr || ''),
+                    audio: String(pre.audio || pre.Audio || ''),
+                    videoCodec: '',
+                    channels: 0,
+                    hasSubtitles: false
+                };
+            }
+            return empty;
+        }
+
+        var parsed = extractMediaStreamsSpecs(streams, item.Width, item.Height);
+        return {
+            res: parsed.res,
+            hdr: parsed.hdr,
+            audio: parsed.audio,
+            videoCodec: parsed.videoCodec,
+            channels: parsed.channels,
+            hasSubtitles: parsed.hasSubtitles
+        };
+    }
+
+    /* ---------- Multi-Version / Edition Picker Formatter (Strict ES5, O(N) ReDoS-Safe) ---------- */
+    var MEDIA_FILE_EXT_RE = /\.(?:mkv|mp4|m4v|avi|mov|wmv|ts|m2ts|mts|webm|flv|iso|strm|mpg|mpeg|vob|ogm|ogv|divx|asf|rmvb|3gp)$/i;
+    var MEDIA_EDITION_PHRASE_SET = {
+        "director's cut": true, 'directors cut': true, 'final cut': true,
+        'extended edition': true, 'extended cut': true, 'extended': true,
+        'theatrical cut': true, 'theatrical edition': true, 'theatrical': true,
+        'unrated cut': true, 'unrated edition': true, 'unrated': true,
+        'uncut': true, 'uncensored': true,
+        'special edition': true, "collector's edition": true, 'collectors edition': true,
+        'anniversary edition': true, 'ultimate edition': true, 'ultimate cut': true,
+        'criterion collection': true, 'criterion': true,
+        'remastered': true, 'restored': true, 'redux': true,
+        'assembly cut': true, 'workprint': true, 'alternate cut': true, 'alternate ending': true,
+        'rogue cut': true, 'fan edit': true, 'superfan': true, 'despecialized': true, 'recut': true,
+        'imax': true, 'imax enhanced': true, 'open matte': true,
+        'black & chrome': true, 'black and chrome': true, 'black and white': true, 'b&w': true, 'noir': true, 'colorized': true,
+        '3d': true, 'hsbs': true, 'hou': true, 'sbs': true, 'half sbs': true, 'half ou': true, 'half-sbs': true, 'half-ou': true,
+        'r-rated': true, 'pg-13': true, 'tv cut': true, 'broadcast': true, 'syndicated': true,
+        'censored': true, 'dual audio': true, 'dub': true, 'dubbed': true, 'sub': true, 'subbed': true,
+        'hybrid': true, 'commentary': true
+    };
+    var MEDIA_TECH_TOKEN_SET = {
+        '4320p': true, '2160p': true, '1440p': true, '1080p': true, '1080i': true, '720p': true, '576p': true, '480p': true, '360p': true,
+        '8k': true, '4k': true, '2k': true, 'uhd': true, 'fhd': true, 'hd': true, 'sd': true, 'qhd': true,
+        'bluray': true, 'blu-ray': true, 'bdrip': true, 'brrip': true, 'bdremux': true, 'remux': true,
+        'web-dl': true, 'webdl': true, 'webrip': true, 'web': true, 'hdtv': true, 'pdtv': true,
+        'dvdrip': true, 'dvd': true, 'dvdremux': true, 'uhdrip': true, 'hdrip': true, 'telesync': true,
+        'amzn': true, 'nf': true, 'dsnp': true, 'atvp': true, 'hmax': true, 'hulu': true, 'pcok': true, 'pmtp': true, 'itunes': true, 'vudu': true,
+        'hdr': true, 'hdr10': true, 'hdr10+': true, 'hdr10plus': true, 'hlg': true, 'dv': true, 'dovi': true, 'dolby': true, 'vision': true,
+        '10bit': true, '8bit': true, '12bit': true, 'bt2020': true,
+        'hevc': true, 'h.265': true, 'h265': true, 'x265': true, 'h.264': true, 'h264': true, 'x264': true,
+        'avc': true, 'av1': true, 'vp9': true, 'vc-1': true, 'vc1': true, 'mpeg2': true, 'mpeg-2': true, 'mpeg4': true, 'xvid': true, 'divx': true,
+        'atmos': true, 'truehd': true, 'dts': true, 'dts-hd': true, 'dtshd': true, 'dts-ma': true, 'dts:x': true, 'dts-x': true, 'dtsx': true,
+        'ddp': true, 'ddp5.1': true, 'ddp7.1': true, 'ddp2.0': true, 'dd+': true, 'dd5.1': true, 'dd2.0': true, 'dd': true,
+        'ac3': true, 'eac3': true, 'aac': true, 'aac2.0': true, 'aac5.1': true, 'flac': true, 'lpcm': true, 'pcm': true, 'opus': true, 'mp3': true,
+        '5.1': true, '7.1': true, '2.0': true, '2.1': true, '1.0': true, '6ch': true, '8ch': true, '2ch': true, 'ma': true, 'hra': true,
+        'proper': true, 'repack': true, 'rerip': true, 'internal': true, 'multi': true, 'readnfo': true, 'nfofix': true, 'syncfix': true
+    };
+    var MEDIA_NON_GROUP_SUFFIX_SET = {
+        'hd': true, 'dl': true, 'ray': true, 'cut': true, 'edition': true, 'x': true, 'ma': true,
+        '10': true, '264': true, '265': true, '3d': true, '13': true, 'rated': true, 'sbs': true, 'ou': true,
+        '1': true, '2': true, 'plus': true, 'vision': true, 'atmos': true, 'hdr': true, 'dv': true
+    };
+
+    function isSafeMediaSourceId(id) {
+        var s = String(id || '').trim();
+        return Boolean(s && s.length <= 128 && /^[a-zA-Z0-9_.:-]+$/.test(s));
+    }
+
+    function getItemPlayableMediaSources(item) {
+        if (!item || !Array.isArray(item.MediaSources) || !item.MediaSources.length) {
+            return [];
+        }
+        var out = [];
+        var seen = Object.create(null);
+        for (var i = 0; i < item.MediaSources.length; i++) {
+            var ms = item.MediaSources[i];
+            if (!ms || typeof ms !== 'object') {
+                continue;
+            }
+            if (ms.Type === 'Placeholder' || ms.Type === 2) {
+                continue;
+            }
+            var rawId = typeof ms.Id === 'string' ? ms.Id.trim() : (ms.Id != null ? String(ms.Id).trim() : '');
+            if (!isSafeMediaSourceId(rawId)) {
+                continue;
+            }
+            var key = typeof normalizeGuid === 'function' ? normalizeGuid(rawId) : rawId.toLowerCase();
+            if (!key || seen[key]) {
+                continue;
+            }
+            seen[key] = true;
+            out.push(ms);
+        }
+        return out;
+    }
+
+    function resolveActiveMediaSource(item, mediaSourceId) {
+        var sources = getItemPlayableMediaSources(item);
+        if (!sources.length) {
+            return null;
+        }
+        var want = typeof mediaSourceId === 'string' ? mediaSourceId.trim() : '';
+        if (want) {
+            var wantKey = typeof normalizeGuid === 'function' ? normalizeGuid(want) : want.toLowerCase();
+            for (var i = 0; i < sources.length; i++) {
+                var sid = String(sources[i].Id || '').trim();
+                var sKey = typeof normalizeGuid === 'function' ? normalizeGuid(sid) : sid.toLowerCase();
+                if (sKey === wantKey) {
+                    return sources[i];
+                }
+            }
+        }
+        return sources[0];
+    }
+
+    function formatMediaSourceBitrate(bps) {
+        var n = Number(bps);
+        if (!isFinite(n) || n <= 0) {
+            return '';
+        }
+        if (n >= 1000000) {
+            var mbps = n / 1000000;
+            return (mbps >= 10 ? String(Math.round(mbps)) : mbps.toFixed(1).replace(/\.0$/, '')) + ' Mbps';
+        }
+        if (n >= 1000) {
+            return String(Math.round(n / 1000)) + ' kbps';
+        }
+        return '';
+    }
+
+    function formatMediaSourceSize(bytes) {
+        var n = Number(bytes);
+        if (!isFinite(n) || n <= 0) {
+            return '';
+        }
+        var gb = n / 1073741824;
+        if (gb >= 1) {
+            return (gb >= 10 ? String(Math.round(gb)) : gb.toFixed(1).replace(/\.0$/, '')) + ' GB';
+        }
+        var mb = n / 1048576;
+        if (mb >= 1) {
+            return String(Math.round(mb)) + ' MB';
+        }
+        return '';
+    }
+
+    function extractMediaSourceSpecs(source, item) {
+        var streams = (source && Array.isArray(source.MediaStreams) && source.MediaStreams.length)
+            ? source.MediaStreams
+            : [];
+        var base = extractMediaStreamsSpecs(streams, item && item.Width, item && item.Height);
+        var bitrate = (source && Number(source.Bitrate) > 0) ? Number(source.Bitrate) : (base.videoBitrate || 0);
+        var sizeBytes = (source && Number(source.Size) > 0) ? Number(source.Size) : 0;
+        var containerRaw = (source && typeof source.Container === 'string') ? source.Container.trim().split(',')[0].trim().toUpperCase() : '';
+        return {
+            res: base.res,
+            resShort: base.resShort,
+            hdr: base.hdr,
+            audio: base.audio,
+            audioShort: base.audioShort,
+            videoCodec: base.videoCodec,
+            codecShort: base.codecShort,
+            channels: base.channels,
+            hasSubtitles: base.hasSubtitles,
+            bitrate: bitrate,
+            bitrateLabel: formatMediaSourceBitrate(bitrate),
+            sizeLabel: formatMediaSourceSize(sizeBytes),
+            container: (containerRaw && containerRaw.length <= 8) ? containerRaw : '',
+            runTimeTicks: (source && Number(source.RunTimeTicks) > 0) ? Number(source.RunTimeTicks) : ((item && Number(item.RunTimeTicks) > 0) ? Number(item.RunTimeTicks) : 0)
+        };
+    }
+
+    function isMediaTitleSepChar(ch) {
+        return ch === ' ' || ch === '\t' || ch === '.' || ch === '_' || ch === '-'
+            || ch === ':' || ch === "'" || ch === '\u2019' || ch === '"' || ch === ','
+            || ch === '!' || ch === '?' || ch === '&' || ch === '/' || ch === '\u2013' || ch === '\u2014';
+    }
+
+    function isMediaAlphaNumChar(ch) {
+        if (!ch) { return false; }
+        var code = ch.charCodeAt(0);
+        return (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code >= 128;
+    }
+
+    function extractSafeMediaSourceBasename(raw, alwaysStripPath) {
+        var s = String(raw || '').trim();
+        if (!s) {
+            return '';
+        }
+        var hasBackslash = s.indexOf('\\') !== -1;
+        var isSchemeUri = /^[a-zA-Z][a-zA-Z0-9+.-]{1,12}:\/\//.test(s);
+        var startsLikePath = s.charAt(0) === '/' || s.indexOf('~/') === 0 || s.indexOf('./') === 0 || s.indexOf('../') === 0
+            || /^[a-zA-Z]:\//.test(s) || isSchemeUri;
+        var looksLikeRelPath = false;
+        if (!alwaysStripPath && !hasBackslash && !startsLikePath && s.indexOf('/') !== -1) {
+            var slashCount = 0;
+            var hasUnspacedSlash = false;
+            for (var i = 0; i < s.length; i++) {
+                if (s.charAt(i) === '/') {
+                    slashCount++;
+                    var prev = i > 0 ? s.charAt(i - 1) : ' ';
+                    var next = i + 1 < s.length ? s.charAt(i + 1) : ' ';
+                    if (prev !== ' ' && next !== ' ') {
+                        hasUnspacedSlash = true;
+                    }
+                }
+            }
+            if (hasUnspacedSlash && (slashCount >= 2 || MEDIA_FILE_EXT_RE.test(s))) {
+                looksLikeRelPath = true;
+            }
+        }
+        if (alwaysStripPath || isSchemeUri) {
+            var qIdx = s.indexOf('?');
+            var hIdx = s.indexOf('#');
+            var cutIdx = -1;
+            if (qIdx >= 0 && hIdx >= 0) {
+                cutIdx = Math.min(qIdx, hIdx);
+            } else if (qIdx >= 0) {
+                cutIdx = qIdx;
+            } else if (hIdx >= 0) {
+                cutIdx = hIdx;
+            }
+            if (cutIdx >= 0) {
+                s = s.slice(0, cutIdx);
+            }
+        }
+        if (alwaysStripPath || hasBackslash || startsLikePath || looksLikeRelPath) {
+            var lastSep = Math.max(s.lastIndexOf('/'), s.lastIndexOf('\\'));
+            if (lastSep >= 0) {
+                s = s.slice(lastSep + 1);
+            }
+        }
+        if (s.length > 512) {
+            s = s.slice(0, 512);
+        }
+        s = s.replace(MEDIA_FILE_EXT_RE, '').trim();
+        return s;
+    }
+
+    function scanMediaBracketSegments(str) {
+        var pairs = { '{': '}', '[': ']', '(': ')' };
+        var segs = [];
+        var i = 0;
+        var len = str.length;
+        while (i < len) {
+            var ch = str.charAt(i);
+            var closeCh = pairs[ch];
+            if (closeCh) {
+                var depth = 1;
+                var j = i + 1;
+                while (j < len && depth > 0) {
+                    var c = str.charAt(j);
+                    if (c === ch) {
+                        depth++;
+                    } else if (c === closeCh) {
+                        depth--;
+                    }
+                    j++;
+                }
+                if (depth === 0) {
+                    segs.push({
+                        open: ch,
+                        close: closeCh,
+                        start: i,
+                        end: j,
+                        inner: str.slice(i + 1, j - 1).trim()
+                    });
+                    i = j;
+                    continue;
+                }
+            }
+            i++;
+        }
+        return segs;
+    }
+
+    function stripMediaLeadingSeparators(str) {
+        var i = 0;
+        while (i < str.length) {
+            var ch = str.charAt(i);
+            if (ch === ' ' || ch === '\t' || ch === '.' || ch === '_' || ch === '-' || ch === ':' || ch === '\u2013' || ch === '\u2014') {
+                i++;
+            } else {
+                break;
+            }
+        }
+        return str.slice(i);
+    }
+
+    function stripMediaExactTitlePrefix(str, title) {
+        var t = String(title || '').trim();
+        if (!str || !t) {
+            return null;
+        }
+        var si = 0;
+        var ti = 0;
+        var matchedChars = 0;
+        while (ti < t.length) {
+            var tc = t.charAt(ti);
+            if (isMediaTitleSepChar(tc)) {
+                ti++;
+                continue;
+            }
+            while (si < str.length && isMediaTitleSepChar(str.charAt(si))) {
+                si++;
+            }
+            if (si >= str.length) {
+                return null;
+            }
+            if (str.charAt(si).toLowerCase() !== tc.toLowerCase()) {
+                return null;
+            }
+            si++;
+            ti++;
+            matchedChars++;
+        }
+        if (matchedChars === 0) {
+            return null;
+        }
+        if (si < str.length && isMediaAlphaNumChar(str.charAt(si))) {
+            return null;
+        }
+        return str.slice(si);
+    }
+
+    function stripMediaLeadingYear(str, expectedYear) {
+        var trimmed = stripMediaLeadingSeparators(str);
+        var expStr = expectedYear ? String(expectedYear) : '';
+        var mParen = trimmed.match(/^[\(\[]((?:19|20)\d{2})[\)\]]/);
+        if (mParen) {
+            return stripMediaLeadingSeparators(trimmed.slice(mParen[0].length));
+        }
+        var mBare = trimmed.match(/^((?:19|20)\d{2})(?=[^0-9]|$)/);
+        if (mBare && (!expStr || mBare[1] === expStr || trimmed.length > 4)) {
+            var afterBare = trimmed.slice(4);
+            if (!afterBare || !isMediaAlphaNumChar(afterBare.charAt(0))) {
+                return stripMediaLeadingSeparators(afterBare);
+            }
+        }
+        return trimmed;
+    }
+
+    function stripMediaTitleAndYearPrefix(raw, item) {
+        var s = String(raw || '').trim();
+        if (!s) {
+            return '';
+        }
+        var matchedTitle = false;
+        if (item && typeof item === 'object') {
+            if (item.Type === 'Episode') {
+                if (item.SeriesName) {
+                    var afterSeries = stripMediaExactTitlePrefix(s, item.SeriesName);
+                    if (afterSeries !== null) {
+                        matchedTitle = true;
+                        s = stripMediaLeadingYear(afterSeries, item.ProductionYear);
+                    }
+                }
+                var epCodeMatch = s.match(/^(?:s\d{1,3}e\d{1,3}(?:[-e]\d{1,3})?|\d{1,2}x\d{1,3})(?=[^a-z0-9]|$)/i);
+                if (epCodeMatch) {
+                    matchedTitle = true;
+                    s = stripMediaLeadingSeparators(s.slice(epCodeMatch[0].length));
+                }
+                if (item.Name) {
+                    var afterEpName = stripMediaExactTitlePrefix(s, item.Name);
+                    if (afterEpName !== null) {
+                        matchedTitle = true;
+                        s = stripMediaLeadingSeparators(afterEpName);
+                    }
+                }
+            } else {
+                var candidates = [];
+                if (item.Name) { candidates.push(item.Name); }
+                if (item.OriginalTitle && item.OriginalTitle !== item.Name) { candidates.push(item.OriginalTitle); }
+                for (var c = 0; c < candidates.length; c++) {
+                    var afterTitle = stripMediaExactTitlePrefix(s, candidates[c]);
+                    if (afterTitle !== null) {
+                        matchedTitle = true;
+                        s = stripMediaLeadingYear(afterTitle, item.ProductionYear);
+                        break;
+                    }
+                }
+            }
+        }
+        if (!matchedTitle) {
+            var genericYearDash = s.match(/^[^()\[\]{}]{1,140}\((?:19|20)\d{2}\)\s*[-–—]\s*(.+)$/);
+            if (genericYearDash && genericYearDash[1]) {
+                s = genericYearDash[1].trim();
+            } else if (!item) {
+                var genericYearDot = s.match(/^[^()\[\]{}]{1,140}[\s._](?:19|20)\d{2}[\s._]+(.+)$/);
+                if (genericYearDot && genericYearDot[1]) {
+                    s = genericYearDot[1].trim();
+                }
+            }
+        }
+        return stripMediaLeadingSeparators(s).replace(/[\s._\-:–—]+$/, '').trim();
+    }
+
+    function normalizeMediaSpacedText(str) {
+        var s = String(str || '').replace(/_/g, ' ').trim();
+        if (!s) {
+            return '';
+        }
+        // Preserve decimals in channel counts (5.1, 7.1, 2.0) and H.264/H.265 while splitting dot-delimited stems
+        var out = '';
+        for (var i = 0; i < s.length; i++) {
+            var ch = s.charAt(i);
+            if (ch === '.') {
+                var prev = i > 0 ? s.charAt(i - 1) : '';
+                var next = i + 1 < s.length ? s.charAt(i + 1) : '';
+                var keepDot = (prev >= '0' && prev <= '9' && next >= '0' && next <= '9')
+                    || ((prev === 'H' || prev === 'h') && (s.slice(i + 1, i + 4) === '264' || s.slice(i + 1, i + 4) === '265'));
+                out += keepDot ? '.' : ' ';
+            } else {
+                out += ch;
+            }
+        }
+        return out.replace(/\s+/g, ' ').trim();
+    }
+
+    function detectMediaSourceTag(rawText) {
+        var up = String(rawText || '').toUpperCase();
+        if (!up) { return ''; }
+        if (/\b(?:BD)?REMUX\b/.test(up)) { return 'Remux'; }
+        if (/\bWEB[\s._-]?DL\b/.test(up)) { return 'WEB-DL'; }
+        if (/\bWEBRIP\b/.test(up)) { return 'WEBRip'; }
+        if (/\b(?:BLU[\s._-]?RAY|BDRIP|BRRIP)\b/.test(up)) { return 'Blu-Ray'; }
+        if (/\bHDTV\b/.test(up)) { return 'HDTV'; }
+        if (/\bDVD(?:RIP)?\b/.test(up)) { return 'DVD'; }
+        return '';
+    }
+
+    function isKnownMediaEditionPhrase(text) {
+        var clean = normalizeMediaSpacedText(text).toLowerCase();
+        if (!clean) { return false; }
+        if (Object.prototype.hasOwnProperty.call(MEDIA_EDITION_PHRASE_SET, clean)) {
+            return true;
+        }
+        if (/^\d{1,3}(?:st|nd|rd|th)\s+anniversary(?:\s+edition)?$/i.test(clean)) {
+            return true;
+        }
+        if (/\b(?:director'?s?\s+cut|final\s+cut|extended(?:\s+(?:edition|cut))?|theatrical(?:\s+(?:edition|cut))?|special\s+edition|collector'?s?\s+edition|ultimate(?:\s+(?:edition|cut))?|unrated(?:\s+(?:edition|cut))?|open\s+matte|imax(?:\s+enhanced)?|assembly\s+cut|alternate\s+(?:cut|ending)|rogue\s+cut|black\s*(?:&|and)\s*(?:chrome|white)|criterion(?:\s+collection)?)\b/i.test(clean)) {
+            return true;
+        }
+        return false;
+    }
+
+    function isTechTokenWord(tok) {
+        var low = String(tok || '').trim().toLowerCase();
+        if (!low) { return true; }
+        if (Object.prototype.hasOwnProperty.call(MEDIA_TECH_TOKEN_SET, low)) { return true; }
+        if (/^(?:ddp?|aac|ac3|eac3)\d\.\d$/.test(low)) { return true; }
+        if (/^\d{3,4}[pi]$/.test(low)) { return true; }
+        return false;
+    }
+
+    function isPureTechPhrase(text) {
+        var words = normalizeMediaSpacedText(text).split(/\s+/).filter(Boolean);
+        if (!words.length) { return true; }
+        for (var i = 0; i < words.length; i++) {
+            var w = words[i].replace(/^[-–—]+|[-–—]+$/g, '');
+            if (!w) { continue; }
+            if (!isTechTokenWord(w)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    function editionLabelContainsSpec(labelLower, kind, val) {
+        if (!labelLower || !val) {
+            return false;
+        }
+        if (kind === 'res') {
+            if (val === '8K') { return /\b(?:8k|4320p)\b/.test(labelLower); }
+            if (val === '4K') { return /\b(?:4k|2160p|uhd)\b/.test(labelLower); }
+            if (val === '1440p') { return /\b(?:1440p|2k|qhd)\b/.test(labelLower); }
+            if (val === '1080p') { return /\b(?:1080p|1080i|fhd)\b/.test(labelLower); }
+            if (val === '720p') { return /\b720p\b/.test(labelLower); }
+            if (val === '576p' || val === '480p' || val === 'SD') { return /\b(?:576p|480p|sd)\b/.test(labelLower); }
+            return false;
+        }
+        if (kind === 'hdr') {
+            if (val === 'DV') { return /\b(?:dv|dovi|dolby\s*vision)\b/.test(labelLower); }
+            if (val === 'HDR10+') { return /\bhdr10(?:\+|plus)\b/.test(labelLower); }
+            if (val === 'HDR10') { return /\bhdr10(?:\+|plus)?\b/.test(labelLower) || /\bhdr\b/.test(labelLower); }
+            if (val === 'HLG') { return /\bhlg\b/.test(labelLower); }
+            if (val === 'HDR') { return /\bhdr(?:10(?:\+|plus)?)?\b/.test(labelLower); }
+            return false;
+        }
+        if (kind === 'audio') {
+            if (val === 'Atmos') { return /\batmos\b/.test(labelLower); }
+            if (val === 'DTS:X') { return /\bdts[:\-\s]?x\b/.test(labelLower); }
+            if (val === 'TrueHD') { return /\btruehd\b/.test(labelLower); }
+            if (val === 'DTS-HD') { return /\bdts[\-\s]?hd(?:\s*ma)?\b/.test(labelLower); }
+            if (val === '7.1') { return /(?:^|[^0-9])7\.1(?:[^0-9]|$)/.test(labelLower); }
+            if (val === '5.1') { return /(?:^|[^0-9])5\.1(?:[^0-9]|$)/.test(labelLower); }
+            return false;
+        }
+        if (kind === 'codec') {
+            if (val === 'HEVC') { return /\b(?:hevc|h\.?265|x265)\b/.test(labelLower); }
+            if (val === 'H.264') { return /\b(?:h\.?264|x264|avc)\b/.test(labelLower); }
+            if (val === 'AV1') { return /\bav1\b/.test(labelLower); }
+            return labelLower.indexOf(val.toLowerCase()) !== -1;
+        }
+        return labelLower.indexOf(String(val).toLowerCase()) !== -1;
+    }
+
+    function allTechTokensCoveredBySpecs(text, specs) {
+        var words = normalizeMediaSpacedText(text).split(/\s+/).filter(Boolean);
+        if (!words.length) {
+            return true;
+        }
+        for (var i = 0; i < words.length; i++) {
+            var low = words[i].toLowerCase().replace(/^[-–—]+|[-–—]+$/g, '');
+            if (!low) { continue; }
+            if ((low === '4k' || low === '2160p' || low === 'uhd') && specs.resShort === '4K') { continue; }
+            if ((low === '8k' || low === '4320p') && specs.resShort === '8K') { continue; }
+            if ((low === '1440p' || low === '2k') && specs.resShort === '1440p') { continue; }
+            if ((low === '1080p' || low === '1080i' || low === 'fhd' || low === 'hd') && specs.resShort === '1080p') { continue; }
+            if (low === '720p' && specs.resShort === '720p') { continue; }
+            if ((low === '576p' || low === '480p' || low === 'sd') && (specs.resShort === '576p' || specs.resShort === '480p' || specs.resShort === 'SD')) { continue; }
+            if ((low === 'dv' || low === 'dovi' || low === 'dolby' || low === 'vision') && specs.hdr === 'DV') { continue; }
+            if ((low === 'hdr' || low === 'hdr10' || low === 'hdr10+' || low === 'hdr10plus' || low === 'hlg') && Boolean(specs.hdr)) { continue; }
+            if (low === 'atmos' && specs.audioShort === 'Atmos') { continue; }
+            if ((low === 'truehd' || low === 'dts-hd' || low === 'dts-ma' || low === 'dts:x' || low === 'dts-x' || low === 'dtsx' || low === '5.1' || low === '7.1') && Boolean(specs.audioShort)) { continue; }
+            if ((low === 'hevc' || low === 'h265' || low === 'h.265' || low === 'x265') && specs.codecShort === 'HEVC') { continue; }
+            if ((low === 'h264' || low === 'h.264' || low === 'x264' || low === 'avc') && specs.codecShort === 'H.264') { continue; }
+            if (low === 'av1' && specs.codecShort === 'AV1') { continue; }
+            return false;
+        }
+        return true;
+    }
+
+    function extractInlineEditionKeyword(tokens) {
+        var hits = [];
+        var seen = Object.create(null);
+        var pushHit = function (label) {
+            var k = label.toLowerCase();
+            if (!seen[k]) {
+                seen[k] = true;
+                hits.push(label);
+            }
+        };
+        for (var i = 0; i < tokens.length; i++) {
+            var t1 = tokens[i];
+            var t2 = i + 1 < tokens.length ? (t1 + ' ' + tokens[i + 1]) : '';
+            var t3 = i + 2 < tokens.length ? (t2 + ' ' + tokens[i + 2]) : '';
+            if (t3 && Object.prototype.hasOwnProperty.call(MEDIA_EDITION_PHRASE_SET, t3.toLowerCase())) {
+                pushHit(t3);
+                i += 2;
+                continue;
+            }
+            if (t2 && Object.prototype.hasOwnProperty.call(MEDIA_EDITION_PHRASE_SET, t2.toLowerCase())) {
+                pushHit(t2);
+                i += 1;
+                continue;
+            }
+            if (Object.prototype.hasOwnProperty.call(MEDIA_EDITION_PHRASE_SET, t1.toLowerCase())) {
+                pushHit(t1);
+            }
+        }
+        return hits.slice(0, 2).join(' ');
+    }
+
+    function parseMediaSourceEditionInfo(source, item) {
+        var specs = extractMediaSourceSpecs(source, item);
+        var hasName = Boolean(source && typeof source.Name === 'string' && source.Name.trim());
+        var raw = hasName
+            ? extractSafeMediaSourceBasename(source.Name, false)
+            : extractSafeMediaSourceBasename(source && source.Path, true);
+        var sourceTag = detectMediaSourceTag(raw);
+
+        // 1. Scan bracketed/braced/parenthesized tags in a single O(N) pass
+        var explicitEditions = [];
+        var bracketEditions = [];
+        var removeRanges = [];
+        var segs = scanMediaBracketSegments(raw);
+        for (var si = 0; si < segs.length; si++) {
+            var seg = segs[si];
+            var inner = seg.inner;
+            if (!inner) {
+                removeRanges.push([seg.start, seg.end]);
+                continue;
+            }
+            var edMatch = inner.match(/^edition\s*[-:=]\s*(.+)$/i);
+            if (edMatch && edMatch[1]) {
+                var edVal = edMatch[1].trim();
+                if (edVal.indexOf(' ') === -1 && (edVal.indexOf('_') !== -1 || edVal.indexOf('.') !== -1)) {
+                    edVal = normalizeMediaSpacedText(edVal);
+                }
+                if (edVal) {
+                    explicitEditions.push(edVal);
+                }
+                removeRanges.push([seg.start, seg.end]);
+                continue;
+            }
+            if (/^(?:imdb|imdbid|tmdb|tmdbid|tvdb|tvdbid|anidb|anidbid|mal|malid)\s*[-:=]\s*[a-z0-9_-]+$/i.test(inner)) {
+                removeRanges.push([seg.start, seg.end]);
+                continue;
+            }
+            if (isKnownMediaEditionPhrase(inner)) {
+                var cleanBrEd = inner.indexOf(' ') === -1 && (inner.indexOf('_') !== -1 || inner.indexOf('.') !== -1)
+                    ? normalizeMediaSpacedText(inner)
+                    : inner;
+                bracketEditions.push(cleanBrEd);
+                removeRanges.push([seg.start, seg.end]);
+                continue;
+            }
+            if ((seg.open === '[' || seg.open === '(') && isPureTechPhrase(inner)) {
+                var brSrcTag = detectMediaSourceTag(inner);
+                if (!sourceTag && brSrcTag) { sourceTag = brSrcTag; }
+                removeRanges.push([seg.start, seg.end]);
+                continue;
+            }
+            if (seg.open === '[' && /^[a-z0-9._-]{2,20}$/i.test(inner) && seg.end >= raw.length - 2) {
+                var endSrcTag = detectMediaSourceTag(inner);
+                if (!sourceTag && endSrcTag) { sourceTag = endSrcTag; }
+                removeRanges.push([seg.start, seg.end]);
+            }
+        }
+
+        // Rebuild string without removed bracket ranges
+        var cleaned = raw;
+        if (removeRanges.length) {
+            var parts = [];
+            var cursor = 0;
+            for (var ri = 0; ri < removeRanges.length; ri++) {
+                var rStart = removeRanges[ri][0];
+                var rEnd = removeRanges[ri][1];
+                if (rStart > cursor) {
+                    parts.push(raw.slice(cursor, rStart));
+                }
+                parts.push(' ');
+                cursor = rEnd;
+            }
+            if (cursor < raw.length) {
+                parts.push(raw.slice(cursor));
+            }
+            cleaned = parts.join('');
+        }
+
+        var remainder = stripMediaTitleAndYearPrefix(cleaned, item);
+        var edition = '';
+
+        if (explicitEditions.length) {
+            edition = explicitEditions[0];
+        } else {
+            var spacedRem = normalizeMediaSpacedText(remainder);
+            // Detect whether remainder is a scene/release filename stem vs a concise custom edition label
+            var rawTokens = spacedRem ? spacedRem.split(/\s+/).filter(Boolean) : [];
+            var techCount = 0;
+            var firstTechIdx = -1;
+            for (var ti = 0; ti < rawTokens.length; ti++) {
+                var tk = rawTokens[ti].replace(/^[-–—]+|[-–—]+$/g, '');
+                if (!tk) { continue; }
+                if (isTechTokenWord(tk)) {
+                    techCount++;
+                    if (firstTechIdx === -1) {
+                        firstTechIdx = ti;
+                    }
+                }
+            }
+
+            // Strip trailing release group (-GROUP) only when release tech tokens exist
+            if (techCount > 0 && rawTokens.length > 0) {
+                var lastTok = rawTokens[rawTokens.length - 1];
+                var dashIdx = lastTok.lastIndexOf('-');
+                if (dashIdx > 0 && dashIdx < lastTok.length - 1) {
+                    var beforeDash = lastTok.slice(0, dashIdx);
+                    var afterDash = lastTok.slice(dashIdx + 1);
+                    if (afterDash.length <= 20 && /^[a-z0-9]+$/i.test(afterDash) && !Object.prototype.hasOwnProperty.call(MEDIA_NON_GROUP_SUFFIX_SET, afterDash.toLowerCase()) && isTechTokenWord(beforeDash)) {
+                        rawTokens[rawTokens.length - 1] = beforeDash;
+                    }
+                } else if (rawTokens.length >= 2 && lastTok.charAt(0) === '-' && lastTok.length > 1 && lastTok.length <= 21) {
+                    var bareGrp = lastTok.slice(1);
+                    if (/^[a-z0-9]+$/i.test(bareGrp) && !Object.prototype.hasOwnProperty.call(MEDIA_NON_GROUP_SUFFIX_SET, bareGrp.toLowerCase())) {
+                        rawTokens.pop();
+                    }
+                }
+            }
+
+            var hasStreamSpecs = Boolean(specs.resShort || specs.hdr || specs.audioShort);
+            var hasSceneMarker = Boolean(sourceTag) || rawTokens.length >= 4 || (remainder.indexOf('.') !== -1 && remainder.indexOf(' ') === -1);
+            var hasSceneClutter = (techCount >= 2 && (hasSceneMarker || hasStreamSpecs))
+                || (techCount >= 1 && hasSceneMarker);
+
+            if (bracketEditions.length) {
+                var leadSlice = firstTechIdx > 0
+                    ? rawTokens.slice(0, firstTechIdx)
+                    : (firstTechIdx === -1 ? rawTokens : []);
+                var leadBeforeTech = leadSlice.join(' ').replace(/^[-–—\s]+|[-–—\s]+$/g, '');
+                if (leadBeforeTech && leadBeforeTech.length <= 42 && !isPureTechPhrase(leadBeforeTech) && leadBeforeTech.toLowerCase() !== bracketEditions[0].toLowerCase()) {
+                    edition = leadBeforeTech + ' \u00b7 ' + bracketEditions[0];
+                } else {
+                    edition = bracketEditions.slice(0, 2).join(' ');
+                }
+            } else if (!hasSceneClutter && spacedRem) {
+                var cleanHuman = spacedRem.replace(/^[-–—\s]+|[-–—\s]+$/g, '');
+                if (cleanHuman) {
+                    if (isPureTechPhrase(cleanHuman)) {
+                        // Only drop pure-tech labels (e.g. "4K HDR" or "1080p") when MediaStreams already supply those specs
+                        if (!allTechTokensCoveredBySpecs(cleanHuman, specs)) {
+                            edition = cleanHuman;
+                        }
+                    } else {
+                        edition = cleanHuman;
+                    }
+                }
+            } else if (rawTokens.length) {
+                if (firstTechIdx > 0) {
+                    edition = rawTokens.slice(0, firstTechIdx).join(' ').replace(/^[-–—\s]+|[-–—\s]+$/g, '');
+                } else {
+                    edition = extractInlineEditionKeyword(rawTokens);
+                }
+                if (!edition && !hasStreamSpecs && spacedRem && spacedRem.length <= 32) {
+                    edition = spacedRem.replace(/^[-–—\s]+|[-–—\s]+$/g, '');
+                }
+            }
+        }
+
+        if (edition && edition.length > 64) {
+            edition = edition.slice(0, 61).trim() + '\u2026';
+        }
+
+        // Pair edition label with deduplicated technical specs from this specific MediaSource's MediaStreams
+        var edLower = edition.toLowerCase();
+        var resPart = (specs.resShort && !editionLabelContainsSpec(edLower, 'res', specs.resShort)) ? specs.resShort : '';
+        var hdrPart = (specs.hdr && !editionLabelContainsSpec(edLower, 'hdr', specs.hdr)) ? specs.hdr : '';
+        var audioPart = (specs.audioShort && !editionLabelContainsSpec(edLower, 'audio', specs.audioShort)) ? specs.audioShort : '';
+        var videoSpecGroup = (resPart && hdrPart) ? (resPart + ' ' + hdrPart) : (resPart || hdrPart);
+
+        var labelParts = [];
+        if (edition) { labelParts.push(edition); }
+        if (videoSpecGroup) { labelParts.push(videoSpecGroup); }
+        if (audioPart) { labelParts.push(audioPart); }
+
+        var baseLabel = labelParts.join(' \u00b7 ');
+        if (!baseLabel && sourceTag) {
+            baseLabel = sourceTag;
+        }
+
+        var detailParts = [];
+        if (specs.resShort) { detailParts.push(specs.resShort); }
+        if (specs.hdr) { detailParts.push(specs.hdr === 'DV' ? 'Dolby Vision' : specs.hdr); }
+        if (specs.audioShort) { detailParts.push(specs.audioShort); }
+        if (specs.codecShort) { detailParts.push(specs.codecShort); }
+        if (specs.bitrateLabel) { detailParts.push(specs.bitrateLabel); }
+        if (sourceTag && detailParts.join(' ').toLowerCase().indexOf(sourceTag.toLowerCase()) === -1) {
+            detailParts.push(sourceTag);
+        }
+
+        return {
+            id: source && source.Id ? String(source.Id) : '',
+            source: source,
+            edition: edition,
+            sourceTag: sourceTag,
+            specs: specs,
+            baseLabel: baseLabel,
+            label: baseLabel,
+            detailMeta: detailParts.join(' \u00b7 ')
+        };
+    }
+
+    function disambiguateMediaSourceEntries(entries) {
+        if (!Array.isArray(entries) || entries.length < 2) {
+            if (entries && entries[0] && !entries[0].label) {
+                entries[0].label = 'Default';
+            }
+            return entries || [];
+        }
+        var appendUniqueToken = function (entry, token) {
+            if (!token) { return false; }
+            var tokLow = String(token).trim().toLowerCase();
+            if (!tokLow) { return false; }
+            if (entry.label) {
+                var existingParts = entry.label.toLowerCase().split(' \u00b7 ');
+                for (var pi = 0; pi < existingParts.length; pi++) {
+                    if (existingParts[pi].trim() === tokLow) {
+                        return false;
+                    }
+                }
+            }
+            entry.label = entry.label ? (entry.label + ' \u00b7 ' + token) : token;
+            return true;
+        };
+        var disambiguatePass = function (getter) {
+            var groups = Object.create(null);
+            for (var i = 0; i < entries.length; i++) {
+                var k = String(entries[i].label || '').toLowerCase();
+                if (!groups[k]) { groups[k] = []; }
+                groups[k].push(entries[i]);
+            }
+            var keys = Object.keys(groups);
+            for (var g = 0; g < keys.length; g++) {
+                var grp = groups[keys[g]];
+                if (grp.length < 2) { continue; }
+                var vals = Object.create(null);
+                var distinctCount = 0;
+                for (var j = 0; j < grp.length; j++) {
+                    var v = String(getter(grp[j]) || '').trim();
+                    var vk = v.toLowerCase();
+                    if (!vals[vk]) {
+                        vals[vk] = true;
+                        distinctCount++;
+                    }
+                }
+                if (distinctCount >= 2) {
+                    for (var m = 0; m < grp.length; m++) {
+                        appendUniqueToken(grp[m], getter(grp[m]));
+                    }
+                }
+            }
+        };
+
+        disambiguatePass(function (e) { return e.sourceTag; });
+        disambiguatePass(function (e) { return e.specs && e.specs.codecShort; });
+        disambiguatePass(function (e) { return e.specs && e.specs.bitrateLabel; });
+        disambiguatePass(function (e) { return e.specs && e.specs.sizeLabel; });
+        disambiguatePass(function (e) { return e.specs && e.specs.container; });
+
+        // Final deterministic fallback if any labels are still empty or identical
+        var finalGroups = Object.create(null);
+        for (var i = 0; i < entries.length; i++) {
+            if (!entries[i].label) {
+                entries[i].label = 'Version ' + (i + 1);
+            }
+            var fk = entries[i].label.toLowerCase();
+            if (!finalGroups[fk]) { finalGroups[fk] = []; }
+            finalGroups[fk].push(entries[i]);
+        }
+        var fKeys = Object.keys(finalGroups);
+        for (var f = 0; f < fKeys.length; f++) {
+            var fGrp = finalGroups[fKeys[f]];
+            if (fGrp.length < 2) { continue; }
+            for (var fi = 0; fi < fGrp.length; fi++) {
+                fGrp[fi].label = fGrp[fi].label + ' #' + (fi + 1);
+            }
+        }
+        return entries;
+    }
+
+    function buildMediaSourceDisplayList(item, sourcesOverride) {
+        var sources = Array.isArray(sourcesOverride) ? sourcesOverride : getItemPlayableMediaSources(item);
+        if (!sources.length) {
+            return [];
+        }
+        var entries = [];
+        for (var i = 0; i < sources.length; i++) {
+            entries.push(parseMediaSourceEditionInfo(sources[i], item));
+        }
+        return disambiguateMediaSourceEntries(entries);
+    }
+
+    function formatMediaSourceEditionLabel(source, item, allSources) {
+        if (!source || typeof source !== 'object') {
+            return '';
+        }
+        var siblings = Array.isArray(allSources)
+            ? allSources
+            : (item ? getItemPlayableMediaSources(item) : []);
+        if (siblings.length >= 2) {
+            var targetId = source.Id ? (typeof normalizeGuid === 'function' ? normalizeGuid(source.Id) : String(source.Id).toLowerCase()) : '';
+            var list = buildMediaSourceDisplayList(item, siblings);
+            for (var i = 0; i < list.length; i++) {
+                var eId = list[i].id ? (typeof normalizeGuid === 'function' ? normalizeGuid(list[i].id) : String(list[i].id).toLowerCase()) : '';
+                if (list[i].source === source || (targetId && eId === targetId)) {
+                    return list[i].label;
+                }
+            }
+        }
+        var single = parseMediaSourceEditionInfo(source, item);
+        return single.label || 'Default';
     }
 
     function getEffectiveCardBadgePrefs() {

@@ -1755,9 +1755,14 @@ body.bfx-phone-mode .bfx-miniplayer {
     gap: 8px;
     padding: 10px 22px 4px 22px;
 }
+html.bfx-no-flex-gap .bfx-osd-drawer-mode-bar > * + * {
+    margin-left: 8px;
+}
 .bfx-osd-mode-pill {
     flex: 1 1 0%;
+    min-width: 0;
     height: 32px;
+    padding: 0 8px;
     border-radius: 8px;
     border: 1px solid rgba(255, 255, 255, 0.14);
     background: rgba(255, 255, 255, 0.05);
@@ -1765,13 +1770,53 @@ body.bfx-phone-mode .bfx-miniplayer {
     font-family: inherit;
     font-size: 12.5px;
     font-weight: 800;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
     cursor: pointer;
     transition: background 0.15s ease, color 0.15s ease;
+}
+.bfx-osd-mode-pill:hover {
+    background: rgba(255, 255, 255, 0.12);
+    color: #ffffff;
+}
+.bfx-osd-mode-pill:focus-visible {
+    outline: 2px solid rgba(255, 255, 255, 0.75);
+    outline-offset: 2px;
 }
 .bfx-osd-mode-pill.is-on {
     background: var(--bfx-accent, var(--streamflix-red, #e50914));
     border-color: transparent;
-    color: #ffffff;
+    color: var(--bfx-accent-ink, #ffffff);
+}
+.bfx-osd-ver-card {
+    align-items: center;
+}
+.bfx-osd-ver-ico .bfx-icon {
+    width: 17px;
+    height: 17px;
+}
+.bfx-osd-ver-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 7px;
+    border-radius: 5px;
+    background: var(--bfx-accent, var(--streamflix-red, #e50914));
+    color: var(--bfx-accent-ink, #ffffff);
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    flex: none;
+}
+.bfx-osd-ver-meta {
+    margin-top: 3px;
+}
+html.bfx-no-flex-gap .bfx-osd-ep-card > * + * {
+    margin-left: 12px;
+}
+html.bfx-no-flex-gap .bfx-osd-ep-top > * + * {
+    margin-left: 8px;
 }
 .bfx-osd-ch-badge {
     width: 36px;

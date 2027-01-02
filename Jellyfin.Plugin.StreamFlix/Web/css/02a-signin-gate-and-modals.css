@@ -1055,6 +1055,13 @@ body.bfx-active.streamflix-modal-open {
     white-space: nowrap;
     pointer-events: none;
 }
+.streamflix-modal-track-pill.is-version-pill {
+    border-color: rgba(255, 255, 255, 0.2);
+    background: rgba(255, 255, 255, 0.075);
+}
+.streamflix-modal-track-pill.is-version-pill .track-val {
+    max-width: 320px;
+}
 .streamflix-modal-track-pill .track-caret {
     display: inline-flex;
     align-items: center;
@@ -1131,6 +1138,7 @@ body.bfx-active.streamflix-modal-open {
         padding: 0 12px;
     }
     .streamflix-modal-track-pill .track-val,
+    .streamflix-modal-track-pill.is-version-pill .track-val,
     .streamflix-modal-track-pill .track-static-val {
         max-width: none;
         flex: 1 1 auto;

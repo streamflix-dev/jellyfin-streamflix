@@ -7,6 +7,7 @@ import { runDiscoverySocialRegressionChecks } from './smoke/06-discovery-social-
 import { runPasskeysAndWave1Checks } from './smoke/07-passkeys-and-wave1.mjs';
 import { runIssues61To67Checks } from './smoke/08-issues-61-67.mjs';
 import { runStaticRegressionGuards } from './smoke/09-static-regression-guards.mjs';
+import { runMultiVersionPickerChecks } from './smoke/10-multi-version-picker.mjs';
 
 runBundleAndCssChecks();
 await runSessionAndGateChecks();
@@ -16,6 +17,7 @@ await runIssuesAndPolishChecks();
 runDiscoverySocialRegressionChecks();
 runPasskeysAndWave1Checks();
 runIssues61To67Checks();
+runMultiVersionPickerChecks();
 runStaticRegressionGuards();
 
 console.log('ALL STREAMFLIX SMOKE CHECKS PASSED!');

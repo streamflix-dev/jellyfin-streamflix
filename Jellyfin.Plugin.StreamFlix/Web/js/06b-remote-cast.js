@@ -1053,7 +1053,7 @@
         });
     }
 
-    function buildRemoteCastPlayUrl(sessionId, item, audioStreamIndex, subtitleStreamIndex, startTicks, playCommand, itemIds) {
+    function buildRemoteCastPlayUrl(sessionId, item, audioStreamIndex, subtitleStreamIndex, startTicks, playCommand, itemIds, mediaSourceId) {
         var cmd = Object.prototype.hasOwnProperty.call(REMOTE_CAST_PLAY_COMMANDS, playCommand) ? playCommand : 'PlayNow';
         var ids = Array.isArray(itemIds) && itemIds.length ? itemIds : [String(item.Id)];
         var params = [
@@ -1076,8 +1076,14 @@
                 params.push('SubtitleStreamIndex=' + String(sIdx));
             }
         }
-        if (ids.length === 1 && item && Array.isArray(item.MediaSources) && item.MediaSources[0] && isSafeJellyfinSessionId(item.MediaSources[0].Id)) {
-            params.push('MediaSourceId=' + encodeURIComponent(String(item.MediaSources[0].Id)));
+        var isSafeCastMsId = typeof isSafeMediaSourceId === 'function' ? isSafeMediaSourceId : isSafeJellyfinSessionId;
+        var chosenMsId = (typeof mediaSourceId === 'string' && isSafeCastMsId(mediaSourceId))
+            ? mediaSourceId.trim()
+            : ((item && Array.isArray(item.MediaSources) && item.MediaSources[0] && isSafeCastMsId(item.MediaSources[0].Id))
+                ? String(item.MediaSources[0].Id).trim()
+                : '');
+        if (ids.length === 1 && chosenMsId) {
+            params.push('MediaSourceId=' + encodeURIComponent(chosenMsId));
         }
         return '/Sessions/' + encodeURIComponent(sessionId) + '/Playing?' + params.join('&');
     }
@@ -1102,7 +1108,7 @@
         });
     }
 
-    function sendRemoteCastPlay(sessionId, item, audioStreamIndex, subtitleStreamIndex, startTicks, targetName, playCommand) {
+    function sendRemoteCastPlay(sessionId, item, audioStreamIndex, subtitleStreamIndex, startTicks, targetName, playCommand, mediaSourceId) {
         if (!canUseRemoteCastControl() || !isSafeJellyfinSessionId(sessionId) || !item || !isSafeJellyfinSessionId(item.Id)) {
             return Promise.resolve(false);
         }
@@ -1123,7 +1129,7 @@
                 showToast('No playable tracks found in "' + title + '".', 'info');
                 return false;
             }
-            var url = buildRemoteCastPlayUrl(sessionId, item, audioStreamIndex, subtitleStreamIndex, startTicks, cmd, ids);
+            var url = buildRemoteCastPlayUrl(sessionId, item, audioStreamIndex, subtitleStreamIndex, startTicks, cmd, ids, mediaSourceId);
             return apiFetch(url, { method: 'POST', timeoutMs: 10000 }).then(function () {
                 showToast(
                     cmd === 'PlayNext'
@@ -1143,7 +1149,7 @@
         });
     }
 
-    function dispatchPlayToNativeCastSession(remoteCast, item, audioStreamIndex, subtitleStreamIndex, startTicks) {
+    function dispatchPlayToNativeCastSession(remoteCast, item, audioStreamIndex, subtitleStreamIndex, startTicks, mediaSourceId) {
         if (!canUseRemoteCastControl() || !item || !isSafeJellyfinSessionId(item.Id)) {
             return Promise.resolve(false);
         }
@@ -1169,7 +1175,7 @@
             if (!match) {
                 return false;
             }
-            return sendRemoteCastPlay(match.sessionId, item, audioStreamIndex, subtitleStreamIndex, startTicks, formatRemoteSessionLabel(match), 'PlayNow');
+            return sendRemoteCastPlay(match.sessionId, item, audioStreamIndex, subtitleStreamIndex, startTicks, formatRemoteSessionLabel(match), 'PlayNow', mediaSourceId);
         }).catch(function () {
             return false;
         });
@@ -2339,7 +2345,8 @@
                         options.subtitleStreamIndex,
                         finalTicks,
                         formatRemoteSessionLabel(sess),
-                        cmd
+                        cmd,
+                        options.mediaSourceId
                     );
                     if (typeof options.onCastStarted === 'function') {
                         try { options.onCastStarted(sess); } catch (eCb) {}

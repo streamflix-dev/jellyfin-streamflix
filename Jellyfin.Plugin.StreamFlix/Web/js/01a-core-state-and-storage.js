@@ -1139,7 +1139,8 @@
         messageSquare: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H9l-5 4z"/>',
         bell: '<path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>',
         send: '<path d="M21 3L10 14"/><path d="M21 3l-7 18-4-7-7-4z"/>',
-        passkey: '<circle cx="9.5" cy="7.5" r="3.5"/><path d="M3.5 19a6 6 0 0 1 9.8-4.6"/><circle cx="17.5" cy="14" r="2.6"/><path d="M17.5 16.6V21M17.5 19.2h2.2"/>'
+        passkey: '<circle cx="9.5" cy="7.5" r="3.5"/><path d="M3.5 19a6 6 0 0 1 9.8-4.6"/><circle cx="17.5" cy="14" r="2.6"/><path d="M17.5 16.6V21M17.5 19.2h2.2"/>',
+        layers: '<path d="M12 3.5L3 8.2l9 4.7 9-4.7-9-4.7z"/><path d="M3 12.2l9 4.7 9-4.7"/><path d="M3 16.2l9 4.7 9-4.7"/>'
     };
 
     function formatClockSeconds(sec, useRound) {

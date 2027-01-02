@@ -597,11 +597,14 @@
         return false;
     }
 
-    function applyTrackSelectionToDetailDom(detailPage, audioIdx, subIdx) {
+    function applyTrackSelectionToDetailDom(detailPage, audioIdx, subIdx, mediaSourceId) {
         if (!detailPage) {
             return;
         }
         try {
+            if (mediaSourceId !== undefined && mediaSourceId !== null && mediaSourceId !== '') {
+                selectOptionValueIfPresent(detailPage.querySelector('.selectSource'), mediaSourceId);
+            }
             if (audioIdx !== undefined && audioIdx !== null && audioIdx !== '') {
                 selectOptionValueIfPresent(detailPage.querySelector('.selectAudio'), audioIdx);
             }
@@ -733,6 +736,12 @@
         if (!(playOpts && playOpts.forceReplay) && state.lastPlayNormId === normTarget && state.lastPlayTimestamp && (nowTs - state.lastPlayTimestamp < dedupWindowMs)) {
             return;
         }
+        var rawRequestedMediaSourceId = (playOpts && typeof playOpts.mediaSourceId === 'string')
+            ? playOpts.mediaSourceId.trim()
+            : '';
+        var requestedMediaSourceId = (rawRequestedMediaSourceId && typeof isSafeMediaSourceId === 'function' && isSafeMediaSourceId(rawRequestedMediaSourceId))
+            ? rawRequestedMediaSourceId
+            : '';
         state.lastPlayNormId = normTarget;
         state.lastPlayTimestamp = nowTs;
         state.lastPlayRawTarget = itemObj || targetId;
@@ -805,7 +814,8 @@
             ? rawPreHash
             : '#/home';
         var hasCustomTracks = (audioStreamIndex !== undefined && audioStreamIndex !== null && audioStreamIndex !== '')
-            || (subtitleStreamIndex !== undefined && subtitleStreamIndex !== null && subtitleStreamIndex !== '');
+            || (subtitleStreamIndex !== undefined && subtitleStreamIndex !== null && subtitleStreamIndex !== '')
+            || Boolean(requestedMediaSourceId);
 
         resolvePlayableItem(itemObj || targetId).then(function (playableItem) {
             if (blocksRemoteAudio(playableItem)) {
@@ -915,13 +925,26 @@
             }
             var serverId = (playableItem && playableItem.ServerId) || resolveKnownServerId();
 
+            var launchMediaSourceId = requestedMediaSourceId;
+            if (launchMediaSourceId && playableItem && Array.isArray(playableItem.MediaSources) && playableItem.MediaSources.length > 0) {
+                var matchedMs = typeof resolveActiveMediaSource === 'function'
+                    ? resolveActiveMediaSource(playableItem, launchMediaSourceId)
+                    : null;
+                if (matchedMs && matchedMs.Id && normalizeGuid(matchedMs.Id) === normalizeGuid(launchMediaSourceId)) {
+                    launchMediaSourceId = String(matchedMs.Id);
+                } else {
+                    launchMediaSourceId = '';
+                }
+            }
+
             function isStaleLaunch() {
                 return state.playLaunchSeq !== launchSeq;
             }
 
             function hasPlaybackInfoAlreadyDispatchedForLaunch() {
+                var normMsId = launchMediaSourceId ? normalizeGuid(launchMediaSourceId) : '';
                 return Boolean(
-                    state.lastPlaybackInfoNormId === normPlayableId
+                    (state.lastPlaybackInfoNormId === normPlayableId || (normMsId && state.lastPlaybackInfoNormId === normMsId))
                     && state.lastPlaybackInfoAt
                     && state.lastPlaybackInfoAt >= launchStartedAt
                 );
@@ -949,11 +972,15 @@
             var parsedLaunchSub = (subtitleStreamIndex !== undefined && subtitleStreamIndex !== null && subtitleStreamIndex !== '')
                 ? parseInt(subtitleStreamIndex, 10)
                 : null;
-            if ((parsedLaunchAudio !== null && !isNaN(parsedLaunchAudio)) || (parsedLaunchSub !== null && !isNaN(parsedLaunchSub))) {
+            var hasLaunchAudio = parsedLaunchAudio !== null && !isNaN(parsedLaunchAudio);
+            var hasLaunchSub = parsedLaunchSub !== null && !isNaN(parsedLaunchSub);
+            var hasLaunchMediaSource = Boolean(launchMediaSourceId);
+            if (hasLaunchAudio || hasLaunchSub || hasLaunchMediaSource) {
                 state.pendingLaunchTracks = {
                     itemId: normPlayableId,
-                    audioIndex: (parsedLaunchAudio !== null && !isNaN(parsedLaunchAudio)) ? parsedLaunchAudio : null,
-                    subtitleIndex: (parsedLaunchSub !== null && !isNaN(parsedLaunchSub)) ? parsedLaunchSub : null,
+                    mediaSourceId: hasLaunchMediaSource ? launchMediaSourceId : null,
+                    audioIndex: hasLaunchAudio ? parsedLaunchAudio : null,
+                    subtitleIndex: hasLaunchSub ? parsedLaunchSub : null,
                     expiresAt: Date.now() + 20000
                 };
             } else {
@@ -1033,6 +1060,7 @@
                 };
                 state.autoPlayPending = {
                     id: playableId,
+                    mediaSourceId: hasLaunchMediaSource ? launchMediaSourceId : null,
                     audioIndex: audioStreamIndex,
                     subtitleIndex: subtitleStreamIndex,
                     startedAt: Date.now(),
@@ -1116,9 +1144,11 @@
                         var pending = state.autoPlayPending;
                         // Give Jellyfin detailpage.js a brief moment to populate track <select> options before clicking Play
                         if (hasCustomTracks && elapsed < 1200) {
-                            var aSelWait = parsedLaunchAudio !== null ? dp.querySelector('.selectAudio') : null;
-                            var sSelWait = parsedLaunchSub !== null ? dp.querySelector('.selectSubtitles') : null;
-                            if ((aSelWait && (!aSelWait.options || !aSelWait.options.length))
+                            var srcSelWait = hasLaunchMediaSource ? dp.querySelector('.selectSource') : null;
+                            var aSelWait = hasLaunchAudio ? dp.querySelector('.selectAudio') : null;
+                            var sSelWait = hasLaunchSub ? dp.querySelector('.selectSubtitles') : null;
+                            if ((srcSelWait && (!srcSelWait.options || !srcSelWait.options.length))
+                                || (aSelWait && (!aSelWait.options || !aSelWait.options.length))
                                 || (sSelWait && (!sSelWait.options || !sSelWait.options.length))) {
                                 return;
                             }
@@ -1126,13 +1156,13 @@
                         if (pending.clickCount === 0) {
                             pending.clickCount = 1;
                             pending.lastClickAt = Date.now();
-                            applyTrackSelectionToDetailDom(dp, pending.audioIndex, pending.subtitleIndex);
+                            applyTrackSelectionToDetailDom(dp, pending.audioIndex, pending.subtitleIndex, pending.mediaSourceId);
                             playBtn.click();
                         } else if (!isRemoteCasting && pending.clickCount === 1 && (Date.now() - pending.lastClickAt) >= 2200 && !isVideoPlayerActive() && !hasPlaybackInfoAlreadyDispatchedForLaunch()) {
                             // JMP/slow detailpage.js async handler safety retry
                             pending.clickCount = 2;
                             pending.lastClickAt = Date.now();
-                            applyTrackSelectionToDetailDom(dp, pending.audioIndex, pending.subtitleIndex);
+                            applyTrackSelectionToDetailDom(dp, pending.audioIndex, pending.subtitleIndex, pending.mediaSourceId);
                             playBtn.click();
                         }
                     }
@@ -1148,11 +1178,11 @@
                         ? Math.floor(Number(playableItem.UserData.PlaybackPositionTicks))
                         : 0);
                 if (remoteCast.isDirectSession && remoteCast.sessionId && typeof sendRemoteCastPlay === 'function') {
-                    sendRemoteCastPlay(remoteCast.sessionId, playableItem || { Id: playableId, Name: castTitle }, audioStreamIndex, subtitleStreamIndex, startTicks, castTargetName);
+                    sendRemoteCastPlay(remoteCast.sessionId, playableItem || { Id: playableId, Name: castTitle }, audioStreamIndex, subtitleStreamIndex, startTicks, castTargetName, 'PlayNow', hasLaunchMediaSource ? launchMediaSourceId : null);
                     return;
                 }
                 if (hasCustomTracks && typeof dispatchPlayToNativeCastSession === 'function') {
-                    dispatchPlayToNativeCastSession(remoteCast, playableItem || { Id: playableId, Name: castTitle }, audioStreamIndex, subtitleStreamIndex, startTicks).then(function (sent) {
+                    dispatchPlayToNativeCastSession(remoteCast, playableItem || { Id: playableId, Name: castTitle }, audioStreamIndex, subtitleStreamIndex, startTicks, hasLaunchMediaSource ? launchMediaSourceId : null).then(function (sent) {
                         if (!sent && !isStaleLaunch()) {
                             if (tryInPlaceJellyfinShortcutPlay(playableId, playableItem, effectiveForcedTicks)) {
                                 showToast('Sending "' + castTitle + '" to ' + castTargetName + '…', 'info');
@@ -1174,10 +1204,13 @@
                         if (startTicks > 0) {
                             castPmOpts.startPositionTicks = startTicks;
                         }
-                        if (parsedLaunchAudio !== null && !isNaN(parsedLaunchAudio)) {
+                        if (hasLaunchMediaSource) {
+                            castPmOpts.mediaSourceId = launchMediaSourceId;
+                        }
+                        if (hasLaunchAudio) {
                             castPmOpts.audioStreamIndex = parsedLaunchAudio;
                         }
-                        if (parsedLaunchSub !== null && !isNaN(parsedLaunchSub)) {
+                        if (hasLaunchSub) {
                             castPmOpts.subtitleStreamIndex = parsedLaunchSub;
                         }
                         var castRet = castPm.play(castPmOpts);
@@ -1206,10 +1239,13 @@
                     } else if (playableItem && playableItem.UserData && Number(playableItem.UserData.PlaybackPositionTicks) > 0) {
                         pmOpts.startPositionTicks = Math.floor(Number(playableItem.UserData.PlaybackPositionTicks));
                     }
-                    if (parsedLaunchAudio !== null && !isNaN(parsedLaunchAudio)) {
+                    if (hasLaunchMediaSource) {
+                        pmOpts.mediaSourceId = launchMediaSourceId;
+                    }
+                    if (hasLaunchAudio) {
                         pmOpts.audioStreamIndex = parsedLaunchAudio;
                     }
-                    if (parsedLaunchSub !== null && !isNaN(parsedLaunchSub)) {
+                    if (hasLaunchSub) {
                         pmOpts.subtitleStreamIndex = parsedLaunchSub;
                     }
                     var pmRet = directPm.play(pmOpts);
@@ -1251,7 +1287,7 @@
                 var curLoaded = Boolean(curMainBtns && curNameEl && (curNameEl.textContent || '').trim().length > 0);
                 var directPlayBtn = detailPage.querySelector(detailBtnSelector);
                 if (directPlayBtn && curLoaded) {
-                    applyTrackSelectionToDetailDom(detailPage, audioStreamIndex, subtitleStreamIndex);
+                    applyTrackSelectionToDetailDom(detailPage, audioStreamIndex, subtitleStreamIndex, hasLaunchMediaSource ? launchMediaSourceId : null);
                     directPlayBtn.click();
                     pollUntilVideoPlayerStarts(6000);
                     return;

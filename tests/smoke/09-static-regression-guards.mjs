@@ -407,6 +407,43 @@ export function runStaticRegressionGuards() {
     const configHtml = fs.readFileSync(path.join(rootDir, 'Jellyfin.Plugin.StreamFlix', 'Configuration', 'configPage.html'), 'utf8');
     assert.ok(!configHtml.includes('id="EnablePlayerExtras"'), 'configPage.html must not expose dead #EnablePlayerExtras toggle after native OSD restoration');
 
+    // v1.1.0 Multi-Version / Edition Picker regression guards: pure ES5 formatter, Detail Modal Version pill (2+ sources only),
+    // PlaybackInfo MediaSourceId injection, active-edition OSD MediaStreams lookup, and drawer-only player version switching.
+    assert.ok(
+        js08b.includes('function getItemPlayableMediaSources(')
+        && js08b.includes('function formatMediaSourceEditionLabel(')
+        && js08b.includes('function buildMediaSourceDisplayList('),
+        '08b must provide getItemPlayableMediaSources, formatMediaSourceEditionLabel, and buildMediaSourceDisplayList'
+    );
+    assert.ok(
+        js11.includes('id="streamflix-modal-version-select" aria-label="Version"')
+        && js11.includes('var hasMultiVersion = playableSources.length >= 2;')
+        && js11.includes('id="streamflix-modal-runtime"'),
+        '11-media-detail-modal.js must gate #streamflix-modal-version-select (aria-label="Version") behind 2+ MediaSources and refresh runtime'
+    );
+    assert.ok(
+        js02.includes("deleteSearchParamCI(u.searchParams, 'mediasourceid')")
+        && js02.includes("u.searchParams.set('MediaSourceId', pending.mediaSourceId)")
+        && js02.includes('parsed.MediaSourceId = pending.mediaSourceId'),
+        '02 must inject pendingLaunchTracks.mediaSourceId into PlaybackInfo query params and JSON body'
+    );
+    assert.ok(
+        js08a.includes('pmOpts.mediaSourceId = launchMediaSourceId')
+        && js08a.includes('mediaSourceId: hasLaunchMediaSource ? launchMediaSourceId : null'),
+        '08a playItemImmediately must pass mediaSourceId to playbackManager.play and pendingLaunchTracks'
+    );
+    assert.ok(
+        js07a.includes('function getOsdActiveMediaSource(')
+        && js07a.includes('var activeMs = getOsdActiveMediaSource(it);')
+        && js07a.includes('function switchOsdMediaSource('),
+        '07a must resolve currently playing MediaSource in getOsdMediaStreams and support guarded switchOsdMediaSource'
+    );
+    assert.ok(
+        js07b.includes('function renderVersionsView()')
+        && js07b.includes('var hasVersions = versions.length >= 2;'),
+        '07b must place player version switching inside the existing drawer only when 2+ MediaSources exist'
+    );
+
     // 4. Acorn strict ES5 AST scope, undefined-identifier, dead-typeof, and duplicate-function checks.
     const acornMarker = path.join(rootDir, 'node_modules', 'acorn', 'package.json');
     let totalJsBytes = 0;

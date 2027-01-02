@@ -28,6 +28,12 @@
         osdItemLibraryName: '',
         tracksItemId: '',
         lastSwitchedEpisodeId: '',
+        lastSwitchedMediaSourceId: '',
+        switchingMediaSourceAt: 0,
+        switchingMediaSourceId: '',
+        versionSwitchSeq: 0,
+        lastVideoLoadStartAt: 0,
+        pendingVersionSeek: null,
         episodesCache: {},
         episodesOpen: false,
         drawerMode: 'episodes',
@@ -99,11 +105,13 @@
         var epTag = isEp && it.IndexNumber != null
             ? ((it.ParentIndexNumber != null ? 'S' + it.ParentIndexNumber + ':' : '') + 'E' + it.IndexNumber)
             : '';
+        var activeMs = getOsdActiveMediaSource(it);
+        var activeRuntimeTicks = (activeMs && Number(activeMs.RunTimeTicks) > 0) ? Number(activeMs.RunTimeTicks) : it.RunTimeTicks;
         return {
             title: isEp ? (it.SeriesName || it.Name) : it.Name,
             sub: isEp
                 ? [epTag, it.Name].filter(Boolean).join(' · ')
-                : [it.ProductionYear, formatOfficialRating(it.OfficialRating), formatRuntimeTicks(it.RunTimeTicks).trim()].filter(Boolean).join(' · '),
+                : [it.ProductionYear, formatOfficialRating(it.OfficialRating), formatRuntimeTicks(activeRuntimeTicks).trim()].filter(Boolean).join(' · '),
             overview: it.Overview || '',
             logo: logo
         };
@@ -170,8 +178,8 @@
         try {
             srcSig = (osdState.video && (osdState.video.currentSrc || osdState.video.src)) ? String(osdState.video.currentSrc || osdState.video.src).slice(-64) : '';
         } catch (eSrc) {}
-        var key = String(document.title || '') + '|' + pmItemId + '|' + (osdState.lastSwitchedEpisodeId || '') + '|' + srcSig;
-        if (osdState.fetching || (!force && !osdState.lastSwitchedEpisodeId && osdState.infoFor === key)) {
+        var key = String(document.title || '') + '|' + pmItemId + '|' + (osdState.lastSwitchedEpisodeId || '') + '|' + (osdState.lastSwitchedMediaSourceId || '') + '|' + srcSig;
+        if (osdState.fetching || (!force && !osdState.lastSwitchedEpisodeId && !osdState.lastSwitchedMediaSourceId && osdState.infoFor === key)) {
             return;
         }
         var auth = getJellyfinAuthContext();
@@ -215,6 +223,11 @@
             var cmdSession = pickControllableSessionFromList(list, npSession, auth.userId);
             osdState.sessionId = (cmdSession && cmdSession.Id) || '';
             osdState.sessionSupportsRemote = Boolean(cmdSession && cmdSession.SupportsRemoteControl);
+            var wantedMsId = osdState.lastSwitchedMediaSourceId ? normalizeGuid(osdState.lastSwitchedMediaSourceId) : '';
+            if (wantedMsId && osdState.playState && osdState.playState.MediaSourceId
+                && normalizeGuid(osdState.playState.MediaSourceId) === wantedMsId) {
+                osdState.lastSwitchedMediaSourceId = '';
+            }
             if (!np || !np.Id) {
                 return null;
             }
@@ -239,7 +252,18 @@
             );
             if (matches) {
                 osdState.info = item;
-                osdState.infoTries = 0;
+                if (osdState.lastSwitchedMediaSourceId && osdState.infoTries < 4) {
+                    osdState.infoTries++;
+                    osdState.infoFor = '';
+                    setTimeout(function () {
+                        if (isVideoPlayerActive() && osdState.lastSwitchedMediaSourceId) {
+                            refreshOsdInfo(true);
+                        }
+                    }, 1200);
+                } else {
+                    osdState.infoTries = 0;
+                    osdState.lastSwitchedMediaSourceId = '';
+                }
                 syncOsdActiveTracksFromInfo(item);
                 preloadOsdNextEpisode(item);
                 fetchOsdSkipSegments(item);
@@ -471,6 +495,22 @@
                 }
             },
             loadedmetadata: function () {
+                if (osdState.pendingVersionSeek && osdState.pendingVersionSeek.expiresAt && Date.now() <= osdState.pendingVersionSeek.expiresAt) {
+                    var pSeek = osdState.pendingVersionSeek;
+                    osdState.pendingVersionSeek = null;
+                    if (pSeek.targetSec > 2) {
+                        var curAfterSwitch = getOsdVideoPosSec();
+                        if (Math.abs(curAfterSwitch - pSeek.targetSec) > 3) {
+                            setTimeout(function () {
+                                if (osdState.video === v && isVideoPlayerActive()) {
+                                    seekOsdToSeconds(pSeek.targetSec, { localOnly: true });
+                                }
+                            }, 180);
+                        }
+                    }
+                } else {
+                    osdState.pendingVersionSeek = null;
+                }
                 if (typeof onWatchPartyVideoEvent === 'function') {
                     onWatchPartyVideoEvent('loadedmetadata', v);
                 }
@@ -537,7 +577,12 @@
                     onCoWatchOsdTeardown(osdState.info, Number(osdState.lastKnownPosTicks) || 0, Number(osdState.lastKnownDurTicks) || Number(osdState.info.RunTimeTicks) || 0, false);
                 }
                 // New media in the same element (next episode, track switch): forget the old details
-                osdState.attachedAt = Date.now();
+                var loadNow = Date.now();
+                osdState.attachedAt = loadNow;
+                osdState.lastVideoLoadStartAt = loadNow;
+                if (osdState.lastSwitchedMediaSourceId && osdState.switchingMediaSourceAt && (loadNow - osdState.switchingMediaSourceAt) > 15000) {
+                    osdState.lastSwitchedMediaSourceId = '';
+                }
                 osdState.lastKnownPosTicks = 0;
                 osdState.lastKnownDurTicks = 0;
                 osdState.info = null;
@@ -654,10 +699,57 @@
         }
     }
 
+    function getOsdActiveMediaSourceId() {
+        if (osdState.lastSwitchedMediaSourceId) {
+            return String(osdState.lastSwitchedMediaSourceId);
+        }
+        var ps = osdState.playState;
+        if (ps && ps.MediaSourceId) {
+            return String(ps.MediaSourceId);
+        }
+        try {
+            var pmRef = window.StreamFlixPlaybackManager || window.playbackManager;
+            if (pmRef && typeof pmRef.currentMediaSource === 'function') {
+                var pmMs = pmRef.currentMediaSource();
+                if (pmMs && pmMs.Id) {
+                    return String(pmMs.Id);
+                }
+            }
+        } catch (ePmMs) {}
+        return '';
+    }
+
+    function getOsdActiveMediaSource(item) {
+        var it = item || osdState.info;
+        if (!it) {
+            return null;
+        }
+        var sources = typeof getItemPlayableMediaSources === 'function'
+            ? getItemPlayableMediaSources(it)
+            : (Array.isArray(it.MediaSources) ? it.MediaSources : []);
+        if (!sources.length) {
+            return null;
+        }
+        var activeMsId = getOsdActiveMediaSourceId();
+        if (activeMsId) {
+            var normActive = normalizeGuid(activeMsId);
+            for (var i = 0; i < sources.length; i++) {
+                if (sources[i] && sources[i].Id && normalizeGuid(sources[i].Id) === normActive) {
+                    return sources[i];
+                }
+            }
+        }
+        return sources[0];
+    }
+
     function getOsdMediaStreams() {
         var it = osdState.info;
         if (!it) {
             return [];
+        }
+        var activeMs = getOsdActiveMediaSource(it);
+        if (activeMs && Array.isArray(activeMs.MediaStreams) && activeMs.MediaStreams.length) {
+            return activeMs.MediaStreams;
         }
         if (Array.isArray(it.MediaStreams) && it.MediaStreams.length) {
             return it.MediaStreams;
@@ -1049,7 +1141,10 @@
             return;
         }
         var normId = normalizeGuid(item.Id);
-        if (osdState.tracksItemId === normId) {
+        var activeMs = typeof getOsdActiveMediaSource === 'function' ? getOsdActiveMediaSource(item) : null;
+        var activeMsNorm = (activeMs && activeMs.Id) ? normalizeGuid(activeMs.Id) : '';
+        var tracksKey = normId + (activeMsNorm ? ('|' + activeMsNorm) : '');
+        if (osdState.tracksItemId === tracksKey) {
             return;
         }
         var streams = getOsdMediaStreams();
@@ -1059,7 +1154,7 @@
             }
             return;
         }
-        osdState.tracksItemId = normId;
+        osdState.tracksItemId = tracksKey;
         var ps = osdState.playState || {};
         var audios = streams.filter(function (st) { return st && st.Type === 'Audio'; });
         var subs = streams.filter(function (st) { return st && st.Type === 'Subtitle'; });
@@ -1076,11 +1171,15 @@
             osdState.subtitleIndex = defSub ? defSub.Index : -1;
         }
 
-        // Honor explicit track picks made in the Detail Modal (also covers direct-play JMP/mpv clients)
+        // Honor explicit track picks made in the Detail Modal (also covers direct-play JMP/mpv clients & grouped alternate-version item IDs)
         var pending = state.pendingLaunchTracks;
         var explicitAudio = false;
         var explicitSub = false;
-        if (pending && pending.itemId === normId && (!pending.expiresAt || Date.now() <= pending.expiresAt)) {
+        var pendingMsNorm = (pending && typeof pending.mediaSourceId === 'string' && pending.mediaSourceId)
+            ? normalizeGuid(pending.mediaSourceId)
+            : '';
+        var pendingMatchesItem = Boolean(pending && (pending.itemId === normId || (pendingMsNorm && pendingMsNorm === normId)));
+        if (pendingMatchesItem && (!pending.expiresAt || Date.now() <= pending.expiresAt)) {
             state.pendingLaunchTracks = null;
             if (typeof pending.audioIndex === 'number' && isFinite(pending.audioIndex)) {
                 explicitAudio = true;
@@ -1202,12 +1301,13 @@
         return formatClockSeconds(sec, false);
     }
 
-    function seekOsdToSeconds(targetSec) {
+    function seekOsdToSeconds(targetSec, seekOpts) {
         var v = osdState.video;
         if (!v) {
             return false;
         }
-        var activeWpRoom = (typeof watchPartyState !== 'undefined' && watchPartyState && watchPartyState.activeGroup && typeof isWatchTogetherEnabled === 'function' && isWatchTogetherEnabled())
+        var localOnly = Boolean(seekOpts && seekOpts.localOnly);
+        var activeWpRoom = (!localOnly && typeof watchPartyState !== 'undefined' && watchPartyState && watchPartyState.activeGroup && typeof isWatchTogetherEnabled === 'function' && isWatchTogetherEnabled())
             ? watchPartyState.activeGroup
             : null;
         if (activeWpRoom && typeof canControlWatchPartyRoom === 'function' && !canControlWatchPartyRoom(activeWpRoom)) {
@@ -1216,7 +1316,7 @@
             }
             return false;
         }
-        if (typeof onWatchPartyUserPlayerGesture === 'function') {
+        if (!localOnly && typeof onWatchPartyUserPlayerGesture === 'function') {
             onWatchPartyUserPlayerGesture('seek_chapter');
         }
         var clamped = Math.max(0, Number(targetSec) || 0);
@@ -1263,11 +1363,16 @@
         if (epBtn) {
             var hasEp = Boolean(osdState.info ? (osdState.info.Type === 'Episode' || osdState.info.SeriesId) : isCurrentOsdEpisode());
             var hasCh = getOsdItemChapters().length >= 2;
-            var showEpOrCh = hasEp || hasCh;
-            var epTitle = hasEp && hasCh ? (sfT('episodes') + ' & ' + sfT('chapters')) : (hasEp ? sfT('episodes') : sfT('chapters'));
+            var hasVer = Boolean(osdState.info && typeof getItemPlayableMediaSources === 'function' && getItemPlayableMediaSources(osdState.info).length >= 2);
+            var showDrawerBtn = hasEp || hasCh || hasVer;
+            var titleParts = [];
+            if (hasEp) { titleParts.push(sfT('episodes')); }
+            if (hasCh) { titleParts.push(sfT('chapters')); }
+            if (hasVer) { titleParts.push('Versions'); }
+            var epTitle = titleParts.join(' & ') || sfT('episodes');
             epBtn.title = epTitle;
             epBtn.setAttribute('aria-label', epTitle);
-            epBtn.classList.toggle('hide', !showEpOrCh);
+            epBtn.classList.toggle('hide', !showDrawerBtn);
             epBtn.classList.toggle('is-active', Boolean(osdState.episodesOpen));
         }
         syncWebGpuPipState();
@@ -1406,4 +1511,104 @@
         hideOsdUpNextCard();
         osdState.lastSwitchedEpisodeId = ep.Id;
         playItemImmediately(ep, null, null);
+    }
+
+    function switchOsdMediaSource(item, targetSource) {
+        if (!item || !item.Id || !targetSource || !targetSource.Id) {
+            return false;
+        }
+        var activeWpRoom = (typeof watchPartyState !== 'undefined' && watchPartyState && watchPartyState.activeGroup && typeof isWatchTogetherEnabled === 'function' && isWatchTogetherEnabled())
+            ? watchPartyState.activeGroup
+            : null;
+        if (activeWpRoom && typeof canControlWatchPartyRoom === 'function' && !canControlWatchPartyRoom(activeWpRoom)) {
+            if (typeof showWatchPartyOsdBanner === 'function') {
+                showWatchPartyOsdBanner('Controls are locked to ' + (activeWpRoom.hostName || 'the host') + '.');
+            }
+            return false;
+        }
+        var targetMsId = String(targetSource.Id).trim();
+        if (typeof isSafeMediaSourceId === 'function' && !isSafeMediaSourceId(targetMsId)) {
+            return false;
+        }
+        var targetMsNorm = normalizeGuid(targetMsId);
+        var nowMs = Date.now();
+        if (osdState.switchingMediaSourceAt && (nowMs - osdState.switchingMediaSourceAt) < 1200) {
+            return false;
+        }
+        osdState.switchingMediaSourceAt = nowMs;
+        osdState.switchingMediaSourceId = targetMsNorm;
+
+        var v = osdState.video;
+        var curSec = 0;
+        if (v) {
+            curSec = Number(v.currentTime) || 0;
+            var rawDur = Number(v.duration) || 0;
+            var curMs = getOsdActiveMediaSource(item);
+            var itemDurTicks = Number((curMs && curMs.RunTimeTicks) || item.RunTimeTicks) || 0;
+            if (itemDurTicks > 600000000 && (!isFinite(rawDur) || rawDur < (itemDurTicks / 10000000) * 0.85) && typeof getEffectiveVideoPositionSec === 'function') {
+                curSec = getEffectiveVideoPositionSec(v);
+            }
+        }
+        var posTicks = (isFinite(curSec) && curSec > 0)
+            ? Math.floor(curSec * 10000000)
+            : (Number(osdState.lastKnownPosTicks) || Number(osdState.playState && osdState.playState.PositionTicks) || 0);
+        var targetDurTicks = Number(targetSource.RunTimeTicks) || 0;
+        if (targetDurTicks > 100000000 && posTicks >= targetDurTicks - 50000000) {
+            posTicks = Math.max(0, targetDurTicks - 50000000);
+        }
+
+        closeOsdOverlays();
+        hideOsdUpNextCard();
+        osdState.lastSwitchedMediaSourceId = targetMsId;
+        osdState.infoFor = '';
+        osdState.infoTries = 0;
+        osdState.tracksItemId = '';
+        osdState.pendingVersionSeek = posTicks > 20000000
+            ? { targetSec: posTicks / 10000000, expiresAt: Date.now() + 15000 }
+            : null;
+        // Prefer direct Jellyfin Session PlayNow command when this local session supports remote control and playbackManager is not exposed globally
+        var hasGlobalPm = false;
+        try {
+            var gPm = window.StreamFlixPlaybackManager || window.playbackManager;
+            hasGlobalPm = Boolean(gPm && typeof gPm.play === 'function');
+        } catch (eGPm) {}
+        if (!hasGlobalPm && osdState.sessionId && osdState.sessionSupportsRemote && isSafeJellyfinSessionId(osdState.sessionId) && typeof apiFetch === 'function') {
+            var mySwitchSeq = (osdState.versionSwitchSeq = (osdState.versionSwitchSeq || 0) + 1);
+            var switchStartedAt = Date.now();
+            var normItemId = normalizeGuid(item.Id);
+            state.pendingLaunchTracks = {
+                itemId: normItemId,
+                mediaSourceId: targetMsId,
+                audioIndex: null,
+                subtitleIndex: null,
+                expiresAt: switchStartedAt + 20000
+            };
+            var sessionPlayUrl = '/Sessions/' + encodeURIComponent(osdState.sessionId) + '/Playing'
+                + '?PlayCommand=PlayNow'
+                + '&ItemIds=' + encodeURIComponent(String(item.Id))
+                + '&MediaSourceId=' + encodeURIComponent(targetMsId)
+                + '&StartPositionTicks=' + String(Math.max(0, Math.floor(posTicks)));
+            apiFetch(sessionPlayUrl, { method: 'POST', timeoutMs: 8000 }).then(function () {
+                setTimeout(function () {
+                    if (osdState.versionSwitchSeq !== mySwitchSeq) {
+                        return;
+                    }
+                    var dispatched = Boolean(
+                        (state.lastPlaybackInfoAt && state.lastPlaybackInfoAt >= switchStartedAt
+                            && (state.lastPlaybackInfoNormId === normItemId || state.lastPlaybackInfoNormId === targetMsNorm))
+                        || (osdState.lastVideoLoadStartAt && osdState.lastVideoLoadStartAt >= switchStartedAt)
+                    );
+                    if (!dispatched && isVideoPlayerActive()) {
+                        playItemImmediately(item, null, null, posTicks, { mediaSourceId: targetMsId, forceReplay: true });
+                    }
+                }, 2400);
+            }).catch(function () {
+                if (osdState.versionSwitchSeq === mySwitchSeq && isVideoPlayerActive()) {
+                    playItemImmediately(item, null, null, posTicks, { mediaSourceId: targetMsId, forceReplay: true });
+                }
+            });
+            return true;
+        }
+        playItemImmediately(item, null, null, posTicks, { mediaSourceId: targetMsId, forceReplay: true });
+        return true;
     }
