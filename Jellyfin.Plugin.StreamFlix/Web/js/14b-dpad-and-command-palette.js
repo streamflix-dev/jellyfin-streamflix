@@ -791,11 +791,8 @@
             } else {
                 evaluateAuthAndProfileGate();
                 fetchPublicConfig().then(function () {
-                    if (typeof pollPendingOidcFlowIfActive === 'function') {
-                        pollPendingOidcFlowIfActive();
-                    }
-                    if (typeof pollPendingGoogleDesktopFlowIfActive === 'function') {
-                        pollPendingGoogleDesktopFlowIfActive();
+                    if (typeof pollAllPendingExternalAuthRelays === 'function') {
+                        pollAllPendingExternalAuthRelays();
                     }
                     if (typeof completePendingTvPairApprovalIfAny === 'function') {
                         completePendingTvPairApprovalIfAny();

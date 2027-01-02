@@ -1000,37 +1000,29 @@
         });
         window.addEventListener('popstate', function () { scheduleLifecycleTick(0); });
         window.addEventListener('pageshow', function (ev) {
-            if (ev && ev.persisted && state.startingOidcRedirect) {
+            if (ev && ev.persisted && state.startingOidcRedirect
+                && !(typeof canOpenExternalSystemBrowser === 'function' && canOpenExternalSystemBrowser())) {
                 state.startingOidcRedirect = false;
                 if (!hasHouseholdAccess()) {
                     renderGoogleAuthGate();
                 }
             }
-            if (typeof pollPendingOidcFlowIfActive === 'function') {
-                pollPendingOidcFlowIfActive();
-            }
-            if (typeof pollPendingGoogleDesktopFlowIfActive === 'function') {
-                pollPendingGoogleDesktopFlowIfActive();
+            if (typeof pollAllPendingExternalAuthRelays === 'function') {
+                pollAllPendingExternalAuthRelays();
             }
             scheduleLifecycleTick(0);
         });
         window.addEventListener('focus', function () {
-            if (typeof pollPendingOidcFlowIfActive === 'function') {
-                pollPendingOidcFlowIfActive();
-            }
-            if (typeof pollPendingGoogleDesktopFlowIfActive === 'function') {
-                pollPendingGoogleDesktopFlowIfActive();
+            if (typeof pollAllPendingExternalAuthRelays === 'function') {
+                pollAllPendingExternalAuthRelays();
             }
             scheduleLifecycleTick(0);
         });
         document.addEventListener('viewshow', function () { scheduleLifecycleTick(0); }, true);
         document.addEventListener('visibilitychange', function () {
             if (!document.hidden) {
-                if (typeof pollPendingOidcFlowIfActive === 'function') {
-                    pollPendingOidcFlowIfActive();
-                }
-                if (typeof pollPendingGoogleDesktopFlowIfActive === 'function') {
-                    pollPendingGoogleDesktopFlowIfActive();
+                if (typeof pollAllPendingExternalAuthRelays === 'function') {
+                    pollAllPendingExternalAuthRelays();
                 }
                 scheduleLifecycleTick(0);
             }

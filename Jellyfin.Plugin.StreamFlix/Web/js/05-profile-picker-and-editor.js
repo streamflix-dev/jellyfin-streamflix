@@ -672,11 +672,24 @@
         }
         state.startingGoogleDesktopRelay = false;
         state.startingOidcRedirect = false;
+        state.startingPasskeyRelay = false;
+        state.passkeyInFlight = false;
         if (typeof clearPendingGoogleDesktopFlow === 'function') {
             clearPendingGoogleDesktopFlow();
         }
         if (typeof clearPendingOidcFlow === 'function') {
             clearPendingOidcFlow();
+        }
+        if (typeof cancelAllPendingPasskeyRelaysServerSide === 'function') {
+            cancelAllPendingPasskeyRelaysServerSide();
+        } else {
+            if (typeof clearPendingPasskeyLoginRelay === 'function') {
+                clearPendingPasskeyLoginRelay();
+            }
+            if (typeof clearPendingPasskeyRegisterRelay === 'function') {
+                clearPendingPasskeyRegisterRelay();
+            }
+            state.passkeyRegisterRelayCallback = null;
         }
         if (typeof stopDesktopAuthPollTimerIfIdle === 'function') {
             stopDesktopAuthPollTimerIfIdle();

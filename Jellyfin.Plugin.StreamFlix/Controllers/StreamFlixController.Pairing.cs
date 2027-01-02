@@ -96,7 +96,7 @@ public partial class StreamFlixController
         if (!info.Found)
         {
             return Content(
-                BuildDesktopLauncherHtml(config, cleanState, string.Empty, string.Empty, string.Empty, "Sign-in session expired. Start sign-in again from Jellyfin Media Player."),
+                BuildDesktopLauncherHtml(config, cleanState, string.Empty, string.Empty, string.Empty, "Sign-in session expired. Start sign-in again from your app."),
                 "text/html; charset=utf-8");
         }
 

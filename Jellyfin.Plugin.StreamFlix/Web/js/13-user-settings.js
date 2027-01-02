@@ -833,7 +833,9 @@
             var passkeysOnServer = Boolean(state.config && state.config.enablePasskeys);
             var canManagePasskeys = Boolean(!isKidsActiveNow && !isGuestPassSession() && state.activeProfile && state.activeProfile.id && passkeysOnServer);
             var activePkCount = (state.activeProfile && typeof state.activeProfile.passkeyCount === 'number') ? state.activeProfile.passkeyCount : 0;
-            var passkeyRowDesc = (typeof isWebAuthnSecureContext === 'function' && !isWebAuthnSecureContext())
+            var passkeySecureOnClient = (typeof isWebAuthnSecureContext === 'function' && isWebAuthnSecureContext())
+                || (typeof canUsePasskeyExternalBrowserRelay === 'function' && canUsePasskeyExternalBrowserRelay());
+            var passkeyRowDesc = !passkeySecureOnClient
                 ? 'Requires HTTPS or localhost to add passkeys on this device'
                 : (activePkCount > 0
                     ? (activePkCount + (activePkCount === 1 ? ' saved passkey' : ' saved passkeys') + ' · Face ID, Touch ID, Windows Hello & security keys')
@@ -2453,7 +2455,8 @@
         var profileId = active.id;
         var profName = active.name || active.jellyfinUsername || 'Your Profile';
         var loading = true;
-        var busy = false;
+        var existingPendingReg = typeof loadPendingPasskeyRegisterRelay === 'function' ? loadPendingPasskeyRegisterRelay() : null;
+        var busy = Boolean(existingPendingReg && (!existingPendingReg.profileId || existingPendingReg.profileId === profileId));
         var errMsg = '';
         var formErr = '';
         var passkeyList = [];
@@ -2473,11 +2476,47 @@
             + '<div class="bfx-passkeys-body" id="bfx-passkeys-body" aria-live="polite"></div>'
             + '<div class="streamflix-modal-actions streamflix-modal-actions-end">'
             + '  <button type="button" class="streamflix-ghost-btn" data-act="done">Done</button>'
-            + '</div>', { className: 'bfx-passkeys-modal' });
+            + '</div>', {
+                className: 'bfx-passkeys-modal',
+                onClose: function () {
+                    state.passkeyRegisterRelayCallback = null;
+                }
+            });
 
         var bodyEl = m.modal.querySelector('#bfx-passkeys-body');
-        m.modal.querySelector('[data-act="close"]').addEventListener('click', function () { m.close(); });
-        m.modal.querySelector('[data-act="done"]').addEventListener('click', function () { m.close(); });
+        var closePasskeysModal = function () {
+            state.passkeyRegisterRelayCallback = null;
+            m.close();
+        };
+        m.modal.querySelector('[data-act="close"]').addEventListener('click', closePasskeysModal);
+        m.modal.querySelector('[data-act="done"]').addEventListener('click', closePasskeysModal);
+
+        if (busy) {
+            state.passkeyRegisterRelayCallback = {
+                resolve: function (res) {
+                    if (m.isClosed()) { return; }
+                    busy = false;
+                    if (res && Array.isArray(res.passkeys)) {
+                        passkeyList = res.passkeys;
+                        syncProfilePasskeyCount(passkeyList.length);
+                    } else if (res && res.passkey && res.passkey.id) {
+                        passkeyList = [res.passkey].concat(passkeyList.filter(function (x) { return x && x.id !== res.passkey.id; }));
+                        syncProfilePasskeyCount(passkeyList.length);
+                    }
+                    showToast('Passkey saved for ' + profName + '.', 'success');
+                    renderPasskeysModal();
+                },
+                reject: function (err) {
+                    if (m.isClosed()) { return; }
+                    busy = false;
+                    formErr = (err && err.cancelled) ? '' : ((err && err.message) || 'Could not register passkey.');
+                    renderPasskeysModal();
+                }
+            };
+            if (typeof ensureDesktopAuthPollTimer === 'function') {
+                ensureDesktopAuthPollTimer();
+            }
+        }
 
         function syncProfilePasskeyCount(nextCount) {
             if (state.activeProfile && state.activeProfile.id === profileId) {
@@ -2493,7 +2532,9 @@
                 }
             }
             var rowDescEl = document.querySelector('[data-bfx-synth-row="passkeys"] .bfx-prefs-feature-desc');
-            if (rowDescEl && (typeof isWebAuthnSecureContext !== 'function' || isWebAuthnSecureContext())) {
+            var canShowCount = (typeof isWebAuthnSecureContext === 'function' && isWebAuthnSecureContext())
+                || (typeof canUsePasskeyExternalBrowserRelay === 'function' && canUsePasskeyExternalBrowserRelay());
+            if (rowDescEl && canShowCount) {
                 rowDescEl.textContent = nextCount > 0
                     ? (nextCount + (nextCount === 1 ? ' saved passkey' : ' saved passkeys') + ' · Face ID, Touch ID, Windows Hello & security keys')
                     : 'Sign in with Face ID, Touch ID, Windows Hello, or a hardware key';
@@ -2528,8 +2569,12 @@
                 return;
             }
 
+            var usingRelay = typeof canUsePasskeyExternalBrowserRelay === 'function' && canUsePasskeyExternalBrowserRelay();
+            var inWebViewNoRelay = typeof isNativeWebViewHost === 'function' && isNativeWebViewHost() && !usingRelay;
             var browserReady = typeof isPasskeyBrowserSupported === 'function' && isPasskeyBrowserSupported();
-            var secureCtx = typeof isWebAuthnSecureContext === 'function' && isWebAuthnSecureContext();
+            var secureCtx = usingRelay
+                ? (typeof isWebAuthnSecureApiOrigin === 'function' && isWebAuthnSecureApiOrigin())
+                : (typeof isWebAuthnSecureContext === 'function' && isWebAuthnSecureContext());
             var canRegister = originSupported && browserReady && passkeyList.length < maxPerProfile;
 
             var noticeHtml = '';
@@ -2537,6 +2582,11 @@
                 noticeHtml = '<div class="bfx-passkey-notice is-warn">'
                     + '<strong>HTTPS Required:</strong> Passkeys require an <code>https://</code> domain (or <code>http://localhost</code>). '
                     + 'Open ' + escapeHtml(getBrandName()) + ' over HTTPS to add a passkey on this device.'
+                    + '</div>';
+            } else if (inWebViewNoRelay) {
+                noticeHtml = '<div class="bfx-passkey-notice is-warn">'
+                    + '<strong>Embedded WebView Not Supported:</strong> This app view cannot open your system browser for passkeys. '
+                    + 'Open ' + escapeHtml(getBrandName()) + ' directly in Chrome, Safari, Firefox, or Edge to add a passkey.'
                     + '</div>';
             } else if (!browserReady) {
                 noticeHtml = '<div class="bfx-passkey-notice is-warn">'
@@ -2589,9 +2639,11 @@
                         + '    </div>'
                         + (formErr ? ('    <div class="bfx-passkey-err" role="alert" aria-live="assertive">' + escapeHtml(formErr) + '</div>') : '')
                         + '    <div class="bfx-passkey-form-foot">'
-                        + '      <span class="bfx-passkey-hint">' + (passkeyList.length) + ' / ' + maxPerProfile + ' passkeys used</span>'
+                        + '      <span class="bfx-passkey-hint">' + (passkeyList.length) + ' / ' + maxPerProfile + ' passkeys used'
+                        + (usingRelay && busy ? ' · <button type="button" class="streamflix-link-btn" id="bfx-passkey-cancel-relay">Cancel</button>' : '')
+                        + '</span>'
                         + '      <button type="submit" class="streamflix-btn-primary bfx-passkey-add-btn" id="bfx-passkey-add-submit"' + (!canRegister || busy ? ' disabled' : '') + '>'
-                        + icon('passkey') + '<span>' + (busy ? 'Waiting for device…' : 'Register Passkey') + '</span>'
+                        + icon('passkey') + '<span>' + (busy ? (usingRelay ? 'Waiting for browser…' : 'Waiting for device…') : (usingRelay ? 'Register in Browser' : 'Register Passkey')) + '</span>'
                         + '      </button>'
                         + '    </div>'
                         + '  </form>'))
@@ -2633,9 +2685,21 @@
                         renderPasskeysModal();
                     }).catch(function (err) {
                         busy = false;
-                        formErr = (err && err.message) || 'Could not register passkey.';
+                        formErr = (err && err.cancelled) ? '' : ((err && err.message) || 'Could not register passkey.');
                         renderPasskeysModal();
                     });
+                });
+            }
+
+            var cancelRelayBtn = bodyEl.querySelector('#bfx-passkey-cancel-relay');
+            if (cancelRelayBtn) {
+                cancelRelayBtn.addEventListener('click', function () {
+                    if (typeof cancelPendingPasskeyRegisterRelay === 'function') {
+                        cancelPendingPasskeyRegisterRelay();
+                    }
+                    busy = false;
+                    formErr = '';
+                    renderPasskeysModal();
                 });
             }
 

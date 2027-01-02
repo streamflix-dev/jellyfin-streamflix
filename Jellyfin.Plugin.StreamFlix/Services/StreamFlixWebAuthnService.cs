@@ -32,7 +32,18 @@ public static class StreamFlixWebAuthnService
     internal const int MaxCborNodes = 512;
     internal const int MaxClientDataBytes = 4_096;
     internal const int MaxPendingChallenges = 512;
+    internal const int MaxPendingLoginRelays = 192;
+    internal const int MaxPendingRegisterRelays = 64;
+    internal const int MaxPendingRelays = MaxPendingLoginRelays + MaxPendingRegisterRelays;
+    internal const int MaxInvalidRelayPollAttempts = 5;
+    private const string RelayCodeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     internal static readonly TimeSpan ChallengeTtl = TimeSpan.FromMinutes(2);
+    internal static readonly TimeSpan LoginRelayTtl = TimeSpan.FromMinutes(3);
+    internal static readonly TimeSpan RegisterRelayTtl = TimeSpan.FromMinutes(2);
+    internal static readonly TimeSpan RelayHandoffClaimTtl = TimeSpan.FromSeconds(90);
+
+    public const string RelayKindLogin = "login";
+    public const string RelayKindRegister = "register";
 
     private const byte FlagUserPresent = 0x01;
     private const byte FlagUserVerified = 0x04;
@@ -40,7 +51,9 @@ public static class StreamFlixWebAuthnService
     private const byte FlagExtensionData = 0x80;
 
     private static readonly ConcurrentDictionary<string, PendingChallenge> PendingChallenges = new(StringComparer.Ordinal);
+    private static readonly ConcurrentDictionary<string, PendingPasskeyRelay> PendingRelays = new(StringComparer.Ordinal);
     private static readonly object ChallengePruneLock = new();
+    private static readonly object RelayLock = new();
     private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
     private static readonly char[] OriginDisallowedSuffixChars = { '/', '?', '#' };
 
@@ -75,9 +88,600 @@ public static class StreamFlixWebAuthnService
         public static WebAuthnVerificationResult<T> Fail(string code, string detail) => new(false, default, code, detail);
     }
 
+    public sealed record PasskeyRelayLaunchView(
+        string StateId,
+        string Kind,
+        string ExpectedOrigin,
+        string RpId,
+        string? ProfileId,
+        string? ProfileName,
+        string? Label,
+        string? JellyfinUserId,
+        string? Username,
+        string? VerificationCode,
+        string? DeviceName,
+        string? AppName,
+        string? BoundChallengeId,
+        DateTimeOffset ExpiresAtUtc);
+
+    public sealed record PasskeyRelayLoginHandoff(
+        string ProfileId,
+        string JellyfinUserId,
+        string CredentialId,
+        string ExpectedOrigin,
+        string RpId,
+        string? DeviceId,
+        string? DeviceName,
+        string? AppName,
+        string? AppVersion);
+
+    public sealed record PasskeyRelayRegisterHandoff(
+        string ProfileId,
+        object Passkey,
+        List<object> Passkeys);
+
+    public sealed record PasskeyRelayPollResult(
+        string Status,
+        string Kind,
+        PasskeyRelayLoginHandoff? LoginHandoff,
+        PasskeyRelayRegisterHandoff? RegisterHandoff,
+        string? ErrorMessage);
+
+    private sealed class PendingPasskeyRelay
+    {
+        public required string StateId { get; init; }
+
+        public required string Kind { get; init; }
+
+        public required byte[] PollSecretHash { get; init; }
+
+        public required string ExpectedOrigin { get; init; }
+
+        public required string RpId { get; init; }
+
+        public string? ProfileId { get; init; }
+
+        public string? ProfileName { get; init; }
+
+        public string? Label { get; init; }
+
+        public string? JellyfinUserId { get; init; }
+
+        public string? Username { get; init; }
+
+        public string? DeviceId { get; init; }
+
+        public string? DeviceName { get; init; }
+
+        public string? AppName { get; init; }
+
+        public string? AppVersion { get; init; }
+
+        public string? VerificationCode { get; init; }
+
+        public DateTimeOffset ExpiresAtUtc { get; init; }
+
+        public DateTimeOffset HandoffExpiresAtUtc { get; set; }
+
+        public string? BoundChallengeId { get; set; }
+
+        public bool Completed { get; set; }
+
+        public bool Claimed { get; set; }
+
+        public int InvalidPollAttempts { get; set; }
+
+        public PasskeyRelayLoginHandoff? LoginHandoff { get; set; }
+
+        public PasskeyRelayRegisterHandoff? RegisterHandoff { get; set; }
+
+        public string? ErrorMessage { get; set; }
+    }
+
     internal static void ResetChallengesForTests() => PendingChallenges.Clear();
 
     internal static int PendingChallengeCount => PendingChallenges.Count;
+
+    internal static void ResetRelaysForTests()
+    {
+        lock (RelayLock)
+        {
+            PendingRelays.Clear();
+        }
+    }
+
+    internal static int PendingRelayCount => PendingRelays.Count;
+
+    /// <summary>
+    /// Creates a short-lived system-browser login relay bound to a canonical origin/RP ID, a visual
+    /// verification code, and a one-time cryptographic <c>pollSecret</c> (stored as SHA-256 only).
+    /// </summary>
+    public static (string StateId, string PollSecret, string VerificationCode) CreateLoginRelay(
+        string expectedOrigin,
+        string rpId,
+        string? deviceId = null,
+        string? deviceName = null,
+        string? appName = null,
+        string? appVersion = null,
+        DateTimeOffset? nowUtc = null)
+    {
+        var now = nowUtc ?? DateTimeOffset.UtcNow;
+        var stateId = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
+        var pollSecret = Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
+        var verificationCode = GenerateRelayVerificationCode();
+        var entry = new PendingPasskeyRelay
+        {
+            StateId = stateId,
+            Kind = RelayKindLogin,
+            PollSecretHash = SHA256.HashData(Encoding.ASCII.GetBytes(pollSecret)),
+            ExpectedOrigin = expectedOrigin,
+            RpId = rpId,
+            DeviceId = deviceId,
+            DeviceName = deviceName,
+            AppName = appName,
+            AppVersion = appVersion,
+            VerificationCode = verificationCode,
+            ExpiresAtUtc = now.Add(LoginRelayTtl),
+            HandoffExpiresAtUtc = now.Add(LoginRelayTtl),
+        };
+        RegisterPendingRelay(entry, now);
+        return (stateId, pollSecret, verificationCode);
+    }
+
+    /// <summary>
+    /// Creates a short-lived, single-use system-browser registration relay scoped strictly to one authenticated
+    /// non-Kids profile; no reusable session token is exposed to the external browser.
+    /// </summary>
+    public static (string StateId, string PollSecret) CreateRegisterRelay(
+        string expectedOrigin,
+        string rpId,
+        string profileId,
+        string profileName,
+        string jellyfinUserId,
+        string username,
+        string label,
+        DateTimeOffset? nowUtc = null)
+    {
+        var now = nowUtc ?? DateTimeOffset.UtcNow;
+        var stateId = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
+        var pollSecret = Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
+        var entry = new PendingPasskeyRelay
+        {
+            StateId = stateId,
+            Kind = RelayKindRegister,
+            PollSecretHash = SHA256.HashData(Encoding.ASCII.GetBytes(pollSecret)),
+            ExpectedOrigin = expectedOrigin,
+            RpId = rpId,
+            ProfileId = profileId,
+            ProfileName = profileName,
+            JellyfinUserId = jellyfinUserId,
+            Username = username,
+            Label = NormalizePasskeyLabel(label, "Passkey"),
+            ExpiresAtUtc = now.Add(RegisterRelayTtl),
+            HandoffExpiresAtUtc = now.Add(RegisterRelayTtl),
+        };
+        RegisterPendingRelay(entry, now);
+        return (stateId, pollSecret);
+    }
+
+    public static bool TryPeekPendingRelay(
+        string? rawStateId,
+        string? expectedKind,
+        out PasskeyRelayLaunchView? view,
+        out string? deviceId,
+        out string? deviceName,
+        out string? appName,
+        out string? appVersion,
+        DateTimeOffset? nowUtc = null)
+    {
+        view = null;
+        deviceId = null;
+        deviceName = null;
+        appName = null;
+        appVersion = null;
+        if (!TryNormalizeRelayStateId(rawStateId, out var cleanState))
+        {
+            return false;
+        }
+
+        var now = nowUtc ?? DateTimeOffset.UtcNow;
+        lock (RelayLock)
+        {
+            PruneRelaysNoLock(now);
+            if (!PendingRelays.TryGetValue(cleanState, out var relay)
+                || relay.Completed
+                || relay.Claimed
+                || !string.IsNullOrEmpty(relay.ErrorMessage)
+                || now >= relay.ExpiresAtUtc)
+            {
+                return false;
+            }
+
+            if (!string.IsNullOrEmpty(expectedKind)
+                && !string.Equals(relay.Kind, expectedKind, StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            view = new PasskeyRelayLaunchView(
+                StateId: relay.StateId,
+                Kind: relay.Kind,
+                ExpectedOrigin: relay.ExpectedOrigin,
+                RpId: relay.RpId,
+                ProfileId: relay.ProfileId,
+                ProfileName: relay.ProfileName,
+                Label: relay.Label,
+                JellyfinUserId: relay.JellyfinUserId,
+                Username: relay.Username,
+                VerificationCode: relay.VerificationCode,
+                DeviceName: relay.DeviceName,
+                AppName: relay.AppName,
+                BoundChallengeId: relay.BoundChallengeId,
+                ExpiresAtUtc: relay.ExpiresAtUtc);
+            deviceId = relay.DeviceId;
+            deviceName = relay.DeviceName;
+            appName = relay.AppName;
+            appVersion = relay.AppVersion;
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Atomically binds a freshly generated login or registration challenge to an active relay,
+    /// invalidating any prior unconsumed challenge created for the same relay.
+    /// </summary>
+    public static bool TryBindChallengeToRelay(
+        string? rawStateId,
+        string expectedKind,
+        string challengeId,
+        string expectedOrigin,
+        string expectedRpId,
+        DateTimeOffset? nowUtc = null)
+    {
+        if (!TryNormalizeRelayStateId(rawStateId, out var cleanState)
+            || string.IsNullOrWhiteSpace(expectedKind)
+            || string.IsNullOrWhiteSpace(challengeId))
+        {
+            return false;
+        }
+
+        var now = nowUtc ?? DateTimeOffset.UtcNow;
+        string? previousChallengeId = null;
+        lock (RelayLock)
+        {
+            PruneRelaysNoLock(now);
+            if (!PendingRelays.TryGetValue(cleanState, out var relay)
+                || !string.Equals(relay.Kind, expectedKind, StringComparison.Ordinal)
+                || relay.Completed
+                || relay.Claimed
+                || !string.IsNullOrEmpty(relay.ErrorMessage)
+                || now >= relay.ExpiresAtUtc
+                || !string.Equals(relay.ExpectedOrigin, expectedOrigin, StringComparison.Ordinal)
+                || !string.Equals(relay.RpId, expectedRpId, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            previousChallengeId = relay.BoundChallengeId;
+            relay.BoundChallengeId = challengeId.Trim();
+        }
+
+        if (!string.IsNullOrWhiteSpace(previousChallengeId)
+            && !string.Equals(previousChallengeId, challengeId.Trim(), StringComparison.Ordinal))
+        {
+            PendingChallenges.TryRemove(previousChallengeId, out _);
+        }
+
+        return true;
+    }
+
+    public static bool TryBindRegisterChallengeToRelay(
+        string? rawStateId,
+        string challengeId,
+        string expectedOrigin,
+        string expectedRpId,
+        DateTimeOffset? nowUtc = null)
+        => TryBindChallengeToRelay(rawStateId, RelayKindRegister, challengeId, expectedOrigin, expectedRpId, nowUtc);
+
+    public static bool TryCompleteLoginRelay(
+        string? rawStateId,
+        string boundChallengeId,
+        string expectedOrigin,
+        string expectedRpId,
+        PasskeyRelayLoginHandoff handoff,
+        DateTimeOffset? nowUtc = null)
+    {
+        if (!TryNormalizeRelayStateId(rawStateId, out var cleanState)
+            || string.IsNullOrWhiteSpace(boundChallengeId)
+            || handoff == null)
+        {
+            return false;
+        }
+
+        var now = nowUtc ?? DateTimeOffset.UtcNow;
+        lock (RelayLock)
+        {
+            PruneRelaysNoLock(now);
+            if (!PendingRelays.TryGetValue(cleanState, out var relay)
+                || !string.Equals(relay.Kind, RelayKindLogin, StringComparison.Ordinal)
+                || relay.Completed
+                || relay.Claimed
+                || !string.IsNullOrEmpty(relay.ErrorMessage)
+                || now >= relay.ExpiresAtUtc
+                || !string.Equals(relay.BoundChallengeId, boundChallengeId.Trim(), StringComparison.Ordinal)
+                || !string.Equals(relay.ExpectedOrigin, expectedOrigin, StringComparison.Ordinal)
+                || !string.Equals(relay.RpId, expectedRpId, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            relay.Completed = true;
+            relay.LoginHandoff = handoff;
+            relay.HandoffExpiresAtUtc = now.Add(RelayHandoffClaimTtl);
+            return true;
+        }
+    }
+
+    public static bool TryCompleteRegisterRelay(
+        string? rawStateId,
+        string boundChallengeId,
+        string expectedOrigin,
+        string expectedRpId,
+        PasskeyRelayRegisterHandoff handoff,
+        DateTimeOffset? nowUtc = null)
+    {
+        if (!TryNormalizeRelayStateId(rawStateId, out var cleanState)
+            || string.IsNullOrWhiteSpace(boundChallengeId)
+            || handoff == null)
+        {
+            return false;
+        }
+
+        var now = nowUtc ?? DateTimeOffset.UtcNow;
+        lock (RelayLock)
+        {
+            PruneRelaysNoLock(now);
+            if (!PendingRelays.TryGetValue(cleanState, out var relay)
+                || !string.Equals(relay.Kind, RelayKindRegister, StringComparison.Ordinal)
+                || relay.Completed
+                || relay.Claimed
+                || !string.IsNullOrEmpty(relay.ErrorMessage)
+                || now >= relay.ExpiresAtUtc
+                || !string.Equals(relay.BoundChallengeId, boundChallengeId.Trim(), StringComparison.Ordinal)
+                || !string.Equals(relay.ExpectedOrigin, expectedOrigin, StringComparison.Ordinal)
+                || !string.Equals(relay.RpId, expectedRpId, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            relay.Completed = true;
+            relay.RegisterHandoff = handoff;
+            relay.HandoffExpiresAtUtc = now.Add(RelayHandoffClaimTtl);
+            return true;
+        }
+    }
+
+    public static bool TryFailOrCancelRelay(string? rawStateId, string errorMessage, DateTimeOffset? nowUtc = null)
+    {
+        if (!TryNormalizeRelayStateId(rawStateId, out var cleanState))
+        {
+            return false;
+        }
+
+        var now = nowUtc ?? DateTimeOffset.UtcNow;
+        var cleanMsg = NormalizePasskeyLabel(errorMessage, "Passkey request was cancelled.");
+        string? boundChallengeToDrop = null;
+        lock (RelayLock)
+        {
+            PruneRelaysNoLock(now);
+            if (!PendingRelays.TryGetValue(cleanState, out var relay)
+                || relay.Completed
+                || relay.Claimed
+                || !string.IsNullOrEmpty(relay.ErrorMessage)
+                || now >= relay.ExpiresAtUtc)
+            {
+                return false;
+            }
+
+            boundChallengeToDrop = relay.BoundChallengeId;
+            relay.BoundChallengeId = null;
+            relay.ErrorMessage = cleanMsg;
+            relay.HandoffExpiresAtUtc = now.Add(RelayHandoffClaimTtl);
+        }
+
+        if (!string.IsNullOrWhiteSpace(boundChallengeToDrop))
+        {
+            PendingChallenges.TryRemove(boundChallengeToDrop, out _);
+        }
+
+        return true;
+    }
+
+    public static void TryRollbackRegisterRelay(string? rawStateId, string errorMessage, DateTimeOffset? nowUtc = null)
+    {
+        if (!TryNormalizeRelayStateId(rawStateId, out var cleanState))
+        {
+            return;
+        }
+
+        var now = nowUtc ?? DateTimeOffset.UtcNow;
+        var cleanMsg = NormalizePasskeyLabel(errorMessage, "Could not persist passkey configuration.");
+        lock (RelayLock)
+        {
+            if (PendingRelays.TryGetValue(cleanState, out var relay)
+                && string.Equals(relay.Kind, RelayKindRegister, StringComparison.Ordinal)
+                && !relay.Claimed)
+            {
+                relay.Completed = false;
+                relay.RegisterHandoff = null;
+                relay.ErrorMessage = cleanMsg;
+                relay.HandoffExpiresAtUtc = now.Add(RelayHandoffClaimTtl);
+            }
+        }
+    }
+
+    public static PasskeyRelayPollResult PollOrClaimRelay(
+        string? rawStateId,
+        string? rawPollSecret,
+        DateTimeOffset? nowUtc = null)
+    {
+        var cleanSecret = (rawPollSecret ?? string.Empty).Trim();
+        if (!TryNormalizeRelayStateId(rawStateId, out var cleanState)
+            || cleanSecret.Length < 24
+            || cleanSecret.Length > 128)
+        {
+            return new PasskeyRelayPollResult("invalid", string.Empty, null, null, "Invalid passkey relay parameters.");
+        }
+
+        var now = nowUtc ?? DateTimeOffset.UtcNow;
+        var candidateHash = SHA256.HashData(Encoding.ASCII.GetBytes(cleanSecret));
+
+        lock (RelayLock)
+        {
+            PruneRelaysNoLock(now);
+            if (!PendingRelays.TryGetValue(cleanState, out var relay))
+            {
+                return new PasskeyRelayPollResult("expired", string.Empty, null, null, null);
+            }
+
+            if (!CryptographicOperations.FixedTimeEquals(candidateHash, relay.PollSecretHash))
+            {
+                relay.InvalidPollAttempts++;
+                if (relay.InvalidPollAttempts >= MaxInvalidRelayPollAttempts)
+                {
+                    PendingRelays.TryRemove(cleanState, out _);
+                }
+
+                return new PasskeyRelayPollResult("invalid", string.Empty, null, null, "Invalid passkey relay poll secret.");
+            }
+
+            if (relay.Claimed)
+            {
+                PendingRelays.TryRemove(cleanState, out _);
+                return new PasskeyRelayPollResult("expired", relay.Kind, null, null, null);
+            }
+
+            if (!string.IsNullOrWhiteSpace(relay.ErrorMessage))
+            {
+                var err = relay.ErrorMessage;
+                relay.Claimed = true;
+                PendingRelays.TryRemove(cleanState, out _);
+                return new PasskeyRelayPollResult("error", relay.Kind, null, null, err);
+            }
+
+            if (relay.Completed)
+            {
+                if (now >= relay.HandoffExpiresAtUtc)
+                {
+                    PendingRelays.TryRemove(cleanState, out _);
+                    return new PasskeyRelayPollResult("expired", relay.Kind, null, null, null);
+                }
+
+                var loginHandoff = relay.LoginHandoff;
+                var regHandoff = relay.RegisterHandoff;
+                relay.Claimed = true;
+                PendingRelays.TryRemove(cleanState, out _);
+                return new PasskeyRelayPollResult("complete", relay.Kind, loginHandoff, regHandoff, null);
+            }
+
+            if (now >= relay.ExpiresAtUtc)
+            {
+                PendingRelays.TryRemove(cleanState, out _);
+                return new PasskeyRelayPollResult("expired", relay.Kind, null, null, null);
+            }
+
+            return new PasskeyRelayPollResult("pending", relay.Kind, null, null, null);
+        }
+    }
+
+    private static bool TryNormalizeRelayStateId(string? rawStateId, out string cleanState)
+    {
+        cleanState = (rawStateId ?? string.Empty).Trim().ToLowerInvariant();
+        if (cleanState.Length < 16 || cleanState.Length > 64)
+        {
+            cleanState = string.Empty;
+            return false;
+        }
+
+        foreach (var ch in cleanState)
+        {
+            if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f')))
+            {
+                cleanState = string.Empty;
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static string GenerateRelayVerificationCode()
+    {
+        Span<byte> bytes = stackalloc byte[6];
+        RandomNumberGenerator.Fill(bytes);
+        Span<char> chars = stackalloc char[7];
+        for (var i = 0; i < 6; i++)
+        {
+            var dest = i < 3 ? i : i + 1;
+            chars[dest] = RelayCodeAlphabet[bytes[i] % RelayCodeAlphabet.Length];
+        }
+
+        chars[3] = '-';
+        return new string(chars);
+    }
+
+    private static void RegisterPendingRelay(PendingPasskeyRelay entry, DateTimeOffset nowUtc)
+    {
+        var kindLimit = string.Equals(entry.Kind, RelayKindRegister, StringComparison.Ordinal)
+            ? MaxPendingRegisterRelays
+            : MaxPendingLoginRelays;
+
+        lock (RelayLock)
+        {
+            PruneRelaysNoLock(nowUtc);
+            // Enforce strict per-kind quotas so unauthenticated login-relay floods can never evict
+            // authenticated registration relays, and prefer evicting uncompleted relays first.
+            var sameKind = PendingRelays
+                .Where(kv => string.Equals(kv.Value.Kind, entry.Kind, StringComparison.Ordinal))
+                .ToList();
+            if (sameKind.Count >= kindLimit)
+            {
+                var toDrop = Math.Max(1, kindLimit / 4);
+                var candidates = sameKind
+                    .OrderBy(kv => kv.Value.Completed ? 1 : 0)
+                    .ThenBy(kv => kv.Value.ExpiresAtUtc)
+                    .Take(toDrop)
+                    .Select(kv => kv.Key)
+                    .ToList();
+                foreach (var oldKey in candidates)
+                {
+                    PendingRelays.TryRemove(oldKey, out _);
+                }
+            }
+
+            PendingRelays[entry.StateId] = entry;
+        }
+    }
+
+    private static void PruneRelaysNoLock(DateTimeOffset nowUtc)
+    {
+        if (PendingRelays.IsEmpty)
+        {
+            return;
+        }
+
+        foreach (var kv in PendingRelays)
+        {
+            var r = kv.Value;
+            var expired = r.Claimed
+                || ((r.Completed || !string.IsNullOrEmpty(r.ErrorMessage)) && nowUtc >= r.HandoffExpiresAtUtc)
+                || (!r.Completed && string.IsNullOrEmpty(r.ErrorMessage) && nowUtc >= r.ExpiresAtUtc);
+            if (expired)
+            {
+                PendingRelays.TryRemove(kv.Key, out _);
+            }
+        }
+    }
 
     /// <summary>
     /// Creates and stores a cryptographically random 32-byte WebAuthn challenge bound to a canonical

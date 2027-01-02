@@ -727,7 +727,7 @@ public partial class StreamFlixController
         var encBrand = System.Net.WebUtility.HtmlEncode(brand);
         var encBrandUpper = System.Net.WebUtility.HtmlEncode(brand.ToUpperInvariant());
         var encProvider = System.Net.WebUtility.HtmlEncode(string.IsNullOrWhiteSpace(providerLabel) ? "Single Sign-On" : providerLabel);
-        var basePath = Request.PathBase.HasValue ? Request.PathBase.Value.TrimEnd('/') : string.Empty;
+        var basePath = ResolveSafeForwardedBasePath(config);
         var statusEndpoint = $"{basePath}/StreamFlix/Auth/DesktopRelayStatus?stateId={Uri.EscapeDataString(stateId)}";
 
         var jsState = JsonSerializer.Serialize(stateId);
@@ -802,7 +802,7 @@ public partial class StreamFlixController
       <svg width=""28"" height=""28"" viewBox=""0 0 24 24"" fill=""none"" stroke=""currentColor"" stroke-width=""2.6"" stroke-linecap=""round"" stroke-linejoin=""round""><path d=""M5 12.5l4.5 4.5L19 7.5""/></svg>
     </div>
     <h1 id=""sf-title"">Continue to {encProvider}</h1>
-    <p id=""sf-desc"">Complete your sign-in to unlock <strong>{encBrand}</strong> in the desktop app. This browser tab will close automatically when finished.</p>
+    <p id=""sf-desc"">Complete your sign-in to unlock <strong>{encBrand}</strong> in your app. Return to your app once finished.</p>
     <button type=""button"" class=""sf-btn sf-btn-primary"" id=""sf-launch-btn"">Continue with {encProvider}</button>
     <button type=""button"" class=""sf-btn sf-btn-ghost"" id=""sf-close-btn"">Close Tab</button>
     <div class=""sf-hint"" id=""sf-hint""></div>
@@ -873,7 +873,7 @@ public partial class StreamFlixController
     badgeEl.classList.remove('hide', 'err');
     titleEl.textContent = 'Signed in to ' + brandUpper;
     descEl.innerHTML = (who ? ('Signed in as <strong>' + esc(who) + '</strong>. ') : '')
-      + 'Jellyfin Media Player has been unlocked automatically — you can close this browser tab.';
+      + 'Your app has been unlocked automatically — you can return to your app and close this browser tab.';
     launchBtn.classList.add('hide');
     closeBtn.className = 'sf-btn sf-btn-accent';
     closeBtn.focus();
@@ -890,15 +890,24 @@ public partial class StreamFlixController
     badgeEl.classList.remove('hide');
     badgeEl.classList.add('err');
     titleEl.textContent = 'Sign-in could not finish';
-    descEl.textContent = msg || 'Please return to Jellyfin Media Player and try again.';
+    descEl.textContent = msg || 'Please return to your app and try again.';
     launchBtn.classList.add('hide');
     closeBtn.className = 'sf-btn sf-btn-accent';
   }}
 
-  function openPopupFlow() {{
+  var isMobileBrowser = /iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent || '');
+
+  function openPopupFlow(fromUserClick) {{
     var targetUrl = buildAuthUrl();
     if (!targetUrl) {{
       showErrorState('Sign-in URL is not available.');
+      return false;
+    }}
+    if (isMobileBrowser) {{
+      if (fromUserClick) {{
+        window.location.assign(targetUrl);
+        return true;
+      }}
       return false;
     }}
     var w = 520, h = 660;
@@ -921,7 +930,7 @@ public partial class StreamFlixController
   }}
 
   closeBtn.addEventListener('click', function() {{ tryCloseSelf(true); }});
-  launchBtn.addEventListener('click', function() {{ openPopupFlow(); }});
+  launchBtn.addEventListener('click', function() {{ openPopupFlow(true); }});
 
   if (initialErr) {{
     showErrorState(initialErr);
@@ -964,7 +973,7 @@ public partial class StreamFlixController
       .catch(function() {{}});
   }}, 650);
 
-  if (!openPopupFlow()) {{
+  if (!openPopupFlow(false)) {{
     try {{ launchBtn.focus(); }} catch (eF) {{}}
   }}
 }})();
@@ -994,7 +1003,7 @@ public partial class StreamFlixController
         var bodyCopy = isErr
             ? encErr
             : ((string.IsNullOrEmpty(encWho) ? string.Empty : $"Signed in as <strong>{encWho}</strong>. ")
-                + "Jellyfin Media Player has been unlocked automatically — closing this window…");
+                + "Your app has been unlocked automatically — you can return to your app and close this window.");
 
         return $@"<!DOCTYPE html>
 <html lang=""en"">

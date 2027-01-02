@@ -1030,8 +1030,12 @@
 
     function renderGoogleAuthGate(statusText, errorText) {
         var cfg = state.config || DEFAULT_CONFIG;
-        var busy = Boolean(state.verifyingGoogle || state.passkeyInFlight || state.startingOidcRedirect || state.startingGoogleDesktopRelay);
-        var waitingExternalBrowser = Boolean((state.startingOidcRedirect || state.startingGoogleDesktopRelay)
+        var pendingPkRelay = typeof loadPendingPasskeyLoginRelay === 'function' ? loadPendingPasskeyLoginRelay() : null;
+        var pendingOidcRelay = typeof loadPendingOidcFlow === 'function' ? loadPendingOidcFlow() : null;
+        var pendingGoogleRelay = typeof loadPendingGoogleDesktopFlow === 'function' ? loadPendingGoogleDesktopFlow() : null;
+        var hasStoredExternalRelay = Boolean(pendingPkRelay || pendingOidcRelay || pendingGoogleRelay);
+        var busy = Boolean(state.verifyingGoogle || state.passkeyInFlight || state.startingOidcRedirect || state.startingGoogleDesktopRelay || state.startingPasskeyRelay || pendingPkRelay);
+        var waitingExternalBrowser = Boolean((state.startingOidcRedirect || state.startingGoogleDesktopRelay || state.startingPasskeyRelay || hasStoredExternalRelay)
             && typeof canOpenExternalSystemBrowser === 'function'
             && canOpenExternalSystemBrowser());
         var stageHtml;
@@ -1099,7 +1103,10 @@
                 + '</div>')
             : '';
 
-        var effectiveStatus = statusText || (waitingExternalBrowser ? 'Complete sign-in in your browser — this app will unlock automatically…' : '');
+        var defaultRelayStatus = (pendingPkRelay && pendingPkRelay.verificationCode)
+            ? ('Complete passkey sign-in in your browser (Code: ' + String(pendingPkRelay.verificationCode).replace(/-/g, '\u2011') + ')…')
+            : 'Complete sign-in in your browser — this app will unlock automatically…';
+        var effectiveStatus = statusText || (waitingExternalBrowser ? defaultRelayStatus : '');
         var gateErrCode = errorText ? extractStreamFlixErrorCode(errorText) : '';
         var alertsHtml = ''
             + (effectiveStatus
@@ -1118,7 +1125,7 @@
         var passkeyBtnHtml = passkeyEnabled
             ? '<button type="button" class="streamflix-passkey-btn' + ((!ssoEnabled && !stdEnabled) ? ' streamflix-passkey-btn-primary' : '') + '" id="streamflix-passkey-login-btn"' + (busy ? ' disabled' : '') + '>'
               + PASSKEY_BTN_SVG
-              + '<span>' + escapeHtml(state.passkeyInFlight ? 'Verifying passkey…' : 'Sign in with Passkey') + '</span>'
+              + '<span>' + escapeHtml(state.startingPasskeyRelay ? 'Waiting for browser…' : (state.passkeyInFlight ? 'Verifying passkey…' : 'Sign in with Passkey')) + '</span>'
               + '</button>'
             : '';
 

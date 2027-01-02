@@ -1196,6 +1196,354 @@ public class HubBootstrapCacheAndPasskeysTests
         }
     }
 
+    [Fact]
+    public async Task PasskeyRelay_LoginFlow_EndToEnd_OneTimeClaim_TokenHiddenFromBrowser_AndPollSecretSelfDestruct()
+    {
+        const string origin = "https://cinema.example.com";
+        const string rpId = "cinema.example.com";
+        const string appIp = "203.0.113.71";
+        const string browserIp = "203.0.113.72";
+        using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var adultUser = CreateTestUser("relay-adult", isAdmin: false);
+        var storedCred = CreateStoredEs256Credential(ecdsa, origin, rpId, signCount: 3, profileId: "adult-relay", userId: adultUser.Id.ToString("N"));
+        var cfg = CreatePasskeyTestConfig(origin, adultUser, storedCred);
+        var browserIpKey = StreamFlixController.BuildPasskeyIpLockKey(browserIp);
+        var credLockKey = StreamFlixController.BuildPasskeyCredentialLockKey(storedCred.Id)!;
+        var authRequests = new List<AuthenticationRequest>();
+        User? Lookup(Guid id) => id == adultUser.Id ? adultUser : null;
+
+        try
+        {
+            // 1. WebView initiates Passkey Login Relay with app device metadata and receives a verification code.
+            var appCtrl = CreatePasskeyController(cfg, appIp, origin, Lookup, capturedAuthRequests: authRequests);
+            var beginRes = await appCtrl.BeginPasskeyLoginRelay(new PasskeyRelayLoginBeginRequest
+            {
+                DeviceId = "jellyfin-android-pixel9",
+                DeviceName = "Pixel 9",
+                AppName = "Jellyfin Android",
+                AppVersion = "2.6.0",
+            });
+            Assert.Equal(200, GetActionStatusCode(beginRes));
+            var stateId = GetBodyProperty(beginRes, "stateId");
+            var pollSecret = GetBodyProperty(beginRes, "pollSecret");
+            var verificationCode = GetBodyProperty(beginRes, "verificationCode");
+            Assert.False(string.IsNullOrWhiteSpace(stateId));
+            Assert.False(string.IsNullOrWhiteSpace(pollSecret));
+            Assert.Matches("^[A-Z2-9]{3}-[A-Z2-9]{3}$", verificationCode!);
+
+            // 2. System browser opens Launch page with strict anti-framing headers, verification code, device identity, and zero tokens.
+            var launchCtrl = CreatePasskeyController(cfg, browserIp, origin, Lookup);
+            var launchHtml = launchCtrl.LaunchPasskeyRelayPage(stateId);
+            Assert.Equal("DENY", launchCtrl.Response.Headers["X-Frame-Options"].ToString());
+            Assert.Contains("frame-ancestors 'none'", launchCtrl.Response.Headers["Content-Security-Policy"].ToString(), StringComparison.Ordinal);
+            Assert.Contains("Confirm &amp; Sign In", launchHtml.Content ?? string.Empty, StringComparison.Ordinal);
+            Assert.Contains(verificationCode!, launchHtml.Content ?? string.Empty, StringComparison.Ordinal);
+            Assert.Contains("Jellyfin Android", launchHtml.Content ?? string.Empty, StringComparison.Ordinal);
+            Assert.Contains("Pixel 9", launchHtml.Content ?? string.Empty, StringComparison.Ordinal);
+            Assert.DoesNotContain(pollSecret!, launchHtml.Content ?? string.Empty, StringComparison.Ordinal);
+
+            // 3. Pending poll returns "pending"; wrong secret returns "invalid" with empty kind (no oracle) without consuming relay.
+            Assert.Equal("pending", GetBodyProperty(await appCtrl.PollPasskeyRelay(new PasskeyRelayPollRequest { StateId = stateId!, PollSecret = pollSecret! }), "status"));
+            var badPoll = await appCtrl.PollPasskeyRelay(new PasskeyRelayPollRequest { StateId = stateId!, PollSecret = new string('z', 40) });
+            Assert.Equal("invalid", GetBodyProperty(badPoll, "status"));
+            Assert.Equal(string.Empty, GetBodyProperty(badPoll, "kind"));
+
+            // 4. System browser must explicitly confirm (confirmed: true) on BOTH Login/Challenge and Login/Complete, and bind the challenge.
+            var browserCtrl = CreatePasskeyController(cfg, browserIp, origin, Lookup, capturedAuthRequests: authRequests);
+            Assert.Equal(400, GetActionStatusCode(await browserCtrl.BeginPasskeyLoginRelayChallenge(new PasskeyRelayConfirmRequest { StateId = stateId!, Confirmed = false })));
+
+            var pkBegin = await browserCtrl.BeginPasskeyLoginRelayChallenge(new PasskeyRelayConfirmRequest { StateId = stateId!, Confirmed = true });
+            Assert.Equal(200, GetActionStatusCode(pkBegin));
+            var challengeId = GetBodyProperty(pkBegin, "challengeId")!;
+            var pkObj = (pkBegin.Result as ObjectResult)!.Value!;
+            var pubKey = pkObj.GetType().GetProperty("publicKey")!.GetValue(pkObj)!;
+            var challengeB64 = (string)pubKey.GetType().GetProperty("challenge")!.GetValue(pubKey)!;
+
+            var clientData = BuildClientDataJson("webauthn.get", challengeB64, origin);
+            var authData = BuildAssertionAuthData(rpId, flags: 0x01 | 0x04, signCount: 4);
+            var sig = SignEs256Assertion(ecdsa, authData, clientData);
+
+            // Unconfirmed CompletePasskeyLogin is rejected without consuming the bound challenge.
+            var unconfirmedComplete = await browserCtrl.CompletePasskeyLogin(new PasskeyLoginCompleteRequest
+            {
+                ChallengeId = challengeId,
+                CredentialId = storedCred.Id,
+                ClientDataJson = StreamFlixWebAuthnService.Base64UrlEncode(clientData),
+                AuthenticatorData = StreamFlixWebAuthnService.Base64UrlEncode(authData),
+                Signature = StreamFlixWebAuthnService.Base64UrlEncode(sig),
+                RelayStateId = stateId,
+                Confirmed = false,
+            });
+            Assert.Equal(400, GetActionStatusCode(unconfirmedComplete));
+
+            // Foreign unbound login challenge is rejected BEFORE being consumed.
+            var foreignLoginChal = StreamFlixWebAuthnService.CreateChallenge("login", origin, rpId);
+            var foreignLoginRes = await browserCtrl.CompletePasskeyLogin(new PasskeyLoginCompleteRequest
+            {
+                ChallengeId = foreignLoginChal.ChallengeId,
+                CredentialId = storedCred.Id,
+                ClientDataJson = StreamFlixWebAuthnService.Base64UrlEncode(BuildClientDataJson("webauthn.get", foreignLoginChal.ChallengeBase64Url, origin)),
+                AuthenticatorData = StreamFlixWebAuthnService.Base64UrlEncode(authData),
+                Signature = StreamFlixWebAuthnService.Base64UrlEncode(sig),
+                RelayStateId = stateId,
+                Confirmed = true,
+            });
+            Assert.Equal(401, GetActionStatusCode(foreignLoginRes));
+            Assert.True(StreamFlixWebAuthnService.TryConsumeChallenge(foreignLoginChal.ChallengeId, "login", out _));
+
+            // Confirmed completion verifies assertion & updates signCount WITHOUT minting any Jellyfin token yet!
+            var completeRes = await browserCtrl.CompletePasskeyLogin(new PasskeyLoginCompleteRequest
+            {
+                ChallengeId = challengeId,
+                CredentialId = storedCred.Id,
+                ClientDataJson = StreamFlixWebAuthnService.Base64UrlEncode(clientData),
+                AuthenticatorData = StreamFlixWebAuthnService.Base64UrlEncode(authData),
+                Signature = StreamFlixWebAuthnService.Base64UrlEncode(sig),
+                RelayStateId = stateId,
+                Confirmed = true,
+            });
+            Assert.Equal(200, GetActionStatusCode(completeRes));
+            Assert.Equal("True", GetBodyProperty(completeRes, "verified"));
+            Assert.Equal("True", GetBodyProperty(completeRes, "relayCompleted"));
+            Assert.Null(GetBodyProperty(completeRes, "sessionToken"));
+            Assert.Null(GetBodyProperty(completeRes, "jellyfinAccessToken"));
+            Assert.Empty(authRequests);
+            Assert.Equal(4u, storedCred.SignCount);
+
+            // 5. Initiating WebView claims the completed session exactly once via (stateId, pollSecret),
+            // minting Jellyfin auth with the initiating WebView's device metadata and RemoteEndPoint.
+            var claimedRes = await appCtrl.PollPasskeyRelay(new PasskeyRelayPollRequest { StateId = stateId!, PollSecret = pollSecret! });
+            Assert.Equal(200, GetActionStatusCode(claimedRes));
+            Assert.Equal("complete", GetBodyProperty(claimedRes, "status"));
+            Assert.Equal("login", GetBodyProperty(claimedRes, "kind"));
+            Assert.Equal("True", GetBodyProperty(claimedRes, "verified"));
+            var claimedSessionTok = GetBodyProperty(claimedRes, "sessionToken");
+            Assert.False(string.IsNullOrWhiteSpace(claimedSessionTok));
+            Assert.NotNull(StreamFlixSessionService.Validate(cfg, claimedSessionTok));
+            Assert.Equal("jf-tok-test", GetBodyProperty(claimedRes, "jellyfinAccessToken"));
+            var mintedReq = Assert.Single(authRequests);
+            Assert.Equal("jellyfin-android-pixel9", mintedReq.DeviceId);
+            Assert.Equal("Pixel 9", mintedReq.DeviceName);
+            Assert.Equal("Jellyfin Android", mintedReq.App);
+            Assert.Equal("2.6.0", mintedReq.AppVersion);
+            Assert.Equal(appIp, mintedReq.RemoteEndPoint);
+
+            // Second poll returns "expired" (strictly single-use claim).
+            var replayPoll = await appCtrl.PollPasskeyRelay(new PasskeyRelayPollRequest { StateId = stateId!, PollSecret = pollSecret! });
+            Assert.Equal("expired", GetBodyProperty(replayPoll, "status"));
+
+            // 6. 5 invalid pollSecret attempts self-destruct the pending relay with zero kind oracle.
+            var (victimState, victimSecret, _) = StreamFlixWebAuthnService.CreateLoginRelay(origin, rpId);
+            for (var i = 0; i < StreamFlixWebAuthnService.MaxInvalidRelayPollAttempts; i++)
+            {
+                var inv = StreamFlixWebAuthnService.PollOrClaimRelay(victimState, new string('w', 40));
+                Assert.Equal("invalid", inv.Status);
+                Assert.Equal(string.Empty, inv.Kind);
+            }
+
+            Assert.Equal("expired", StreamFlixWebAuthnService.PollOrClaimRelay(victimState, victimSecret).Status);
+
+            // 7. Per-kind relay quotas: flooding login relays beyond MaxPendingLoginRelays NEVER evicts an active registration relay.
+            var (protectedRegState, protectedRegSecret) = StreamFlixWebAuthnService.CreateRegisterRelay(
+                origin, rpId, "adult-relay", "Adult", adultUser.Id.ToString("N"), "relay-adult", "Protected Key");
+            for (var i = 0; i < StreamFlixWebAuthnService.MaxPendingLoginRelays + 20; i++)
+            {
+                _ = StreamFlixWebAuthnService.CreateLoginRelay(origin, rpId);
+            }
+
+            Assert.Equal("pending", StreamFlixWebAuthnService.PollOrClaimRelay(protectedRegState, protectedRegSecret).Status);
+
+            // 8. If user is disabled (or Passkeys disabled) before PollPasskeyRelay claims a completed login handoff,
+            // Poll fails closed (401) WITHOUT ever minting a Jellyfin token.
+            var begin2 = await appCtrl.BeginPasskeyLoginRelay(new PasskeyRelayLoginBeginRequest());
+            var state2 = GetBodyProperty(begin2, "stateId")!;
+            var secret2 = GetBodyProperty(begin2, "pollSecret")!;
+            var ch2Res = await browserCtrl.BeginPasskeyLoginRelayChallenge(new PasskeyRelayConfirmRequest { StateId = state2, Confirmed = true });
+            var ch2Id = GetBodyProperty(ch2Res, "challengeId")!;
+            var ch2Obj = (ch2Res.Result as ObjectResult)!.Value!;
+            var ch2B64 = (string)ch2Obj.GetType().GetProperty("publicKey")!.GetValue(ch2Obj)!.GetType().GetProperty("challenge")!.GetValue(ch2Obj.GetType().GetProperty("publicKey")!.GetValue(ch2Obj)!)!;
+            var comp2 = await browserCtrl.CompletePasskeyLogin(new PasskeyLoginCompleteRequest
+            {
+                ChallengeId = ch2Id,
+                CredentialId = storedCred.Id,
+                ClientDataJson = StreamFlixWebAuthnService.Base64UrlEncode(BuildClientDataJson("webauthn.get", ch2B64, origin)),
+                AuthenticatorData = StreamFlixWebAuthnService.Base64UrlEncode(BuildAssertionAuthData(rpId, 0x01 | 0x04, 5)),
+                Signature = StreamFlixWebAuthnService.Base64UrlEncode(SignEs256Assertion(ecdsa, BuildAssertionAuthData(rpId, 0x01 | 0x04, 5), BuildClientDataJson("webauthn.get", ch2B64, origin))),
+                RelayStateId = state2,
+                Confirmed = true,
+            });
+            Assert.Equal(200, GetActionStatusCode(comp2));
+            SetUserPermission(adultUser, "IsDisabled", true);
+            var disabledPoll = await appCtrl.PollPasskeyRelay(new PasskeyRelayPollRequest { StateId = state2, PollSecret = secret2 });
+            Assert.Equal(401, GetActionStatusCode(disabledPoll));
+            Assert.Equal("passkey_invalid", GetBodyProperty(disabledPoll, "code"));
+            Assert.Single(authRequests); // Still only the 1 valid claim from step 5 — zero orphaned tokens!
+        }
+        finally
+        {
+            StreamFlixSessionService.ResetLoginFailures(browserIpKey);
+            StreamFlixSessionService.ResetLoginFailures(credLockKey);
+        }
+    }
+
+    [Fact]
+    public async Task PasskeyRelay_RegistrationFlow_RequiresExplicitConfirmation_ChallengeBinding_AndKidsGuestIsolation()
+    {
+        const string origin = "https://cinema.example.com";
+        const string rpId = "cinema.example.com";
+        using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+
+        var adultUser = CreateTestUser("reg-owner", isAdmin: true);
+        var kidsUser = CreateTestUser("reg-kids");
+        var guestUser = CreateTestUser("reg-guest");
+        var guestPass = new StreamFlixGuestPass
+        {
+            Id = "gp-reg-1",
+            ProfileId = "guest-1",
+            Label = "Guest",
+            SecretNonce = "nonce-reg-123",
+            ExpiresAtUtc = DateTimeOffset.UtcNow.AddHours(4).ToString("O"),
+        };
+        var guestProfile = new StreamFlixProfileConfig { Id = "guest-1", Name = "Guest", JellyfinUserId = guestUser.Id.ToString("N"), IsKids = false };
+        var cfg = new PluginConfiguration
+        {
+            SessionSigningKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)),
+            SessionLifetimeDays = 7,
+            SessionVersion = 1,
+            EnablePasskeys = true,
+            EnableGuestPasses = true,
+            EnableGoogleSignIn = true,
+            AllowStandardJellyfinLogin = true,
+            PasskeyPublicOrigin = origin,
+            ApprovedGoogleAccounts = new List<string> { "owner@example.com" },
+            Profiles = new List<StreamFlixProfileConfig>
+            {
+                new() { Id = "adult-reg", Name = "Alex", JellyfinUserId = adultUser.Id.ToString("N"), JellyfinUsername = "reg-owner", PinCode = StreamFlixSessionService.HashPin("2468"), IsKids = false },
+                new() { Id = "kids-reg", Name = "Kids", JellyfinUserId = kidsUser.Id.ToString("N"), JellyfinUsername = "reg-kids", IsKids = true },
+                guestProfile,
+            },
+            Passkeys = new List<StreamFlixPasskeyCredential>(),
+            GuestPasses = new List<StreamFlixGuestPass> { guestPass },
+        };
+
+        var users = new Dictionary<Guid, User>
+        {
+            [adultUser.Id] = adultUser,
+            [kidsUser.Id] = kidsUser,
+            [guestUser.Id] = guestUser,
+        };
+        User? Lookup(Guid id) => users.TryGetValue(id, out var u) ? u : null;
+
+        StreamFlixSessionService.Issue(cfg, "owner@example.com", out var ownerToken);
+        StreamFlixSessionService.IssueGuestPassSession(cfg, guestPass, guestProfile, out var guestToken);
+
+        // 1. Kids & Guest Pass callers are blocked from login and registration relays.
+        var guestCtrl = CreatePasskeyController(cfg, "203.0.113.81", origin, Lookup, authUser: guestUser, sessionToken: guestToken, deviceId: $"streamflix-guest-{guestPass.Id}-1");
+        Assert.Equal(403, GetActionStatusCode(await guestCtrl.BeginPasskeyLoginRelay(new PasskeyRelayLoginBeginRequest())));
+        Assert.Equal("guest_pass_restricted", GetBodyProperty(await guestCtrl.BeginPasskeyRegistrationRelay(new PasskeyRegisterBeginRequest { ProfileId = "adult-reg" }), "code"));
+
+        var kidsCtrl = CreatePasskeyController(cfg, "203.0.113.82", origin, Lookup, authUser: kidsUser, sessionToken: ownerToken);
+        Assert.Equal(403, GetActionStatusCode(await kidsCtrl.BeginPasskeyLoginRelay(new PasskeyRelayLoginBeginRequest())));
+        Assert.Equal("passkey_kids_forbidden", GetBodyProperty(await kidsCtrl.BeginPasskeyRegistrationRelay(new PasskeyRegisterBeginRequest { ProfileId = "kids-reg" }), "code"));
+
+        // 2. Adult profile with PIN must supply valid PIN before starting registration relay.
+        var adultAppCtrl = CreatePasskeyController(cfg, "203.0.113.83", origin, Lookup, authUser: adultUser, sessionToken: ownerToken);
+        Assert.Equal("pin_required", GetBodyProperty(await adultAppCtrl.BeginPasskeyRegistrationRelay(new PasskeyRegisterBeginRequest { ProfileId = "adult-reg", Label = "iPhone 16" }), "code"));
+
+        var regBeginRes = await adultAppCtrl.BeginPasskeyRegistrationRelay(new PasskeyRegisterBeginRequest
+        {
+            ProfileId = "adult-reg",
+            Label = "iPhone 16",
+            CurrentPin = "2468",
+        });
+        Assert.Equal(200, GetActionStatusCode(regBeginRes));
+        var stateId = GetBodyProperty(regBeginRes, "stateId")!;
+        var pollSecret = GetBodyProperty(regBeginRes, "pollSecret")!;
+
+        // 3. System browser Launch page renders explicit confirmation UI with profile name, label, and RP ID.
+        var browserCtrl = CreatePasskeyController(cfg, "203.0.113.84", origin, Lookup);
+        var launchPage = browserCtrl.LaunchPasskeyRelayPage(stateId);
+        Assert.Contains("Confirm New Passkey", launchPage.Content ?? string.Empty, StringComparison.Ordinal);
+        Assert.Contains("Alex", launchPage.Content ?? string.Empty, StringComparison.Ordinal);
+        Assert.Contains("iPhone 16", launchPage.Content ?? string.Empty, StringComparison.Ordinal);
+        Assert.Contains(rpId, launchPage.Content ?? string.Empty, StringComparison.Ordinal);
+        Assert.Contains("Confirm &amp; Save Passkey", launchPage.Content ?? string.Empty, StringComparison.Ordinal);
+
+        // 4. Explicit confirmation (confirmed: true) is strictly required on BOTH Challenge and Complete endpoints.
+        var unconfirmedChal = await browserCtrl.BeginPasskeyRegistrationRelayChallenge(new PasskeyRelayConfirmRequest { StateId = stateId, Confirmed = false });
+        Assert.Equal(400, GetActionStatusCode(unconfirmedChal));
+
+        var chalRes = await browserCtrl.BeginPasskeyRegistrationRelayChallenge(new PasskeyRelayConfirmRequest { StateId = stateId, Confirmed = true });
+        Assert.Equal(200, GetActionStatusCode(chalRes));
+        var challengeId = GetBodyProperty(chalRes, "challengeId")!;
+        var chalVal = (chalRes.Result as ObjectResult)!.Value!;
+        var pubKey = chalVal.GetType().GetProperty("publicKey")!.GetValue(chalVal)!;
+        var chalB64 = (string)pubKey.GetType().GetProperty("challenge")!.GetValue(pubKey)!;
+
+        var credId = RandomNumberGenerator.GetBytes(24);
+        var cdJson = BuildClientDataJson("webauthn.create", chalB64, origin);
+        var attObj = EncodeAttestationObject(BuildRegistrationAuthData(rpId, 0x01 | 0x04 | 0x40, 0, credId, EncodeCoseEs256Key(ecdsa)));
+
+        var unconfirmedComplete = await browserCtrl.CompletePasskeyRegistrationRelay(new PasskeyRelayRegisterCompleteRequest
+        {
+            StateId = stateId,
+            ChallengeId = challengeId,
+            ClientDataJson = StreamFlixWebAuthnService.Base64UrlEncode(cdJson),
+            AttestationObject = StreamFlixWebAuthnService.Base64UrlEncode(attObj),
+            Confirmed = false,
+        });
+        Assert.Equal(400, GetActionStatusCode(unconfirmedComplete));
+        Assert.Empty(cfg.Passkeys);
+
+        // Cross-relay unbound challenge is rejected with 403 BEFORE consuming that unrelated challenge.
+        var foreignChal = StreamFlixWebAuthnService.CreateChallenge("register", origin, rpId, "adult-reg", adultUser.Id.ToString("N"));
+        var foreignCd = BuildClientDataJson("webauthn.create", foreignChal.ChallengeBase64Url, origin);
+        var foreignComplete = await browserCtrl.CompletePasskeyRegistrationRelay(new PasskeyRelayRegisterCompleteRequest
+        {
+            StateId = stateId,
+            ChallengeId = foreignChal.ChallengeId,
+            ClientDataJson = StreamFlixWebAuthnService.Base64UrlEncode(foreignCd),
+            AttestationObject = StreamFlixWebAuthnService.Base64UrlEncode(attObj),
+            Confirmed = true,
+        });
+        Assert.Equal(403, GetActionStatusCode(foreignComplete));
+        Assert.True(StreamFlixWebAuthnService.TryConsumeChallenge(foreignChal.ChallengeId, "register", out _));
+        Assert.Empty(cfg.Passkeys);
+
+        // 5. Confirmed registration succeeds, stores the credential, and WebView claims completion once via Poll.
+        var completeRes = await browserCtrl.CompletePasskeyRegistrationRelay(new PasskeyRelayRegisterCompleteRequest
+        {
+            StateId = stateId,
+            ChallengeId = challengeId,
+            ClientDataJson = StreamFlixWebAuthnService.Base64UrlEncode(cdJson),
+            AttestationObject = StreamFlixWebAuthnService.Base64UrlEncode(attObj),
+            Confirmed = true,
+        });
+        Assert.Equal(200, GetActionStatusCode(completeRes));
+        Assert.Equal("True", GetBodyProperty(completeRes, "relayCompleted"));
+        Assert.Single(cfg.Passkeys);
+        Assert.Equal("iPhone 16", cfg.Passkeys[0].Label);
+
+        // Late Cancel must NEVER overwrite an already-completed relay.
+        Assert.Equal("False", GetBodyProperty(browserCtrl.CancelPasskeyRelay(new PasskeyRelayCancelRequest { StateId = stateId }), "cancelled"));
+
+        var pollDone = await adultAppCtrl.PollPasskeyRelay(new PasskeyRelayPollRequest { StateId = stateId, PollSecret = pollSecret });
+        Assert.Equal("complete", GetBodyProperty(pollDone, "status"));
+        Assert.Equal("register", GetBodyProperty(pollDone, "kind"));
+        Assert.Equal("adult-reg", GetBodyProperty(pollDone, "profileId"));
+        Assert.Equal("expired", GetBodyProperty(await adultAppCtrl.PollPasskeyRelay(new PasskeyRelayPollRequest { StateId = stateId, PollSecret = pollSecret }), "status"));
+
+        // 6. Cancel on a pending registration relay surfaces an error to the polling app and invalidates its challenge.
+        var cancelBegin = await adultAppCtrl.BeginPasskeyRegistrationRelay(new PasskeyRegisterBeginRequest { ProfileId = "adult-reg", Label = "Temp Key", CurrentPin = "2468" });
+        var cancelState = GetBodyProperty(cancelBegin, "stateId")!;
+        var cancelSecret = GetBodyProperty(cancelBegin, "pollSecret")!;
+        var cancelChalRes = await browserCtrl.BeginPasskeyRegistrationRelayChallenge(new PasskeyRelayConfirmRequest { StateId = cancelState, Confirmed = true });
+        var cancelChalId = GetBodyProperty(cancelChalRes, "challengeId")!;
+        Assert.Equal("True", GetBodyProperty(browserCtrl.CancelPasskeyRelay(new PasskeyRelayCancelRequest { StateId = cancelState }), "cancelled"));
+        Assert.False(StreamFlixWebAuthnService.TryConsumeChallenge(cancelChalId, "register", out _));
+        Assert.Equal("error", GetBodyProperty(await adultAppCtrl.PollPasskeyRelay(new PasskeyRelayPollRequest { StateId = cancelState, PollSecret = cancelSecret }), "status"));
+    }
+
     // ------------------------------------------------------------------
     // Test helpers (RFC 8949 CBOR, WebAuthn payload & controller builders)
     // ------------------------------------------------------------------
@@ -1204,14 +1552,19 @@ public class HubBootstrapCacheAndPasskeysTests
         var user = new User(username, "default", "default");
         if (isAdmin)
         {
-            var permsProp = typeof(User).GetProperty("Permissions")!;
-            var permType = permsProp.PropertyType.GetGenericArguments()[0];
-            var kindType = permType.GetConstructors()[0].GetParameters()[0].ParameterType;
-            var perms = permsProp.GetValue(user)!;
-            perms.GetType().GetMethod("Add")!.Invoke(perms, new[] { Activator.CreateInstance(permType, Enum.Parse(kindType, "IsAdministrator"), true) });
+            SetUserPermission(user, "IsAdministrator", true);
         }
 
         return user;
+    }
+
+    private static void SetUserPermission(User user, string kindName, bool value)
+    {
+        var permsProp = typeof(User).GetProperty("Permissions")!;
+        var permType = permsProp.PropertyType.GetGenericArguments()[0];
+        var kindType = permType.GetConstructors()[0].GetParameters()[0].ParameterType;
+        var perms = permsProp.GetValue(user)!;
+        perms.GetType().GetMethod("Add")!.Invoke(perms, new[] { Activator.CreateInstance(permType, Enum.Parse(kindType, kindName), value) });
     }
 
     private static PluginConfiguration CreatePasskeyTestConfig(string origin, User user, StreamFlixPasskeyCredential credential) => new()
@@ -1242,7 +1595,8 @@ public class HubBootstrapCacheAndPasskeysTests
         Func<Guid, User?>? getUserById = null,
         User? authUser = null,
         string? sessionToken = null,
-        string? deviceId = null)
+        string? deviceId = null,
+        List<AuthenticationRequest>? capturedAuthRequests = null)
     {
         var userManager = DispatchProxy.Create<IUserManager, StreamFlixCoreTests.FakeLibraryManagerProxy>();
         ((StreamFlixCoreTests.FakeLibraryManagerProxy)(object)userManager).Handler = (m, args) =>
@@ -1257,10 +1611,15 @@ public class HubBootstrapCacheAndPasskeysTests
 
         var userDataManager = DispatchProxy.Create<IUserDataManager, StreamFlixCoreTests.FakeLibraryManagerProxy>();
         var sessionManager = DispatchProxy.Create<ISessionManager, StreamFlixCoreTests.FakeLibraryManagerProxy>();
-        ((StreamFlixCoreTests.FakeLibraryManagerProxy)(object)sessionManager).Handler = (m, _) =>
+        ((StreamFlixCoreTests.FakeLibraryManagerProxy)(object)sessionManager).Handler = (m, args) =>
         {
             if (m.Name == nameof(ISessionManager.AuthenticateDirect))
             {
+                if (capturedAuthRequests != null && args is { Length: 1 } && args[0] is AuthenticationRequest req)
+                {
+                    capturedAuthRequests.Add(req);
+                }
+
                 return Task.FromResult(new AuthenticationResult { AccessToken = "jf-tok-test" });
             }
 

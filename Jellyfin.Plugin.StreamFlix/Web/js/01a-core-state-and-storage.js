@@ -20,6 +20,8 @@
     var OAUTH_STATE_KEY = 'streamflix_oauth_state';
     var OIDC_PENDING_KEY = 'streamflix_oidc_pending_v1';
     var GOOGLE_DESKTOP_PENDING_KEY = 'streamflix_google_desktop_pending_v1';
+    var PASSKEY_LOGIN_RELAY_PENDING_KEY = 'streamflix_passkey_login_relay_v1';
+    var PASSKEY_REGISTER_RELAY_PENDING_KEY = 'streamflix_passkey_register_relay_v1';
     var PENDING_PROFILE_KEY = 'streamflix_pending_profile';
     var PROFILE_KEY = 'streamflix_active_profile_v64';
     var TAB_PROFILE_KEY = 'streamflix_tab_profile_v1';
@@ -238,6 +240,10 @@
         noBackdropItemIds: {},
         verifyingGoogle: false,
         passkeyInFlight: false,
+        startingPasskeyRelay: false,
+        passkeyRelayPollInFlight: false,
+        passkeyRegisterRelayPollInFlight: false,
+        passkeyRegisterRelayCallback: null,
         startingOidcRedirect: false,
         oidcPollInFlight: false,
         startingGoogleDesktopRelay: false,

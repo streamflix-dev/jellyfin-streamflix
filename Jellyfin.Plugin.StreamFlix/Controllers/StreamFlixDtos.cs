@@ -1069,6 +1069,69 @@ public class PasskeyLoginCompleteRequest
 
     [JsonPropertyName("appVersion")]
     public string? AppVersion { get; set; }
+
+    [JsonPropertyName("relayStateId")]
+    public string? RelayStateId { get; set; }
+
+    [JsonPropertyName("confirmed")]
+    public bool Confirmed { get; set; }
+}
+
+public class PasskeyRelayLoginBeginRequest
+{
+    [JsonPropertyName("deviceId")]
+    public string? DeviceId { get; set; }
+
+    [JsonPropertyName("deviceName")]
+    public string? DeviceName { get; set; }
+
+    [JsonPropertyName("appName")]
+    public string? AppName { get; set; }
+
+    [JsonPropertyName("appVersion")]
+    public string? AppVersion { get; set; }
+}
+
+public class PasskeyRelayPollRequest
+{
+    [JsonPropertyName("stateId")]
+    public string StateId { get; set; } = string.Empty;
+
+    [JsonPropertyName("pollSecret")]
+    public string PollSecret { get; set; } = string.Empty;
+}
+
+public class PasskeyRelayConfirmRequest
+{
+    [JsonPropertyName("stateId")]
+    public string StateId { get; set; } = string.Empty;
+
+    [JsonPropertyName("confirmed")]
+    public bool Confirmed { get; set; }
+}
+
+public class PasskeyRelayRegisterCompleteRequest
+{
+    [JsonPropertyName("stateId")]
+    public string StateId { get; set; } = string.Empty;
+
+    [JsonPropertyName("challengeId")]
+    public string ChallengeId { get; set; } = string.Empty;
+
+    [JsonPropertyName("clientDataJSON")]
+    public string ClientDataJson { get; set; } = string.Empty;
+
+    [JsonPropertyName("attestationObject")]
+    public string AttestationObject { get; set; } = string.Empty;
+
+    [JsonPropertyName("confirmed")]
+    public bool Confirmed { get; set; }
+}
+
+public class PasskeyRelayCancelRequest
+{
+    [JsonPropertyName("stateId")]
+    public string StateId { get; set; } = string.Empty;
 }
 
 public class PasskeyRevokeRequest

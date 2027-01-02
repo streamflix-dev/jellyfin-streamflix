@@ -249,5 +249,105 @@ export function runPasskeysAndWave1Checks() {
         assert.doesNotMatch(js09a, /pills\.push\(\{\s*id:\s*'top10'/, 'Client top-nav bar must not render a standalone Top 10 tab');
     }
 
-    console.log('[PASS] Passkeys & Wave 1 + Seerr Discover (#75) checks (error-code parity, Account Menu minimalism, Sign-In Gate/Settings/Admin wiring, Base64URL/secure-context VM, Discover hub/Spotlight/hero-isolation/per-ID chips, OfficialRating normalization, legacy CSS3 & ES5) verified');
+    // 10. Unified WebView System-Browser Auth Relay matrix (Android / iOS / JMP / restricted WebView / regular browsers).
+    {
+        const js14a = readJs('14a-bootstrap-and-lifecycle.js');
+        const js14b = readJs('14b-dpad-and-command-palette.js');
+        const probeEnv = (env) => {
+            const ctx = {
+                URL,
+                window: env.window,
+                navigator: env.navigator,
+                apiBase: () => env.apiBase || ''
+            };
+            vm.createContext(ctx);
+            vm.runInContext(
+                extractFunction(js01b, 'isJellyfinMediaPlayerApp') + '\n'
+                + extractFunction(js03, 'isNativeWebViewHost') + '\n'
+                + extractFunction(js03, 'canOpenExternalSystemBrowser') + '\n'
+                + extractFunction(js03, 'isWebAuthnSecureContext') + '\n'
+                + extractFunction(js03, 'isWebAuthnSecureApiOrigin') + '\n'
+                + extractFunction(js03, 'canUsePasskeyExternalBrowserRelay') + '\n'
+                + extractFunction(js03, 'isPasskeyBrowserSupported'),
+                ctx
+            );
+            return {
+                webView: ctx.isNativeWebViewHost(),
+                extBrowser: ctx.canOpenExternalSystemBrowser(),
+                pkRelay: ctx.canUsePasskeyExternalBrowserRelay(),
+                pkSupported: ctx.isPasskeyBrowserSupported()
+            };
+        };
+
+        const creds = { get: () => {}, create: () => {} };
+        const fakePk = function PublicKeyCredential() {};
+
+        // Desktop Chrome over HTTPS -> direct WebAuthn, not a WebView
+        assert.deepEqual(probeEnv({
+            window: { location: { protocol: 'https:', hostname: 'cinema.example.com' }, PublicKeyCredential: fakePk },
+            navigator: { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0.0.0 Safari/537.36', credentials: creds }
+        }), { webView: false, extBrowser: false, pkRelay: false, pkSupported: true });
+
+        // Mobile Safari on iOS over HTTPS -> direct WebAuthn, not a WebView
+        assert.deepEqual(probeEnv({
+            window: { location: { protocol: 'https:', hostname: 'cinema.example.com' }, PublicKeyCredential: fakePk },
+            navigator: { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1', credentials: creds }
+        }), { webView: false, extBrowser: false, pkRelay: false, pkSupported: true });
+
+        // JMP QtWebEngine with NativeShell.openUrl -> unified system-browser relay
+        assert.deepEqual(probeEnv({
+            window: { location: { protocol: 'https:', hostname: 'cinema.example.com' }, NativeShell: { openUrl: () => {} }, jmpInfo: {} },
+            navigator: { userAgent: 'Mozilla/5.0 JellyfinMediaPlayer/1.11.1 Chrome/118.0', credentials: undefined }
+        }), { webView: true, extBrowser: true, pkRelay: true, pkSupported: true });
+
+        // jellyfin-android WebView with NativeShell.openUrl -> unified system-browser relay
+        assert.deepEqual(probeEnv({
+            window: { location: { protocol: 'https:', hostname: 'cinema.example.com' }, NativeShell: { openUrl: () => {} }, NativeInterface: {} },
+            navigator: { userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 9; wv) AppleWebKit/537.36 Chrome/128.0 Mobile Safari/537.36', credentials: creds }
+        }), { webView: true, extBrowser: true, pkRelay: true, pkSupported: true });
+
+        // jellyfin-expo iOS WKWebView with NativeShell.openUrl + file:// web bundle pointing at https:// apiBase -> system-browser relay
+        assert.deepEqual(probeEnv({
+            window: { location: { protocol: 'file:', hostname: '' }, NativeShell: { openUrl: () => {} }, ReactNativeWebView: {} },
+            navigator: { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148', credentials: undefined },
+            apiBase: 'https://cinema.example.com'
+        }), { webView: true, extBrowser: true, pkRelay: true, pkSupported: true });
+
+        // Embedded WebView LACKING NativeShell.openUrl -> direct WebAuthn MUST be hidden even if PublicKeyCredential exists!
+        assert.deepEqual(probeEnv({
+            window: { location: { protocol: 'https:', hostname: 'cinema.example.com' }, NativeInterface: {}, PublicKeyCredential: fakePk },
+            navigator: { userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 9; wv) AppleWebKit/537.36 Chrome/128.0 Mobile Safari/537.36', credentials: creds }
+        }), { webView: true, extBrowser: false, pkRelay: false, pkSupported: false });
+
+        // iOS Home Screen standalone PWA (omits "Safari/" in UA, sets navigator.standalone = true, no NativeShell) -> NOT a WebView, native WebAuthn stays enabled
+        assert.deepEqual(probeEnv({
+            window: { location: { protocol: 'https:', hostname: 'cinema.example.com' }, PublicKeyCredential: fakePk },
+            navigator: { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148', standalone: true, credentials: creds }
+        }), { webView: false, extBrowser: false, pkRelay: false, pkSupported: true });
+
+        // iOS WKWebView LACKING NativeShell.openUrl -> direct WebAuthn MUST be hidden!
+        assert.deepEqual(probeEnv({
+            window: { location: { protocol: 'https:', hostname: 'cinema.example.com' }, PublicKeyCredential: fakePk },
+            navigator: { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148', credentials: creds }
+        }), { webView: true, extBrowser: false, pkRelay: false, pkSupported: false });
+
+        // Plain HTTP LAN IP in native WebView with NativeShell.openUrl -> Google/OIDC relay works, Passkey relay stays off
+        assert.deepEqual(probeEnv({
+            window: { location: { protocol: 'http:', hostname: '192.168.1.50' }, NativeShell: { openUrl: () => {} } },
+            navigator: { userAgent: 'Mozilla/5.0 (Linux; Android 14; wv) AppleWebKit/537.36', credentials: creds },
+            apiBase: 'http://192.168.1.50:8096'
+        }), { webView: true, extBrowser: true, pkRelay: false, pkSupported: false });
+
+        // Lifecycle wake + explicit confirmation + stale-poll / sign-out cancel wiring checks
+        const js05 = readJs('05-profile-picker-and-editor.js');
+        assert.ok(js14a.includes('pollAllPendingExternalAuthRelays()'), '14a must wake unified external auth relay polling on pageshow/focus/visibilitychange');
+        assert.ok(js14b.includes('pollAllPendingExternalAuthRelays()'), '14b must wake unified external auth relay polling on boot');
+        assert.match(js03, /title:\s*'Continue in System Browser\?'[\s\S]{0,600}\/StreamFlix\/Passkeys\/Relay\/Register\/Begin/, '03 must require explicit confirmDialog before starting Passkey registration system-browser relay');
+        assert.ok(js03.includes('activeFlow.stateId !== flowStateId'), '03 passkey relay poll handlers must reject stale responses after cancel/sign-out/supersede');
+        assert.ok(js05.includes('cancelAllPendingPasskeyRelaysServerSide()'), '05 signOutHousehold must cancel pending passkey relays server-side');
+        assert.ok(js04.includes('state.startingPasskeyRelay') && js04.includes('pendingPkRelay.verificationCode'), '04 Sign-In Gate must display browser-waiting status, verification code, and Cancel control during Passkey relay');
+        assert.ok(js13.includes('bfx-passkey-cancel-relay') && js13.includes('Embedded WebView Not Supported') && js13.includes('onClose: function ()'), '13 Settings Passkeys modal must expose relay cancel control, onClose cleanup, and restricted WebView notice');
+    }
+
+    console.log('[PASS] Passkeys & Wave 1 + Seerr Discover (#75) + WebView Auth Relay checks verified');
 }
