@@ -767,6 +767,16 @@ public static class StreamFlixSessionService
                     return null;
                 }
 
+                var isSharedWithKids = profiles.Any(p =>
+                    p != null
+                    && p.IsKids
+                    && Guid.TryParse(p.JellyfinUserId, out var pUid)
+                    && pUid == tokenUid);
+                if (isSharedWithKids)
+                {
+                    return null;
+                }
+
                 var passkeys = config.Passkeys ?? new List<StreamFlixPasskeyCredential>();
                 var configuredRpId = string.Empty;
                 var hasConfiguredRpId = !string.IsNullOrWhiteSpace(config.PasskeyPublicOrigin)

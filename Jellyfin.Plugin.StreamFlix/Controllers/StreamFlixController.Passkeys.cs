@@ -245,6 +245,28 @@ public partial class StreamFlixController
             return BuildPasskeyRateLimited(retryAfter);
         }
 
+        var caller = await GetCallerAsync(config).ConfigureAwait(false);
+        if (!HasHouseholdAccess(config, caller))
+        {
+            return GoogleRequired(config);
+        }
+
+        if (IsGuestSession(caller))
+        {
+            return StatusCode(403, new { ok = false, code = "guest_pass_restricted", message = "Guest Pass sessions cannot use passkeys." });
+        }
+
+        if (IsCallerKidsPasskeyBlocked(config, caller))
+        {
+            return StatusCode(403, new
+            {
+                ok = false,
+                code = "passkey_kids_forbidden",
+                errorCode = StreamFlixErrorCodes.ProfileActivationForbidden,
+                message = "Kids profiles cannot register or use passkeys.",
+            });
+        }
+
         if (request == null || string.IsNullOrWhiteSpace(request.ChallengeId))
         {
             return BadRequest(new
@@ -256,7 +278,6 @@ public partial class StreamFlixController
             });
         }
 
-        var caller = await GetCallerAsync(config).ConfigureAwait(false);
         if (!StreamFlixWebAuthnService.TryConsumeChallenge(request.ChallengeId, PasskeyFlowRegister, out var challenge) || challenge == null)
         {
             return BadRequest(new
@@ -343,6 +364,7 @@ public partial class StreamFlixController
                 || configuredOriginConflict
                 || currentProfile == null
                 || currentProfile.IsKids
+                || IsJellyfinUserKidsProfile(config, linkedUser.Id)
                 || !IsProfileLinkedToUserId(currentProfile, linkedUser.Id))
             {
                 return StatusCode(403, new
@@ -427,11 +449,6 @@ public partial class StreamFlixController
             return BuildPasskeyRateLimited(retryAfter);
         }
 
-        if (StreamFlixSessionService.IsLoginLockedOut("pk|" + clientKey, out var lockRetry))
-        {
-            return BuildPasskeyRateLimited(lockRetry);
-        }
-
         var caller = await GetCallerAsync(config).ConfigureAwait(false);
         if (IsKidsOrGuestPasskeyBlocked(config, caller))
         {
@@ -442,6 +459,11 @@ public partial class StreamFlixController
                 errorCode = StreamFlixErrorCodes.ProfileActivationForbidden,
                 message = "Passkeys cannot be used from a Kids or Guest Pass session.",
             });
+        }
+
+        if (StreamFlixSessionService.IsLoginLockedOut(BuildPasskeyIpLockKey(clientKey), out var lockRetry))
+        {
+            return BuildPasskeyRateLimited(lockRetry);
         }
 
         if (!TryResolvePasskeyOriginAndRpId(config, out var expectedOrigin, out var rpId))
@@ -496,21 +518,6 @@ public partial class StreamFlixController
             return BuildPasskeyRateLimited(retryAfter);
         }
 
-        var ipLockKey = "pk|" + clientKey;
-        if (StreamFlixSessionService.IsLoginLockedOut(ipLockKey, out var ipRetry))
-        {
-            return BuildPasskeyRateLimited(ipRetry);
-        }
-
-        var rawCredId = (request?.CredentialId ?? string.Empty).Trim();
-        var credLockKey = rawCredId.Length > 0 && rawCredId.Length <= 1500
-            ? "pk_cred|" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(rawCredId)), 0, 12).ToLowerInvariant()
-            : string.Empty;
-        if (!string.IsNullOrEmpty(credLockKey) && StreamFlixSessionService.IsLoginLockedOut(credLockKey, out var credRetry))
-        {
-            return BuildPasskeyRateLimited(credRetry);
-        }
-
         var caller = await GetCallerAsync(config).ConfigureAwait(false);
         if (IsKidsOrGuestPasskeyBlocked(config, caller))
         {
@@ -523,14 +530,18 @@ public partial class StreamFlixController
             });
         }
 
+        var ipLockKey = BuildPasskeyIpLockKey(clientKey);
+        var rawCredId = (request?.CredentialId ?? string.Empty).Trim();
+        var credLockKey = BuildPasskeyCredentialLockKey(rawCredId);
+        using var attempt = StreamFlixSessionService.TryReserveLoginAttempt(ipLockKey, credLockKey, out var lockRetry);
+        if (!attempt.Allowed)
+        {
+            return BuildPasskeyRateLimited(lockRetry);
+        }
+
         ActionResult<object> FailGeneric(string logIdentity)
         {
-            StreamFlixSessionService.RegisterLoginFailure(ipLockKey);
-            if (!string.IsNullOrEmpty(credLockKey))
-            {
-                StreamFlixSessionService.RegisterLoginFailure(credLockKey);
-            }
-
+            attempt.RecordFailure();
             LogFail2BanAuthDenied(logIdentity, config);
             return StatusCode(401, new
             {
@@ -624,6 +635,7 @@ public partial class StreamFlixController
                 || !string.Equals(liveCred.RpId, challenge.RpId, StringComparison.OrdinalIgnoreCase)
                 || liveProfile == null
                 || liveProfile.IsKids
+                || IsJellyfinUserKidsProfile(config, linkedUid)
                 || !IsProfileLinkedToUserId(liveProfile, linkedUid))
             {
                 return FailGeneric("passkey-revoked");
@@ -647,11 +659,7 @@ public partial class StreamFlixController
             SyncLock.Release();
         }
 
-        StreamFlixSessionService.ResetLoginFailures(ipLockKey);
-        if (!string.IsNullOrEmpty(credLockKey))
-        {
-            StreamFlixSessionService.ResetLoginFailures(credLockKey);
-        }
+        attempt.RecordSuccess();
 
         var session = StreamFlixSessionService.IssuePasskeySession(
             config,
@@ -740,9 +748,15 @@ public partial class StreamFlixController
         }
 
         var effectiveAdmin = IsEffectiveActiveAdmin(caller);
-        if (!effectiveAdmin && caller.JellyfinUser != null && IsJellyfinUserKidsProfile(config, caller.JellyfinUser.Id))
+        if (!effectiveAdmin && IsCallerKidsPasskeyBlocked(config, caller))
         {
-            return StatusCode(403, new { ok = false, code = "passkey_kids_forbidden", message = "Kids profiles cannot manage passkeys." });
+            return StatusCode(403, new
+            {
+                ok = false,
+                code = "passkey_kids_forbidden",
+                errorCode = StreamFlixErrorCodes.ProfileActivationForbidden,
+                message = "Kids profiles cannot manage passkeys.",
+            });
         }
 
         var credId = (!string.IsNullOrWhiteSpace(request?.CredentialId) ? request!.CredentialId : request?.Id ?? string.Empty).Trim();
@@ -884,17 +898,7 @@ public partial class StreamFlixController
             return StatusCode(403, new { ok = false, code = "guest_pass_restricted", message = "Guest Pass sessions cannot use passkeys." });
         }
 
-        if (caller.JellyfinUser == null)
-        {
-            return StatusCode(401, new { ok = false, code = "jellyfin_auth_required", message = "Select your profile before managing passkeys." });
-        }
-
-        if (StreamFlixStartupTask.IsUserDisabledCompat(caller.JellyfinUser))
-        {
-            return StatusCode(403, new { ok = false, code = "user_disabled", message = "This Jellyfin user account is disabled." });
-        }
-
-        if (IsJellyfinUserKidsProfile(config, caller.JellyfinUser.Id))
+        if (IsCallerKidsPasskeyBlocked(config, caller))
         {
             return StatusCode(403, new
             {
@@ -903,6 +907,16 @@ public partial class StreamFlixController
                 errorCode = StreamFlixErrorCodes.ProfileActivationForbidden,
                 message = "Kids profiles cannot register or use passkeys.",
             });
+        }
+
+        if (caller.JellyfinUser == null)
+        {
+            return StatusCode(401, new { ok = false, code = "jellyfin_auth_required", message = "Select your profile before managing passkeys." });
+        }
+
+        if (StreamFlixStartupTask.IsUserDisabledCompat(caller.JellyfinUser))
+        {
+            return StatusCode(403, new { ok = false, code = "user_disabled", message = "This Jellyfin user account is disabled." });
         }
 
         var effectiveAdmin = IsEffectiveActiveAdmin(caller);
@@ -989,15 +1003,50 @@ public partial class StreamFlixController
         return null;
     }
 
-    private static bool IsKidsOrGuestPasskeyBlocked(PluginConfiguration config, CallerContext caller)
+    internal static string BuildPasskeyIpLockKey(string clientKey) => "pk|" + clientKey;
+
+    internal static string? BuildPasskeyCredentialLockKey(string? rawCredentialId)
     {
-        if (IsGuestSession(caller))
+        var trimmed = (rawCredentialId ?? string.Empty).Trim();
+        if (trimmed.Length == 0 || trimmed.Length > 1500)
+        {
+            return null;
+        }
+
+        return "pk_cred|" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(trimmed)), 0, 12).ToLowerInvariant();
+    }
+
+    internal static bool IsCallerKidsPasskeyBlocked(PluginConfiguration config, CallerContext caller)
+    {
+        if (caller.JellyfinUser != null && IsJellyfinUserKidsProfile(config, caller.JellyfinUser.Id))
         {
             return true;
         }
 
-        return caller.JellyfinUser != null && IsJellyfinUserKidsProfile(config, caller.JellyfinUser.Id);
+        if (caller.Session != null)
+        {
+            if (Guid.TryParse(caller.Session.JellyfinUserId, out var sessUid)
+                && sessUid != Guid.Empty
+                && IsJellyfinUserKidsProfile(config, sessUid))
+            {
+                return true;
+            }
+
+            if (!string.IsNullOrWhiteSpace(caller.Session.LockedProfileId))
+            {
+                var lockedProfile = FindProfile(config, caller.Session.LockedProfileId);
+                if (lockedProfile != null && lockedProfile.IsKids)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
+
+    internal static bool IsKidsOrGuestPasskeyBlocked(PluginConfiguration config, CallerContext caller) =>
+        IsGuestSession(caller) || IsCallerKidsPasskeyBlocked(config, caller);
 
     internal bool TryResolvePasskeyOriginAndRpId(PluginConfiguration config, out string expectedOrigin, out string rpId)
     {

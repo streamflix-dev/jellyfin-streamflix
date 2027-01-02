@@ -135,7 +135,11 @@ public partial class StreamFlixController : ControllerBase
     }
 
 
-    private static PluginConfiguration Config => Plugin.Instance?.Configuration ?? new PluginConfiguration();
+    private PluginConfiguration? _configOverride;
+
+    internal void SetConfigForTests(PluginConfiguration config) => _configOverride = config;
+
+    private PluginConfiguration Config => _configOverride ?? Plugin.Instance?.Configuration ?? new PluginConfiguration();
 
     [HttpGet("ClientScript")]
     [AllowAnonymous]

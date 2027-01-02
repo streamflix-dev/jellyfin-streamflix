@@ -3,12 +3,25 @@ using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
+using Jellyfin.Database.Implementations.Entities;
 using Jellyfin.Plugin.StreamFlix.Configuration;
+using Jellyfin.Plugin.StreamFlix.Controllers;
 using Jellyfin.Plugin.StreamFlix.Services;
+using MediaBrowser.Controller;
+using MediaBrowser.Controller.Authentication;
+using MediaBrowser.Controller.Library;
+using MediaBrowser.Controller.Net;
+using MediaBrowser.Controller.Session;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace Jellyfin.Plugin.StreamFlix.Tests;
@@ -691,10 +704,676 @@ public class HubBootstrapCacheAndPasskeysTests
         Assert.True(retryAfter > TimeSpan.Zero);
     }
 
+    [Fact]
+    public async Task PasskeyLogin_ParallelSameIpBurst_CapsAtMaxFailures_LocksOutIpAndCredential_AndPreservesRejectedChallenges()
+    {
+        const string origin = "https://cinema.example.com";
+        const string rpId = "cinema.example.com";
+        const string clientIp = "203.0.113.41";
+        using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var adultUser = CreateTestUser("alex");
+        var storedCred = CreateStoredEs256Credential(ecdsa, origin, rpId, signCount: 1, profileId: "adult-1", userId: adultUser.Id.ToString("N"));
+        var cfg = CreatePasskeyTestConfig(origin, adultUser, storedCred);
+        var ipLockKey = StreamFlixController.BuildPasskeyIpLockKey(clientIp);
+        var credLockKey = StreamFlixController.BuildPasskeyCredentialLockKey(storedCred.Id)!;
+
+        // Keep total attempts below CompletePasskeyLogin's 20-req/5m rate window so every 429 comes strictly from TryReserveLoginAttempt.
+        const int burstSize = 16;
+        var challenges = Enumerable.Range(0, burstSize)
+            .Select(_ => StreamFlixWebAuthnService.CreateChallenge("login", origin, rpId))
+            .ToArray();
+        var badRequests = challenges
+            .Select(ch => BuildSignedAssertionRequest(ecdsa, storedCred.Id, ch, origin, rpId, signCount: 2, tamperSignature: true))
+            .ToArray();
+
+        var evaluations = 0;
+        using var startGate = new ManualResetEventSlim(false);
+        using var sixInFlight = new CountdownEvent(6);
+        using var releaseInFlight = new ManualResetEventSlim(false);
+        Task<(int Index, int Status, string? Code, string? ErrorCode, string RetryHeader)>[]? tasks = null;
+
+        try
+        {
+            tasks = Enumerable.Range(0, burstSize).Select(idx => Task.Factory.StartNew(async () =>
+            {
+                var ctrl = CreatePasskeyController(
+                    cfg,
+                    clientIp,
+                    origin,
+                    getUserById: id =>
+                    {
+                        if (id != adultUser.Id)
+                        {
+                            return null;
+                        }
+
+                        var n = Interlocked.Increment(ref evaluations);
+                        if (n <= 6)
+                        {
+                            sixInFlight.Signal();
+                        }
+
+                        releaseInFlight.Wait(TimeSpan.FromSeconds(5));
+                        return adultUser;
+                    });
+                startGate.Wait(TimeSpan.FromSeconds(5));
+                var res = await ctrl.CompletePasskeyLogin(badRequests[idx]).ConfigureAwait(false);
+                return (Index: idx, Status: GetActionStatusCode(res), Code: GetBodyProperty(res, "code"), ErrorCode: GetBodyProperty(res, "errorCode"), RetryHeader: ctrl.Response.Headers["Retry-After"].ToString());
+            }, TaskCreationOptions.LongRunning).Unwrap()).ToArray();
+
+            startGate.Set();
+            Assert.True(sixInFlight.Wait(TimeSpan.FromSeconds(5)), "Expected 6 concurrent passkey attempts to enter verification.");
+
+            // While all 6 allowed slots are still in-flight (zero failures recorded yet), a 7th probe must immediately get 429.
+            var probeCtrl = CreatePasskeyController(cfg, clientIp, origin, getUserById: id => id == adultUser.Id ? adultUser : null);
+            var probeChallenge = StreamFlixWebAuthnService.CreateChallenge("login", origin, rpId);
+            var probeRes = await probeCtrl.CompletePasskeyLogin(
+                BuildSignedAssertionRequest(ecdsa, storedCred.Id, probeChallenge, origin, rpId, signCount: 2, tamperSignature: true));
+            Assert.Equal(429, GetActionStatusCode(probeRes));
+            Assert.Equal("login_locked", GetBodyProperty(probeRes, "code"));
+            Assert.Equal(StreamFlixErrorCodes.LoginRateLimited, GetBodyProperty(probeRes, "errorCode"));
+            Assert.False(string.IsNullOrWhiteSpace(probeCtrl.Response.Headers["Retry-After"].ToString()));
+            Assert.True(StreamFlixWebAuthnService.TryConsumeChallenge(probeChallenge.ChallengeId, "login", out _));
+
+            releaseInFlight.Set();
+            var outcomes = await Task.WhenAll(tasks);
+
+            Assert.Equal(6, evaluations);
+            Assert.Equal(6, outcomes.Count(o => o.Status == 401 && o.Code == "passkey_invalid"));
+            var rejected = outcomes.Where(o => o.Status == 429).ToList();
+            Assert.Equal(burstSize - 6, rejected.Count);
+            Assert.All(rejected, o =>
+            {
+                Assert.Equal("login_locked", o.Code);
+                Assert.Equal(StreamFlixErrorCodes.LoginRateLimited, o.ErrorCode);
+                Assert.True(int.TryParse(o.RetryHeader, out var secs) && secs >= 1);
+                // Rejected burst requests must never consume their pending WebAuthn challenges.
+                Assert.True(StreamFlixWebAuthnService.TryConsumeChallenge(challenges[o.Index].ChallengeId, "login", out _));
+            });
+
+            Assert.True(StreamFlixSessionService.IsLoginLockedOut(ipLockKey, out var ipRetry));
+            Assert.True(ipRetry > TimeSpan.Zero);
+            Assert.True(StreamFlixSessionService.IsLoginLockedOut(credLockKey, out var credRetry));
+            Assert.True(credRetry > TimeSpan.Zero);
+
+            // BeginPasskeyLogin from the locked IP must also return 429 without minting a challenge.
+            var beginCtrl = CreatePasskeyController(cfg, clientIp, origin);
+            var beginRes = await beginCtrl.BeginPasskeyLogin(new PasskeyLoginBeginRequest());
+            Assert.Equal(429, GetActionStatusCode(beginRes));
+            Assert.Equal("login_locked", GetBodyProperty(beginRes, "code"));
+            Assert.False(string.IsNullOrWhiteSpace(beginCtrl.Response.Headers["Retry-After"].ToString()));
+        }
+        finally
+        {
+            startGate.Set();
+            releaseInFlight.Set();
+            if (tasks != null)
+            {
+                try
+                {
+                    await Task.WhenAll(tasks);
+                }
+                catch
+                {
+                }
+            }
+
+            StreamFlixSessionService.ResetLoginFailures(ipLockKey);
+            StreamFlixSessionService.ResetLoginFailures(credLockKey);
+        }
+    }
+
+    [Fact]
+    public async Task PasskeyLogin_ParallelDistributedMultiIpBurst_LocksOutTargetCredentialAcrossDistinctIps()
+    {
+        const string origin = "https://cinema.example.com";
+        const string rpId = "cinema.example.com";
+        using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var adultUser = CreateTestUser("morgan");
+        var storedCred = CreateStoredEs256Credential(ecdsa, origin, rpId, signCount: 1, profileId: "adult-dist", userId: adultUser.Id.ToString("N"));
+        var cfg = CreatePasskeyTestConfig(origin, adultUser, storedCred);
+        var credLockKey = StreamFlixController.BuildPasskeyCredentialLockKey(storedCred.Id)!;
+
+        const int burstSize = 16;
+        var ips = Enumerable.Range(101, burstSize).Select(n => $"198.51.100.{n}").ToArray();
+        var challenges = Enumerable.Range(0, burstSize)
+            .Select(_ => StreamFlixWebAuthnService.CreateChallenge("login", origin, rpId))
+            .ToArray();
+        var badRequests = challenges
+            .Select(ch => BuildSignedAssertionRequest(ecdsa, storedCred.Id, ch, origin, rpId, signCount: 2, tamperSignature: true))
+            .ToArray();
+
+        var evaluations = 0;
+        using var startGate = new ManualResetEventSlim(false);
+        using var sixInFlight = new CountdownEvent(6);
+        using var releaseInFlight = new ManualResetEventSlim(false);
+        Task<(int Index, int Status, string? Code)>[]? tasks = null;
+
+        try
+        {
+            tasks = Enumerable.Range(0, burstSize).Select(idx => Task.Factory.StartNew(async () =>
+            {
+                var ctrl = CreatePasskeyController(
+                    cfg,
+                    ips[idx],
+                    origin,
+                    getUserById: id =>
+                    {
+                        if (id != adultUser.Id)
+                        {
+                            return null;
+                        }
+
+                        var n = Interlocked.Increment(ref evaluations);
+                        if (n <= 6)
+                        {
+                            sixInFlight.Signal();
+                        }
+
+                        releaseInFlight.Wait(TimeSpan.FromSeconds(5));
+                        return adultUser;
+                    });
+                startGate.Wait(TimeSpan.FromSeconds(5));
+                var res = await ctrl.CompletePasskeyLogin(badRequests[idx]).ConfigureAwait(false);
+                return (Index: idx, Status: GetActionStatusCode(res), Code: GetBodyProperty(res, "code"));
+            }, TaskCreationOptions.LongRunning).Unwrap()).ToArray();
+
+            startGate.Set();
+            Assert.True(sixInFlight.Wait(TimeSpan.FromSeconds(5)));
+            releaseInFlight.Set();
+
+            var outcomes = await Task.WhenAll(tasks);
+
+            Assert.Equal(6, evaluations);
+            Assert.Equal(6, outcomes.Count(o => o.Status == 401 && o.Code == "passkey_invalid"));
+            Assert.Equal(burstSize - 6, outcomes.Count(o => o.Status == 429 && o.Code == "login_locked"));
+            Assert.True(StreamFlixSessionService.IsLoginLockedOut(credLockKey, out var credRetry));
+            Assert.True(credRetry > TimeSpan.Zero);
+
+            // Individual IPs only incurred <= 1 failure each, so no single IP is locked,
+            // yet a brand-new 17th IP targeting the locked credential must still receive 429.
+            Assert.All(ips, ip => Assert.False(StreamFlixSessionService.IsLoginLockedOut(StreamFlixController.BuildPasskeyIpLockKey(ip), out _)));
+            var freshIpCtrl = CreatePasskeyController(cfg, "198.51.100.199", origin, getUserById: id => id == adultUser.Id ? adultUser : null);
+            var freshChallenge = StreamFlixWebAuthnService.CreateChallenge("login", origin, rpId);
+            var freshRes = await freshIpCtrl.CompletePasskeyLogin(
+                BuildSignedAssertionRequest(ecdsa, storedCred.Id, freshChallenge, origin, rpId, signCount: 2, tamperSignature: false));
+            Assert.Equal(429, GetActionStatusCode(freshRes));
+            Assert.True(StreamFlixWebAuthnService.TryConsumeChallenge(freshChallenge.ChallengeId, "login", out _));
+        }
+        finally
+        {
+            startGate.Set();
+            releaseInFlight.Set();
+            if (tasks != null)
+            {
+                try
+                {
+                    await Task.WhenAll(tasks);
+                }
+                catch
+                {
+                }
+            }
+
+            foreach (var ip in ips)
+            {
+                StreamFlixSessionService.ResetLoginFailures(StreamFlixController.BuildPasskeyIpLockKey(ip));
+            }
+
+            StreamFlixSessionService.ResetLoginFailures(StreamFlixController.BuildPasskeyIpLockKey("198.51.100.199"));
+            StreamFlixSessionService.ResetLoginFailures(credLockKey);
+        }
+    }
+
+    [Fact]
+    public async Task PasskeyLogin_SuccessClearsFailures_ExceptionReleasesSlot_AndEmptyCredentialStillLocksIp()
+    {
+        const string origin = "https://cinema.example.com";
+        const string rpId = "cinema.example.com";
+        const string successIp = "203.0.113.51";
+        const string exceptionIp = "203.0.113.52";
+        const string emptyCredIp = "203.0.113.53";
+
+        using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var adultUser = CreateTestUser("jordan");
+        var storedCred = CreateStoredEs256Credential(ecdsa, origin, rpId, signCount: 1, profileId: "adult-ok", userId: adultUser.Id.ToString("N"));
+        var cfg = CreatePasskeyTestConfig(origin, adultUser, storedCred);
+        var successIpKey = StreamFlixController.BuildPasskeyIpLockKey(successIp);
+        var exceptionIpKey = StreamFlixController.BuildPasskeyIpLockKey(exceptionIp);
+        var emptyCredIpKey = StreamFlixController.BuildPasskeyIpLockKey(emptyCredIp);
+        var credLockKey = StreamFlixController.BuildPasskeyCredentialLockKey(storedCred.Id)!;
+
+        try
+        {
+            // 1. 5 failed attempts followed by 1 valid assertion succeeds, advances signCount, and resets failure counts.
+            for (var i = 0; i < 5; i++)
+            {
+                var ctrl = CreatePasskeyController(cfg, successIp, origin, getUserById: id => id == adultUser.Id ? adultUser : null);
+                var ch = StreamFlixWebAuthnService.CreateChallenge("login", origin, rpId);
+                var res = await ctrl.CompletePasskeyLogin(BuildSignedAssertionRequest(ecdsa, storedCred.Id, ch, origin, rpId, signCount: 2, tamperSignature: true));
+                Assert.Equal(401, GetActionStatusCode(res));
+            }
+
+            Assert.False(StreamFlixSessionService.IsLoginLockedOut(successIpKey, out _));
+            var okCtrl = CreatePasskeyController(cfg, successIp, origin, getUserById: id => id == adultUser.Id ? adultUser : null);
+            var okCh = StreamFlixWebAuthnService.CreateChallenge("login", origin, rpId);
+            var okRes = await okCtrl.CompletePasskeyLogin(BuildSignedAssertionRequest(ecdsa, storedCred.Id, okCh, origin, rpId, signCount: 2, tamperSignature: false));
+            Assert.Equal(200, GetActionStatusCode(okRes));
+            Assert.Equal("True", GetBodyProperty(okRes, "verified"));
+            Assert.Equal(2u, storedCred.SignCount);
+            Assert.False(StreamFlixSessionService.IsLoginLockedOut(successIpKey, out _));
+            Assert.False(StreamFlixSessionService.IsLoginLockedOut(credLockKey, out _));
+
+            // 2. An unexpected exception inside CompletePasskeyLogin must dispose the reservation without leaking slots or locking out.
+            for (var i = 0; i < 6; i++)
+            {
+                var boomCtrl = CreatePasskeyController(cfg, exceptionIp, origin, getUserById: _ => throw new InvalidOperationException("simulated transient failure"));
+                var ch = StreamFlixWebAuthnService.CreateChallenge("login", origin, rpId);
+                await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                    boomCtrl.CompletePasskeyLogin(BuildSignedAssertionRequest(ecdsa, storedCred.Id, ch, origin, rpId, signCount: 3, tamperSignature: false)));
+            }
+
+            Assert.False(StreamFlixSessionService.IsLoginLockedOut(exceptionIpKey, out _));
+            Assert.False(StreamFlixSessionService.IsLoginLockedOut(credLockKey, out _));
+            var afterBoomCtrl = CreatePasskeyController(cfg, exceptionIp, origin, getUserById: id => id == adultUser.Id ? adultUser : null);
+            var afterBoomCh = StreamFlixWebAuthnService.CreateChallenge("login", origin, rpId);
+            var afterBoomRes = await afterBoomCtrl.CompletePasskeyLogin(
+                BuildSignedAssertionRequest(ecdsa, storedCred.Id, afterBoomCh, origin, rpId, signCount: 3, tamperSignature: false));
+            Assert.Equal(200, GetActionStatusCode(afterBoomRes));
+            Assert.Equal(3u, storedCred.SignCount);
+
+            // 3. Empty or oversized CredentialId produces null credLockKey yet still locks out ipLockKey after 6 failures.
+            Assert.Null(StreamFlixController.BuildPasskeyCredentialLockKey(null));
+            Assert.Null(StreamFlixController.BuildPasskeyCredentialLockKey("   "));
+            Assert.Null(StreamFlixController.BuildPasskeyCredentialLockKey(new string('a', 1501)));
+            for (var i = 0; i < 6; i++)
+            {
+                var ctrl = CreatePasskeyController(cfg, emptyCredIp, origin);
+                var res = await ctrl.CompletePasskeyLogin(new PasskeyLoginCompleteRequest { ChallengeId = "missing", CredentialId = i % 2 == 0 ? string.Empty : new string('x', 1600) });
+                Assert.Equal(401, GetActionStatusCode(res));
+            }
+
+            Assert.True(StreamFlixSessionService.IsLoginLockedOut(emptyCredIpKey, out _));
+            var blockedCtrl = CreatePasskeyController(cfg, emptyCredIp, origin);
+            var blockedRes = await blockedCtrl.CompletePasskeyLogin(new PasskeyLoginCompleteRequest { ChallengeId = "missing", CredentialId = string.Empty });
+            Assert.Equal(429, GetActionStatusCode(blockedRes));
+
+            // 4. Late-settling RecordSuccess on an already locked passkey key must preserve the active lockout.
+            var lateIpKey = StreamFlixController.BuildPasskeyIpLockKey("203.0.113.59");
+            try
+            {
+                using var heldAttempt = StreamFlixSessionService.TryReserveLoginAttempt(lateIpKey, null, out _);
+                Assert.True(heldAttempt.Allowed);
+                for (var i = 0; i < 6; i++)
+                {
+                    StreamFlixSessionService.RegisterLoginFailure(lateIpKey);
+                }
+
+                Assert.True(StreamFlixSessionService.IsLoginLockedOut(lateIpKey, out _));
+                heldAttempt.RecordSuccess();
+                Assert.True(StreamFlixSessionService.IsLoginLockedOut(lateIpKey, out var stillLocked));
+                Assert.True(stillLocked > TimeSpan.Zero);
+            }
+            finally
+            {
+                StreamFlixSessionService.ResetLoginFailures(lateIpKey);
+            }
+        }
+        finally
+        {
+            StreamFlixSessionService.ResetLoginFailures(successIpKey);
+            StreamFlixSessionService.ResetLoginFailures(exceptionIpKey);
+            StreamFlixSessionService.ResetLoginFailures(emptyCredIpKey);
+            StreamFlixSessionService.ResetLoginFailures(credLockKey);
+        }
+    }
+
+    [Fact]
+    public async Task PasskeyEndpoints_EnforceKidsAndGuestIsolation_EndToEnd()
+    {
+        const string origin = "https://cinema.example.com";
+        const string rpId = "cinema.example.com";
+        using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+
+        var adultUser = CreateTestUser("owner", isAdmin: true);
+        var kidsUser = CreateTestUser("kiddo");
+        var guestUser = CreateTestUser("guest");
+        var sharedUser = CreateTestUser("shared");
+
+        var adultCred = CreateStoredEs256Credential(ecdsa, origin, rpId, signCount: 1, profileId: "adult-1", userId: adultUser.Id.ToString("N"));
+        var kidsCred = CreateStoredEs256Credential(ecdsa, origin, rpId, signCount: 1, profileId: "kids-1", userId: kidsUser.Id.ToString("N"));
+        var sharedCred = CreateStoredEs256Credential(ecdsa, origin, rpId, signCount: 1, profileId: "shared-adult", userId: sharedUser.Id.ToString("N"));
+
+        var guestPass = new StreamFlixGuestPass
+        {
+            Id = "gp-iso-1",
+            ProfileId = "guest-1",
+            Label = "Weekend Guest",
+            SecretNonce = "nonce123456",
+            ExpiresAtUtc = DateTimeOffset.UtcNow.AddHours(6).ToString("O"),
+        };
+        var guestProfile = new StreamFlixProfileConfig { Id = "guest-1", Name = "Guest", JellyfinUserId = guestUser.Id.ToString("N"), IsKids = false };
+        var cfg = new PluginConfiguration
+        {
+            SessionSigningKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)),
+            SessionLifetimeDays = 7,
+            SessionVersion = 1,
+            EnablePasskeys = true,
+            EnableGuestPasses = true,
+            EnableGoogleSignIn = true,
+            AllowStandardJellyfinLogin = true,
+            PasskeyPublicOrigin = origin,
+            ApprovedGoogleAccounts = new List<string> { "owner@example.com" },
+            Profiles = new List<StreamFlixProfileConfig>
+            {
+                new() { Id = "adult-1", Name = "Owner", JellyfinUserId = adultUser.Id.ToString("N"), JellyfinUsername = "owner", IsKids = false },
+                new() { Id = "kids-1", Name = "Kids", JellyfinUserId = kidsUser.Id.ToString("N"), JellyfinUsername = "kiddo", IsKids = true },
+                guestProfile,
+                new() { Id = "shared-adult", Name = "Shared Adult", JellyfinUserId = sharedUser.Id.ToString("N"), JellyfinUsername = "shared", IsKids = false },
+                new() { Id = "shared-kids", Name = "Shared Kids", JellyfinUserId = sharedUser.Id.ToString("N"), JellyfinUsername = "shared", IsKids = true },
+            },
+            Passkeys = new List<StreamFlixPasskeyCredential> { adultCred, kidsCred, sharedCred },
+            GuestPasses = new List<StreamFlixGuestPass> { guestPass },
+        };
+
+        var usersById = new Dictionary<Guid, User>
+        {
+            [adultUser.Id] = adultUser,
+            [kidsUser.Id] = kidsUser,
+            [guestUser.Id] = guestUser,
+            [sharedUser.Id] = sharedUser,
+        };
+        User? LookupUser(Guid id) => usersById.TryGetValue(id, out var u) ? u : null;
+
+        StreamFlixSessionService.IssueGuestPassSession(cfg, guestPass, guestProfile, out var guestSessionToken);
+        StreamFlixSessionService.Issue(cfg, "owner@example.com", out var ownerGoogleToken);
+        StreamFlixSessionService.IssueJellyfinSession(cfg, StreamFlixSessionService.AuthKindJellyfin, kidsUser.Id.ToString("N"), "kiddo", out var kidsSessionToken);
+
+        var adultCredLockKey = StreamFlixController.BuildPasskeyCredentialLockKey(adultCred.Id)!;
+        var kidsCredLockKey = StreamFlixController.BuildPasskeyCredentialLockKey(kidsCred.Id)!;
+        var sharedCredLockKey = StreamFlixController.BuildPasskeyCredentialLockKey(sharedCred.Id)!;
+
+        try
+        {
+            // 1. Guest Pass session is blocked from every Passkey login and management endpoint without consuming challenges or adult lock slots.
+            const string guestIp = "203.0.113.61";
+            var guestLoginCh = StreamFlixWebAuthnService.CreateChallenge("login", origin, rpId);
+            var guestRegCh = StreamFlixWebAuthnService.CreateChallenge("register", origin, rpId, "adult-1", adultUser.Id.ToString("N"));
+            var guestCtrl = CreatePasskeyController(cfg, guestIp, origin, LookupUser, authUser: guestUser, sessionToken: guestSessionToken, deviceId: $"streamflix-guest-{guestPass.Id}-dev1");
+
+            Assert.Equal(403, GetActionStatusCode(await guestCtrl.BeginPasskeyLogin(new PasskeyLoginBeginRequest())));
+            var guestCompleteRes = await guestCtrl.CompletePasskeyLogin(
+                BuildSignedAssertionRequest(ecdsa, adultCred.Id, guestLoginCh, origin, rpId, signCount: 2, tamperSignature: false));
+            Assert.Equal(403, GetActionStatusCode(guestCompleteRes));
+            Assert.Equal("passkey_kids_forbidden", GetBodyProperty(guestCompleteRes, "code"));
+            Assert.True(StreamFlixWebAuthnService.TryConsumeChallenge(guestLoginCh.ChallengeId, "login", out _));
+            Assert.False(StreamFlixSessionService.IsLoginLockedOut(adultCredLockKey, out _));
+
+            Assert.Equal("guest_pass_restricted", GetBodyProperty(await guestCtrl.ListMyPasskeys("adult-1"), "code"));
+            Assert.Equal("guest_pass_restricted", GetBodyProperty(await guestCtrl.BeginPasskeyRegistration(new PasskeyRegisterBeginRequest { ProfileId = "adult-1" }), "code"));
+            Assert.Equal("guest_pass_restricted", GetBodyProperty(await guestCtrl.CompletePasskeyRegistration(new PasskeyRegisterCompleteRequest { ChallengeId = guestRegCh.ChallengeId }), "code"));
+            Assert.True(StreamFlixWebAuthnService.TryConsumeChallenge(guestRegCh.ChallengeId, "register", out _));
+            Assert.Equal("guest_pass_restricted", GetBodyProperty(await guestCtrl.RevokePasskey(new PasskeyRevokeRequest { CredentialId = adultCred.Id }), "code"));
+
+            // 2. Kids active Jellyfin user (even paired with the Household Owner's Google session!) is blocked across all endpoints.
+            const string kidsActiveIp = "203.0.113.62";
+            var kidsLoginCh = StreamFlixWebAuthnService.CreateChallenge("login", origin, rpId);
+            var kidsRegCh = StreamFlixWebAuthnService.CreateChallenge("register", origin, rpId, "adult-1", adultUser.Id.ToString("N"));
+            var kidsActiveCtrl = CreatePasskeyController(cfg, kidsActiveIp, origin, LookupUser, authUser: kidsUser, sessionToken: ownerGoogleToken);
+
+            var kidsBeginRes = await kidsActiveCtrl.BeginPasskeyLogin(new PasskeyLoginBeginRequest());
+            Assert.Equal(403, GetActionStatusCode(kidsBeginRes));
+            Assert.Equal("passkey_kids_forbidden", GetBodyProperty(kidsBeginRes, "code"));
+
+            var kidsCompleteRes = await kidsActiveCtrl.CompletePasskeyLogin(
+                BuildSignedAssertionRequest(ecdsa, adultCred.Id, kidsLoginCh, origin, rpId, signCount: 2, tamperSignature: false));
+            Assert.Equal(403, GetActionStatusCode(kidsCompleteRes));
+            Assert.Equal("passkey_kids_forbidden", GetBodyProperty(kidsCompleteRes, "code"));
+            Assert.True(StreamFlixWebAuthnService.TryConsumeChallenge(kidsLoginCh.ChallengeId, "login", out _));
+
+            Assert.Equal("passkey_kids_forbidden", GetBodyProperty(await kidsActiveCtrl.ListMyPasskeys("adult-1"), "code"));
+            Assert.Equal("passkey_kids_forbidden", GetBodyProperty(await kidsActiveCtrl.BeginPasskeyRegistration(new PasskeyRegisterBeginRequest { ProfileId = "adult-1" }), "code"));
+            Assert.Equal("passkey_kids_forbidden", GetBodyProperty(await kidsActiveCtrl.CompletePasskeyRegistration(new PasskeyRegisterCompleteRequest { ChallengeId = kidsRegCh.ChallengeId }), "code"));
+            Assert.True(StreamFlixWebAuthnService.TryConsumeChallenge(kidsRegCh.ChallengeId, "register", out _));
+            Assert.Equal("passkey_kids_forbidden", GetBodyProperty(await kidsActiveCtrl.RevokePasskey(new PasskeyRevokeRequest { CredentialId = adultCred.Id }), "code"));
+
+            // 3. Kids X-StreamFlix-Session WITHOUT X-Emby-Token (caller.JellyfinUser == null) is also strictly blocked everywhere.
+            const string kidsSessionOnlyIp = "203.0.113.63";
+            var kidsSessLoginCh = StreamFlixWebAuthnService.CreateChallenge("login", origin, rpId);
+            var kidsSessRegCh = StreamFlixWebAuthnService.CreateChallenge("register", origin, rpId, "adult-1", adultUser.Id.ToString("N"));
+            var kidsSessCtrl = CreatePasskeyController(cfg, kidsSessionOnlyIp, origin, LookupUser, authUser: null, sessionToken: kidsSessionToken);
+
+            Assert.Equal(403, GetActionStatusCode(await kidsSessCtrl.BeginPasskeyLogin(new PasskeyLoginBeginRequest())));
+            var kidsSessCompleteRes = await kidsSessCtrl.CompletePasskeyLogin(
+                BuildSignedAssertionRequest(ecdsa, adultCred.Id, kidsSessLoginCh, origin, rpId, signCount: 2, tamperSignature: false));
+            Assert.Equal(403, GetActionStatusCode(kidsSessCompleteRes));
+            Assert.Equal("passkey_kids_forbidden", GetBodyProperty(kidsSessCompleteRes, "code"));
+            Assert.True(StreamFlixWebAuthnService.TryConsumeChallenge(kidsSessLoginCh.ChallengeId, "login", out _));
+
+            Assert.Equal("passkey_kids_forbidden", GetBodyProperty(await kidsSessCtrl.ListMyPasskeys("kids-1"), "code"));
+            Assert.Equal("passkey_kids_forbidden", GetBodyProperty(await kidsSessCtrl.BeginPasskeyRegistration(new PasskeyRegisterBeginRequest { ProfileId = "kids-1" }), "code"));
+            Assert.Equal("passkey_kids_forbidden", GetBodyProperty(await kidsSessCtrl.CompletePasskeyRegistration(new PasskeyRegisterCompleteRequest { ChallengeId = kidsSessRegCh.ChallengeId }), "code"));
+            Assert.True(StreamFlixWebAuthnService.TryConsumeChallenge(kidsSessRegCh.ChallengeId, "register", out _));
+            Assert.Equal("passkey_kids_forbidden", GetBodyProperty(await kidsSessCtrl.RevokePasskey(new PasskeyRevokeRequest { CredentialId = adultCred.Id }), "code"));
+
+            // 4. Direct anonymous login with a credential belonging to a Kids profile OR a Jellyfin user shared with a Kids profile fails closed (401).
+            const string anonIp = "203.0.113.64";
+            var anonCtrl = CreatePasskeyController(cfg, anonIp, origin, LookupUser);
+            var kidsCredCh = StreamFlixWebAuthnService.CreateChallenge("login", origin, rpId);
+            var kidsCredRes = await anonCtrl.CompletePasskeyLogin(
+                BuildSignedAssertionRequest(ecdsa, kidsCred.Id, kidsCredCh, origin, rpId, signCount: 2, tamperSignature: false));
+            Assert.Equal(401, GetActionStatusCode(kidsCredRes));
+            Assert.Equal("passkey_invalid", GetBodyProperty(kidsCredRes, "code"));
+
+            var sharedCredCh = StreamFlixWebAuthnService.CreateChallenge("login", origin, rpId);
+            var sharedCredRes = await anonCtrl.CompletePasskeyLogin(
+                BuildSignedAssertionRequest(ecdsa, sharedCred.Id, sharedCredCh, origin, rpId, signCount: 2, tamperSignature: false));
+            Assert.Equal(401, GetActionStatusCode(sharedCredRes));
+            Assert.Equal("passkey_invalid", GetBodyProperty(sharedCredRes, "code"));
+
+            // 5. Session validation and passkey management also fail closed when an adult profile shares its Jellyfin user with a Kids profile.
+            StreamFlixSessionService.IssuePasskeySession(cfg, isAdmin: false, sharedUser.Id.ToString("N"), "shared", "shared-adult", sharedCred.Id, out var sharedPkToken);
+            Assert.Null(StreamFlixSessionService.Validate(cfg, sharedPkToken));
+
+            var sharedCtrl = CreatePasskeyController(cfg, "203.0.113.65", origin, LookupUser, authUser: sharedUser, sessionToken: ownerGoogleToken);
+            var sharedRegCh = StreamFlixWebAuthnService.CreateChallenge("register", origin, rpId, "shared-adult", sharedUser.Id.ToString("N"));
+            Assert.Equal("passkey_kids_forbidden", GetBodyProperty(await sharedCtrl.ListMyPasskeys("shared-adult"), "code"));
+            Assert.Equal("passkey_kids_forbidden", GetBodyProperty(await sharedCtrl.BeginPasskeyRegistration(new PasskeyRegisterBeginRequest { ProfileId = "shared-adult" }), "code"));
+            Assert.Equal("passkey_kids_forbidden", GetBodyProperty(await sharedCtrl.CompletePasskeyRegistration(new PasskeyRegisterCompleteRequest { ChallengeId = sharedRegCh.ChallengeId }), "code"));
+            Assert.True(StreamFlixWebAuthnService.TryConsumeChallenge(sharedRegCh.ChallengeId, "register", out _));
+            Assert.Equal("passkey_kids_forbidden", GetBodyProperty(await sharedCtrl.RevokePasskey(new PasskeyRevokeRequest { CredentialId = sharedCred.Id }), "code"));
+        }
+        finally
+        {
+            foreach (var ip in new[] { "203.0.113.61", "203.0.113.62", "203.0.113.63", "203.0.113.64", "203.0.113.65" })
+            {
+                StreamFlixSessionService.ResetLoginFailures(StreamFlixController.BuildPasskeyIpLockKey(ip));
+            }
+
+            StreamFlixSessionService.ResetLoginFailures(adultCredLockKey);
+            StreamFlixSessionService.ResetLoginFailures(kidsCredLockKey);
+            StreamFlixSessionService.ResetLoginFailures(sharedCredLockKey);
+        }
+    }
+
     // ------------------------------------------------------------------
-    // Test helpers (RFC 8949 CBOR & WebAuthn payload builders)
+    // Test helpers (RFC 8949 CBOR, WebAuthn payload & controller builders)
     // ------------------------------------------------------------------
-    private static StreamFlixPasskeyCredential CreateStoredEs256Credential(ECDsa ecdsa, string origin, string rpId, uint signCount)
+    private static User CreateTestUser(string username, bool isAdmin = false)
+    {
+        var user = new User(username, "default", "default");
+        if (isAdmin)
+        {
+            var permsProp = typeof(User).GetProperty("Permissions")!;
+            var permType = permsProp.PropertyType.GetGenericArguments()[0];
+            var kindType = permType.GetConstructors()[0].GetParameters()[0].ParameterType;
+            var perms = permsProp.GetValue(user)!;
+            perms.GetType().GetMethod("Add")!.Invoke(perms, new[] { Activator.CreateInstance(permType, Enum.Parse(kindType, "IsAdministrator"), true) });
+        }
+
+        return user;
+    }
+
+    private static PluginConfiguration CreatePasskeyTestConfig(string origin, User user, StreamFlixPasskeyCredential credential) => new()
+    {
+        SessionSigningKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)),
+        SessionLifetimeDays = 7,
+        SessionVersion = 1,
+        EnablePasskeys = true,
+        PasskeyPublicOrigin = origin,
+        Profiles = new List<StreamFlixProfileConfig>
+        {
+            new()
+            {
+                Id = credential.ProfileId,
+                Name = user.Username,
+                JellyfinUserId = user.Id.ToString("N"),
+                JellyfinUsername = user.Username,
+                IsKids = false,
+            },
+        },
+        Passkeys = new List<StreamFlixPasskeyCredential> { credential },
+    };
+
+    private static StreamFlixController CreatePasskeyController(
+        PluginConfiguration config,
+        string remoteIp,
+        string origin,
+        Func<Guid, User?>? getUserById = null,
+        User? authUser = null,
+        string? sessionToken = null,
+        string? deviceId = null)
+    {
+        var userManager = DispatchProxy.Create<IUserManager, StreamFlixCoreTests.FakeLibraryManagerProxy>();
+        ((StreamFlixCoreTests.FakeLibraryManagerProxy)(object)userManager).Handler = (m, args) =>
+        {
+            if (m.Name == nameof(IUserManager.GetUserById) && args is { Length: 1 } && args[0] is Guid id)
+            {
+                return getUserById?.Invoke(id);
+            }
+
+            return null;
+        };
+
+        var userDataManager = DispatchProxy.Create<IUserDataManager, StreamFlixCoreTests.FakeLibraryManagerProxy>();
+        var sessionManager = DispatchProxy.Create<ISessionManager, StreamFlixCoreTests.FakeLibraryManagerProxy>();
+        ((StreamFlixCoreTests.FakeLibraryManagerProxy)(object)sessionManager).Handler = (m, _) =>
+        {
+            if (m.Name == nameof(ISessionManager.AuthenticateDirect))
+            {
+                return Task.FromResult(new AuthenticationResult { AccessToken = "jf-tok-test" });
+            }
+
+            return null;
+        };
+
+        var appHost = DispatchProxy.Create<IServerApplicationHost, StreamFlixCoreTests.FakeLibraryManagerProxy>();
+        ((StreamFlixCoreTests.FakeLibraryManagerProxy)(object)appHost).Handler = (m, _) => m.Name switch
+        {
+            "get_SystemId" => "srv-test",
+            "get_FriendlyName" => "Test Server",
+            _ => null,
+        };
+
+        var libraryManager = DispatchProxy.Create<ILibraryManager, StreamFlixCoreTests.FakeLibraryManagerProxy>();
+        var authContext = DispatchProxy.Create<IAuthorizationContext, StreamFlixCoreTests.FakeLibraryManagerProxy>();
+        ((StreamFlixCoreTests.FakeLibraryManagerProxy)(object)authContext).Handler = (m, _) =>
+        {
+            if (m.Name == nameof(IAuthorizationContext.GetAuthorizationInfo))
+            {
+                return Task.FromResult(new AuthorizationInfo
+                {
+                    IsAuthenticated = authUser != null,
+                    User = authUser,
+                    Token = authUser != null ? "jf-auth-tok" : null,
+                    DeviceId = deviceId ?? (authUser != null ? "streamflix-test-dev" : null),
+                });
+            }
+
+            return null;
+        };
+
+        var uri = new Uri(origin);
+        var ctx = new DefaultHttpContext();
+        ctx.Connection.RemoteIpAddress = IPAddress.Parse(remoteIp);
+        ctx.Request.Scheme = uri.Scheme;
+        ctx.Request.Host = uri.IsDefaultPort ? new HostString(uri.Host) : new HostString(uri.Host, uri.Port);
+        ctx.Request.Headers["Origin"] = origin;
+        if (!string.IsNullOrEmpty(sessionToken))
+        {
+            ctx.Request.Headers[StreamFlixSessionService.HeaderName] = sessionToken;
+        }
+
+        var controller = new StreamFlixController(
+            userManager,
+            userDataManager,
+            sessionManager,
+            appHost,
+            libraryManager,
+            authContext,
+            NullLogger<StreamFlixController>.Instance)
+        {
+            ControllerContext = new ControllerContext { HttpContext = ctx },
+        };
+        controller.SetConfigForTests(config);
+        return controller;
+    }
+
+    private static PasskeyLoginCompleteRequest BuildSignedAssertionRequest(
+        ECDsa ecdsa,
+        string credentialId,
+        StreamFlixWebAuthnService.PendingChallenge challenge,
+        string origin,
+        string rpId,
+        uint signCount,
+        bool tamperSignature)
+    {
+        var clientData = BuildClientDataJson("webauthn.get", challenge.ChallengeBase64Url, origin);
+        var authData = BuildAssertionAuthData(rpId, flags: 0x01 | 0x04, signCount: signCount);
+        var signature = SignEs256Assertion(ecdsa, authData, clientData);
+        if (tamperSignature)
+        {
+            signature[signature.Length - 1] ^= 0xFF;
+        }
+
+        return new PasskeyLoginCompleteRequest
+        {
+            ChallengeId = challenge.ChallengeId,
+            CredentialId = credentialId,
+            ClientDataJson = StreamFlixWebAuthnService.Base64UrlEncode(clientData),
+            AuthenticatorData = StreamFlixWebAuthnService.Base64UrlEncode(authData),
+            Signature = StreamFlixWebAuthnService.Base64UrlEncode(signature),
+        };
+    }
+
+    private static int GetActionStatusCode(ActionResult<object> actionResult)
+    {
+        if (actionResult.Result is ObjectResult obj)
+        {
+            return obj.StatusCode ?? 200;
+        }
+
+        if (actionResult.Result is StatusCodeResult sc)
+        {
+            return sc.StatusCode;
+        }
+
+        return 200;
+    }
+
+    private static string? GetBodyProperty(ActionResult<object> actionResult, string propertyName)
+    {
+        var value = (actionResult.Result as ObjectResult)?.Value ?? actionResult.Value;
+        return value?.GetType().GetProperty(propertyName)?.GetValue(value)?.ToString();
+    }
+
+    private static StreamFlixPasskeyCredential CreateStoredEs256Credential(
+        ECDsa ecdsa,
+        string origin,
+        string rpId,
+        uint signCount,
+        string profileId = "prof-1",
+        string userId = "u1")
     {
         var credId = RandomNumberGenerator.GetBytes(24);
         var chal = StreamFlixWebAuthnService.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
@@ -710,8 +1389,8 @@ public class HubBootstrapCacheAndPasskeysTests
         return new StreamFlixPasskeyCredential
         {
             Id = reg.Value!.CredentialIdBase64Url,
-            ProfileId = "prof-1",
-            JellyfinUserId = "u1",
+            ProfileId = profileId,
+            JellyfinUserId = userId,
             PublicKeySpkiBase64 = reg.Value.PublicKeySpkiBase64,
             Algorithm = reg.Value.Algorithm,
             SignCount = signCount,
