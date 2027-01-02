@@ -284,11 +284,11 @@ export function runMultiVersionPickerChecks() {
         assert.ok(!/\/srv|secret-nas|private_movies|\.mkv/i.test(posix), 'Must never leak POSIX server path');
 
         const win = fmtCtx.formatMediaSourceEditionLabel(
-            { Id: 'p2', Name: 'C:\\Users\\Admin\\Vault\\Inception (2010) - Open Matte.mp4', MediaStreams: s1080p51 },
+            { Id: 'p2', Name: 'D:\\Media\\Vault\\Inception (2010) - Open Matte.mp4', MediaStreams: s1080p51 },
             { Name: 'Inception', ProductionYear: 2010 }
         );
         assert.equal(win, 'Open Matte · 1080p · 5.1');
-        assert.ok(!/C:|Users|Admin|Vault|\\|\.mp4/i.test(win), 'Must never leak Windows directory path');
+        assert.ok(!/D:|Media|Vault|\\|\.mp4/i.test(win), 'Must never leak Windows directory path');
 
         const smb = fmtCtx.formatMediaSourceEditionLabel(
             { Id: 'p3', Name: 'smb://192.168.1.50/private/movies/Dune (2021) - Director\'s Cut.mkv', MediaStreams: s4kDvAtmos },
