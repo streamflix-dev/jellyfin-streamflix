@@ -349,5 +349,39 @@ export function runPasskeysAndWave1Checks() {
         assert.ok(js13.includes('bfx-passkey-cancel-relay') && js13.includes('Embedded WebView Not Supported') && js13.includes('onClose: function ()'), '13 Settings Passkeys modal must expose relay cancel control, onClose cleanup, and restricted WebView notice');
     }
 
-    console.log('[PASS] Passkeys & Wave 1 + Seerr Discover (#75) + WebView Auth Relay checks verified');
+    // 11. Custom Client API v1.1 additive contract & OpenAPI 3.1.0 parity checks.
+    {
+        const clientApiCs = readFile('Jellyfin.Plugin.StreamFlix/Controllers/StreamFlixController.ClientApi.cs');
+        const openApiCs = readFile('Jellyfin.Plugin.StreamFlix/Services/StreamFlixClientApiOpenApi.cs');
+        const clientApiWiki = readFile('docs/wiki/Custom-Client-API.md');
+
+        assert.ok(clientApiCs.includes('internal const string ClientApiVersion = "1.1";'), 'ClientApi must bump ClientApiVersion to 1.1');
+        for (const route of [
+            'HttpGet("Api/v1/openapi.json")',
+            'HttpPost("Api/v1/Auth/Passkey/Begin")',
+            'HttpPost("Api/v1/Auth/Passkey/Finish")',
+            'HttpPost("Api/v1/Auth/Passkey/Relay/Begin")',
+            'HttpPost("Api/v1/Auth/Passkey/Relay/Poll")'
+        ]) {
+            assert.ok(clientApiCs.includes(route), `StreamFlixController.ClientApi.cs missing ${route}`);
+        }
+        assert.match(clientApiCs, /GetClientApiCapabilities[\s\S]*?passkeys\s*=\s*config\.EnablePasskeys[\s\S]*?cardBadges\s*=[\s\S]*?recommendations\s*=[\s\S]*?mediaSpecs\s*=/, 'ClientApi Capabilities must advertise passkeys, cardBadges, recommendations, and mediaSpecs');
+        assert.ok(openApiCs.includes('["openapi"] = "3.1.0"') && openApiCs.includes('StreamFlixController.ClientApiVersion'), 'StreamFlixClientApiOpenApi must emit OpenAPI 3.1.0 bound to ClientApiVersion');
+        for (const wikiRoute of [
+            '/StreamFlix/Api/v1/openapi.json',
+            '/StreamFlix/Api/v1/Auth/Passkey/Begin',
+            '/StreamFlix/Api/v1/Auth/Passkey/Finish',
+            '/StreamFlix/Api/v1/Auth/Passkey/Relay/Begin',
+            '/StreamFlix/Api/v1/Auth/Passkey/Relay/Poll',
+            '/StreamFlix/Api/v1/Seerr/Discover',
+            '/StreamFlix/Api/v1/Seerr/Discover/Filters',
+            '/StreamFlix/Api/v1/Seerr/Discover/Lookup',
+            '/StreamFlix/Api/v1/Seerr/Similar/{movie\\|tv}/{tmdbId}',
+            '/StreamFlix/Api/v1/Seerr/Collection/{collectionId}'
+        ]) {
+            assert.ok(clientApiWiki.includes(wikiRoute), `docs/wiki/Custom-Client-API.md missing ${wikiRoute}`);
+        }
+    }
+
+    console.log('[PASS] Passkeys & Wave 1 + Seerr Discover (#75) + WebView Auth Relay + Client API v1.1 checks verified');
 }

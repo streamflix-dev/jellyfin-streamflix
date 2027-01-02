@@ -1386,6 +1386,7 @@ public partial class StreamFlixController
             NormalizeAuthDeviceField(request?.AppName, string.Empty, 64),
             NormalizeAuthDeviceField(request?.AppVersion, string.Empty, 32));
 
+        var basePath = ResolveSafeForwardedBasePath(config);
         return Ok(new
         {
             ok = true,
@@ -1393,6 +1394,7 @@ public partial class StreamFlixController
             pollSecret,
             verificationCode,
             rpId,
+            launchPath = $"{basePath}/StreamFlix/Passkeys/Relay/Launch?stateId={Uri.EscapeDataString(stateId)}",
             expiresInSeconds = (int)StreamFlixWebAuthnService.LoginRelayTtl.TotalSeconds,
         });
     }
@@ -2081,7 +2083,10 @@ public partial class StreamFlixController
     [AllowAnonymous]
     [RequestSizeLimit(4_096)]
     [Produces(MediaTypeNames.Application.Json)]
-    public async Task<ActionResult<object>> PollPasskeyRelay([FromBody] PasskeyRelayPollRequest? request)
+    public Task<ActionResult<object>> PollPasskeyRelay([FromBody] PasskeyRelayPollRequest? request) =>
+        PollPasskeyRelayCoreAsync(request, expectedKind: null);
+
+    private async Task<ActionResult<object>> PollPasskeyRelayCoreAsync(PasskeyRelayPollRequest? request, string? expectedKind)
     {
         SetNoStoreSecurityHeaders();
         var config = Config;
@@ -2098,7 +2103,7 @@ public partial class StreamFlixController
             return BadRequest(new { status = "invalid", verified = false, message = "Missing stateId or pollSecret." });
         }
 
-        var pollRes = StreamFlixWebAuthnService.PollOrClaimRelay(request.StateId, request.PollSecret);
+        var pollRes = StreamFlixWebAuthnService.PollOrClaimRelay(request.StateId, request.PollSecret, expectedKind: expectedKind);
         if (string.Equals(pollRes.Status, "pending", StringComparison.Ordinal))
         {
             return Ok(new { status = "pending", kind = pollRes.Kind, verified = false });

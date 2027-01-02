@@ -523,7 +523,8 @@ public static class StreamFlixWebAuthnService
     public static PasskeyRelayPollResult PollOrClaimRelay(
         string? rawStateId,
         string? rawPollSecret,
-        DateTimeOffset? nowUtc = null)
+        DateTimeOffset? nowUtc = null,
+        string? expectedKind = null)
     {
         var cleanSecret = (rawPollSecret ?? string.Empty).Trim();
         if (!TryNormalizeRelayStateId(rawStateId, out var cleanState)
@@ -540,6 +541,12 @@ public static class StreamFlixWebAuthnService
         {
             PruneRelaysNoLock(now);
             if (!PendingRelays.TryGetValue(cleanState, out var relay))
+            {
+                return new PasskeyRelayPollResult("expired", string.Empty, null, null, null);
+            }
+
+            if (!string.IsNullOrEmpty(expectedKind)
+                && !string.Equals(relay.Kind, expectedKind, StringComparison.Ordinal))
             {
                 return new PasskeyRelayPollResult("expired", string.Empty, null, null, null);
             }

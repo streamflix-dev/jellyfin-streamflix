@@ -29,7 +29,23 @@ namespace Jellyfin.Plugin.StreamFlix.Controllers;
 /// </summary>
 public partial class StreamFlixController
 {
+    internal const string ClientApiVersion = "1.1";
+
     private static readonly ConcurrentDictionary<string, (int Count, DateTimeOffset WindowReset)> ClientApiRateMap = new(StringComparer.OrdinalIgnoreCase);
+
+    [HttpGet("Api/v1/openapi.json")]
+    [AllowAnonymous]
+    [Produces(MediaTypeNames.Application.Json)]
+    public IActionResult GetClientApiOpenApiSpec()
+    {
+        var (gateOk, _, gateErr) = ValidateClientApiGateAndScope(requiredScope: null, maxPerMinute: 60);
+        if (!gateOk)
+        {
+            return gateErr?.Result ?? StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        return Content(StreamFlixClientApiOpenApi.GetDocumentJson(), "application/json; charset=utf-8");
+    }
 
     [HttpOptions("Api/v1/{**subPath}")]
     [AllowAnonymous]
@@ -71,10 +87,15 @@ public partial class StreamFlixController
         var isLocalLan = StreamFlixSessionService.IsLocalLanRequest(HttpContext, config.TreatTailscaleAsLocalLan);
         var isUnconfiguredGate = IsGateUnconfigured(config);
         var oidcConfigured = StreamFlixOidcService.IsConfigured(config);
+        var passkeysAvailable = ResolveClientApiPasskeyStatus(
+            config,
+            out var passkeyOriginSupported,
+            out var passkeyRpId,
+            out var passkeysConfigured);
         return Ok(new
         {
             ok = true,
-            apiVersion = "1.0",
+            apiVersion = ClientApiVersion,
             brandName = string.IsNullOrWhiteSpace(config.CustomBrandName) ? "StreamFlix" : config.CustomBrandName.Trim(),
             accentColor = SanitizeHexColor(config.CustomAccentColor),
             isLocalLan,
@@ -88,6 +109,16 @@ public partial class StreamFlixController
                 jellyfinPassword = config.AllowStandardJellyfinLogin,
                 adminFallback = isUnconfiguredGate || (config.AllowAdminFallbackLogin && (!config.AdminFallbackLanOnly || isLocalLan)),
                 guestPass = config.EnableGuestPasses,
+                passkeys = passkeysAvailable,
+            },
+            passkeys = new
+            {
+                enabled = config.EnablePasskeys,
+                configured = passkeysConfigured,
+                originSupported = passkeyOriginSupported,
+                rpId = passkeyOriginSupported ? passkeyRpId : null,
+                relaySupported = passkeyOriginSupported,
+                algorithms = new[] { StreamFlixWebAuthnService.AlgEs256, StreamFlixWebAuthnService.AlgRs256 },
             },
         });
     }
@@ -167,6 +198,103 @@ public partial class StreamFlixController
         }
 
         return PollOidcHandoff(request);
+    }
+
+    [HttpPost("Api/v1/Auth/Passkey/Begin")]
+    [AllowAnonymous]
+    [RequestSizeLimit(4_096)]
+    [Produces(MediaTypeNames.Application.Json)]
+    public Task<ActionResult<object>> ClientApiBeginPasskey([FromBody] PasskeyLoginBeginRequest? request = null)
+    {
+        var (gateOk, _, gateErr) = ValidateClientApiGateAndScope("auth", maxPerMinute: 15);
+        if (!gateOk)
+        {
+            return Task.FromResult<ActionResult<object>>(gateErr!);
+        }
+
+        return BeginPasskeyLogin(request);
+    }
+
+    [HttpPost("Api/v1/Auth/Passkey/Finish")]
+    [AllowAnonymous]
+    [RequestSizeLimit(32_768)]
+    [Produces(MediaTypeNames.Application.Json)]
+    public Task<ActionResult<object>> ClientApiFinishPasskey([FromBody] PasskeyLoginCompleteRequest? request)
+    {
+        var (gateOk, _, gateErr) = ValidateClientApiGateAndScope("auth", maxPerMinute: 15);
+        if (!gateOk)
+        {
+            return Task.FromResult<ActionResult<object>>(gateErr!);
+        }
+
+        if (!string.IsNullOrWhiteSpace(request?.RelayStateId))
+        {
+            return Task.FromResult<ActionResult<object>>(BadRequest(new
+            {
+                ok = false,
+                verified = false,
+                code = "invalid_payload",
+                errorCode = StreamFlixErrorCodes.BadRequestPayload,
+                message = "Use /StreamFlix/Api/v1/Auth/Passkey/Relay/Begin and /Poll for system-browser passkey relay flows.",
+            }));
+        }
+
+        return CompletePasskeyLogin(request);
+    }
+
+    [HttpPost("Api/v1/Auth/Passkey/Relay/Begin")]
+    [AllowAnonymous]
+    [RequestSizeLimit(4_096)]
+    [Produces(MediaTypeNames.Application.Json)]
+    public Task<ActionResult<object>> ClientApiBeginPasskeyRelay([FromBody] PasskeyRelayLoginBeginRequest? request = null)
+    {
+        var (gateOk, _, gateErr) = ValidateClientApiGateAndScope("auth", maxPerMinute: 12);
+        if (!gateOk)
+        {
+            return Task.FromResult<ActionResult<object>>(gateErr!);
+        }
+
+        return BeginPasskeyLoginRelay(request);
+    }
+
+    [HttpPost("Api/v1/Auth/Passkey/Relay/Poll")]
+    [AllowAnonymous]
+    [RequestSizeLimit(4_096)]
+    [Produces(MediaTypeNames.Application.Json)]
+    public async Task<ActionResult<object>> ClientApiPollPasskeyRelay([FromBody] PasskeyRelayPollRequest? request)
+    {
+        var (gateOk, config, gateErr) = ValidateClientApiGateAndScope("auth", maxPerMinute: 90);
+        if (!gateOk)
+        {
+            return gateErr!;
+        }
+
+        if (!config.EnablePasskeys)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new
+            {
+                ok = false,
+                verified = false,
+                code = "passkey_disabled",
+                errorCode = StreamFlixErrorCodes.PasskeyDisabled,
+                message = "Passkey sign-in is disabled on this server.",
+            });
+        }
+
+        var caller = await GetCallerAsync(config).ConfigureAwait(false);
+        if (IsKidsOrGuestPasskeyBlocked(config, caller))
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new
+            {
+                ok = false,
+                verified = false,
+                code = "passkey_kids_forbidden",
+                errorCode = StreamFlixErrorCodes.ProfileActivationForbidden,
+                message = "Passkeys cannot be used from a Kids or Guest Pass session.",
+            });
+        }
+
+        return await PollPasskeyRelayCoreAsync(request, expectedKind: StreamFlixWebAuthnService.RelayKindLogin).ConfigureAwait(false);
     }
 
     [HttpPost("Api/v1/Auth/GuestPass/Redeem")]
@@ -272,21 +400,36 @@ public partial class StreamFlixController
     [Produces(MediaTypeNames.Application.Json)]
     public async Task<ActionResult<object>> GetClientApiCapabilities()
     {
-        var (ok, config, user, profile, _, errResult) = await AuthenticateClientApiAsync(requiredScope: null, maxPerMinute: 180, enforceKidsBedtime: false).ConfigureAwait(false);
+        var (ok, config, user, profile, caller, errResult) = await AuthenticateClientApiAsync(requiredScope: null, maxPerMinute: 180, enforceKidsBedtime: false).ConfigureAwait(false);
         if (!ok)
         {
             return errResult!;
         }
 
+        var seerrConfigured = StreamFlixSeerrService.IsConfigured(config);
+        var effectiveCardBadgeStyle = profile is { UiPrefsCustomized: true } && !string.IsNullOrWhiteSpace(profile.CardBadgeStyleOverride)
+            ? NormalizeCardBadgeStyle(profile.CardBadgeStyleOverride)
+            : NormalizeCardBadgeStyle(config.CardBadgeStyle);
+        _ = ResolveClientApiPasskeyStatus(
+            config,
+            out var passkeyOriginSupported,
+            out var passkeyRpId,
+            out var passkeysConfigured);
+        var isGuest = caller != null && IsGuestSession(caller);
+        var openApiUrl = $"{ResolveSafeForwardedBasePath(config)}/StreamFlix/Api/v1/openapi.json";
+        var isKidsUser = profile?.IsKids == true || IsJellyfinUserKidsProfile(config, user!.Id);
+        var bedtimeActive = FindActiveBedtimeKidsProfileForUser(config, user!.Id, DateTime.Now) != null;
+
         return Ok(new
         {
             ok = true,
-            apiVersion = "1.0",
+            apiVersion = ClientApiVersion,
             pluginVersion = Plugin.VersionString,
             serverId = _appHost.SystemId,
             serverName = _appHost.FriendlyName,
             brandName = string.IsNullOrWhiteSpace(config.CustomBrandName) ? "StreamFlix" : config.CustomBrandName.Trim(),
             accentColor = SanitizeHexColor(config.CustomAccentColor),
+            openApiUrl,
             scopes = new
             {
                 auth = config.ClientApiAllowAuth,
@@ -294,7 +437,7 @@ public partial class StreamFlixController
                 segments = config.ClientApiAllowSegments,
                 profileSync = config.ClientApiAllowProfileSync,
                 watchParty = config.ClientApiAllowWatchParty && config.EnableWatchTogether,
-                seerr = config.ClientApiAllowSeerr && StreamFlixSeerrService.IsConfigured(config),
+                seerr = config.ClientApiAllowSeerr && seerrConfigured,
             },
             features = new
             {
@@ -304,9 +447,34 @@ public partial class StreamFlixController
                 collectionShowcase = config.EnableCollectionShowcase,
                 watchTogether = config.EnableWatchTogether,
                 liveTv = config.EnableLiveTv,
-                seerrRequests = StreamFlixSeerrService.IsConfigured(config),
-                seerrDiscover = StreamFlixSeerrService.IsConfigured(config) && config.EnableSeerrDiscover,
+                seerrRequests = seerrConfigured,
+                seerrDiscover = seerrConfigured && config.EnableSeerrDiscover,
                 kidsMode = true,
+                passkeys = config.EnablePasskeys,
+                cardBadges = !string.Equals(effectiveCardBadgeStyle, "off", StringComparison.OrdinalIgnoreCase),
+                recommendations = config.ClientApiAllowProfileSync && !isGuest,
+                mediaSpecs = config.ClientApiAllowDiscovery,
+            },
+            cardBadges = new
+            {
+                style = effectiveCardBadgeStyle,
+                iconMode = NormalizeCardBadgeIconMode(config.CardBadgeIconMode),
+                tone = NormalizeCardBadgeTone(config.CardBadgeTone),
+                showResolution = config.CardBadgeShowResolution,
+                includeHd = config.CardBadgeIncludeHd,
+                showVideoRange = config.CardBadgeShowVideoRange,
+                showAudio = config.CardBadgeShowAudio,
+                includeSurround = config.CardBadgeIncludeSurround,
+                showStatus = config.CardBadgeShowStatus,
+            },
+            passkeys = new
+            {
+                enabled = config.EnablePasskeys,
+                configured = passkeysConfigured,
+                originSupported = passkeyOriginSupported,
+                rpId = passkeyOriginSupported ? passkeyRpId : null,
+                relaySupported = passkeyOriginSupported,
+                allowedForCaller = config.EnablePasskeys && caller != null && !IsKidsOrGuestPasskeyBlocked(config, caller),
             },
             user = new
             {
@@ -315,8 +483,8 @@ public partial class StreamFlixController
                 isAdmin = StreamFlixStartupTask.IsUserAdminCompat(user),
                 profileId = profile?.Id,
                 profileName = profile?.Name,
-                isKids = profile?.IsKids ?? false,
-                bedtimeActive = profile != null && IsProfileInBedtimeWindowLocalNow(profile, DateTime.Now),
+                isKids = isKidsUser,
+                bedtimeActive,
             },
         });
     }
@@ -1337,25 +1505,61 @@ public partial class StreamFlixController
         await EnsureCallerJellyfinProfileIfNeededAsync(config, caller).ConfigureAwait(false);
 
         var linkedProfile = FindProfileLinkedToUserId(config, caller.JellyfinUser.Id);
+        var bedtimeKidsProfile = enforceKidsBedtime && !caller.IsAdmin
+            ? FindActiveBedtimeKidsProfileForUser(config, caller.JellyfinUser.Id, DateTime.Now)
+            : null;
 
-        // Continuously enforce Kids Bedtime on active /Api/v1/* endpoints so cached pre-bedtime tokens cannot bypass bedtime!
-        if (enforceKidsBedtime
-            && linkedProfile is { IsKids: true }
-            && !caller.IsAdmin
-            && IsProfileInBedtimeWindowLocalNow(linkedProfile, DateTime.Now))
+        // Continuously enforce Kids Bedtime across linked Kids profiles so cached pre-bedtime tokens cannot bypass bedtime.
+        if (bedtimeKidsProfile != null)
         {
-            return (false, config, caller.JellyfinUser, linkedProfile, caller, StatusCode(StatusCodes.Status403Forbidden, new
+            return (false, config, caller.JellyfinUser, bedtimeKidsProfile, caller, StatusCode(StatusCodes.Status403Forbidden, new
             {
                 ok = false,
                 code = "bedtime_locked",
                 errorCode = StreamFlixErrorCodes.ProfileBedtimeLocked,
-                bedtimeStart = NormalizeTimeString(linkedProfile.BedtimeStart),
-                bedtimeEnd = NormalizeTimeString(linkedProfile.BedtimeEnd),
-                message = $"\"{linkedProfile.Name}\" is currently in Kids Bedtime ({linkedProfile.BedtimeStart}–{linkedProfile.BedtimeEnd}).",
+                bedtimeStart = NormalizeTimeString(bedtimeKidsProfile.BedtimeStart),
+                bedtimeEnd = NormalizeTimeString(bedtimeKidsProfile.BedtimeEnd),
+                message = $"\"{bedtimeKidsProfile.Name}\" is currently in Kids Bedtime ({bedtimeKidsProfile.BedtimeStart}–{bedtimeKidsProfile.BedtimeEnd}).",
             }));
         }
 
         return (true, config, caller.JellyfinUser, linkedProfile, caller, null);
+    }
+
+    private bool ResolveClientApiPasskeyStatus(
+        PluginConfiguration config,
+        out bool originSupported,
+        out string rpId,
+        out bool configured)
+    {
+        rpId = string.Empty;
+        if (!config.EnablePasskeys)
+        {
+            originSupported = false;
+            configured = false;
+            return false;
+        }
+
+        originSupported = TryResolvePasskeyOriginAndRpId(config, out _, out rpId);
+        var activeRpId = rpId;
+        var matchRpId = originSupported;
+        configured = config.Passkeys != null && config.Passkeys.Any(pk =>
+            pk != null
+            && !string.IsNullOrWhiteSpace(pk.Id)
+            && (!matchRpId || string.Equals(pk.RpId, activeRpId, StringComparison.OrdinalIgnoreCase)));
+        return originSupported && configured;
+    }
+
+    private static StreamFlixProfileConfig? FindActiveBedtimeKidsProfileForUser(
+        PluginConfiguration config,
+        Guid userId,
+        DateTime localNow)
+    {
+        return (config.Profiles ?? new List<StreamFlixProfileConfig>())
+            .FirstOrDefault(p => p != null
+                && p.IsKids
+                && IsProfileLinkedToUserId(p, userId)
+                && IsProfileInBedtimeWindowLocalNow(p, localNow));
     }
 
     private bool TryApplyClientApiOriginPolicy(PluginConfiguration config, bool isPreflight)
